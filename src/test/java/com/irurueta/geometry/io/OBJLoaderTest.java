@@ -1065,7 +1065,7 @@ class OBJLoaderTest {
     }
 
     /**
-     * Checks that the file can be loaded after validating it, because the reader is left at the beginning.
+     * Checks that the file can be loaded after validating it, because the file access is left at the beginning.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1864,8 +1864,8 @@ class OBJLoaderTest {
     }
 
     /**
-     * Checks that non-ASCII material names are read identically by the mapped reader (limit large enough to keep
-     * the file in memory) and the streaming reader (limit of zero).
+     * Checks that non-ASCII material names are read identically by the mapped file access (limit large enough to keep
+     * the file in memory) and the streaming file access (limit of zero).
      *
      * @param limit file size limit to keep files in memory.
      * @throws Exception if any unexpected error occurs.

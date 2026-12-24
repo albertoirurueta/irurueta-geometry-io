@@ -257,7 +257,7 @@ public class OFFLoader extends AbstractStagedLoader {
     /**
      * Determines if provided file is a valid file that can be read by this loader.
      * A file is valid if it starts with the keyword of the format (see {@link OFFFormat#isOffHead(byte[], int)}) or, when its
-     * name has the extension {@code .off}, with a line of 2 or 3 counts. The reader is left at the start of the
+     * name has the extension {@code .off}, with a line of 2 or 3 counts. The file access is left at the start of the
      * file, so the file can be validated several times and loaded afterwards.
      *
      * @return true if file is valid, false otherwise.
@@ -269,12 +269,12 @@ public class OFFLoader extends AbstractStagedLoader {
         checkCanValidateFile();
         try {
             final var head = new byte[HEAD_SIZE];
-            reader.seek(0);
-            final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
+            fileAccess.seek(0);
+            final var length = Math.max(fileAccess.read(head, 0, HEAD_SIZE), 0);
             return OFFFormat.isOffHead(head, length)
                     || (file.getName().toLowerCase(Locale.ROOT).endsWith(EXTENSION) && startsWithCounts(head, length));
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -290,13 +290,13 @@ public class OFFLoader extends AbstractStagedLoader {
     StagedScene stage(final Progress progress) throws IOException, LoaderException {
         final var scene = new StagedScene();
         try (var stager = new MeshStager<Integer>(MAX_BUFFERED_INTS)) {
-            reader.seek(0);
+            fileAccess.seek(0);
             final var length = file.length();
             var parser = new Parser(stager, progress, length, false, 0);
             var mesh = parser.run();
             if (mesh == null) {
                 // there are colours of faces, which need to be indexed by corner
-                reader.seek(0);
+                fileAccess.seek(0);
                 parser = new Parser(stager, progress, length, true, parser.restartComponents);
                 mesh = parser.run();
             }
@@ -541,7 +541,7 @@ public class OFFLoader extends AbstractStagedLoader {
          * @throws IOException if an I/O error occurs.
          */
         private boolean nextLine() throws IOException {
-            var line = reader.readLine();
+            var line = fileAccess.readLine();
             var end = 0;
             while (line != null) {
                 bytesRead += line.length() + 1L;
@@ -555,7 +555,7 @@ public class OFFLoader extends AbstractStagedLoader {
                 if (!isBlank(line, end)) {
                     break;
                 }
-                line = reader.readLine();
+                line = fileAccess.readLine();
             }
             if (line == null) {
                 return false;

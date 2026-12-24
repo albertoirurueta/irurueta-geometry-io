@@ -765,9 +765,9 @@ class OFFLoaderTest {
     }
 
     /**
-     * Checks the committed sample of Assimp, with both readers.
+     * Checks the committed sample of Assimp, with both file accesses.
      *
-     * @param limit memory limit that selects the reader.
+     * @param limit memory limit that selects the file access.
      * @throws Exception if something fails.
      */
     @ParameterizedTest
@@ -783,9 +783,9 @@ class OFFLoaderTest {
     }
 
     /**
-     * Checks the authored colour cube, with both readers.
+     * Checks the authored colour cube, with both file accesses.
      *
-     * @param limit memory limit that selects the reader.
+     * @param limit memory limit that selects the file access.
      * @throws Exception if something fails.
      */
     @ParameterizedTest
@@ -806,7 +806,7 @@ class OFFLoaderTest {
     }
 
     /**
-     * Checks that both readers give the same chunks for a file that is read twice because of its face colours.
+     * Checks that both file accesses give the same chunks for a file that is read twice because of its face colours.
      *
      * @throws Exception if something fails.
      */

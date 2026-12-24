@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.sfm;
 
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.Quaternion;
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.EndianType;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.SfMCamera;
@@ -113,9 +113,9 @@ public final class COLMAPParser implements Closeable {
     private static final long TRACK_ENTRY_BYTES = 8;
 
     /**
-     * Reader of the file.
+     * File access to the file.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * True when the file is binary.
@@ -145,12 +145,12 @@ public final class COLMAPParser implements Closeable {
     /**
      * Constructor.
      *
-     * @param reader reader positioned at the start of the file.
+     * @param fileAccess file access positioned at the start of the file.
      * @param binary true if the file is binary.
      * @param length length of the file in bytes.
      */
-    public COLMAPParser(final AbstractFileReaderAndWriter reader, final boolean binary, final long length) {
-        this.reader = reader;
+    public COLMAPParser(final AbstractFileAccess fileAccess, final boolean binary, final long length) {
+        this.fileAccess = fileAccess;
         this.binary = binary;
         this.length = length;
     }
@@ -162,7 +162,7 @@ public final class COLMAPParser implements Closeable {
      */
     @Override
     public void close() throws IOException {
-        reader.close();
+        fileAccess.close();
     }
 
     /**
@@ -172,7 +172,7 @@ public final class COLMAPParser implements Closeable {
      * @throws IOException if an I/O error occurs.
      */
     public long getPosition() throws IOException {
-        return reader.getPosition();
+        return fileAccess.getPosition();
     }
 
     /**
@@ -213,7 +213,7 @@ public final class COLMAPParser implements Closeable {
     }
 
     /**
-     * Counts the images of an images file. The reader must not have been used.
+     * Counts the images of an images file. The file access must not have been used.
      *
      * @return number of images.
      * @throws IOException     if an I/O error occurs.
@@ -226,14 +226,14 @@ public final class COLMAPParser implements Closeable {
         var count = 0L;
         while (nextDataLine() != null) {
             // the observations of the image are in the next line, which can be empty
-            reader.readLine();
+            fileAccess.readLine();
             count++;
         }
         return count;
     }
 
     /**
-     * Counts the points of a points file. The reader must not have been used.
+     * Counts the points of a points file. The file access must not have been used.
      *
      * @return number of points.
      * @throws IOException     if an I/O error occurs.
@@ -307,7 +307,7 @@ public final class COLMAPParser implements Closeable {
      * @throws IOException if the position cannot be obtained.
      */
     private LoaderException malformed(final RuntimeException cause) throws IOException {
-        return new LoaderException("Malformed COLMAP file near position " + reader.getPosition(), cause);
+        return new LoaderException("Malformed COLMAP file near position " + fileAccess.getPosition(), cause);
     }
 
     /**
@@ -317,13 +317,13 @@ public final class COLMAPParser implements Closeable {
      * @throws IOException if an I/O error occurs.
      */
     private String nextDataLine() throws IOException {
-        var line = reader.readLine();
+        var line = fileAccess.readLine();
         while (line != null) {
             final var trimmed = line.strip();
             if (!trimmed.isEmpty() && trimmed.charAt(0) != COMMENT) {
                 return trimmed;
             }
-            line = reader.readLine();
+            line = fileAccess.readLine();
         }
         return null;
     }
@@ -365,10 +365,10 @@ public final class COLMAPParser implements Closeable {
      */
     private SfMCamera readBinaryCamera() throws IOException, LoaderException {
         need(CAMERA_FIXED_BYTES);
-        final var id = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
-        final var modelId = reader.readInt(EndianType.LITTLE_ENDIAN_TYPE);
-        final var width = toInt(reader.readLong(EndianType.LITTLE_ENDIAN_TYPE));
-        final var height = toInt(reader.readLong(EndianType.LITTLE_ENDIAN_TYPE));
+        final var id = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final var modelId = fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final var width = toInt(fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE));
+        final var height = toInt(fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE));
         final var model = COLMAPCameraModel.fromId(modelId);
         if (model == null) {
             throw new LoaderException("Unknown COLMAP camera model id " + modelId);
@@ -376,7 +376,7 @@ public final class COLMAPParser implements Closeable {
         need((long) model.getParameterCount() * Double.BYTES);
         final var params = new double[model.getParameterCount()];
         for (var i = 0; i < params.length; i++) {
-            params[i] = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+            params[i] = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
         }
         return model.toCamera(id, width, height, params);
     }
@@ -402,7 +402,7 @@ public final class COLMAPParser implements Closeable {
             throw new LoaderException("Malformed COLMAP image line");
         }
 
-        final var observations = reader.readLine();
+        final var observations = fileAccess.readLine();
         final var obsTokens = new Tokens(observations != null ? observations.strip() : "");
         final var remainingTokens = obsTokens.remaining();
         if (remainingTokens % OBSERVATION_TOKENS != 0) {
@@ -429,25 +429,25 @@ public final class COLMAPParser implements Closeable {
      */
     private SfMImage readBinaryImage() throws IOException, LoaderException {
         need(IMAGE_FIXED_BYTES);
-        final long id = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final long id = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         final var pose = new double[POSE_COMPONENTS];
         for (var i = 0; i < pose.length; i++) {
-            pose[i] = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+            pose[i] = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
         }
-        final long cameraId = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final long cameraId = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         final var name = readName();
         need(Long.BYTES);
-        final var count = reader.readLong(EndianType.LITTLE_ENDIAN_TYPE);
-        if (count < 0 || count > Integer.MAX_VALUE || count > (length - reader.getPosition()) / OBSERVATION_BYTES) {
+        final var count = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
+        if (count < 0 || count > Integer.MAX_VALUE || count > (length - fileAccess.getPosition()) / OBSERVATION_BYTES) {
             throw new LoaderException("Truncated COLMAP images file");
         }
         final var x = new double[(int) count];
         final var y = new double[(int) count];
         final var pointIds = new long[(int) count];
         for (var i = 0; i < x.length; i++) {
-            x[i] = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
-            y[i] = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
-            pointIds[i] = reader.readLong(EndianType.LITTLE_ENDIAN_TYPE);
+            x[i] = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+            y[i] = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+            pointIds[i] = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
         }
         remaining--;
         return buildImage(id, pose, cameraId, name, x, y, pointIds);
@@ -463,11 +463,11 @@ public final class COLMAPParser implements Closeable {
     private String readName() throws IOException, LoaderException {
         final var bytes = new ByteArrayOutputStream();
         need(1);
-        var value = reader.readByte();
+        var value = fileAccess.readByte();
         while (value != 0) {
             bytes.write(value);
             need(1);
-            value = reader.readByte();
+            value = fileAccess.readByte();
         }
         return bytes.toString(StandardCharsets.UTF_8);
     }
@@ -572,31 +572,31 @@ public final class COLMAPParser implements Closeable {
      */
     private SfMTrack readBinaryPoint(final boolean forTrack) throws IOException, LoaderException {
         need(POINT_MIN_BYTES);
-        final var id = reader.readLong(EndianType.LITTLE_ENDIAN_TYPE);
-        final var x = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
-        final var y = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
-        final var z = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
-        final int red = reader.readUnsignedByte();
-        final int green = reader.readUnsignedByte();
-        final int blue = reader.readUnsignedByte();
-        final var error = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
-        final var count = reader.readLong(EndianType.LITTLE_ENDIAN_TYPE);
+        final var id = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
+        final var x = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+        final var y = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+        final var z = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+        final int red = fileAccess.readUnsignedByte();
+        final int green = fileAccess.readUnsignedByte();
+        final int blue = fileAccess.readUnsignedByte();
+        final var error = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+        final var count = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
         if (count < 0 || count > Integer.MAX_VALUE
-                || count > (length - reader.getPosition()) / TRACK_ENTRY_BYTES) {
+                || count > (length - fileAccess.getPosition()) / TRACK_ENTRY_BYTES) {
             throw new LoaderException("Truncated COLMAP points file");
         }
         lastTrackLength = (int) count;
         final var builder = new SfMTrack.Builder().pointId(id).color(red, green, blue).error(error);
         remaining--;
         if (!forTrack) {
-            reader.seek(reader.getPosition() + count * TRACK_ENTRY_BYTES);
+            fileAccess.seek(fileAccess.getPosition() + count * TRACK_ENTRY_BYTES);
             return builder.coordinates(x, y, z).observations(new long[0], null, null, null).build();
         }
         final var imageIds = new long[lastTrackLength];
         final var indices = new int[lastTrackLength];
         for (var i = 0; i < lastTrackLength; i++) {
-            imageIds[i] = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
-            indices[i] = (int) reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+            imageIds[i] = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+            indices[i] = (int) fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         }
         return builder.coordinates(x, y, z).observations(imageIds, indices, null, null).build();
     }
@@ -611,8 +611,8 @@ public final class COLMAPParser implements Closeable {
      */
     private long readCount(final long minBytes) throws IOException, LoaderException {
         need(Long.BYTES);
-        final var count = reader.readLong(EndianType.LITTLE_ENDIAN_TYPE);
-        if (count < 0 || count > (length - reader.getPosition()) / minBytes) {
+        final var count = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
+        if (count < 0 || count > (length - fileAccess.getPosition()) / minBytes) {
             throw new LoaderException("Truncated COLMAP file: it cannot hold " + count + " records");
         }
         headerRead = true;
@@ -628,7 +628,7 @@ public final class COLMAPParser implements Closeable {
      * @throws LoaderException if the file is truncated.
      */
     private void need(final long bytes) throws IOException, LoaderException {
-        if (reader.getPosition() + bytes > length) {
+        if (fileAccess.getPosition() + bytes > length) {
             throw new LoaderException("Truncated COLMAP file");
         }
     }

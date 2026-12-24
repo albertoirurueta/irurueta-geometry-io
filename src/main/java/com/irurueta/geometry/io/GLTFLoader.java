@@ -60,7 +60,7 @@ import java.util.TreeSet;
  * file and a {@link ChunkSplitter} returns it in several chunks, as {@link BinaryLoader} does, whatever the mode of
  * the primitive. The file is reused by every primitive and deleted when the loading ends, when it fails, and when
  * {@link #close()} is called or the loading is abandoned. So are the files where the {@code data:} URIs are decoded.
- * Readers of the buffers are mapped out of the heap (see {@link #setFileSizeLimitToKeepInMemory(long)}).
+ * File accesses to the buffers are mapped out of the heap (see {@link #setFileSizeLimitToKeepInMemory(long)}).
  * <p>
  * The loader is unlocked when the last chunk has been read or when any step fails, so {@link #load()} can be called
  * again afterwards.
@@ -207,16 +207,16 @@ public class GLTFLoader extends GeometryLoader {
         checkCanValidateFile();
 
         final var head = new byte[(int) Math.min(HEAD_SIZE, file.length())];
-        reader.seek(0);
+        fileAccess.seek(0);
         var length = 0;
         while (length < head.length) {
-            final var n = reader.read(head, length, head.length - length);
+            final var n = fileAccess.read(head, length, head.length - length);
             if (n <= 0) {
                 break;
             }
             length += n;
         }
-        reader.seek(0);
+        fileAccess.seek(0);
         return GLTFFormat.isGlbHead(head, length) || GLTFFormat.isGltfHead(head, length);
     }
 
@@ -308,7 +308,7 @@ public class GLTFLoader extends GeometryLoader {
         }
         var files = externalFiles;
         if (files == null) {
-            try (var inspected = createReader(file)) {
+            try (var inspected = createFileAccess(file)) {
                 files = GLTFBuffers.externalBufferFiles(GLTFDocument.open(inspected, file.length()), file);
             } catch (final LoaderException e) {
                 // an invalid file will fail while loading
@@ -343,8 +343,8 @@ public class GLTFLoader extends GeometryLoader {
         releaseResources();
         repairedFeatures.clear();
         try {
-            document = GLTFDocument.open(reader, file.length());
-            buffers = new GLTFBuffers(document, file, this::createReader);
+            document = GLTFDocument.open(fileAccess, file.length());
+            buffers = new GLTFBuffers(document, file, this::createFileAccess);
             externalFiles = GLTFBuffers.externalBufferFiles(document, file);
             primitiveReader = new GLTFPrimitiveReader(document, buffers, repairedFeatures);
             staging = new ChunkStaging();
@@ -436,8 +436,8 @@ public class GLTFLoader extends GeometryLoader {
             var copied = 0L;
             while (copied < source.length()) {
                 final var n = (int) Math.min(block.length, source.length() - copied);
-                source.reader().seek(source.start() + copied);
-                final var read = source.reader().read(block, 0, n);
+                source.fileAccess().seek(source.start() + copied);
+                final var read = source.fileAccess().read(block, 0, n);
                 if (read <= 0) {
                     throw new IOException("Unexpected end of an image");
                 }
@@ -520,7 +520,7 @@ public class GLTFLoader extends GeometryLoader {
     }
 
     /**
-     * Releases the temporary files and the readers that this loader has created, but not the one of the file.
+     * Releases the temporary files and the file accesses that this loader has created, but not the one of the file.
      */
     private void releaseResources() {
         if (staging != null) {
@@ -742,7 +742,7 @@ public class GLTFLoader extends GeometryLoader {
             }
 
             final var stored = primitiveReader.stage(primitive, staging, material, instance.name(), transform);
-            splitter = new ChunkSplitter(staging.openReader(), stored, max);
+            splitter = new ChunkSplitter(staging.openFileAccess(), stored, max);
             splitVertices = vertices;
             return nextPiece();
         }
@@ -760,7 +760,7 @@ public class GLTFLoader extends GeometryLoader {
             notifyProgress((float) ((returnedVertices + splitVertices * splitter.getProgress()) / totalVertices));
             if (!splitter.hasNext()) {
                 splitter = null;
-                staging.closeReader();
+                staging.closeFileAccess();
                 returnedVertices += splitVertices;
             }
             return piece;

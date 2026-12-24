@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.pcd;
 
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -259,8 +259,8 @@ class PCDHeaderTest {
         content[bytes.length + 1] = '\r';
         Files.write(file.toPath(), content);
 
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var header = PCDHeader.read(reader);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var header = PCDHeader.read(fileAccess);
 
             assertEquals(bytes.length, header.getDataPosition());
         }
@@ -506,8 +506,8 @@ class PCDHeaderTest {
     private PCDHeader read(final String text) throws IOException, LoaderException {
         final File file = Files.createTempFile(tempDir, "header", ".pcd").toFile();
         Files.writeString(file.toPath(), text, StandardCharsets.US_ASCII);
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            return PCDHeader.read(reader);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            return PCDHeader.read(fileAccess);
         }
     }
 }

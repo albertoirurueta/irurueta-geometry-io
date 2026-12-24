@@ -652,7 +652,7 @@ public class USDZLoader extends GeometryLoader {
                 if (splitter == null) {
                     final var material = primitive.materialPath() != null
                             ? model.getMaterials().get(primitive.materialPath()) : null;
-                    splitter = new ChunkSplitter(model.getStaging().openReader(),
+                    splitter = new ChunkSplitter(model.getStaging().openFileAccess(),
                             storedChunkOf(primitive, material), getEffectiveMaxVerticesInChunk());
                     splitter.setOpacities(arrayOf(primitive.opacities()));
                 }

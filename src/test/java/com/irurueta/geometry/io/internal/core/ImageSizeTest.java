@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -84,9 +84,9 @@ class ImageSizeTest {
         final var bytes = out.toByteArray();
         final var file = Files.write(tempDir.resolve("image.dat"), bytes).toFile();
 
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             assertArrayEquals(new int[]{WIDTH, HEIGHT},
-                    readRange(reader, OFFSET, bytes.length - OFFSET));
+                    readRange(fileAccess, OFFSET, bytes.length - OFFSET));
         }
     }
 
@@ -101,12 +101,12 @@ class ImageSizeTest {
         ImageIO.write(new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB), "png", out);
         final var file = Files.write(tempDir.resolve("image.dat"), out.toByteArray()).toFile();
 
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var unknown = new int[]{ImageSize.UNKNOWN, ImageSize.UNKNOWN};
 
-            assertArrayEquals(unknown, readRange(reader, 1, CUT_LENGTH));
-            assertArrayEquals(unknown, readRange(reader, 0, 0));
-            assertArrayEquals(unknown, readRange(reader, 0, SHORT_LENGTH));
+            assertArrayEquals(unknown, readRange(fileAccess, 1, CUT_LENGTH));
+            assertArrayEquals(unknown, readRange(fileAccess, 0, 0));
+            assertArrayEquals(unknown, readRange(fileAccess, 0, SHORT_LENGTH));
         }
     }
 
@@ -140,17 +140,17 @@ class ImageSizeTest {
     }
 
     /**
-     * Reads the size of an image stored in a range of a reader.
+     * Reads the size of an image stored in a range of a file access.
      *
-     * @param reader reader that holds the bytes.
-     * @param start  position of the first byte.
-     * @param length number of bytes.
+     * @param fileAccess file access that holds the bytes.
+     * @param start      position of the first byte.
+     * @param length     number of bytes.
      * @return width and height.
      * @throws IOException if an I/O error occurs.
      */
-    private static int[] readRange(final MappedFileReaderAndWriter reader, final long start, final long length)
+    private static int[] readRange(final MappedFileAccess fileAccess, final long start, final long length)
             throws IOException {
-        try (var input = new GLTFBuffers.RangeInputStream(new GLTFBuffers.Source(reader, start, length))) {
+        try (var input = new GLTFBuffers.RangeInputStream(new GLTFBuffers.Source(fileAccess, start, length))) {
             return ImageSize.read(input);
         }
     }

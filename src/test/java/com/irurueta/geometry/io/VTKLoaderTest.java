@@ -246,7 +246,7 @@ class VTKLoaderTest {
     }
 
     /**
-     * Checks that the reader is chosen by the content and not by the extension.
+     * Checks that the file access is chosen by the content and not by the extension.
      *
      * @throws Exception if something fails.
      */

@@ -15,11 +15,11 @@
  */
 package com.irurueta.geometry.io.internal.binary;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.BinaryLoader;
 import com.irurueta.geometry.io.BinaryLoaderTest;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
 import java.io.File;
 import java.io.IOException;
@@ -130,8 +130,8 @@ class BinaryV3DecoderTest {
         content[0] = 0;
         final var file = Files.write(tempDir.resolve("magic.bin"), content).toFile();
 
-        try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var decoder = new BinaryV3Decoder(fileReader, file.length(), progress -> { });
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = new BinaryV3Decoder(fileAccess, file.length(), progress -> { });
 
             assertThrows(LoaderException.class, decoder::readHeader);
         }
@@ -144,8 +144,8 @@ class BinaryV3DecoderTest {
      */
     @Test
     void readHeader_whenReaderProvidesNoBytes_throwsLoaderException() throws IOException {
-        final var fileReader = mock(AbstractFileReaderAndWriter.class);
-        final var decoder = new BinaryV3Decoder(fileReader, MOCKED_FILE_LENGTH, progress -> { });
+        final var fileAccess = mock(AbstractFileAccess.class);
+        final var decoder = new BinaryV3Decoder(fileAccess, MOCKED_FILE_LENGTH, progress -> { });
 
         assertThrows(LoaderException.class, decoder::readHeader);
     }
@@ -161,8 +161,8 @@ class BinaryV3DecoderTest {
                 .addChunk(BinaryV3TestFileBuilder.Chunk.triangle()).build();
         final var file = Files.write(tempDir.resolve("chunks.bin"), content).toFile();
 
-        try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var decoder = new BinaryV3Decoder(fileReader, file.length(), progress -> { });
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = new BinaryV3Decoder(fileAccess, file.length(), progress -> { });
             decoder.readHeader();
 
             assertEquals(2, decoder.getChunkCount());
@@ -181,8 +181,8 @@ class BinaryV3DecoderTest {
     void readStoredChunk_whenChunkHasNewFields_returnsDescriptionWithThem(final boolean bigEndian) throws Exception {
         final var file = writeFile(newFieldsChunk(), bigEndian);
 
-        try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var decoder = openedDecoder(fileReader, file);
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = openedDecoder(fileAccess, file);
 
             final var stored = decoder.readStoredChunk(0);
 
@@ -209,8 +209,8 @@ class BinaryV3DecoderTest {
     void readChunk_whenChunkHasNewFields_returnsChunkWithThem(final boolean bigEndian) throws Exception {
         final var file = writeFile(newFieldsChunk(), bigEndian);
 
-        try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var decoder = openedDecoder(fileReader, file);
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = openedDecoder(fileAccess, file);
 
             final var chunk = decoder.readChunk(0);
 
@@ -233,8 +233,8 @@ class BinaryV3DecoderTest {
     void readStoredChunk_whenChunkHasNoNewFields_returnsDescriptionWithoutThem() throws Exception {
         final var file = writeFile(BinaryV3TestFileBuilder.Chunk.triangle(), false);
 
-        try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var decoder = openedDecoder(fileReader, file);
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = openedDecoder(fileAccess, file);
 
             final var stored = decoder.readStoredChunk(0);
 
@@ -259,8 +259,8 @@ class BinaryV3DecoderTest {
         final var file = writeFile(BinaryV3TestFileBuilder.Chunk.pointCloud(POSITIONS).addAttribute(attribute),
                 false);
 
-        try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var decoder = openedDecoder(fileReader, file);
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = openedDecoder(fileAccess, file);
 
             assertThrows(LoaderException.class, () -> decoder.readStoredChunk(0));
         }
@@ -276,8 +276,8 @@ class BinaryV3DecoderTest {
         final var file = writeFile(BinaryV3TestFileBuilder.Chunk.triangle().setField(
                 BinaryV3TestFileBuilder.ChunkField.PRIMITIVE_TYPE, UNKNOWN_PRIMITIVE), false);
 
-        try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var decoder = openedDecoder(fileReader, file);
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = openedDecoder(fileAccess, file);
 
             assertThrows(LoaderException.class, () -> decoder.readStoredChunk(0));
         }
@@ -312,14 +312,14 @@ class BinaryV3DecoderTest {
     /**
      * Creates a decoder whose header and materials have been read.
      *
-     * @param fileReader reader of the file.
+     * @param fileAccess file access to the file.
      * @param file       file to be read.
      * @return decoder.
      * @throws Exception if any unexpected error occurs.
      */
-    private static BinaryV3Decoder openedDecoder(final AbstractFileReaderAndWriter fileReader, final File file)
+    private static BinaryV3Decoder openedDecoder(final AbstractFileAccess fileAccess, final File file)
             throws Exception {
-        final var decoder = new BinaryV3Decoder(fileReader, file.length(), progress -> { });
+        final var decoder = new BinaryV3Decoder(fileAccess, file.length(), progress -> { });
         decoder.readHeader();
         decoder.readMaterials();
         return decoder;

@@ -316,7 +316,7 @@ class PCDLoaderTest {
     }
 
     /**
-     * Checks that the three kinds of data give the same chunk with the reader that does not map the file.
+     * Checks that the three kinds of data give the same chunk with the file access that does not map the file.
      *
      * @param kind kind of data.
      * @throws Exception if the test fails.

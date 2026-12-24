@@ -220,7 +220,7 @@ final class VTKXmlCells implements AutoCloseable {
             held.begin();
             return new Staging(part);
         }
-        held.openReader();
+        held.openFileAccess();
         return part == Part.OFFSETS ? new LiveOffsets() : new LiveConnectivity();
     }
 

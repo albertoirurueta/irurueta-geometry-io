@@ -15,14 +15,14 @@
  */
 package com.irurueta.geometry.io.internal.json;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.JsonWriter;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TextureWrapMode;
 import java.io.ByteArrayOutputStream;
@@ -169,25 +169,25 @@ class JsonV1ParserTest {
     private Path tempDir;
 
     /**
-     * Readers opened by a test, closed afterwards.
+     * File accesses opened by a test, closed afterwards.
      */
-    private final List<AbstractFileReaderAndWriter> readers = new ArrayList<>();
+    private final List<AbstractFileAccess> fileAccesses = new ArrayList<>();
 
     /**
-     * Closes the readers opened by the test.
+     * Closes the file accesses opened by the test.
      *
-     * @throws IOException if a reader cannot be closed.
+     * @throws IOException if a file access cannot be closed.
      */
     @AfterEach
-    void closeReaders() throws IOException {
-        for (final var reader : readers) {
-            reader.close();
+    void closeFileAccesses() throws IOException {
+        for (final var fileAccess : fileAccesses) {
+            fileAccess.close();
         }
-        readers.clear();
+        fileAccesses.clear();
     }
 
     /**
-     * Checks that a null reader is rejected.
+     * Checks that a null file access is rejected.
      */
     @Test
     void constructor_whenNullReader_throwsIllegalArgumentException() {
@@ -215,9 +215,9 @@ class JsonV1ParserTest {
     }
 
     /**
-     * Checks that the bounding box that follows the chunks is read at their end, for both kinds of readers.
+     * Checks that the bounding box that follows the chunks is read at their end, for both kinds of file accesses.
      *
-     * @param mapped true to use a memory mapped reader.
+     * @param mapped true to use a memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is rejected unexpectedly.
      */
@@ -731,7 +731,7 @@ class JsonV1ParserTest {
      * Opens a parser over a text.
      *
      * @param text   content of the document.
-     * @param mapped true to use a memory mapped reader.
+     * @param mapped true to use a memory mapped file access.
      * @return parser of the document.
      * @throws IOException if the file cannot be created.
      */
@@ -739,11 +739,11 @@ class JsonV1ParserTest {
         final var bytes = text.getBytes(StandardCharsets.UTF_8);
         final var file = Files.createTempFile(tempDir, "v1", ".json").toFile();
         Files.write(file.toPath(), bytes);
-        final AbstractFileReaderAndWriter fileReader = mapped
-                ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
-                : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
-        readers.add(fileReader);
-        return new JsonV1Parser(fileReader, 0, bytes.length);
+        final AbstractFileAccess fileAccess = mapped
+                ? new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)
+                : new FileAccess(file, FileChannel.MapMode.READ_ONLY);
+        fileAccesses.add(fileAccess);
+        return new JsonV1Parser(fileAccess, 0, bytes.length);
     }
 
     /**
@@ -766,7 +766,7 @@ class JsonV1ParserTest {
      * Reads the first chunk of a document, after reading its textures and materials.
      *
      * @param text   content of the document.
-     * @param mapped true to use a memory mapped reader.
+     * @param mapped true to use a memory mapped file access.
      * @return the first chunk.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is not valid.

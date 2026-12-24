@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.json;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.JsonWriter;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
@@ -128,13 +128,13 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
     /**
      * Constructor.
      *
-     * @param reader reader of the bytes of the document. It is moved by this parser but not closed.
-     * @param start  position of the first byte of the document.
-     * @param end    position after the last byte of the document.
-     * @throws IllegalArgumentException if the reader is null or the range is not valid.
+     * @param fileAccess file access to the bytes of the document. It is moved by this parser but not closed.
+     * @param start      position of the first byte of the document.
+     * @param end        position after the last byte of the document.
+     * @throws IllegalArgumentException if the file access is null or the range is not valid.
      */
-    public JsonV1Parser(final AbstractFileReaderAndWriter reader, final long start, final long end) {
-        super(reader, start, end);
+    public JsonV1Parser(final AbstractFileAccess fileAccess, final long start, final long end) {
+        super(fileAccess, start, end);
     }
 
     /**

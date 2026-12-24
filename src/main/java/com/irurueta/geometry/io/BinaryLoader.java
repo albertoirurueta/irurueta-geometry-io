@@ -245,7 +245,7 @@ public class BinaryLoader extends GeometryLoader {
         }
 
         // skip version byte
-        reader.seek(Byte.BYTES);
+        fileAccess.seek(Byte.BYTES);
 
         setLocked(true);
         lastProgress = 0.0f;
@@ -302,12 +302,12 @@ public class BinaryLoader extends GeometryLoader {
      * @return decoder of version 3 files.
      */
     private BinaryV3Decoder createV3Decoder() {
-        return new BinaryV3Decoder(reader, file.length(), this::notifyProgress);
+        return new BinaryV3Decoder(fileAccess, file.length(), this::notifyProgress);
     }
 
     /**
      * Detects the version of the format of the current file, by looking at its
-     * first bytes, and leaves the reader at the start of the file.
+     * first bytes, and leaves the file access at the start of the file.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -315,14 +315,14 @@ public class BinaryLoader extends GeometryLoader {
         version = UNKNOWN_VERSION;
 
         final var head = new byte[BinaryV3Format.MAGIC_LENGTH];
-        reader.seek(0);
-        final var n = reader.read(head, 0, head.length);
+        fileAccess.seek(0);
+        final var n = fileAccess.read(head, 0, head.length);
         if (n == head.length && Arrays.equals(head, BinaryV3Format.magic())) {
             version = VERSION_3;
         } else if (n >= 1 && head[0] == SUPPORTED_VERSION) {
             version = SUPPORTED_VERSION;
         }
-        reader.seek(0);
+        fileAccess.seek(0);
     }
 
     /**
@@ -358,13 +358,13 @@ public class BinaryLoader extends GeometryLoader {
      */
     private void readTextures() throws IOException, LoaderException {
         // read textures until no more textures are available
-        while (reader.readBoolean()) {
+        while (fileAccess.readBoolean()) {
             // texture data follows
-            final var texId = reader.readInt();
-            final var texWidth = reader.readInt();
-            final var texHeight = reader.readInt();
-            final var texLength = reader.readLong();
-            final var textureFileStartPos = reader.getPosition();
+            final var texId = fileAccess.readInt();
+            final var texWidth = fileAccess.readInt();
+            final var texHeight = fileAccess.readInt();
+            final var texLength = fileAccess.readLong();
+            final var textureFileStartPos = fileAccess.getPosition();
 
             // check that at least texLength bytes remain otherwise file is
             // incomplete or corrupted
@@ -379,7 +379,7 @@ public class BinaryLoader extends GeometryLoader {
 
     /**
      * Delivers the image of a texture to the listener, which must be a
-     * {@link BinaryLoaderListener} to receive it. The reader must be at the
+     * {@link BinaryLoaderListener} to receive it. The file access must be at the
      * first byte of the image. If there is no suitable listener, or it does
      * not provide a file, the image is skipped.
      *
@@ -407,7 +407,7 @@ public class BinaryLoader extends GeometryLoader {
                 try (var outStream = Files.newOutputStream(texFile.toPath())) {
                     while (counter < texLength) {
                         final var len = (int) Math.min(BUFFER_SIZE, texLength - counter);
-                        final var n = reader.read(buffer, 0, len);
+                        final var n = fileAccess.read(buffer, 0, len);
                         if (n <= 0) {
                             break;
                         }
@@ -432,11 +432,11 @@ public class BinaryLoader extends GeometryLoader {
             } else {
                 // skip to end of texture file in case that listener
                 // didn't provide a file to write texture data
-                reader.skip(texLength);
+                fileAccess.skip(texLength);
             }
         } else {
             // skip to end of texture file in case that there is no listener
-            reader.skip(texLength);
+            fileAccess.skip(texLength);
         }
     }
 
@@ -547,7 +547,7 @@ public class BinaryLoader extends GeometryLoader {
                 return true;
             }
             try {
-                return !reader.isEndOfStream();
+                return !fileAccess.isEndOfStream();
             } catch (final IOException e) {
                 return false;
             }
@@ -582,7 +582,7 @@ public class BinaryLoader extends GeometryLoader {
          */
         private DataChunk readNextChunk() throws LoaderException, IOException {
             // read chunk size
-            final var chunkSize = reader.readInt();
+            final var chunkSize = fileAccess.readInt();
 
             // ensure that chunk size is positive, otherwise file is corrupted
             if (chunkSize < 0) {
@@ -590,7 +590,7 @@ public class BinaryLoader extends GeometryLoader {
             }
 
             // get position of start of chunk
-            final var chunkStartPos = reader.getPosition();
+            final var chunkStartPos = fileAccess.getPosition();
 
             // position of end of chunk
             final var chunkEndPos = chunkStartPos + chunkSize;
@@ -605,118 +605,118 @@ public class BinaryLoader extends GeometryLoader {
             final var chunk = new DataChunk();
 
             // ----- MATERIAL ------
-            if (reader.readBoolean()) {
+            if (fileAccess.readBoolean()) {
                 // material is available
-                final var materialId = reader.readInt();
+                final var materialId = fileAccess.readInt();
 
                 final var material = new Material();
                 chunk.setMaterial(material);
                 material.setId(materialId);
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // ambient color is available
                     byte b;
                     // red
-                    b = reader.readByte();
+                    b = fileAccess.readByte();
                     material.setAmbientRedColor((short) Byte.toUnsignedInt(b));
                     // green
-                    b = reader.readByte();
+                    b = fileAccess.readByte();
                     material.setAmbientGreenColor((short) Byte.toUnsignedInt(b));
                     // blue
-                    b = reader.readByte();
+                    b = fileAccess.readByte();
                     material.setAmbientBlueColor((short) Byte.toUnsignedInt(b));
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // diffuse color is available
                     // red
-                    var b = reader.readByte();
+                    var b = fileAccess.readByte();
                     material.setDiffuseRedColor((short) Byte.toUnsignedInt(b));
                     // green
-                    b = reader.readByte();
+                    b = fileAccess.readByte();
                     material.setDiffuseGreenColor((short) Byte.toUnsignedInt(b));
                     // blue
-                    b = reader.readByte();
+                    b = fileAccess.readByte();
                     material.setDiffuseBlueColor((short) Byte.toUnsignedInt(b));
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // specular color is available
                     // red
-                    var b = reader.readByte();
+                    var b = fileAccess.readByte();
                     material.setSpecularRedColor((short) Byte.toUnsignedInt(b));
                     // green
-                    b = reader.readByte();
+                    b = fileAccess.readByte();
                     material.setSpecularGreenColor((short) Byte.toUnsignedInt(b));
                     // blue
-                    b = reader.readByte();
+                    b = fileAccess.readByte();
                     material.setSpecularBlueColor((short) Byte.toUnsignedInt(b));
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // specular coefficient is available
-                    material.setSpecularCoefficient(reader.readFloat());
+                    material.setSpecularCoefficient(fileAccess.readFloat());
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // ambient texture map is available
-                    final var textureId = reader.readInt();
+                    final var textureId = fileAccess.readInt();
                     final var tex = new Texture(textureId);
                     material.setAmbientTextureMap(tex);
 
-                    tex.setWidth(reader.readInt());
-                    tex.setHeight(reader.readInt());
+                    tex.setWidth(fileAccess.readInt());
+                    tex.setHeight(fileAccess.readInt());
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // diffuse texture map is available
-                    final var textureId = reader.readInt();
+                    final var textureId = fileAccess.readInt();
                     final var tex = new Texture(textureId);
                     material.setDiffuseTextureMap(tex);
 
-                    tex.setWidth(reader.readInt());
-                    tex.setHeight(reader.readInt());
+                    tex.setWidth(fileAccess.readInt());
+                    tex.setHeight(fileAccess.readInt());
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // specular texture map is available
-                    final var textureId = reader.readInt();
+                    final var textureId = fileAccess.readInt();
                     final var tex = new Texture(textureId);
                     material.setSpecularTextureMap(tex);
 
-                    tex.setWidth(reader.readInt());
-                    tex.setHeight(reader.readInt());
+                    tex.setWidth(fileAccess.readInt());
+                    tex.setHeight(fileAccess.readInt());
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // alpha texture map is available
-                    final var textureId = reader.readInt();
+                    final var textureId = fileAccess.readInt();
                     final var tex = new Texture(textureId);
                     material.setAlphaTextureMap(tex);
 
-                    tex.setWidth(reader.readInt());
-                    tex.setHeight(reader.readInt());
+                    tex.setWidth(fileAccess.readInt());
+                    tex.setHeight(fileAccess.readInt());
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // bump texture map is available
-                    final var textureId = reader.readInt();
+                    final var textureId = fileAccess.readInt();
                     final var tex = new Texture(textureId);
                     material.setBumpTextureMap(tex);
 
-                    tex.setWidth(reader.readInt());
-                    tex.setHeight(reader.readInt());
+                    tex.setWidth(fileAccess.readInt());
+                    tex.setHeight(fileAccess.readInt());
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // transparency is available
-                    final var b = reader.readByte();
+                    final var b = fileAccess.readByte();
                     material.setTransparency((short) Byte.toUnsignedInt(b));
                 }
 
-                if (reader.readBoolean()) {
+                if (fileAccess.readBoolean()) {
                     // illumination is available
-                    final var value = reader.readInt();
+                    final var value = fileAccess.readInt();
                     material.setIllumination(Illumination.forValue(value));
                 }
             }
@@ -724,7 +724,7 @@ public class BinaryLoader extends GeometryLoader {
             // ---- COORDS -------
 
             // read coords size
-            final var coordsSizeInBytes = reader.readInt();
+            final var coordsSizeInBytes = fileAccess.readInt();
 
             // ensure that coords size is positive, otherwise file is corrupted
             if (coordsSizeInBytes < 0) {
@@ -745,7 +745,7 @@ public class BinaryLoader extends GeometryLoader {
             if (coordsSizeInBytes > 0) {
                 // ensure that coords fit within chunk, otherwise file is
                 // corrupted
-                if (reader.getPosition() + coordsSizeInBytes > chunkEndPos) {
+                if (fileAccess.getPosition() + coordsSizeInBytes > chunkEndPos) {
                     throw new LoaderException();
                 }
 
@@ -755,7 +755,7 @@ public class BinaryLoader extends GeometryLoader {
                 // read coordsSize bytes into array of floats
                 final var coords = new float[coordsLength];
                 final var bytes = new byte[coordsSizeInBytes];
-                reader.read(bytes);
+                fileAccess.read(bytes);
                 final var bytesBuffer = ByteBuffer.wrap(bytes);
                 final var floatBuffer = bytesBuffer.asFloatBuffer();
                 floatBuffer.get(coords);
@@ -765,14 +765,14 @@ public class BinaryLoader extends GeometryLoader {
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) reader.getPosition() / (float) file.length());
+                            (float) fileAccess.getPosition() / (float) file.length());
                 }
             }
 
             // ----- COLORS ------
 
             // read colors size
-            final var colorsSizeInBytes = reader.readInt();
+            final var colorsSizeInBytes = fileAccess.readInt();
 
             // ensure that colors size is positive, otherwise file is corrupted
             if (colorsSizeInBytes < 0) {
@@ -784,7 +784,7 @@ public class BinaryLoader extends GeometryLoader {
             // if colors are available
             if (colorsSizeInBytes > 0) {
                 // ensure that colors fit within chunk, otherwise file is corrupted
-                if (reader.getPosition() + colorsSizeInBytes > chunkEndPos) {
+                if (fileAccess.getPosition() + colorsSizeInBytes > chunkEndPos) {
                     throw new LoaderException();
                 }
 
@@ -793,7 +793,7 @@ public class BinaryLoader extends GeometryLoader {
                 // support unsigned bytes values
                 final var colors = new short[colorsSizeInBytes];
                 final var bytes = new byte[colorsSizeInBytes];
-                reader.read(bytes);
+                fileAccess.read(bytes);
                 for (var i = 0; i < colorsSizeInBytes; i++) {
                     // convert signed bytes into unsigned bytes stored in shorts
                     colors[i] = (short) Byte.toUnsignedInt(bytes[i]);
@@ -801,19 +801,19 @@ public class BinaryLoader extends GeometryLoader {
                 chunk.setColorData(colors);
 
                 // read color components
-                chunk.setColorComponents(reader.readInt());
+                chunk.setColorComponents(fileAccess.readInt());
 
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) reader.getPosition() / (float) file.length());
+                            (float) fileAccess.getPosition() / (float) file.length());
                 }
             }
 
             // ------ INDICES ------
 
             // read indices size
-            final var indicesSizeInBytes = reader.readInt();
+            final var indicesSizeInBytes = fileAccess.readInt();
 
             // ensure that indices size is positive, otherwise file is corrupted
             if (indicesSizeInBytes < 0) {
@@ -827,7 +827,7 @@ public class BinaryLoader extends GeometryLoader {
             // if indices are available
             if (indicesSizeInBytes > 0) {
                 // ensure that indices fit within chunk, otherwise file is corrupted
-                if (reader.getPosition() + indicesSizeInBytes > chunkEndPos) {
+                if (fileAccess.getPosition() + indicesSizeInBytes > chunkEndPos) {
                     throw new LoaderException();
                 }
 
@@ -837,7 +837,7 @@ public class BinaryLoader extends GeometryLoader {
                 // read coordsSize bytes into array of floats
                 final var indices = new int[indicesLength];
                 final var bytes = new byte[indicesSizeInBytes];
-                reader.read(bytes);
+                fileAccess.read(bytes);
                 int firstByte;
                 int secondByte;
                 var counter = 0;
@@ -853,14 +853,14 @@ public class BinaryLoader extends GeometryLoader {
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) reader.getPosition() / (float) file.length());
+                            (float) fileAccess.getPosition() / (float) file.length());
                 }
             }
 
             // -------- TEXTURE COORDS --------
 
             // read texture coords size
-            final var texCoordsSizeInBytes = reader.readInt();
+            final var texCoordsSizeInBytes = fileAccess.readInt();
 
             // ensure that texture coords size is positive, otherwise file is corrupted
             if (texCoordsSizeInBytes < 0) {
@@ -876,7 +876,7 @@ public class BinaryLoader extends GeometryLoader {
             if (texCoordsSizeInBytes > 0) {
                 // ensure that texture coords fit within chunk, otherwise file is
                 // corrupted
-                if (reader.getPosition() + texCoordsSizeInBytes > chunkEndPos) {
+                if (fileAccess.getPosition() + texCoordsSizeInBytes > chunkEndPos) {
                     throw new LoaderException();
                 }
 
@@ -886,7 +886,7 @@ public class BinaryLoader extends GeometryLoader {
                 // read coordsSize bytes into array of floats
                 final var texCoords = new float[texCoordsLength];
                 final var bytes = new byte[texCoordsSizeInBytes];
-                reader.read(bytes);
+                fileAccess.read(bytes);
                 final var bytesBuffer = ByteBuffer.wrap(bytes);
                 final var floatBuffer = bytesBuffer.asFloatBuffer();
                 floatBuffer.get(texCoords);
@@ -895,14 +895,14 @@ public class BinaryLoader extends GeometryLoader {
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) reader.getPosition() / (float) file.length());
+                            (float) fileAccess.getPosition() / (float) file.length());
                 }
             }
 
             // -------- NORMALS --------
 
             // read normals size
-            final var normalsSizeInBytes = reader.readInt();
+            final var normalsSizeInBytes = fileAccess.readInt();
 
             // ensure that normals size is positive, otherwise file is
             // corrupted
@@ -919,7 +919,7 @@ public class BinaryLoader extends GeometryLoader {
             if (normalsSizeInBytes > 0) {
                 // ensure that normals fit within chunk, otherwise file is
                 // corrupted
-                if (reader.getPosition() + normalsSizeInBytes > chunkEndPos) {
+                if (fileAccess.getPosition() + normalsSizeInBytes > chunkEndPos) {
                     throw new LoaderException();
                 }
 
@@ -929,7 +929,7 @@ public class BinaryLoader extends GeometryLoader {
                 // read coordsSize bytes into array of floats
                 final var normals = new float[normalsLength];
                 final var bytes = new byte[normalsSizeInBytes];
-                reader.read(bytes);
+                fileAccess.read(bytes);
                 final var bytesBuffer = ByteBuffer.wrap(bytes);
                 final var floatBuffer = bytesBuffer.asFloatBuffer();
                 floatBuffer.get(normals);
@@ -938,19 +938,19 @@ public class BinaryLoader extends GeometryLoader {
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) reader.getPosition() / (float) file.length());
+                            (float) fileAccess.getPosition() / (float) file.length());
                 }
             }
 
             // read bounding box for chunk (min/max x, y, z)
 
             // we need to load 6 floats, so position + 6 * Float.BYTES bytes must fit within chunk
-            if (reader.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
+            if (fileAccess.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
                 throw new LoaderException();
             }
 
             final var bytes = new byte[BOUNDING_BYTES_SIZE];
-            reader.read(bytes);
+            fileAccess.read(bytes);
             final var bytesBuffer = ByteBuffer.wrap(bytes);
             final var floatBuffer = bytesBuffer.asFloatBuffer();
             chunk.setMinX(floatBuffer.get());
@@ -964,7 +964,7 @@ public class BinaryLoader extends GeometryLoader {
             // compute progress
             if (loader.listener != null) {
                 loader.listener.onLoadProgressChange(loader,
-                        (float) reader.getPosition() / (float) file.length());
+                        (float) fileAccess.getPosition() / (float) file.length());
             }
 
             if (!hasNext() && listener != null) {
@@ -976,7 +976,7 @@ public class BinaryLoader extends GeometryLoader {
         }
 
         /**
-         * Starts returning a stored chunk in several chunks. The reader must be
+         * Starts returning a stored chunk in several chunks. The file access must be
          * placed after the size of the coordinates of the chunk.
          *
          * @param material         material of the stored chunk, or null.
@@ -989,10 +989,10 @@ public class BinaryLoader extends GeometryLoader {
          */
         private DataChunk startSplitting(final Material material, final long chunkEndPos,
                                          final int coordsSizeInBytes) throws LoaderException, IOException {
-            splitOffset = reader.getPosition();
+            splitOffset = fileAccess.getPosition();
             final var stored = readStoredLayout(material, chunkEndPos, coordsSizeInBytes);
-            resumePosition = reader.getPosition();
-            splitter = new ChunkSplitter(reader, stored, getEffectiveMaxVerticesInChunk());
+            resumePosition = fileAccess.getPosition();
+            splitter = new ChunkSplitter(fileAccess, stored, getEffectiveMaxVerticesInChunk());
             return readNextPiece();
         }
 
@@ -1009,7 +1009,7 @@ public class BinaryLoader extends GeometryLoader {
             final var fraction = splitter.getProgress();
             if (!splitter.hasNext()) {
                 splitter = null;
-                reader.seek(resumePosition);
+                fileAccess.seek(resumePosition);
             }
             notifySplitProgress(splitOffset, resumePosition - splitOffset, fraction);
 
@@ -1022,7 +1022,7 @@ public class BinaryLoader extends GeometryLoader {
 
         /**
          * Reads the location of the arrays of the stored chunk, without reading
-         * them. The reader must be placed after the size of the coordinates and
+         * them. The file access must be placed after the size of the coordinates and
          * is left after the bounding box of the stored chunk.
          *
          * @param material          material of the stored chunk, or null.
@@ -1043,14 +1043,14 @@ public class BinaryLoader extends GeometryLoader {
             final var positions = skipArray(coordsSizeInBytes, Float.BYTES, XYZ_COMPONENTS, chunkEndPos);
 
             ChunkSplitter.StoredArray colors = null;
-            final var colorsSizeInBytes = reader.readInt();
+            final var colorsSizeInBytes = fileAccess.readInt();
             if (colorsSizeInBytes < 0) {
                 throw new LoaderException();
             }
             if (colorsSizeInBytes > 0) {
-                final var colorsStart = reader.getPosition();
+                final var colorsStart = fileAccess.getPosition();
                 skipArray(colorsSizeInBytes, Byte.BYTES, 1, chunkEndPos);
-                final var colorComponents = reader.readInt();
+                final var colorComponents = fileAccess.readInt();
                 if (colorComponents < DataChunk.MIN_COLOR_COMPONENTS
                         || colorsSizeInBytes != vertexCount * colorComponents) {
                     throw new LoaderException();
@@ -1059,7 +1059,7 @@ public class BinaryLoader extends GeometryLoader {
             }
 
             ChunkSplitter.StoredArray indices = null;
-            final var indicesSizeInBytes = reader.readInt();
+            final var indicesSizeInBytes = fileAccess.readInt();
             if (indicesSizeInBytes < 0 || indicesSizeInBytes % Short.BYTES != 0) {
                 throw new LoaderException();
             }
@@ -1070,10 +1070,10 @@ public class BinaryLoader extends GeometryLoader {
             final var texCoords = skipAttribute(vertexCount, UV_COMPONENTS, chunkEndPos);
             final var normals = skipAttribute(vertexCount, XYZ_COMPONENTS, chunkEndPos);
 
-            if (reader.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
+            if (fileAccess.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
                 throw new LoaderException();
             }
-            reader.skip(BOUNDING_BYTES_SIZE);
+            fileAccess.skip(BOUNDING_BYTES_SIZE);
 
             // version 2 has no primitive type: a chunk without indices is made of points
             return new ChunkSplitter.StoredChunk(material, null,
@@ -1097,7 +1097,7 @@ public class BinaryLoader extends GeometryLoader {
         private ChunkSplitter.StoredArray skipAttribute(
                 final long vertexCount, final int components, final long chunkEndPos)
                 throws LoaderException, IOException {
-            final var sizeInBytes = reader.readInt();
+            final var sizeInBytes = fileAccess.readInt();
             if (sizeInBytes < 0 || (sizeInBytes > 0 && sizeInBytes != vertexCount * components * Float.BYTES)) {
                 throw new LoaderException();
             }
@@ -1118,11 +1118,11 @@ public class BinaryLoader extends GeometryLoader {
         private ChunkSplitter.StoredArray skipArray(
                 final int sizeInBytes, final int componentSize, final int components, final long chunkEndPos)
                 throws LoaderException, IOException {
-            final var start = reader.getPosition();
+            final var start = fileAccess.getPosition();
             if (start + sizeInBytes > chunkEndPos) {
                 throw new LoaderException();
             }
-            reader.seek(start + sizeInBytes);
+            fileAccess.seek(start + sizeInBytes);
             return new ChunkSplitter.StoredArray(start, componentSize, components, sizeInBytes / componentSize);
         }
     }
@@ -1227,7 +1227,7 @@ public class BinaryLoader extends GeometryLoader {
                     nextIndex++;
                     return chunk;
                 }
-                splitter = new ChunkSplitter(reader, stored, limit);
+                splitter = new ChunkSplitter(fileAccess, stored, limit);
             }
 
             final var piece = splitter.next();

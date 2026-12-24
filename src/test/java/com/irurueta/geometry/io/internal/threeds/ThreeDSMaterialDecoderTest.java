@@ -15,10 +15,10 @@
  */
 package com.irurueta.geometry.io.internal.threeds;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.ThreeDSChunk;
 import com.irurueta.geometry.io.ThreeDSMaterial;
 import java.io.File;
@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for {@link ThreeDSMaterialDecoder}, with both the memory mapped and the random access file readers.
+ * Tests for {@link ThreeDSMaterialDecoder}, with both the memory mapped and the random access file accesses.
  */
 class ThreeDSMaterialDecoderTest {
 
@@ -173,7 +173,7 @@ class ThreeDSMaterialDecoderTest {
     private Path tempDir;
 
     /**
-     * Checks that every property in its integer form is read and the reader is left at the end of the entry.
+     * Checks that every property in its integer form is read and the file access is left at the end of the entry.
      *
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
@@ -191,9 +191,9 @@ class ThreeDSMaterialDecoderTest {
         final var bytes = new ThreeDSTestFileBuilder().material(spec).rawDataChunk(UNKNOWN_ID, -1, new byte[2]).build();
 
         for (final var mapped : new boolean[]{true, false}) {
-            try (final var reader = open(bytes, mapped)) {
-                final var entry = goToEntry(reader);
-                final var material = ThreeDSMaterialDecoder.read(reader, entry, ID);
+            try (final var fileAccess = open(bytes, mapped)) {
+                final var entry = goToEntry(fileAccess);
+                final var material = ThreeDSMaterialDecoder.read(fileAccess, entry, ID);
 
                 assertEquals(ID, material.getId());
                 assertEquals(NAME, material.getMaterialName());
@@ -211,7 +211,7 @@ class ThreeDSMaterialDecoderTest {
                 assertTrue(material.isDoubleSided());
                 assertEquals(TEXTURE, material.getDiffuseTextureMap().getFileName());
                 assertEquals(ID, material.getDiffuseTextureMap().getId());
-                assertEquals(entry.getEndStreamPosition(), reader.getPosition());
+                assertEquals(entry.getEndStreamPosition(), fileAccess.getPosition());
             }
         }
     }
@@ -232,8 +232,8 @@ class ThreeDSMaterialDecoderTest {
                 .percentageF(ThreeDSChunk.MAT_TRANSPARENCY, 0.25f);
         final var bytes = new ThreeDSTestFileBuilder().material(spec).build();
 
-        try (final var reader = open(bytes, true)) {
-            final var material = ThreeDSMaterialDecoder.read(reader, goToEntry(reader), ID);
+        try (final var fileAccess = open(bytes, true)) {
+            final var material = ThreeDSMaterialDecoder.read(fileAccess, goToEntry(fileAccess), ID);
 
             assertEquals(0, material.getAmbientRedColor());
             assertEquals(HALF_COLOR, material.getAmbientGreenColor());
@@ -396,8 +396,8 @@ class ThreeDSMaterialDecoderTest {
     private ThreeDSMaterial readSpec(final ThreeDSTestFileBuilder.MaterialSpec spec)
             throws IOException, LoaderException {
         final var bytes = new ThreeDSTestFileBuilder().material(spec).build();
-        try (final var reader = open(bytes, false)) {
-            return ThreeDSMaterialDecoder.read(reader, goToEntry(reader), ID);
+        try (final var fileAccess = open(bytes, false)) {
+            return ThreeDSMaterialDecoder.read(fileAccess, goToEntry(fileAccess), ID);
         }
     }
 
@@ -413,50 +413,50 @@ class ThreeDSMaterialDecoderTest {
         final var bytes = new ThreeDSTestFileBuilder()
                 .rawDataChunk(ThreeDSChunk.MAT_ENTRY, ThreeDSTestFileBuilder.COMPUTED_SIZE, concat(children))
                 .build();
-        try (final var reader = open(bytes, true)) {
-            final var entry = goToEntry(reader);
-            final var material = ThreeDSMaterialDecoder.read(reader, entry, ID);
-            assertEquals(entry.getEndStreamPosition(), reader.getPosition());
+        try (final var fileAccess = open(bytes, true)) {
+            final var entry = goToEntry(fileAccess);
+            final var material = ThreeDSMaterialDecoder.read(fileAccess, entry, ID);
+            assertEquals(entry.getEndStreamPosition(), fileAccess.getPosition());
             return material;
         }
     }
 
     /**
-     * Moves the reader to the first material entry of a file made by {@link ThreeDSTestFileBuilder}.
+     * Moves the file access to the first material entry of a file made by {@link ThreeDSTestFileBuilder}.
      *
-     * @param reader reader at the start of the file.
+     * @param fileAccess file access at the start of the file.
      * @return header of the material entry.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
-    private static ThreeDSChunk goToEntry(final AbstractFileReaderAndWriter reader)
+    private static ThreeDSChunk goToEntry(final AbstractFileAccess fileAccess)
             throws IOException, LoaderException {
-        ThreeDSChunk.load(reader);
-        final var version = ThreeDSChunk.load(reader);
-        reader.seek(version.getEndStreamPosition());
-        ThreeDSChunk.load(reader);
-        final var meshVersion = ThreeDSChunk.load(reader);
-        reader.seek(meshVersion.getEndStreamPosition());
-        final var entry = ThreeDSChunkReader.readChild(reader, Long.MAX_VALUE);
+        ThreeDSChunk.load(fileAccess);
+        final var version = ThreeDSChunk.load(fileAccess);
+        fileAccess.seek(version.getEndStreamPosition());
+        ThreeDSChunk.load(fileAccess);
+        final var meshVersion = ThreeDSChunk.load(fileAccess);
+        fileAccess.seek(meshVersion.getEndStreamPosition());
+        final var entry = ThreeDSChunkReader.readChild(fileAccess, Long.MAX_VALUE);
         assertEquals(ThreeDSChunk.MAT_ENTRY, entry.getChunkId());
         return entry;
     }
 
     /**
-     * Opens a reader over bytes written into a temporary file.
+     * Opens a file access over bytes written into a temporary file.
      *
      * @param bytes  content of the file.
-     * @param mapped true to use the memory mapped reader, false for the random access file one.
-     * @return the reader.
+     * @param mapped true to use the memory mapped file access, false for the random access file one.
+     * @return the file access.
      * @throws IOException if an I/O error occurs.
      */
-    private AbstractFileReaderAndWriter open(final byte[] bytes, final boolean mapped) throws IOException {
+    private AbstractFileAccess open(final byte[] bytes, final boolean mapped) throws IOException {
         final var path = Files.createTempFile(tempDir, "material", ".3ds");
         Files.write(path, bytes);
         final File file = path.toFile();
         if (mapped) {
-            return new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+            return new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
         }
-        return new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+        return new FileAccess(file, FileChannel.MapMode.READ_ONLY);
     }
 }

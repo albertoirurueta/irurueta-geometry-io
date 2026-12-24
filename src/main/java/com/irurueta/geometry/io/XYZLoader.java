@@ -333,7 +333,7 @@ public class XYZLoader extends PointCloudLoader {
     /**
      * Determines whether the file is a table of numbers: its first {@link XYZLayout#MAX_SAMPLE_LINES} data lines (at
      * least one) are numbers with the same number of columns, which is at least 3. Comments, empty lines, the point
-     * count of PTS files and a line of names are skipped. The reader is left at the start of the file.
+     * count of PTS files and a line of names are skipped. The file access is left at the start of the file.
      *
      * @return true if the file is valid.
      * @throws LockedException if this instance is locked.
@@ -343,10 +343,10 @@ public class XYZLoader extends PointCloudLoader {
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
         try {
-            reader.seek(0);
+            fileAccess.seek(0);
             return hasNumericTable();
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -379,13 +379,13 @@ public class XYZLoader extends PointCloudLoader {
         if (!startsWithShortTextLines()) {
             return false;
         }
-        reader.seek(0);
+        fileAccess.seek(0);
         var dataLines = 0;
         var columnCount = 0;
         var scanned = 0;
         String line;
         while (dataLines < XYZLayout.MAX_SAMPLE_LINES && scanned < MAX_SCANNED_LINES
-                && (line = reader.readLine()) != null) {
+                && (line = fileAccess.readLine()) != null) {
             scanned++;
             if (line.isBlank() || XYZLayout.isComment(line, separators)
                     || dataLines == 0 && XYZLayout.isNamesLine(line, separators)
@@ -414,7 +414,7 @@ public class XYZLoader extends PointCloudLoader {
      */
     private boolean startsWithShortTextLines() throws IOException {
         final var probe = new byte[(int) Math.min(PROBE_SIZE, file.length())];
-        final var read = reader.read(probe);
+        final var read = fileAccess.read(probe);
         var lineLength = 0;
         for (var i = 0; i < read; i++) {
             final var b = probe[i];
@@ -525,7 +525,7 @@ public class XYZLoader extends PointCloudLoader {
         private boolean hasPending;
 
         /**
-         * Position of the reader at the latest progress notification.
+         * Position of the file access at the latest progress notification.
          */
         private long previousPosition;
 
@@ -540,7 +540,7 @@ public class XYZLoader extends PointCloudLoader {
             this.loader = loader;
             this.separators = loader.separators;
             this.fileLength = loader.file.length();
-            loader.reader.seek(0);
+            loader.fileAccess.seek(0);
 
             final XYZLayout detected;
             try {
@@ -548,7 +548,7 @@ public class XYZLoader extends PointCloudLoader {
             } catch (final IllegalArgumentException e) {
                 throw new LoaderException("Cannot determine the columns: " + e.getMessage(), e);
             }
-            loader.reader.seek(0);
+            loader.fileAccess.seek(0);
             layout = detected;
 
             Arrays.fill(columnOf, -1);
@@ -612,7 +612,7 @@ public class XYZLoader extends PointCloudLoader {
          */
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
-            if (loader.reader == null) {
+            if (loader.fileAccess == null) {
                 throw new IOException();
             }
             if (!hasNext()) {
@@ -632,7 +632,7 @@ public class XYZLoader extends PointCloudLoader {
             var candidates = 0;
             String line;
             while (candidates < XYZLayout.MAX_SAMPLE_LINES && lines.size() < MAX_SCANNED_LINES
-                    && (line = loader.reader.readLine()) != null) {
+                    && (line = loader.fileAccess.readLine()) != null) {
                 lines.add(line);
                 if (!line.isBlank() && !XYZLayout.isComment(line, separators)) {
                     candidates++;
@@ -742,7 +742,7 @@ public class XYZLoader extends PointCloudLoader {
                 if (listener != null) {
                     listener.onIteratorFinished(this);
                 }
-                loader.reader.close();
+                loader.fileAccess.close();
             }
             return chunk;
         }
@@ -756,7 +756,7 @@ public class XYZLoader extends PointCloudLoader {
         private void advance() throws LoaderException, IOException {
             hasPending = false;
             String line;
-            while ((line = loader.reader.readLine()) != null) {
+            while ((line = loader.fileAccess.readLine()) != null) {
                 lineNumber++;
                 if (lineNumber % PROGRESS_LINES == 0) {
                     notifyProgress();
@@ -778,7 +778,7 @@ public class XYZLoader extends PointCloudLoader {
             if (loader.listener == null) {
                 return;
             }
-            final var position = loader.reader.getPosition();
+            final var position = loader.fileAccess.getPosition();
             if (position - previousPosition >= Math.max((long) (PROGRESS_DELTA * fileLength), 1)) {
                 previousPosition = position;
                 loader.listener.onLoadProgressChange(loader, (float) position / fileLength);

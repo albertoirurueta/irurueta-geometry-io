@@ -33,7 +33,7 @@ import java.util.Map;
  * <p>
  * Memory rule: the cameras are a short list that is read once and kept in memory ({@link #getCameras()}), while
  * images and tracks can hold millions of observations and are therefore streamed, one at a time, through
- * {@link #images()} and {@link #tracks()}. Each iterator opens its own reader over the file, so it can be used
+ * {@link #images()} and {@link #tracks()}. Each iterator opens its own file access over the file, so it can be used
  * while {@link #load()} is not running. This loader is locked while an iterator is open, and closing the iterator
  * releases it.
  * <p>
@@ -250,7 +250,7 @@ public abstract class SfMLoader extends PointCloudLoader {
     protected abstract List<SfMCamera> readCameras() throws IOException, LoaderException;
 
     /**
-     * Opens an iterator over the images, using its own reader over the file. It is called while this loader is
+     * Opens an iterator over the images, using its own file access over the file. It is called while this loader is
      * locked, which is released by closing the iterator returned by {@link #images()}.
      *
      * @return iterator over the images.
@@ -260,7 +260,7 @@ public abstract class SfMLoader extends PointCloudLoader {
     protected abstract SfMImageIterator openImages() throws IOException, LoaderException;
 
     /**
-     * Opens an iterator over the tracks, using its own reader over the file. It is called while this loader is
+     * Opens an iterator over the tracks, using its own file access over the file. It is called while this loader is
      * locked, which is released by closing the iterator returned by {@link #tracks()}.
      *
      * @return iterator over the tracks.

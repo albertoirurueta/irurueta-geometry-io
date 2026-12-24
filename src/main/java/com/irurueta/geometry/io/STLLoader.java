@@ -232,7 +232,7 @@ public class STLLoader extends GeometryLoader {
      * {@code solid} and is followed by a facet or the end of the solid).
      * A binary file that declares no triangles is only valid if nothing follows
      * the triangle count, because any file with zeros there would match.
-     * The reader is left at the start of the file, so the file can be validated
+     * The file access is left at the start of the file, so the file can be validated
      * several times and loaded afterwards.
      *
      * @return true if file is valid, false otherwise.
@@ -250,7 +250,7 @@ public class STLLoader extends GeometryLoader {
                 case NOT_STL -> false;
             };
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -298,7 +298,7 @@ public class STLLoader extends GeometryLoader {
     /**
      * Indicates whether the length of the file is exactly the one declared by
      * its binary header, without trailing bytes.
-     * The reader position is undefined after this method returns.
+     * The file access position is undefined after this method returns.
      *
      * @return true if the length matches exactly, false otherwise.
      * @throws IOException if an I/O error occurs.
@@ -322,7 +322,7 @@ public class STLLoader extends GeometryLoader {
      * when they are read.</li>
      * <li>otherwise the file is not an STL file.</li>
      * </ol>
-     * The reader position is undefined after this method returns.
+     * The file access position is undefined after this method returns.
      *
      * @return detected variant.
      * @throws IOException if an I/O error occurs.
@@ -358,8 +358,8 @@ public class STLLoader extends GeometryLoader {
         if (file.length() < STLFormat.BINARY_HEADER_SIZE + STLFormat.BINARY_COUNT_SIZE) {
             return -1L;
         }
-        reader.seek(STLFormat.BINARY_HEADER_SIZE);
-        final var triangles = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        fileAccess.seek(STLFormat.BINARY_HEADER_SIZE);
+        final var triangles = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         return STLFormat.declaredBinaryLength(triangles);
     }
 
@@ -375,9 +375,9 @@ public class STLLoader extends GeometryLoader {
         if (fileLength < magicStartLength) {
             return false;
         }
-        reader.seek(0);
+        fileAccess.seek(0);
         final var buffer = new byte[magicStartLength];
-        if (reader.read(buffer) != magicStartLength) {
+        if (fileAccess.read(buffer) != magicStartLength) {
             return false;
         }
         return STLLoaderIterator.ASCII_START.equalsIgnoreCase(new String(buffer, StandardCharsets.US_ASCII));
@@ -391,8 +391,8 @@ public class STLLoader extends GeometryLoader {
      * @throws IOException if an I/O error occurs.
      */
     private boolean asciiBodyFollows() throws IOException {
-        reader.seek(STLLoaderIterator.ASCII_START.length());
-        if (reader.readLine() == null) {
+        fileAccess.seek(STLLoaderIterator.ASCII_START.length());
+        if (fileAccess.readLine() == null) {
             return false;
         }
         final var word = readNonEmptyWord();
@@ -412,7 +412,7 @@ public class STLLoader extends GeometryLoader {
         do {
             // ignore empty words
             // (line feeds, etc.)
-            word = reader.readWord();
+            word = fileAccess.readWord();
         } while (word != null && word.isEmpty());
         return word;
     }
@@ -834,7 +834,7 @@ public class STLLoader extends GeometryLoader {
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
 
-            if (reader == null) {
+            if (fileAccess == null) {
                 throw new IOException();
             }
 
@@ -985,10 +985,10 @@ public class STLLoader extends GeometryLoader {
                         }
 
                         // compute progress
-                        if ((loader.listener != null) && (reader.getPosition() - previousPos) >= progressStep) {
-                            previousPos = reader.getPosition();
+                        if ((loader.listener != null) && (fileAccess.getPosition() - previousPos) >= progressStep) {
+                            previousPos = fileAccess.getPosition();
                             loader.listener.onLoadProgressChange(loader,
-                                    (float) reader.getPosition() / fileLength);
+                                    (float) fileAccess.getPosition() / fileLength);
                         }
 
                     } while (!endOfFileReached);
@@ -998,11 +998,11 @@ public class STLLoader extends GeometryLoader {
                         // read vertex data (triangle normal, triangle vertices
                         // and two bytes attribute byte count
                         for (var i = 0; i < VALUES_PER_TRIANGLE; i++) {
-                            triangleValues[i] = reader.readFloat(EndianType.LITTLE_ENDIAN_TYPE);
+                            triangleValues[i] = fileAccess.readFloat(EndianType.LITTLE_ENDIAN_TYPE);
                         }
 
                         // attribute contains the colour of the facet
-                        decodeAttribute(reader.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
+                        decodeAttribute(fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
 
                         nX = triangleValues[0];
                         nY = triangleValues[1];
@@ -1020,10 +1020,10 @@ public class STLLoader extends GeometryLoader {
                         currentTriangle++;
 
                         // compute progress
-                        if ((loader.listener != null) && (reader.getPosition() - previousPos) >= progressStep) {
-                            previousPos = reader.getPosition();
+                        if ((loader.listener != null) && (fileAccess.getPosition() - previousPos) >= progressStep) {
+                            previousPos = fileAccess.getPosition();
                             loader.listener.onLoadProgressChange(loader,
-                                    (float) reader.getPosition() / fileLength);
+                                    (float) fileAccess.getPosition() / fileLength);
                         }
 
                         if (isNoRoomForAnotherTriangle()) {
@@ -1033,7 +1033,7 @@ public class STLLoader extends GeometryLoader {
                             break;
                         }
 
-                    } while (!reader.isEndOfStream() && currentTriangle < numberOfTriangles);
+                    } while (!fileAccess.isEndOfStream() && currentTriangle < numberOfTriangles);
 
                     // file ended before all triangles were read
                     if (currentTriangle < numberOfTriangles && !endOfChunk) {
@@ -1080,9 +1080,9 @@ public class STLLoader extends GeometryLoader {
                 listener.onIteratorFinished(this);
             }
 
-            // if no more chunks are available, then close input reader
+            // if no more chunks are available, then close input file access
             if (!hasNext()) {
-                reader.close();
+                fileAccess.close();
             }
 
             return dataChunk;
@@ -1114,7 +1114,7 @@ public class STLLoader extends GeometryLoader {
             long wordPosition;
             String word;
             do {
-                wordPosition = reader.getPosition();
+                wordPosition = fileAccess.getPosition();
                 word = readNonEmptyWord();
             } while (ASCII_END_LOOP.equalsIgnoreCase(word) || ASCII_END_FACET.equalsIgnoreCase(word));
 
@@ -1122,7 +1122,7 @@ public class STLLoader extends GeometryLoader {
                 endSolid();
             } else {
                 // word belongs to the next chunk (or file is truncated, which will be detected when reading it)
-                reader.seek(wordPosition);
+                fileAccess.seek(wordPosition);
             }
         }
 
@@ -1455,8 +1455,8 @@ public class STLLoader extends GeometryLoader {
 
             isAscii = variant == StlVariant.ASCII;
             if (isAscii) {
-                reader.seek(ASCII_START.length());
-                if (reader.isEndOfStream()) {
+                fileAccess.seek(ASCII_START.length());
+                if (fileAccess.isEndOfStream()) {
                     throw new LoaderException();
                 }
                 // load name of first solid and skip it if it is empty and
@@ -1468,17 +1468,17 @@ public class STLLoader extends GeometryLoader {
                 // Binary format (always is in little endian form)
 
                 // header can define the colour and material of the object
-                reader.seek(0);
+                fileAccess.seek(0);
                 final var header = new byte[STLFormat.BINARY_HEADER_SIZE];
-                if (reader.read(header) != STLFormat.BINARY_HEADER_SIZE) {
+                if (fileAccess.read(header) != STLFormat.BINARY_HEADER_SIZE) {
                     throw new LoaderException();
                 }
                 parseHeader(header);
 
                 // read number of triangles after the 80 byte header (detection
                 // already checked that all declared triangles fit in the file)
-                reader.seek(STLFormat.BINARY_HEADER_SIZE);
-                numberOfTriangles = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+                fileAccess.seek(STLFormat.BINARY_HEADER_SIZE);
+                numberOfTriangles = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
                 numberOfVertices = VERTICES_PER_TRIANGLE * numberOfTriangles;
             }
         }
@@ -1564,7 +1564,7 @@ public class STLLoader extends GeometryLoader {
          * @throws IOException if an I/O error occurs.
          */
         private String readNameOfCurrentLine() throws IOException {
-            final var line = reader.readLine();
+            final var line = fileAccess.readLine();
             return line != null ? line.strip() : "";
         }
 
@@ -1576,12 +1576,12 @@ public class STLLoader extends GeometryLoader {
          * @throws IOException if an I/O error occurs.
          */
         private boolean lastWordEndedLine() throws IOException {
-            final var position = reader.getPosition();
+            final var position = fileAccess.getPosition();
             if (position == 0) {
                 return false;
             }
-            reader.seek(position - 1);
-            final var b = reader.read();
+            fileAccess.seek(position - 1);
+            final var b = fileAccess.read();
             return b == '\n' || b == '\r';
         }
 
@@ -1592,7 +1592,7 @@ public class STLLoader extends GeometryLoader {
          */
         private void skipRestOfLine() throws IOException {
             if (!lastWordEndedLine()) {
-                reader.readLine();
+                fileAccess.readLine();
             }
         }
 
@@ -1617,7 +1617,7 @@ public class STLLoader extends GeometryLoader {
          * file is flagged, otherwise the last empty solid is kept so a single
          * empty chunk is returned for it.
          * Name of the solid to be read is stored in {@code nextSolidName} and
-         * the reader is left at the start of its body.
+         * the file access is left at the start of its body.
          *
          * @param name          name of the solid whose header has been read.
          * @param keepLastEmpty true to keep an empty solid when it is the last one.
@@ -1626,12 +1626,12 @@ public class STLLoader extends GeometryLoader {
         private void openSolid(final String name, final boolean keepLastEmpty) throws IOException {
             var current = name;
             while (true) {
-                final var bodyStart = reader.getPosition();
+                final var bodyStart = fileAccess.getPosition();
                 final var word = readNonEmptyWord();
                 if (word == null || !word.equalsIgnoreCase(ASCII_END)) {
                     // solid has contents (or is corrupt, which will be
                     // detected when reading it)
-                    reader.seek(bodyStart);
+                    fileAccess.seek(bodyStart);
                     break;
                 }
 
@@ -1640,7 +1640,7 @@ public class STLLoader extends GeometryLoader {
                 final var next = readSolidName();
                 if (next == null) {
                     if (keepLastEmpty) {
-                        reader.seek(bodyStart);
+                        fileAccess.seek(bodyStart);
                     } else {
                         endOfFileReached = true;
                         current = null;

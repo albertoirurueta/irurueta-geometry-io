@@ -45,7 +45,7 @@ import java.util.Map;
  * and {@code structure}, in any order (and others that are ignored). Numbers are often written as JSON strings
  * by AliceVision, and both forms are accepted. A first pass over the top-level object, which also validates the
  * whole document, stores the {@code long} position of each of the four arrays; cameras, images and points are then
- * read from those positions with their own reader, so memory does not depend on the number of landmarks nor of
+ * read from those positions with their own file access, so memory does not depend on the number of landmarks nor of
  * observations. Only the poses are kept in a map while images are read (one small entry per image).
  * <p>
  * Mapping to the API:
@@ -1308,9 +1308,9 @@ public class MeshroomLoader extends SfMLoader {
     private final class Session implements Closeable {
 
         /**
-         * Reader of the file.
+         * File access to the file.
          */
-        private final AbstractFileReaderAndWriter reader;
+        private final AbstractFileAccess fileAccess;
 
         /**
          * Parser.
@@ -1323,8 +1323,8 @@ public class MeshroomLoader extends SfMLoader {
          * @throws IOException if the file cannot be opened.
          */
         private Session() throws IOException {
-            reader = createReader(file);
-            parser = new JsonParser(reader, 0L, file.length());
+            fileAccess = createFileAccess(file);
+            parser = new JsonParser(fileAccess, 0L, file.length());
         }
 
         /**
@@ -1332,7 +1332,7 @@ public class MeshroomLoader extends SfMLoader {
          */
         @Override
         public void close() throws IOException {
-            reader.close();
+            fileAccess.close();
         }
 
         /**

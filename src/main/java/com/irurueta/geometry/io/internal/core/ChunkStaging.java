@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
@@ -92,9 +92,9 @@ public final class ChunkStaging {
     private OutputStream out;
 
     /**
-     * Reader of the file, or null if it is not open.
+     * File access to the file, or null if it is not open.
      */
-    private FileReaderAndWriter reader;
+    private FileAccess fileAccess;
 
     /**
      * Number of valid bytes of the block while writing.
@@ -107,12 +107,12 @@ public final class ChunkStaging {
     private long position;
 
     /**
-     * Starts writing the file from its start, creating it if needed. A reader that was open is closed.
+     * Starts writing the file from its start, creating it if needed. A file access that was open is closed.
      *
      * @throws IOException if the file cannot be created or opened.
      */
     public void begin() throws IOException {
-        closeReader();
+        closeFileAccess();
         closeOutput();
         if (path == null) {
             path = Files.createTempFile(PREFIX, SUFFIX);
@@ -197,20 +197,20 @@ public final class ChunkStaging {
     }
 
     /**
-     * Opens a reader over the file, which must have been written. The reader is closed by {@link #closeReader()},
-     * {@link #begin()} and {@link #close()}.
+     * Opens a file access over the file, which must have been written. The file access is closed by
+     * {@link #closeFileAccess()}, {@link #begin()} and {@link #close()}.
      *
-     * @return reader of the file.
+     * @return file access to the file.
      * @throws IOException if the file cannot be opened.
      */
-    public AbstractFileReaderAndWriter openReader() throws IOException {
-        closeReader();
-        reader = new FileReaderAndWriter(path.toFile(), FileChannel.MapMode.READ_ONLY);
-        return reader;
+    public AbstractFileAccess openFileAccess() throws IOException {
+        closeFileAccess();
+        fileAccess = new FileAccess(path.toFile(), FileChannel.MapMode.READ_ONLY);
+        return fileAccess;
     }
 
     /**
-     * Reads floats that were written, using the reader opened by {@link #openReader()}.
+     * Reads floats that were written, using the file access opened by {@link #openFileAccess()}.
      *
      * @param offset position of the first float.
      * @param count  number of floats.
@@ -224,7 +224,7 @@ public final class ChunkStaging {
         final var block = new byte[Math.min(perBlock, count) * Float.BYTES];
         final var values = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
         var done = 0;
-        reader.seek(offset);
+        fileAccess.seek(offset);
         while (done < count) {
             final var n = Math.min(perBlock, count - done);
             readBlock(block, n * Float.BYTES);
@@ -237,8 +237,8 @@ public final class ChunkStaging {
     }
 
     /**
-     * Reads unsigned integers of 1, 2 or 4 bytes that were written, using the reader opened by
-     * {@link #openReader()}.
+     * Reads unsigned integers of 1, 2 or 4 bytes that were written, using the file access opened by
+     * {@link #openFileAccess()}.
      *
      * @param offset position of the first value.
      * @param size   size of each value in bytes.
@@ -253,7 +253,7 @@ public final class ChunkStaging {
         final var block = new byte[Math.min(perBlock, count) * size];
         final var values = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
         var done = 0;
-        reader.seek(offset);
+        fileAccess.seek(offset);
         while (done < count) {
             final var n = Math.min(perBlock, count - done);
             readBlock(block, n * size);
@@ -270,7 +270,7 @@ public final class ChunkStaging {
     }
 
     /**
-     * Reads unsigned bytes that were written, using the reader opened by {@link #openReader()}.
+     * Reads unsigned bytes that were written, using the file access opened by {@link #openFileAccess()}.
      *
      * @param offset position of the first value.
      * @param count  number of values.
@@ -282,7 +282,7 @@ public final class ChunkStaging {
         final var result = new short[count];
         final var block = new byte[Math.min(BinaryV3Decoder.BUFFER_SIZE, count)];
         var done = 0;
-        reader.seek(offset);
+        fileAccess.seek(offset);
         while (done < count) {
             final var n = Math.min(block.length, count - done);
             readBlock(block, n);
@@ -295,16 +295,16 @@ public final class ChunkStaging {
     }
 
     /**
-     * Closes the reader, if it is open.
+     * Closes the file access, if it is open.
      */
-    public void closeReader() {
-        if (reader != null) {
+    public void closeFileAccess() {
+        if (fileAccess != null) {
             try {
-                reader.close();
+                fileAccess.close();
             } catch (final IOException ignored) {
                 // best effort: the file is deleted afterwards anyway
             }
-            reader = null;
+            fileAccess = null;
         }
     }
 
@@ -318,11 +318,11 @@ public final class ChunkStaging {
     }
 
     /**
-     * Closes the reader and the stream, and deletes the temporary file. It can be called any number of times, and the
-     * staging can be used again afterwards.
+     * Closes the file access and the stream, and deletes the temporary file. It can be called any number of times, and
+     * the staging can be used again afterwards.
      */
     public void close() {
-        closeReader();
+        closeFileAccess();
         closeOutput();
         buffer = EMPTY;
         view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);
@@ -408,7 +408,7 @@ public final class ChunkStaging {
     }
 
     /**
-     * Reads bytes from the reader into a block.
+     * Reads bytes from the file access into a block.
      *
      * @param block block that receives the bytes.
      * @param bytes number of bytes to be read.
@@ -418,7 +418,7 @@ public final class ChunkStaging {
     private void readBlock(final byte[] block, final int bytes) throws IOException, LoaderException {
         var read = 0;
         while (read < bytes) {
-            final var n = reader.read(block, read, bytes - read);
+            final var n = fileAccess.read(block, read, bytes - read);
             if (n <= 0) {
                 throw new LoaderException("Unexpected end of the temporary file");
             }

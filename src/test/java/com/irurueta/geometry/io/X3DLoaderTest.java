@@ -206,7 +206,7 @@ class X3DLoaderTest {
     }
 
     /**
-     * Checks that the three encodings are valid, also gzipped, and that the reader is left at the start.
+     * Checks that the three encodings are valid, also gzipped, and that the file access is left at the start.
      *
      * @throws Exception if something fails.
      */

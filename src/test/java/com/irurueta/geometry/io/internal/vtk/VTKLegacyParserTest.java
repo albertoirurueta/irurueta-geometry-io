@@ -1002,7 +1002,7 @@ class VTKLegacyParserTest {
             }
             VTKLegacyParser.putOffset(staging, Long.MAX_VALUE);
             staging.end();
-            staging.openReader();
+            staging.openFileAccess();
 
             final var offsets = VTKLegacyParser.readOffsets(staging, 1, MANY_OFFSETS);
 
@@ -1172,7 +1172,7 @@ class VTKLegacyParserTest {
      * @throws LoaderException if the test fails.
      */
     private static float[] floats(final StagedArray array) throws IOException, LoaderException {
-        array.staging().openReader();
+        array.staging().openFileAccess();
         return array.staging().readFloats(array.offset(), (int) (array.count() * array.components()));
     }
 
@@ -1185,7 +1185,7 @@ class VTKLegacyParserTest {
      * @throws LoaderException if the test fails.
      */
     private static short[] bytes(final StagedArray array) throws IOException, LoaderException {
-        array.staging().openReader();
+        array.staging().openFileAccess();
         return array.staging().readBytes(array.offset(), (int) (array.count() * array.components()));
     }
 
@@ -1201,7 +1201,7 @@ class VTKLegacyParserTest {
     private static int[] primitives(final StagedMesh<Integer> mesh, final PrimitiveType type)
             throws IOException, LoaderException {
         final var result = new ArrayList<Integer>();
-        mesh.getPrimitives().openReader();
+        mesh.getPrimitives().openFileAccess();
         for (final var group : mesh.getGroups()) {
             if (group.type() != type) {
                 continue;

@@ -2162,10 +2162,10 @@ public class BinaryLoaderTest {
 
     /**
      * Checks that a chunk with more than 65535 vertices is read without loss, with and without CRC32, and with a
-     * stream reader.
+     * stream file access.
      *
      * @param crc          true to store a CRC32 in every section.
-     * @param streamReader true to read the file with a reader that is not mapped in memory.
+     * @param streamReader true to read the file with a file access that is not mapped in memory.
      * @throws Exception if any unexpected error occurs.
      */
     @ParameterizedTest
@@ -2747,7 +2747,7 @@ public class BinaryLoaderTest {
     }
 
     /**
-     * Checks that a version 3 chunk is split when it is read with a reader that is not mapped in memory.
+     * Checks that a version 3 chunk is split when it is read with a file access that is not mapped in memory.
      *
      * @throws Exception if any unexpected error occurs.
      */

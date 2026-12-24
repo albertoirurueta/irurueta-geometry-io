@@ -398,7 +398,7 @@ class ThreeMFModelReaderTest {
                     staged.getProperties().get(new ObjectKey(ROOT_PART, 3)));
             assertEquals(2, color.count());
             assertEquals(0, color.position());
-            staged.getColors().openReader();
+            staged.getColors().openFileAccess();
             assertArrayEquals(new short[]{255, 0, 0, 128, 0, 0, 255, 255},
                     staged.getColors().readBytes(0, COLOR_BYTES));
 
@@ -431,7 +431,7 @@ class ThreeMFModelReaderTest {
                     staged.getProperties().get(new ObjectKey(ROOT_PART, 5)));
             assertEquals(new ObjectKey(ROOT_PART, 4), group.texture());
             assertEquals(2, group.count());
-            staged.getTextureCoordinates().openReader();
+            staged.getTextureCoordinates().openFileAccess();
             assertArrayEquals(new float[]{0.25f, 0.5f, 1, 0},
                     staged.getTextureCoordinates().readFloats(0, COORDINATE_FLOATS), FLOAT_ERROR);
 
@@ -477,7 +477,7 @@ class ThreeMFModelReaderTest {
             assertEquals(new ObjectKey(ROOT_PART, 4), multi.textureGroup());
             assertEquals(new ObjectKey(ROOT_PART, 2), multi.colorGroup());
             assertEquals(2, multi.count());
-            multi.staging().openReader();
+            multi.staging().openFileAccess();
             assertArrayEquals(new int[]{1, 1, 0, 0, 0, 1}, multi.staging().readInts(0, Integer.BYTES, MULTI_INTS));
 
             final var groups = staged.getTriangleGroups(new ObjectKey(ROOT_PART, 6));
@@ -527,7 +527,7 @@ class ThreeMFModelReaderTest {
             final var multi = assertInstanceOf(MultiProperties.class,
                     staged.getProperties().get(new ObjectKey(ROOT_PART, 5)));
             assertEquals(2, multi.count());
-            multi.staging().openReader();
+            multi.staging().openFileAccess();
             assertArrayEquals(new int[]{1, NONE, 0, 0, NONE, 1},
                     multi.staging().readInts(0, Integer.BYTES, 2 * ThreeMFStagedModel.MULTI_INTS));
         }
@@ -1174,7 +1174,7 @@ class ThreeMFModelReaderTest {
      */
     private static float[] vertices(final ThreeMFStagedModel staged, final long position, final int count)
             throws IOException, LoaderException {
-        staged.getVertices().openReader();
+        staged.getVertices().openFileAccess();
         return staged.getVertices().readFloats(position, count);
     }
 
@@ -1189,7 +1189,7 @@ class ThreeMFModelReaderTest {
      */
     private static int[] triangles(final ThreeMFStagedModel staged, final TriangleGroup group)
             throws IOException, LoaderException {
-        staged.getTriangles().openReader();
+        staged.getTriangles().openFileAccess();
         final var result = new int[(int) group.getTriangleCount() * ThreeMFStagedModel.TRIANGLE_INTS];
         var done = 0;
         for (var b = 0; b < group.getBlockCount(); b++) {

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.e57;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -85,9 +85,9 @@ public final class E57PagedReader {
     private static final int BYTE_BITS = 8;
 
     /**
-     * Underlying reader.
+     * Underlying file access.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Major version of the file.
@@ -132,15 +132,15 @@ public final class E57PagedReader {
     /**
      * Reads and checks the header of an E57 file.
      *
-     * @param reader reader positioned anywhere in the file.
+     * @param fileAccess file access positioned anywhere in the file.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the signature is wrong, the major version is not supported, the page size is not a
      *                         power of two of at least 8, or the file is shorter than its header says.
      */
-    public E57PagedReader(final AbstractFileReaderAndWriter reader) throws IOException, LoaderException {
-        this.reader = reader;
+    public E57PagedReader(final AbstractFileAccess fileAccess) throws IOException, LoaderException {
+        this.fileAccess = fileAccess;
         final var header = new byte[E57Format.HEADER_LENGTH];
-        reader.seek(0);
+        fileAccess.seek(0);
         if (!readFully(header, 0, header.length)) {
             throw new LoaderException(TOO_SHORT);
         }
@@ -321,11 +321,11 @@ public final class E57PagedReader {
     private void checkLength() throws IOException, LoaderException {
         final var probe = new byte[1];
         try {
-            reader.seek(fileLength - 1);
+            fileAccess.seek(fileLength - 1);
         } catch (final IllegalArgumentException e) {
             throw new LoaderException(TOO_SHORT, e);
         }
-        if (reader.read(probe, 0, 1) < 1) {
+        if (fileAccess.read(probe, 0, 1) < 1) {
             throw new LoaderException(TOO_SHORT);
         }
     }
@@ -345,7 +345,7 @@ public final class E57PagedReader {
         if (pageIndex < 0 || (pageIndex + 1) * pageSize > fileLength) {
             throw new LoaderException("E57 position outside the file (page " + pageIndex + ")");
         }
-        reader.seek(pageIndex * pageSize);
+        fileAccess.seek(pageIndex * pageSize);
         if (!readFully(page, 0, pageSize)) {
             throw new LoaderException(PAGE + pageIndex + " is truncated");
         }
@@ -373,7 +373,7 @@ public final class E57PagedReader {
     private boolean readFully(final byte[] b, final int off, final int len) throws IOException {
         var done = 0;
         while (done < len) {
-            final var n = reader.read(b, off + done, len - done);
+            final var n = fileAccess.read(b, off + done, len - done);
             if (n <= 0) {
                 return false;
             }

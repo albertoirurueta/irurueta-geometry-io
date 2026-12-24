@@ -48,7 +48,7 @@ class MaterialLoaderTest {
     Path tempDir;
 
     /**
-     * Checks that a file smaller than the limit is read through a memory mapped reader.
+     * Checks that a file smaller than the limit is read through a memory mapped file access.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -58,12 +58,12 @@ class MaterialLoaderTest {
 
         try (final var loader = new OBJMaterialLoader(f)) {
             assertTrue(loader.hasFile());
-            assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
+            assertInstanceOf(MappedFileAccess.class, loader.fileAccess);
         }
     }
 
     /**
-     * Checks that a large file is read through a memory mapped reader by default.
+     * Checks that a large file is read through a memory mapped file access by default.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -73,12 +73,12 @@ class MaterialLoaderTest {
 
         try (final var loader = new OBJMaterialLoader(f)) {
             assertTrue(loader.hasFile());
-            assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
+            assertInstanceOf(MappedFileAccess.class, loader.fileAccess);
         }
     }
 
     /**
-     * Checks that a file and listener constructor uses a memory mapped reader for large files.
+     * Checks that a file and listener constructor uses a memory mapped file access for large files.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -87,13 +87,13 @@ class MaterialLoaderTest {
         final var f = createLargeFile("large.txt");
 
         try (final var loader = new OBJMaterialLoader(f, (MaterialLoaderListener) null)) {
-            assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
+            assertInstanceOf(MappedFileAccess.class, loader.fileAccess);
             assertNull(loader.getListener());
         }
     }
 
     /**
-     * Checks that a file and listener constructor uses a memory mapped reader for small files.
+     * Checks that a file and listener constructor uses a memory mapped file access for small files.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -102,7 +102,7 @@ class MaterialLoaderTest {
         final var small = createSmallFile("small.txt");
 
         try (final var loader = new OBJMaterialLoader(small, (MaterialLoaderListener) null)) {
-            assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
+            assertInstanceOf(MappedFileAccess.class, loader.fileAccess);
         }
     }
 
@@ -143,7 +143,8 @@ class MaterialLoaderTest {
     }
 
     /**
-     * Checks that setting a file replaces and closes any previous reader, and that the limit selects the reader type.
+     * Checks that setting a file replaces and closes any previous file access, and that the limit selects the file
+     * access type.
      *
      * @throws IOException     if an I/O error occurs.
      * @throws LockedException if the loader is unexpectedly locked.
@@ -157,12 +158,12 @@ class MaterialLoaderTest {
 
             loader.setFile(f);
             assertTrue(loader.hasFile());
-            assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
+            assertInstanceOf(MappedFileAccess.class, loader.fileAccess);
 
-            // a limit of zero forces regular file reader
+            // a limit of zero forces regular file access
             loader.setFileSizeLimitToKeepInMemory(0L);
             loader.setFile(f);
-            assertInstanceOf(FileReaderAndWriter.class, loader.reader);
+            assertInstanceOf(FileAccess.class, loader.fileAccess);
         }
     }
 
@@ -198,7 +199,7 @@ class MaterialLoaderTest {
     }
 
     /**
-     * Checks that closing releases the reader and that closing twice is harmless.
+     * Checks that closing releases the file access and that closing twice is harmless.
      *
      * @throws IOException if an I/O error occurs.
      */

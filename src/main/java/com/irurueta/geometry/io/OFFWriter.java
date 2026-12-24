@@ -160,8 +160,8 @@ public class OFFWriter extends AbstractStagedMeshWriter {
         writer.write(EOL);
 
         var done = 0L;
-        try (var reader = openStaged(staged)) {
-            final var iterator = reader.load();
+        try (var stagedLoader = openStaged(staged)) {
+            final var iterator = stagedLoader.load();
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 if (skipPoints && chunk.getPrimitiveType() == PrimitiveType.POINTS) {
@@ -174,8 +174,8 @@ public class OFFWriter extends AbstractStagedMeshWriter {
         }
 
         var offset = 0L;
-        try (var reader = openStaged(staged)) {
-            final var iterator = reader.load();
+        try (var stagedLoader = openStaged(staged)) {
+            final var iterator = stagedLoader.load();
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 if (chunk.getPrimitiveType() == PrimitiveType.POINTS) {

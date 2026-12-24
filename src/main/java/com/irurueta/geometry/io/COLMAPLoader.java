@@ -452,27 +452,27 @@ public class COLMAPLoader extends SfMLoader {
     }
 
     /**
-     * Creates the reader kept by this loader, which is never used to read the model: it reads the file given or,
+     * Creates the file access kept by this loader, which is never used to read the model: it reads the file given or,
      * for a directory, one of its files.
      *
      * @param f directory of the model, or one of its files.
-     * @return reader.
+     * @return file access.
      * @throws IOException if the file does not exist, or a directory has no COLMAP file.
      */
     @Override
-    AbstractFileReaderAndWriter createReader(final File f) throws IOException {
+    AbstractFileAccess createFileAccess(final File f) throws IOException {
         if (f.isDirectory()) {
             for (final var mode : new COLMAPStorageMode[]{COLMAPStorageMode.BINARY, COLMAPStorageMode.TEXT}) {
                 for (final var name : new String[]{POINTS, CAMERAS, IMAGES}) {
                     final var candidate = new File(f, name + mode.getExtension());
                     if (candidate.isFile()) {
-                        return super.createReader(candidate);
+                        return super.createFileAccess(candidate);
                     }
                 }
             }
             throw new FileNotFoundException("No COLMAP file in " + f);
         }
-        return super.createReader(f);
+        return super.createFileAccess(f);
     }
 
     /**
@@ -537,7 +537,7 @@ public class COLMAPLoader extends SfMLoader {
         if (!modelFile.isFile()) {
             throw new FileNotFoundException(modelFile.getPath());
         }
-        return new COLMAPParser(super.createReader(modelFile), getStorageMode() == COLMAPStorageMode.BINARY,
+        return new COLMAPParser(super.createFileAccess(modelFile), getStorageMode() == COLMAPStorageMode.BINARY,
                 modelFile.length());
     }
 

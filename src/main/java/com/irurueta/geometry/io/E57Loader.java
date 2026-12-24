@@ -351,12 +351,12 @@ public class E57Loader extends SfMLoader {
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
         try {
-            readDocument(new E57PagedReader(reader));
+            readDocument(new E57PagedReader(fileAccess));
             return true;
         } catch (final LoaderException e) {
             return false;
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -529,7 +529,7 @@ public class E57Loader extends SfMLoader {
     }
 
     /**
-     * Reads the XML section of the file and leaves the reader at the start. This loader must be locked.
+     * Reads the XML section of the file and leaves the file access at the start. This loader must be locked.
      *
      * @return document with the scans and the images.
      * @throws IOException     if an I/O error occurs.
@@ -537,9 +537,9 @@ public class E57Loader extends SfMLoader {
      */
     private E57Document readCurrentDocument() throws IOException, LoaderException {
         try {
-            return readDocument(new E57PagedReader(reader));
+            return readDocument(new E57PagedReader(fileAccess));
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -1001,7 +1001,7 @@ public class E57Loader extends SfMLoader {
          * @throws LoaderException if the file is not valid or a page does not match its CRC.
          */
         E57LoaderIterator(final E57Loader loader) throws IOException, LoaderException {
-            paged = new E57PagedReader(reader);
+            paged = new E57PagedReader(fileAccess);
             var total = 0L;
             for (final var scan : readDocument(paged).getScans()) {
                 if (scan.recordCount() > 0 && !scan.fields().isEmpty()) {
@@ -1037,7 +1037,7 @@ public class E57Loader extends SfMLoader {
          */
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
-            if (reader == null) {
+            if (fileAccess == null) {
                 throw new IOException();
             }
             if (!hasNext()) {

@@ -216,7 +216,7 @@ final class ThreeMFPropertyReader {
         if (window == null || index < window.start || index >= window.start + window.count) {
             final var start = index / MULTI_WINDOW * MULTI_WINDOW;
             final var count = (int) Math.min(MULTI_WINDOW, multi.count() - start);
-            multi.staging().openReader();
+            multi.staging().openFileAccess();
             final var values = multi.staging().readInts((long) start * ThreeMFStagedModel.MULTI_BYTES,
                     Integer.BYTES, count * ThreeMFStagedModel.MULTI_INTS);
             window = new Window(start, count, values);

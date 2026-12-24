@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.json;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Texture;
@@ -101,13 +101,13 @@ public final class JsonV2Parser extends AbstractJsonGeometryParser {
     /**
      * Constructor.
      *
-     * @param reader reader of the bytes of the document. It is moved by this parser but not closed.
-     * @param start  position of the first byte of the document.
-     * @param end    position after the last byte of the document.
-     * @throws IllegalArgumentException if the reader is null or the range is not valid.
+     * @param fileAccess file access to the bytes of the document. It is moved by this parser but not closed.
+     * @param start      position of the first byte of the document.
+     * @param end        position after the last byte of the document.
+     * @throws IllegalArgumentException if the file access is null or the range is not valid.
      */
-    public JsonV2Parser(final AbstractFileReaderAndWriter reader, final long start, final long end) {
-        super(reader, start, end);
+    public JsonV2Parser(final AbstractFileAccess fileAccess, final long start, final long end) {
+        super(fileAccess, start, end);
     }
 
     /**
@@ -376,10 +376,10 @@ public final class JsonV2Parser extends AbstractJsonGeometryParser {
      * @throws IOException if an I/O error occurs.
      */
     private boolean readBytes(final long position, final byte[] bytes) throws IOException {
-        reader.seek(position);
+        fileAccess.seek(position);
         var done = 0;
         while (done < bytes.length) {
-            final var n = reader.read(bytes, done, bytes.length - done);
+            final var n = fileAccess.read(bytes, done, bytes.length - done);
             if (n <= 0) {
                 return false;
             }

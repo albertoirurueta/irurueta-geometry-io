@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
@@ -118,9 +118,9 @@ public final class ChunkSplitter {
     private static final int MAP_LOAD_FACTOR_INVERSE = 2;
 
     /**
-     * Reader of the file.
+     * File access to the file.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Stored chunk to be split.
@@ -221,7 +221,7 @@ public final class ChunkSplitter {
     /**
      * Constructor.
      *
-     * @param reader      reader of the file.
+     * @param fileAccess  file access to the file.
      * @param stored      stored chunk to be split.
      * @param maxVertices maximum number of vertices of the resulting chunks.
      * @throws LoaderException if the stored chunk has no positions, the number
@@ -229,9 +229,9 @@ public final class ChunkSplitter {
      *                         primitive, or a chunk of triangles cannot hold
      *                         a single triangle.
      */
-    public ChunkSplitter(final AbstractFileReaderAndWriter reader, final StoredChunk stored, final int maxVertices)
+    public ChunkSplitter(final AbstractFileAccess fileAccess, final StoredChunk stored, final int maxVertices)
             throws LoaderException {
-        this.reader = reader;
+        this.fileAccess = fileAccess;
         this.stored = stored;
         this.maxVertices = maxVertices;
         primitiveSize = stored.primitiveType().verticesPerPrimitive();
@@ -341,7 +341,7 @@ public final class ChunkSplitter {
         while (nextPosition < total && !full) {
             final var primitives = (int) Math.min(primitivesPerBlock, (total - nextPosition) / primitiveSize);
             final var elements = primitives * primitiveSize;
-            reader.seek(indices.offset() + nextPosition * size);
+            fileAccess.seek(indices.offset() + nextPosition * size);
             readFully(elements * size);
 
             for (var p = 0; p < primitives && !full; p++) {
@@ -535,7 +535,7 @@ public final class ChunkSplitter {
     private void readFully(final int length) throws IOException, LoaderException {
         var read = 0;
         while (read < length) {
-            final var n = reader.read(buffer, read, length - read);
+            final var n = fileAccess.read(buffer, read, length - read);
             if (n <= 0) {
                 throw new LoaderException("Unexpected end of file");
             }
@@ -570,7 +570,7 @@ public final class ChunkSplitter {
                 }
                 end = nextEnd;
             }
-            reader.seek(start);
+            fileAccess.seek(start);
             readFully((int) (end - start));
             windowStart = start;
             windowEnd = end;

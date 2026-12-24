@@ -15,10 +15,10 @@
  */
 package com.irurueta.geometry.io.internal.threeds;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.ThreeDSChunk;
 import java.io.File;
 import java.io.IOException;
@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for {@link ThreeDSChunkReader}, with both the memory mapped and the random access file readers.
+ * Tests for {@link ThreeDSChunkReader}, with both the memory mapped and the random access file accesses.
  */
 class ThreeDSChunkReaderTest {
 
@@ -92,9 +92,9 @@ class ThreeDSChunkReaderTest {
     private Path tempDir;
 
     /**
-     * Checks that a valid child is read with its position and size, and the reader is left after the header.
+     * Checks that a valid child is read with its position and size, and the file access is left after the header.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the chunk is invalid.
      */
@@ -103,21 +103,21 @@ class ThreeDSChunkReaderTest {
     void readChild_whenValid_returnsChunk(final boolean mapped) throws IOException, LoaderException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
-        try (final var reader = open(file, mapped)) {
-            final var chunk = ThreeDSChunkReader.readChild(reader, CHUNK_SIZE);
+        try (final var fileAccess = open(file, mapped)) {
+            final var chunk = ThreeDSChunkReader.readChild(fileAccess, CHUNK_SIZE);
 
             assertEquals(CHUNK_ID, chunk.getChunkId());
             assertEquals(CHUNK_SIZE, chunk.getSize());
             assertEquals(0, chunk.getStartStreamPosition());
             assertEquals(CHUNK_SIZE, chunk.getEndStreamPosition());
-            assertEquals(ThreeDSChunkReader.HEADER_SIZE, reader.getPosition());
+            assertEquals(ThreeDSChunkReader.HEADER_SIZE, fileAccess.getPosition());
         }
     }
 
     /**
      * Checks that a size smaller than the header is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -125,15 +125,15 @@ class ThreeDSChunkReaderTest {
     void readChild_whenSizeIsUnderHeader_throwsLoaderException(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, SMALL_SIZE, new byte[CONTENT_LENGTH]));
 
-        try (final var reader = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(reader, CHUNK_SIZE));
+        try (final var fileAccess = open(file, mapped)) {
+            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CHUNK_SIZE));
         }
     }
 
     /**
      * Checks that a child that ends after its parent is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -141,15 +141,15 @@ class ThreeDSChunkReaderTest {
     void readChild_whenEndsAfterParent_throwsLoaderException(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, HUGE_SIZE, new byte[CONTENT_LENGTH]));
 
-        try (final var reader = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(reader, CHUNK_SIZE));
+        try (final var fileAccess = open(file, mapped)) {
+            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CHUNK_SIZE));
         }
     }
 
     /**
      * Checks that a header cut by the end of the parent is rejected, even if the file has more bytes.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -157,15 +157,15 @@ class ThreeDSChunkReaderTest {
     void readChild_whenHeaderIsCutByParent_throwsLoaderException(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
-        try (final var reader = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(reader, CUT_HEADER));
+        try (final var fileAccess = open(file, mapped)) {
+            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CUT_HEADER));
         }
     }
 
     /**
-     * Checks that a zero-terminated name is read and the reader is left after the zero byte.
+     * Checks that a zero-terminated name is read and the file access is left after the zero byte.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the name is invalid.
      */
@@ -176,16 +176,16 @@ class ThreeDSChunkReaderTest {
         final var bytes = ThreeDSTestFileBuilder.concat(ThreeDSTestFileBuilder.name(NAME), new byte[]{1});
         final var file = write(bytes);
 
-        try (final var reader = open(file, mapped)) {
-            assertEquals(NAME, ThreeDSChunkReader.readName(reader, bytes.length));
-            assertEquals(NAME.length() + 1, reader.getPosition());
+        try (final var fileAccess = open(file, mapped)) {
+            assertEquals(NAME, ThreeDSChunkReader.readName(fileAccess, bytes.length));
+            assertEquals(NAME.length() + 1, fileAccess.getPosition());
         }
     }
 
     /**
      * Checks that a name longer than the internal buffer is read completely.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the name is invalid.
      */
@@ -196,16 +196,16 @@ class ThreeDSChunkReaderTest {
         final var bytes = ThreeDSTestFileBuilder.name(name);
         final var file = write(bytes);
 
-        try (final var reader = open(file, mapped)) {
-            assertEquals(name, ThreeDSChunkReader.readName(reader, bytes.length));
-            assertEquals(bytes.length, reader.getPosition());
+        try (final var fileAccess = open(file, mapped)) {
+            assertEquals(name, ThreeDSChunkReader.readName(fileAccess, bytes.length));
+            assertEquals(bytes.length, fileAccess.getPosition());
         }
     }
 
     /**
      * Checks that a name of the maximum length is read.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the name is invalid.
      */
@@ -216,15 +216,15 @@ class ThreeDSChunkReaderTest {
         final var bytes = ThreeDSTestFileBuilder.name(name);
         final var file = write(bytes);
 
-        try (final var reader = open(file, mapped)) {
-            assertEquals(name, ThreeDSChunkReader.readName(reader, bytes.length));
+        try (final var fileAccess = open(file, mapped)) {
+            assertEquals(name, ThreeDSChunkReader.readName(fileAccess, bytes.length));
         }
     }
 
     /**
      * Checks that a zero-terminated name much longer than the maximum is rejected before reading all of it.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -233,16 +233,16 @@ class ThreeDSChunkReaderTest {
         final var bytes = ThreeDSTestFileBuilder.name("a".repeat(2 * ThreeDSChunkReader.MAX_NAME_LENGTH));
         final var file = write(bytes);
 
-        try (final var reader = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(reader, bytes.length));
-            assertTrue(reader.getPosition() < bytes.length);
+        try (final var fileAccess = open(file, mapped)) {
+            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(fileAccess, bytes.length));
+            assertTrue(fileAccess.getPosition() < bytes.length);
         }
     }
 
     /**
      * Checks that a name without zero byte is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -251,15 +251,15 @@ class ThreeDSChunkReaderTest {
         final var bytes = NAME.getBytes(StandardCharsets.ISO_8859_1);
         final var file = write(bytes);
 
-        try (final var reader = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(reader, bytes.length));
+        try (final var fileAccess = open(file, mapped)) {
+            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(fileAccess, bytes.length));
         }
     }
 
     /**
      * Checks that a zero byte after the end limit is not found.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -267,15 +267,15 @@ class ThreeDSChunkReaderTest {
     void readName_whenZeroIsAfterEnd_throwsLoaderException(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.name(NAME));
 
-        try (final var reader = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(reader, NAME.length()));
+        try (final var fileAccess = open(file, mapped)) {
+            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(fileAccess, NAME.length()));
         }
     }
 
     /**
      * Checks that a name cut by the end of the file, with an end limit beyond it, is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -284,15 +284,15 @@ class ThreeDSChunkReaderTest {
         final var bytes = NAME.getBytes(StandardCharsets.ISO_8859_1);
         final var file = write(bytes);
 
-        try (final var reader = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(reader, HUGE_SIZE));
+        try (final var fileAccess = open(file, mapped)) {
+            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(fileAccess, HUGE_SIZE));
         }
     }
 
     /**
      * Checks that bytes over 127 are decoded as ISO-8859-1.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the name is invalid.
      */
@@ -302,15 +302,15 @@ class ThreeDSChunkReaderTest {
         final var bytes = new byte[]{'a', HIGH_BYTE, 0};
         final var file = write(bytes);
 
-        try (final var reader = open(file, mapped)) {
-            assertEquals("a\u00e9", ThreeDSChunkReader.readName(reader, bytes.length));
+        try (final var fileAccess = open(file, mapped)) {
+            assertEquals("a\u00e9", ThreeDSChunkReader.readName(fileAccess, bytes.length));
         }
     }
 
     /**
-     * Checks that skip moves the reader to the end of the chunk.
+     * Checks that skip moves the file access to the end of the chunk.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -318,19 +318,19 @@ class ThreeDSChunkReaderTest {
     void skip_whenCalled_movesToEndOfChunk(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
-        try (final var reader = open(file, mapped)) {
-            final var chunk = ThreeDSChunk.load(reader);
+        try (final var fileAccess = open(file, mapped)) {
+            final var chunk = ThreeDSChunk.load(fileAccess);
 
-            ThreeDSChunkReader.skip(reader, chunk);
+            ThreeDSChunkReader.skip(fileAccess, chunk);
 
-            assertEquals(CHUNK_SIZE, reader.getPosition());
+            assertEquals(CHUNK_SIZE, fileAccess.getPosition());
         }
     }
 
     /**
      * Checks that require accepts exactly the bytes left in the chunk and rejects one more.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the chunk is invalid.
      */
@@ -340,12 +340,12 @@ class ThreeDSChunkReaderTest {
             throws IOException, LoaderException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
-        try (final var reader = open(file, mapped)) {
-            final var chunk = ThreeDSChunk.load(reader);
+        try (final var fileAccess = open(file, mapped)) {
+            final var chunk = ThreeDSChunk.load(fileAccess);
 
-            ThreeDSChunkReader.require(reader, chunk, CONTENT_LENGTH);
+            ThreeDSChunkReader.require(fileAccess, chunk, CONTENT_LENGTH);
             assertThrows(LoaderException.class,
-                    () -> ThreeDSChunkReader.require(reader, chunk, CONTENT_LENGTH + 1L));
+                    () -> ThreeDSChunkReader.require(fileAccess, chunk, CONTENT_LENGTH + 1L));
         }
     }
 
@@ -363,18 +363,18 @@ class ThreeDSChunkReaderTest {
     }
 
     /**
-     * Opens a reader.
+     * Opens a file access.
      *
      * @param file   file to read.
-     * @param mapped true to use the memory mapped reader, false for the random access file one.
-     * @return the reader.
+     * @param mapped true to use the memory mapped file access, false for the random access file one.
+     * @return the file access.
      * @throws IOException if an I/O error occurs.
      */
-    private static AbstractFileReaderAndWriter open(final File file, final boolean mapped)
+    private static AbstractFileAccess open(final File file, final boolean mapped)
             throws IOException {
         if (mapped) {
-            return new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+            return new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
         }
-        return new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+        return new FileAccess(file, FileChannel.MapMode.READ_ONLY);
     }
 }

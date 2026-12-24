@@ -170,8 +170,8 @@ class ThreeDSChunkTest {
         final var file = new File(dir, FILE_NAME);
         Files.write(file.toPath(), CHUNK_BYTES);
 
-        try (final var reader = new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var chunk = ThreeDSChunk.load(reader);
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var chunk = ThreeDSChunk.load(fileAccess);
 
             assertEquals(ThreeDSChunk.M3DMAGIC, chunk.getChunkId());
             assertEquals(CHUNK_SIZE, chunk.getSize());

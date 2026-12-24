@@ -376,7 +376,7 @@ class GLTFLoaderTest {
     }
 
     /**
-     * Checks both readers of the file.
+     * Checks both file accesses to the file.
      *
      * @throws Exception never happens.
      */

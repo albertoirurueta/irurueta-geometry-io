@@ -15,10 +15,10 @@
  */
 package com.irurueta.geometry.io.internal.dxf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.internal.dxf.DXFTestFile.Encoding;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -199,7 +199,7 @@ class DXFGroupReaderTest {
     private Path folder;
 
     /**
-     * Checks that every encoding gives the same groups, with both readers.
+     * Checks that every encoding gives the same groups, with both file accesses.
      *
      * @param encoding encoding.
      * @throws IOException     if an I/O error occurs.
@@ -210,8 +210,8 @@ class DXFGroupReaderTest {
     void next_whenAnyEncoding_readsEveryTypeOfValue(final Encoding encoding) throws IOException, LoaderException {
         final var bytes = DXFTestFile.of(EVERY_TYPE).encode(encoding);
         for (final var mapped : new boolean[]{false, true}) {
-            try (var reader = open(bytes, mapped)) {
-                final var groups = new DXFGroupReader(reader);
+            try (var fileAccess = open(bytes, mapped)) {
+                final var groups = new DXFGroupReader(fileAccess);
                 assertEquals(encoding != Encoding.TEXT, groups.isBinary());
                 assertEquals(encoding == Encoding.BINARY_WIDE, groups.hasWideCodes());
 
@@ -263,8 +263,8 @@ class DXFGroupReaderTest {
     void next_whenExtendedCodeInNarrowFile_readsTheCode() throws IOException, LoaderException {
         final var bytes = DXFTestFile.of("0 SECTION", EXTENDED_CODE + " app", EXTENDED_DOUBLE_CODE + " 2.5")
                 .encode(Encoding.BINARY_NARROW);
-        try (var reader = open(bytes, true)) {
-            final var groups = new DXFGroupReader(reader);
+        try (var fileAccess = open(bytes, true)) {
+            final var groups = new DXFGroupReader(fileAccess);
 
             assertTrue(groups.next());
             assertTrue(groups.next());
@@ -290,8 +290,8 @@ class DXFGroupReaderTest {
     void next_whenFirstGroupIsAComment_detectsTheSizeOfCodes(final Encoding encoding)
             throws IOException, LoaderException {
         final var bytes = DXFTestFile.of(COMMENT_CODE + " comment", "0 SECTION").encode(encoding);
-        try (var reader = open(bytes, true)) {
-            final var groups = new DXFGroupReader(reader);
+        try (var fileAccess = open(bytes, true)) {
+            final var groups = new DXFGroupReader(fileAccess);
 
             assertEquals(encoding == Encoding.BINARY_WIDE, groups.hasWideCodes());
             assertTrue(groups.next());
@@ -312,8 +312,8 @@ class DXFGroupReaderTest {
     void getString_whenNumberOfBinaryFile_formatsIt() throws IOException, LoaderException {
         final var bytes = DXFTestFile.of(DXFGroupCodes.FLAGS + " " + FLAGS_VALUE, SCALAR_CODE + " 0.5")
                 .encode(Encoding.BINARY_WIDE);
-        try (var reader = open(bytes, false)) {
-            final var groups = new DXFGroupReader(reader);
+        try (var fileAccess = open(bytes, false)) {
+            final var groups = new DXFGroupReader(fileAccess);
 
             assertTrue(groups.next());
             assertEquals(Long.toString(FLAGS_VALUE), groups.getString());
@@ -333,8 +333,8 @@ class DXFGroupReaderTest {
     @Test
     void next_whenBlankLinesInText_skipsThem() throws IOException, LoaderException {
         final var bytes = "\n  0\nSECTION\n\n\n 2\n  ENTITIES \n\n".getBytes(StandardCharsets.UTF_8);
-        try (var reader = open(bytes, true)) {
-            final var groups = new DXFGroupReader(reader);
+        try (var fileAccess = open(bytes, true)) {
+            final var groups = new DXFGroupReader(fileAccess);
 
             assertTrue(groups.next());
             assertEquals("SECTION", groups.getString());
@@ -353,13 +353,13 @@ class DXFGroupReaderTest {
      */
     @Test
     void next_whenEmptyFiles_returnsFalse() throws IOException, LoaderException {
-        try (var reader = open(new byte[0], false)) {
-            final var groups = new DXFGroupReader(reader);
+        try (var fileAccess = open(new byte[0], false)) {
+            final var groups = new DXFGroupReader(fileAccess);
             assertFalse(groups.isBinary());
             assertFalse(groups.next());
         }
-        try (var reader = open(DXFGroupReader.SENTINEL, true)) {
-            final var groups = new DXFGroupReader(reader);
+        try (var fileAccess = open(DXFGroupReader.SENTINEL, true)) {
+            final var groups = new DXFGroupReader(fileAccess);
             assertTrue(groups.isBinary());
             assertFalse(groups.hasWideCodes());
             assertFalse(groups.next());
@@ -374,15 +374,15 @@ class DXFGroupReaderTest {
         assertThrows(LoaderException.class, () -> readAll("abc\nvalue\n".getBytes(StandardCharsets.UTF_8)));
         assertThrows(LoaderException.class, () -> readAll("  0\n".getBytes(StandardCharsets.UTF_8)));
         assertThrows(LoaderException.class, () -> {
-            try (var reader = open("10\nabc\n".getBytes(StandardCharsets.UTF_8), true)) {
-                final var groups = new DXFGroupReader(reader);
+            try (var fileAccess = open("10\nabc\n".getBytes(StandardCharsets.UTF_8), true)) {
+                final var groups = new DXFGroupReader(fileAccess);
                 assertTrue(groups.next());
                 groups.getDouble();
             }
         });
         assertThrows(LoaderException.class, () -> {
-            try (var reader = open("70\n1.5\n".getBytes(StandardCharsets.UTF_8), true)) {
-                final var groups = new DXFGroupReader(reader);
+            try (var fileAccess = open("70\n1.5\n".getBytes(StandardCharsets.UTF_8), true)) {
+                final var groups = new DXFGroupReader(fileAccess);
                 assertTrue(groups.next());
                 groups.getLong();
             }
@@ -439,8 +439,8 @@ class DXFGroupReaderTest {
     void next_whenLongString_growsTheBuffer() throws IOException, LoaderException {
         final var text = "x".repeat(DXFGroupReader.MAX_STRING_BYTES / 2);
         final var bytes = DXFTestFile.of("1 " + text).encode(Encoding.BINARY_NARROW);
-        try (var reader = open(bytes, true)) {
-            final var groups = new DXFGroupReader(reader);
+        try (var fileAccess = open(bytes, true)) {
+            final var groups = new DXFGroupReader(fileAccess);
 
             assertTrue(groups.next());
             assertEquals(text, groups.getString());
@@ -465,8 +465,8 @@ class DXFGroupReaderTest {
      * @throws LoaderException if the file is malformed.
      */
     private void readAll(final byte[] bytes) throws IOException, LoaderException {
-        try (var reader = open(bytes, true)) {
-            final var groups = new DXFGroupReader(reader);
+        try (var fileAccess = open(bytes, true)) {
+            final var groups = new DXFGroupReader(fileAccess);
             while (groups.next()) {
                 groups.getString();
             }
@@ -474,19 +474,19 @@ class DXFGroupReaderTest {
     }
 
     /**
-     * Opens a reader over a file with the content.
+     * Opens a file access over a file with the content.
      *
      * @param bytes  content of the file.
      * @param mapped whether to map the file.
-     * @return reader.
+     * @return file access.
      * @throws IOException if an I/O error occurs.
      */
-    private AbstractFileReaderAndWriter open(final byte[] bytes, final boolean mapped) throws IOException {
+    private AbstractFileAccess open(final byte[] bytes, final boolean mapped) throws IOException {
         final var file = Files.createTempFile(folder, "dxf", ".dxf");
         Files.write(file, bytes);
         if (mapped) {
-            return new MappedFileReaderAndWriter(file.toFile(), FileChannel.MapMode.READ_ONLY);
+            return new MappedFileAccess(file.toFile(), FileChannel.MapMode.READ_ONLY);
         }
-        return new FileReaderAndWriter(file.toFile(), FileChannel.MapMode.READ_ONLY);
+        return new FileAccess(file.toFile(), FileChannel.MapMode.READ_ONLY);
     }
 }

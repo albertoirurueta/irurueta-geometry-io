@@ -432,7 +432,7 @@ class SPLATWriterTest {
     }
 
     /**
-     * Checks that writing what was read gives the same bytes, with both readers.
+     * Checks that writing what was read gives the same bytes, with both file accesses.
      *
      * @param limit limit of the size of files kept in memory.
      * @throws Exception if something fails.

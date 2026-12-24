@@ -15,10 +15,10 @@
  */
 package com.irurueta.geometry.io.internal.json;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -256,25 +256,25 @@ class JsonParserTest {
     private Path tempDir;
 
     /**
-     * Readers to be closed after each test.
+     * File accesses to be closed after each test.
      */
-    private final List<AbstractFileReaderAndWriter> readers = new ArrayList<>();
+    private final List<AbstractFileAccess> fileAccesses = new ArrayList<>();
 
     /**
-     * Closes the readers opened by the test.
+     * Closes the file accesses opened by the test.
      *
-     * @throws IOException if a reader cannot be closed.
+     * @throws IOException if a file access cannot be closed.
      */
     @AfterEach
-    void closeReaders() throws IOException {
-        for (final var reader : readers) {
-            reader.close();
+    void closeFileAccesses() throws IOException {
+        for (final var fileAccess : fileAccesses) {
+            fileAccess.close();
         }
-        readers.clear();
+        fileAccesses.clear();
     }
 
     /**
-     * Checks that a null reader is rejected.
+     * Checks that a null file access is rejected.
      */
     @Test
     void constructor_whenNullReader_throwsIllegalArgumentException() {
@@ -284,13 +284,13 @@ class JsonParserTest {
     /**
      * Checks that an invalid range is rejected.
      *
-     * @throws IOException if the reader cannot be created.
+     * @throws IOException if the file access cannot be created.
      */
     @Test
     void constructor_whenInvalidRange_throwsIllegalArgumentException() throws IOException {
-        final var reader = open("[]".getBytes(StandardCharsets.UTF_8), true);
-        assertThrows(IllegalArgumentException.class, () -> new JsonParser(reader, -1, 2));
-        assertThrows(IllegalArgumentException.class, () -> new JsonParser(reader, 2, 1));
+        final var fileAccess = open("[]".getBytes(StandardCharsets.UTF_8), true);
+        assertThrows(IllegalArgumentException.class, () -> new JsonParser(fileAccess, -1, 2));
+        assertThrows(IllegalArgumentException.class, () -> new JsonParser(fileAccess, 2, 1));
     }
 
     /**
@@ -553,7 +553,7 @@ class JsonParserTest {
      * Checks that a skipped string longer than the buffer, with plain, escaped and UTF-8 characters, is consumed up to
      * its closing quote.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -606,7 +606,7 @@ class JsonParserTest {
     /**
      * Checks that a byte order mark at the start is skipped.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -638,7 +638,7 @@ class JsonParserTest {
     /**
      * Checks that only the given range is parsed, and that positions are absolute.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -649,8 +649,8 @@ class JsonParserTest {
         final var prefix = "xxxx";
         final var json = "[1,2]";
         final var data = (prefix + json + "yyyy,3]").getBytes(StandardCharsets.UTF_8);
-        final var reader = open(data, mapped);
-        final var parser = new JsonParser(reader, prefix.length(), prefix.length() + json.length());
+        final var fileAccess = open(data, mapped);
+        final var parser = new JsonParser(fileAccess, prefix.length(), prefix.length() + json.length());
 
         assertEquals(prefix.length(), parser.getPosition());
         parser.beginArray();
@@ -681,7 +681,7 @@ class JsonParserTest {
     /**
      * Checks that a stored position of a value can be read again.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -715,7 +715,7 @@ class JsonParserTest {
     /**
      * Checks that a position far from the buffer can be reached.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -780,7 +780,7 @@ class JsonParserTest {
     /**
      * Checks tokens and characters that cross the end of the buffer.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -811,7 +811,7 @@ class JsonParserTest {
     /**
      * Checks numbers and literals that cross the end of the buffer.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -1034,7 +1034,7 @@ class JsonParserTest {
     /**
      * Checks 100000 random floats against {@link Float#parseFloat(String)}, written in several forms.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -1222,7 +1222,7 @@ class JsonParserTest {
     /**
      * Checks that each decoded block reaches the sink and that the whole is equal to the original.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the string is malformed.
      */
@@ -1540,9 +1540,9 @@ class JsonParserTest {
     }
 
     /**
-     * Checks that both readers give the same result for a complete document.
+     * Checks that both file accesses give the same result for a complete document.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the document is malformed.
      */
@@ -1614,28 +1614,28 @@ class JsonParserTest {
     }
 
     /**
-     * Opens a reader over some bytes.
+     * Opens a file access over some bytes.
      *
      * @param data   content of the file.
-     * @param mapped true to use the mapped reader, false to use the streamed one.
-     * @return reader, which is closed after the test.
+     * @param mapped true to use the mapped file access, false to use the streamed one.
+     * @return file access, which is closed after the test.
      * @throws IOException if the file cannot be created.
      */
-    private AbstractFileReaderAndWriter open(final byte[] data, final boolean mapped) throws IOException {
+    private AbstractFileAccess open(final byte[] data, final boolean mapped) throws IOException {
         final var file = Files.createTempFile(tempDir, "json", ".json").toFile();
         Files.write(file.toPath(), data);
-        final AbstractFileReaderAndWriter reader = mapped
-                ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
-                : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
-        readers.add(reader);
-        return reader;
+        final AbstractFileAccess fileAccess = mapped
+                ? new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)
+                : new FileAccess(file, FileChannel.MapMode.READ_ONLY);
+        fileAccesses.add(fileAccess);
+        return fileAccess;
     }
 
     /**
      * Creates a parser over the whole content of some bytes.
      *
      * @param data   content of the file.
-     * @param mapped true to use the mapped reader, false to use the streamed one.
+     * @param mapped true to use the mapped file access, false to use the streamed one.
      * @return parser.
      * @throws IOException if the file cannot be created.
      */
@@ -1644,7 +1644,7 @@ class JsonParserTest {
     }
 
     /**
-     * Creates a parser over a text, read with the mapped reader.
+     * Creates a parser over a text, read with the mapped file access.
      *
      * @param json document.
      * @return parser.
@@ -1658,7 +1658,7 @@ class JsonParserTest {
      * Creates a parser over a text.
      *
      * @param json   document.
-     * @param mapped true to use the mapped reader, false to use the streamed one.
+     * @param mapped true to use the mapped file access, false to use the streamed one.
      * @return parser.
      * @throws IOException if the file cannot be created.
      */

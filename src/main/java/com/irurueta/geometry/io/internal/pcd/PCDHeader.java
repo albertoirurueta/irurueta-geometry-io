@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.pcd;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.internal.core.TextLines;
 import java.io.IOException;
@@ -154,14 +154,14 @@ public final class PCDHeader {
      * skipped. {@code COLUMNS} is accepted as {@code FIELDS}, a missing {@code COUNT} is 1 for every field and a
      * missing {@code POINTS} is {@code WIDTH * HEIGHT}.
      *
-     * @param reader reader positioned at the start of the file.
+     * @param fileAccess file access positioned at the start of the file.
      * @return the header, whose {@link #getDataPosition()} is the position of the first byte of data.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the header is not valid: no {@code FIELDS}, lists of different lengths, a size
      *                         that the type does not allow, a negative count, a number that cannot be read, an
      *                         unknown {@code DATA} or no {@code DATA} line.
      */
-    public static PCDHeader read(final AbstractFileReaderAndWriter reader) throws IOException, LoaderException {
+    public static PCDHeader read(final AbstractFileAccess fileAccess) throws IOException, LoaderException {
         String version = null;
         String[] names = null;
         String[] sizes = null;
@@ -172,7 +172,7 @@ public final class PCDHeader {
         long points = -1L;
 
         while (true) {
-            final var line = reader.readLine();
+            final var line = fileAccess.readLine();
             if (line == null) {
                 throw new LoaderException("PCD header has no DATA line");
             }
@@ -190,7 +190,7 @@ public final class PCDHeader {
                     throw new LoaderException("Unknown PCD DATA value: " + tokens[1]);
                 }
                 return build(new RawLines(version, names, sizes, types, counts, width, height, points), data,
-                        reader.getPosition());
+                        fileAccess.getPosition());
             }
             switch (keyword) {
                 case PCDFormat.KEY_VERSION -> version = tokens.length > 1 ? tokens[1] : null;

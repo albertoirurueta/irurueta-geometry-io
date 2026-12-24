@@ -15,117 +15,13 @@
  */
 package com.irurueta.geometry.io;
 
-import java.io.ByteArrayOutputStream;
-import java.io.File;
+import java.io.Closeable;
 import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.MappedByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
 
 /**
- * This class provides methods to access file data at random positions using
- * memory mapping for faster data access.
- * Files of any size are supported. Since a memory mapped buffer is limited to
- * 2 GB, files are mapped in sections. Mapped data is not stored in the Java
- * heap: the operating system loads the portions of the file that are used and
- * discards them when memory is needed.
+ * Abstract class that provides methods to access file data at random positions.
  */
-@SuppressWarnings("DuplicatedCode")
-public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
-
-    /**
-     * Default size in bytes of each section of the file.
-     */
-    static final int DEFAULT_SECTION_SIZE = 0x40000000;
-
-    /**
-     * Additional bytes mapped at the end of each section, which are the first
-     * ones of the next section, so that any value that starts in a section can
-     * be read from it.
-     */
-    private static final int SECTION_OVERLAP = Long.BYTES;
-
-    /**
-     * Underlying input file.
-     */
-    private final RandomAccessFile randomAccessFile;
-
-    /**
-     * Sections of the file.
-     */
-    private final MappedByteBuffer[] sections;
-
-    /**
-     * Size in bytes of each section, without the overlap.
-     */
-    private final int sectionSize;
-
-    /**
-     * Length in bytes of the mapped file.
-     */
-    private final long mappedLength;
-
-    /**
-     * Indicates whether the file can only be read, so its length is constant.
-     */
-    private final boolean readOnly;
-
-    /**
-     * Section containing the current read position.
-     */
-    private MappedByteBuffer buffer;
-
-    /**
-     * Index of the section containing the current read position.
-     */
-    private int sectionIndex;
-
-    /**
-     * Internal value indicating if read has been produced.
-     */
-    private boolean read;
-
-    /**
-     * Constructor.
-     *
-     * @param f    file to read from or write to.
-     * @param mode file opening mode (read only or read write).
-     * @throws IOException if an I/O error occurs.
-     */
-    public MappedFileReaderAndWriter(final File f, final FileChannel.MapMode mode) throws IOException {
-        this(f, mode, DEFAULT_SECTION_SIZE);
-    }
-
-    /**
-     * Constructor.
-     *
-     * @param f           file to read from or write to.
-     * @param mode        file opening mode (read only or read write).
-     * @param sectionSize size in bytes of each mapped section.
-     * @throws IOException if an I/O error occurs.
-     */
-    MappedFileReaderAndWriter(final File f, final FileChannel.MapMode mode, final int sectionSize)
-            throws IOException {
-        readOnly = mode == FileChannel.MapMode.READ_ONLY;
-        this.sectionSize = sectionSize;
-        randomAccessFile = new RandomAccessFile(f, readOnly ? "r" : "rw");
-        try {
-            mappedLength = randomAccessFile.length();
-            // an empty file has a single empty section
-            sections = new MappedByteBuffer[(int) Math.max(1L, Math.ceilDiv(mappedLength, sectionSize))];
-            for (var i = 0; i < sections.length; i++) {
-                final var start = (long) i * sectionSize;
-                sections[i] = randomAccessFile.getChannel().map(mode, start,
-                        Math.min((long) sectionSize + SECTION_OVERLAP, mappedLength - start));
-            }
-            buffer = sections[0];
-        } catch (final IOException | RuntimeException e) {
-            // do not leak file descriptor if file cannot be mapped
-            randomAccessFile.close();
-            throw e;
-        }
-    }
+public abstract class AbstractFileAccess implements Closeable {
 
     /**
      * Reads one byte at current file position and advances one position.
@@ -134,14 +30,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @throws IOException if an I/O error occurs. Not thrown if end-of-file has
      *                     been reached.
      */
-    @Override
-    public int read() throws IOException {
-        if (isEndOfStream()) {
-            return -1;
-        }
-        read = true;
-        return Byte.toUnsignedInt(current().get());
-    }
+    public abstract int read() throws IOException;
 
     /**
      * Reads up to b.length bytes of data from this file into an array of bytes.
@@ -154,13 +43,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                     than end of file, or if the file has been closed, or if some other I/O
      *                     error occurs.
      */
-    @Override
-    public int read(final byte[] b) throws IOException {
-        if (isEndOfStream()) {
-            return -1;
-        }
-        return readArray(b, 0, b.length);
-    }
+    public abstract int read(byte[] b) throws IOException;
 
     /**
      * Reads up to len bytes of data from this file into an array of bytes. This
@@ -177,13 +60,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                     than end of file, or if the random access file has been closed, or if
      *                     some other I/O error occurs.
      */
-    @Override
-    public int read(final byte[] b, final int off, final int len) throws IOException {
-        if (isEndOfStream()) {
-            return -1;
-        }
-        return readArray(b, off, len);
-    }
+    public abstract int read(byte[] b, int off, int len) throws IOException;
 
     /**
      * Attempts to skip over n byte of input discarding the skipped bytes.
@@ -195,18 +72,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *
      * @param n the number of bytes to be skipped.
      * @return the actual number of bytes skipped.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public long skip(final long n) {
-        if (n < 0) {
-            return 0;
-        }
-
-        final var position = mappedPosition();
-        final var skipped = Math.min(mappedLength - position, n);
-        seek(position + skipped);
-        return skipped;
-    }
+    public abstract long skip(long n) throws IOException;
 
     /**
      * Writes the specified byte to this file. The write starts at the current
@@ -215,11 +83,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param b the byte to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void write(final int b) throws IOException {
-        randomAccessFile.write(b);
-        read = false;
-    }
+    public abstract void write(int b) throws IOException;
 
     /**
      * Writes b.length bytes from the specified byte array to this file,
@@ -228,11 +92,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param b the data.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void write(final byte[] b) throws IOException {
-        randomAccessFile.write(b);
-        read = false;
-    }
+    public abstract void write(byte[] b) throws IOException;
 
     /**
      * Writes len bytes from the specified byte array starting at offset off to
@@ -243,11 +103,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param len the number of bytes to write.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void write(final byte[] b, final int off, final int len) throws IOException {
-        randomAccessFile.write(b, off, len);
-        read = false;
-    }
+    public abstract void write(byte[] b, int off, int len) throws IOException;
 
     /**
      * Returns the current offset in this file.
@@ -256,66 +112,30 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * next read or write occurs.
      * @throws IOException in an I/O error occurs.
      */
-    @Override
-    public long getPosition() throws IOException {
-        if (read) {
-            return mappedPosition();
-        } else {
-            return randomAccessFile.getFilePointer();
-        }
-    }
+    public abstract long getPosition() throws IOException;
 
     /**
      * Determines whether end of file has been reached (next read() will return
      * -1). or not.
      *
      * @return True if end of file has been reached, false otherwise.
-     * @throws IOException if an I/O error occurs..
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public boolean isEndOfStream() throws IOException {
-        // loaders call this method after reading each value, so the length of
-        // the file is not requested to the operating system when it is constant
-        return getPosition() >= (readOnly ? mappedLength : randomAccessFile.length());
-    }
+    public abstract boolean isEndOfStream() throws IOException;
 
     /**
      * Sets the file-pointer offset, measured from the beginning of this file,
-     * at which the next read or write occurs. Setting the offset beyond the end
-     * of the file will raise an {@link IllegalArgumentException}.
+     * at which the next read or write occurs. The offset may be set beyond the
+     * end of the file. Setting the offset beyond the end of the file does not
+     * change the file length.
+     * The file length will change only by writing after the offset has been set
+     * beyond the end of the file.
      *
      * @param pos the offset position, measured in bytes from the beginning of
      *            the file, at which to set the file pointer.
+     * @throws IOException if pos is less than 0 or if an I/O error occurs.
      */
-    @Override
-    public void seek(final long pos) {
-        if (pos < 0 || pos > mappedLength) {
-            throw new IllegalArgumentException();
-        }
-        sectionIndex = (int) Math.min(pos / sectionSize, sections.length - 1L);
-        buffer = sections[sectionIndex];
-        buffer.position((int) (pos - (long) sectionIndex * sectionSize));
-        read = true;
-    }
-
-    /**
-     * Closes this file stream and releases any system resources associated with
-     * the stream. A closed file cannot perform input or output operations and
-     * cannot be reopened.
-     * If this file has an associated channel then the channel is closed as
-     * well.
-     *
-     * @throws IOException if an I/O error occurs.
-     */
-    @Override
-    public void close() throws IOException {
-        if (!readOnly) {
-            for (final var section : sections) {
-                section.force();
-            }
-        }
-        randomAccessFile.close();
-    }
+    public abstract void seek(long pos) throws IOException;
 
     /**
      * Reads a boolean from this file. This method reads a single byte from the
@@ -324,12 +144,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * is read, the end of the stream is detected, or an exception is thrown.
      *
      * @return the boolean value read.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public boolean readBoolean() {
-        read = true;
-        return current().get() != 0;
-    }
+    public abstract boolean readBoolean() throws IOException;
 
     /**
      * Reads a signed eight-bit value from this file. This method reads a byte
@@ -339,12 +156,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * detected, or an exception is thrown.
      *
      * @return the next byte of this file is a signed eight-bit byte.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public byte readByte() {
-        read = true;
-        return current().get();
-    }
+    public abstract byte readByte() throws IOException;
 
     /**
      * Reads an unsigned eight-bit number from this file. This method reads a
@@ -355,12 +169,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *
      * @return the next byte of this file, interpreted as an unsigned eight-bit
      * number.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public short readUnsignedByte() {
-        read = true;
-        return (short) Byte.toUnsignedInt(current().get());
-    }
+    public abstract short readUnsignedByte() throws IOException;
 
     /**
      * Reads a signed 16-bit number from this file. The method reads two byte
@@ -373,12 +184,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *
      * @return the next two bytes of this file, interpreted as a signed 16-bit
      * number.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public short readShort() {
-        read = true;
-        return current().getShort();
-    }
+    public abstract short readShort() throws IOException;
 
     /**
      * Reads a signed 16-bit number from this file assuming that file is encoded
@@ -391,12 +199,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                   little endian reverses byte order.
      * @return the next two bytes of this file, interpreted as a signed 16-bit
      * number encoded in provided endian type.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public short readShort(final EndianType endianType) {
-        read = true;
-        return Util.fromEndianType(endianType, current().getShort());
-    }
+    public abstract short readShort(EndianType endianType) throws IOException;
 
     /**
      * Reads an unsigned 16-bit number from this file. This method reads two
@@ -408,14 +213,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *
      * @return the next two bytes of this file, interpreted as an unsigned
      * 16-bit integer.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public int readUnsignedShort() {
-        read = true;
-        final var value = current().getShort();
-
-        return Short.toUnsignedInt(value);
-    }
+    public abstract int readUnsignedShort() throws IOException;
 
     /**
      * Reads an unsigned 16-bit number from this file. This method reads two
@@ -429,15 +229,10 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                   little endian reverses byte order.
      * @return the next two bytes of this file, interpreted as an unsigned
      * 16-bit integer.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public int readUnsignedShort(final EndianType endianType) {
-        read = true;
-        final var streamValue = current().getShort();
-        final var value = Util.fromEndianType(endianType, streamValue);
-
-        return Short.toUnsignedInt(value);
-    }
+    public abstract int readUnsignedShort(EndianType endianType)
+            throws IOException;
 
     /**
      * Reads a signed 32-bit integer from this file. This method reads 4 bytes
@@ -449,12 +244,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * is detected, or an exception is thrown.
      *
      * @return the next four bytes of this file, interpreted as an int.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public int readInt() {
-        read = true;
-        return current().getInt();
-    }
+    public abstract int readInt() throws IOException;
 
     /**
      * Reads a signed 32-bit integer from this file. This method reads 4 bytes
@@ -467,31 +259,23 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param endianType Endian type. Big endian preserves natural binary order,
      *                   little endian reverses byte order.
      * @return the next four bytes of this file, interpreted as an int.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public int readInt(final EndianType endianType) {
-        read = true;
-        return Util.fromEndianType(endianType, current().getInt());
-    }
+    public abstract int readInt(EndianType endianType) throws IOException;
 
     /**
      * Reads an unsigned 32-bit integer from this file. This method reads 4
      * bytes from the file, starting at the current file pointer. If the bytes
      * read, in order, are b1, b2, b3, and b4, where 0 &lt;= b1, b3, b4 &lt;= 255,
      * then the result is equal to: (b1 &lt;&lt; 24) | (b2 &lt;&lt; 16) +
-     * (b3 &lt;&lt; 8) + b4.
+     * (b3 &lt;&lt; 8) + b4
      * This method blocks until the four bytes are read, the end of the stream
      * is detected, or an exception is thrown.
      *
      * @return the next four bytes of this file, interpreted as a long.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public long readUnsignedInt() {
-        read = true;
-        final var value = current().getInt();
-
-        return Integer.toUnsignedLong(value);
-    }
+    public abstract long readUnsignedInt() throws IOException;
 
     /**
      * Reads an unsigned 32-bit integer from this file. This method reads 4
@@ -504,15 +288,10 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param endianType Endian type. Big endian preserves natural binary order,
      *                   little endian reverses byte order.
      * @return the next four bytes of this file, interpreted as an int.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public long readUnsignedInt(final EndianType endianType) {
-        read = true;
-        final var streamValue = current().getInt();
-        final var value = Util.fromEndianType(endianType, streamValue);
-
-        return Integer.toUnsignedLong(value);
-    }
+    public abstract long readUnsignedInt(EndianType endianType)
+            throws IOException;
 
     /**
      * Reads a signed 64-bit integer from this file. This method reads eight
@@ -527,13 +306,10 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * This method blocks until the eight bytes are read, the end of the stream
      * is detected, or an exception is thrown.
      *
-     * @return the next eight bytes of this file, interpreted as a long
+     * @return the next eight bytes of this file, interpreted as a long.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public long readLong() {
-        read = true;
-        return current().getLong();
-    }
+    public abstract long readLong() throws IOException;
 
     /**
      * Reads a signed 64-bit integer from this file. This method reads eight
@@ -546,12 +322,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param endianType Endian type. Big endian preserves natural binary order,
      *                   little endian reverses byte order.
      * @return the next eight bytes of this file, interpreted as a long
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public long readLong(final EndianType endianType) {
-        read = true;
-        return Util.fromEndianType(endianType, current().getLong());
-    }
+    public abstract long readLong(EndianType endianType) throws IOException;
 
     /**
      * Reads a float from this file. This method reads an int value, starting at
@@ -561,12 +334,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * is detected, or an exception is thrown.
      *
      * @return the next four bytes of this file, interpreted as a float.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public float readFloat() {
-        read = true;
-        return current().getFloat();
-    }
+    public abstract float readFloat() throws IOException;
 
     /**
      * Reads a float from this file. This method reads four bytes using
@@ -578,12 +348,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param endianType Endian type. Big endian preserves natural binary order,
      *                   little endian reverses byte order.
      * @return the next four bytes of this file, interpreted as a float.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public float readFloat(final EndianType endianType) {
-        read = true;
-        return Util.fromEndianType(endianType, current().getFloat());
-    }
+    public abstract float readFloat(EndianType endianType) throws IOException;
 
     /**
      * Reads a double from this file. This method reads a long value, starting
@@ -594,12 +361,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * is detected, or an exception is thrown.
      *
      * @return the next eight bytes of this file, interpreted as a double.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public double readDouble() {
-        read = true;
-        return current().getDouble();
-    }
+    public abstract double readDouble() throws IOException;
 
     /**
      * Reads a double from this file. This method reads eight bytes using
@@ -611,12 +375,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param endianType Endian type. Big endian preserves natural binary order,
      *                   little endian reverses byte order.
      * @return the next eight bytes of this file, interpreted as a double.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public double readDouble(final EndianType endianType) {
-        read = true;
-        return Util.fromEndianType(endianType, current().getDouble());
-    }
+    public abstract double readDouble(EndianType endianType) throws IOException;
 
     /**
      * Reads the next line of text from this file. This method successively
@@ -635,31 +396,28 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *
      * @return the next line of text from this file, or null if end of file is
      * encountered before even one byte is read.
+     * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public String readLine() {
-        read = true;
-        if (!current().hasRemaining()) {
+    public abstract String readLine() throws IOException;
+
+    /**
+     * Sequentially reads characters starting at current file position until
+     * either carriage return, new line, tab or space character is found.
+     * The result is considered a word and it is returned.
+     * Bytes are decoded as UTF-8 text and malformed input is replaced by the
+     * Unicode replacement character (U+FFFD).
+     *
+     * @return Next work starting at current file position or null if end of
+     * stream is reached.
+     * @throws IOException if an I/O error occurs.
+     */
+    public String readWord() throws IOException {
+        // reads until space, line feed, carriage return or tab is found
+        if (isEndOfStream()) {
             return null;
+        } else {
+            return readUntilAnyOfTheseCharactersIsFound(" \r\n\t");
         }
-
-        final var bytes = new ByteArrayOutputStream();
-        while (current().hasRemaining()) {
-            final var value = current().get();
-            if (value == '\n') {
-                break;
-            }
-            if (value == '\r') {
-                // a line feed right after a carriage return belongs to the same terminator
-                if (current().hasRemaining() && buffer.get(buffer.position()) == '\n') {
-                    current().get();
-                }
-                break;
-            }
-            bytes.write(value);
-        }
-
-        return bytes.toString(StandardCharsets.UTF_8);
     }
 
     /**
@@ -671,32 +429,12 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * Unicode replacement character (U+FFFD). Stop characters must be ASCII.
      *
      * @param pattern Stop characters (ASCII) to stop reading when they are found.
-     * @return String read so far until any of the pattern characters was found
-     * or an empty string if the first character is contained in provided
-     * pattern.
+     * @return String read so far until any of the pattern characters was found.
+     * @throws IOException              if an I/O error occurs.
      * @throws IllegalArgumentException if no pattern characters are provided.
      */
-    @Override
-    public String readUntilAnyOfTheseCharactersIsFound(final String pattern) {
-        if (pattern.isEmpty()) {
-            throw new IllegalArgumentException();
-        }
-
-        read = true;
-
-        final var bytes = new ByteArrayOutputStream();
-        while (current().hasRemaining()) {
-            final var value = current().get();
-            if (value >= 0 && pattern.indexOf(value) >= 0) {
-                // ASCII stop character found
-                break;
-            }
-            // add byte to output buffer
-            bytes.write(value);
-        }
-
-        return bytes.toString(StandardCharsets.UTF_8);
-    }
+    public abstract String readUntilAnyOfTheseCharactersIsFound(String pattern)
+            throws IOException;
 
     /**
      * Writes a boolean to the file as a one-byte value. The value true is
@@ -707,11 +445,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param v a boolean value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeBoolean(final boolean v) throws IOException {
-        randomAccessFile.writeBoolean(v);
-        read = false;
-    }
+    public abstract void writeBoolean(boolean v) throws IOException;
 
     /**
      * Writes a byte to the file as a one-byte value. The write starts at the
@@ -720,11 +454,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param v a byte value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeByte(final byte v) throws IOException {
-        randomAccessFile.writeByte(v);
-        read = false;
-    }
+    public abstract void writeByte(byte v) throws IOException;
 
     /**
      * Writes provided value in the range 0-255 as an unsigned byte. The write
@@ -733,12 +463,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param v a value to be written as an unsigned byte.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeUnsignedByte(final short v) throws IOException {
-        final var data = (byte) v;
-        randomAccessFile.writeByte(data);
-        read = false;
-    }
+    public abstract void writeUnsignedByte(short v) throws IOException;
 
     /**
      * Writes a short to the file as two bytes, high byte first. The write
@@ -747,29 +472,21 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param v a short to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeShort(final short v) throws IOException {
-        randomAccessFile.writeShort(v);
-        read = false;
-    }
+    public abstract void writeShort(short v) throws IOException;
 
     /**
      * Writes a short to the file as two bytes using provided endian type.
      * If endian type is big endian, then natural byte order is preserved (and
      * high byte is written first), if little endian order is chosen, then byte
-     * order is reversed
+     * order is reversed.
      *
-     * @param v          a short to be written
+     * @param v          a short to be written.
      * @param endianType endian type. If it is big endian, natural byte order is
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeShort(final short v, final EndianType endianType) throws IOException {
-        final var value = Util.toEndianType(endianType, v);
-        randomAccessFile.writeShort(value);
-        read = false;
-    }
+    public abstract void writeShort(short v, EndianType endianType)
+            throws IOException;
 
     /**
      * Writes an unsigned short to the file as two bytes, high byte first.
@@ -781,13 +498,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *          short).
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeUnsignedShort(final int v) throws IOException {
-        final var value = (short) v;
-
-        randomAccessFile.writeShort(value);
-        read = false;
-    }
+    public abstract void writeUnsignedShort(int v) throws IOException;
 
     /**
      * Writes an unsigned short to the file as two bytes, using provided endian
@@ -796,7 +507,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * account only the two lower bytes.
      * If endian type is big endian, then natural byte order is preserved (and
      * high byte is written first), if little endian order is chosen, then byte
-     * order is reversed
+     * order is reversed.
      * The write starts at the current position of the file pointer.
      *
      * @param v          an unsigned short to be written (int is converted to unsigned
@@ -805,14 +516,8 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeUnsignedShort(final int v, final EndianType endianType) throws IOException {
-        final var machineValue = (short) v;
-        final var value = Util.toEndianType(endianType, machineValue);
-
-        randomAccessFile.writeShort(value);
-        read = false;
-    }
+    public abstract void writeUnsignedShort(int v, EndianType endianType)
+            throws IOException;
 
     /**
      * Writes an int to the file as four bytes, high byte first. The write
@@ -821,11 +526,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param v an int to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeInt(final int v) throws IOException {
-        randomAccessFile.writeInt(v);
-        read = false;
-    }
+    public abstract void writeInt(int v) throws IOException;
 
     /**
      * Writes an int to the file as four bytes, using provided endian type.
@@ -839,12 +540,8 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeInt(final int v, final EndianType endianType) throws IOException {
-        final var value = Util.toEndianType(endianType, v);
-        randomAccessFile.writeInt(value);
-        read = false;
-    }
+    public abstract void writeInt(int v, EndianType endianType)
+            throws IOException;
 
     /**
      * Writes an unsigned int to the file as four bytes, high byte first.
@@ -856,13 +553,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *          int).
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeUnsignedInt(final long v) throws IOException {
-        final var value = (int) v;
-
-        randomAccessFile.writeInt(value);
-        read = false;
-    }
+    public abstract void writeUnsignedInt(long v) throws IOException;
 
     /**
      * Writes an unsigned int to the file as four bytes, using provided endian
@@ -880,14 +571,8 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeUnsignedInt(final long v, final EndianType endianType) throws IOException {
-        final var machineValue = (int) v;
-        final var value = Util.toEndianType(endianType, machineValue);
-
-        randomAccessFile.writeInt(value);
-        read = false;
-    }
+    public abstract void writeUnsignedInt(long v, EndianType endianType)
+            throws IOException;
 
     /**
      * Writes a long to the file as eight bytes, high byte first. The write
@@ -896,11 +581,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param v a long to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeLong(final long v) throws IOException {
-        randomAccessFile.writeLong(v);
-        read = false;
-    }
+    public abstract void writeLong(long v) throws IOException;
 
     /**
      * Writes a long to the file as eight bytes, using provided endian type.
@@ -914,12 +595,8 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeLong(final long v, final EndianType endianType) throws IOException {
-        final var value = Util.toEndianType(endianType, v);
-        randomAccessFile.writeLong(value);
-        read = false;
-    }
+    public abstract void writeLong(long v, EndianType endianType)
+            throws IOException;
 
     /**
      * Converts the float argument to an int using the floatToIntBits method in
@@ -927,14 +604,10 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * quantity, high byte first. The write starts at the current position of
      * the file pointer.
      *
-     * @param v a float value to be written
+     * @param v a float value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeFloat(final float v) throws IOException {
-        randomAccessFile.writeFloat(v);
-        read = false;
-    }
+    public abstract void writeFloat(float v) throws IOException;
 
     /**
      * Converts the float argument to an int using the floatToIntBits method in
@@ -945,17 +618,13 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * order is reversed.
      * The write starts at the current position of the file pointer.
      *
-     * @param v          a float value to be written
+     * @param v          a float value to be written.
      * @param endianType endian type. If it is big endian, natural byte order is
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeFloat(final float v, final EndianType endianType) throws IOException {
-        final var value = Util.toEndianType(endianType, v);
-        randomAccessFile.writeFloat(value);
-        read = false;
-    }
+    public abstract void writeFloat(float v, EndianType endianType)
+            throws IOException;
 
     /**
      * Converts the double argument to a long using the doubleToLongBits method
@@ -966,11 +635,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param v a double value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeDouble(final double v) throws IOException {
-        randomAccessFile.writeDouble(v);
-        read = false;
-    }
+    public abstract void writeDouble(double v) throws IOException;
 
     /**
      * Converts the double argument to a long using the doubleToLongBits method
@@ -986,12 +651,8 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeDouble(final double v, final EndianType endianType) throws IOException {
-        final var value = Util.toEndianType(endianType, v);
-        randomAccessFile.writeDouble(value);
-        read = false;
-    }
+    public abstract void writeDouble(double v, EndianType endianType)
+            throws IOException;
 
     /**
      * Writes the string to the file as a sequence of bytes. Each character in
@@ -1001,51 +662,5 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      * @param s a string of bytes to be written.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    public void writeASCII(final String s) throws IOException {
-        randomAccessFile.writeBytes(s);
-        read = false;
-    }
-
-    /**
-     * Gets the section where the next value must be read, which is the next one
-     * when the current position has reached the overlap of the current section.
-     *
-     * @return section where the next value must be read.
-     */
-    private MappedByteBuffer current() {
-        if (buffer.position() >= sectionSize && sectionIndex < sections.length - 1) {
-            seek(mappedPosition());
-        }
-        return buffer;
-    }
-
-    /**
-     * Gets the position in the file of the next value to be read.
-     *
-     * @return position in the file.
-     */
-    private long mappedPosition() {
-        return (long) sectionIndex * sectionSize + buffer.position();
-    }
-
-    /**
-     * Reads up to {@code len} bytes, which can belong to several sections. Less
-     * bytes are only read at the end of the file.
-     *
-     * @param b   array where data is stored.
-     * @param off position of the array where the first byte is stored.
-     * @param len maximum number of bytes to be read.
-     * @return number of bytes read.
-     */
-    private int readArray(final byte[] b, final int off, final int len) {
-        read = true;
-        var count = 0;
-        while (count < len && current().hasRemaining()) {
-            final var length = Math.min(buffer.remaining(), len - count);
-            buffer.get(b, off + count, length);
-            count += length;
-        }
-        return count;
-    }
+    public abstract void writeASCII(String s) throws IOException;
 }

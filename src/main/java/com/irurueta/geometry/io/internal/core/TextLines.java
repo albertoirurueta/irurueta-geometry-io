@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import java.io.IOException;
 import java.util.ArrayList;
 
@@ -56,12 +56,12 @@ public final class TextLines {
      * backslash is tolerated and the backslash is replaced by a space. Comment lines (first non-blank character
      * is {@code #}) are never continued. A continuation at the end of the file ends the line.
      *
-     * @param reader reader to read from.
+     * @param fileAccess file access to read from.
      * @return the logical line, or null at the end of the file.
      * @throws IOException if an I/O error occurs.
      */
-    public static String readLogicalLine(final AbstractFileReaderAndWriter reader) throws IOException {
-        var line = reader.readLine();
+    public static String readLogicalLine(final AbstractFileAccess fileAccess) throws IOException {
+        var line = fileAccess.readLine();
         if (line == null || isComment(line)) {
             return line;
         }
@@ -74,7 +74,7 @@ public final class TextLines {
         final var builder = new StringBuilder(line.length() * 2);
         while (end >= 0) {
             builder.append(line, 0, end);
-            line = reader.readLine();
+            line = fileAccess.readLine();
             if (line == null) {
                 return builder.toString();
             }

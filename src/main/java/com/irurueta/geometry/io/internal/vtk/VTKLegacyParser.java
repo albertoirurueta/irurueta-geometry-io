@@ -442,7 +442,7 @@ public final class VTKLegacyParser {
     /**
      * Reads offsets that were staged with {@link #putOffset(ChunkStaging, long)}.
      *
-     * @param offsets staging, with its reader open.
+     * @param offsets staging, with its file access open.
      * @param first   index of the first offset.
      * @param count   number of offsets.
      * @return the offsets.
@@ -646,7 +646,7 @@ public final class VTKLegacyParser {
         final var offsets = new ChunkStaging();
         try {
             stageOffsets(offsets, offsetCount, offsetType, connectivityCount);
-            offsets.openReader();
+            offsets.openFileAccess();
             final var keywordFound = required(token());
             if (!CONNECTIVITY.equalsIgnoreCase(keywordFound)) {
                 throw new LoaderException(VTK_PREFIX + keyword + " expect CONNECTIVITY but have " + keywordFound);

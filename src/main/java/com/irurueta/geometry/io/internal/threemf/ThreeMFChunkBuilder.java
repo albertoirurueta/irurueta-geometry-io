@@ -310,8 +310,8 @@ public final class ThreeMFChunkBuilder {
             throw new NoSuchElementException();
         }
         final var current = layoutOf(groups.get(groupIndex));
-        model.getTriangles().openReader();
-        model.getVertices().openReader();
+        model.getTriangles().openFileAccess();
+        model.getVertices().openFileAccess();
 
         vertexCount = 0;
         indexCount = 0;
@@ -614,7 +614,7 @@ public final class ThreeMFChunkBuilder {
         var textureIndices = colorIndices;
         if (current.multi() != null) {
             final var staging = current.multi().staging();
-            staging.openReader();
+            staging.openFileAccess();
             final var entries = new int[vertexCount * ThreeMFStagedModel.MULTI_INTS];
             Arrays.fill(entries, ThreeMFModel.NO_PROPERTY);
             StagedGather.gather(0L, storedProperties, vertexCount, ThreeMFStagedModel.MULTI_BYTES,
@@ -648,7 +648,7 @@ public final class ThreeMFChunkBuilder {
             throws IOException, LoaderException {
         checkRange(indices, group.count());
         final var staging = model.getColors();
-        staging.openReader();
+        staging.openFileAccess();
         final var rgba = new short[vertexCount * RGBA_COMPONENTS];
         Arrays.fill(rgba, OPAQUE);
         StagedGather.gather(group.position(), indices, vertexCount, ThreeMFStagedModel.COLOR_BYTES, RGBA_COMPONENTS,
@@ -684,7 +684,7 @@ public final class ThreeMFChunkBuilder {
             throws IOException, LoaderException {
         checkRange(indices, group.count());
         final var staging = model.getTextureCoordinates();
-        staging.openReader();
+        staging.openFileAccess();
         final var result = new float[vertexCount * UV_COMPONENTS];
         StagedGather.gather(group.position(), indices, vertexCount, ThreeMFStagedModel.TEXTURE_COORDINATE_BYTES,
                 UV_COMPONENTS,

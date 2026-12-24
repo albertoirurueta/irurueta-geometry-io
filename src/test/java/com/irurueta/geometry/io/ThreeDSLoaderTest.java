@@ -599,7 +599,7 @@ class ThreeDSLoaderTest {
     }
 
     /**
-     * Checks that both readers load the same chunks.
+     * Checks that both file accesses load the same chunks.
      *
      * @throws Exception if something fails.
      */

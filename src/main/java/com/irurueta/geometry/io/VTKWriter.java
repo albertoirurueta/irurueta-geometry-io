@@ -381,8 +381,8 @@ public class VTKWriter extends AbstractStagedMeshWriter {
         final var connected = new long[Cell.values().length];
         var offset = 0L;
         var done = 0L;
-        try (var reader = openStaged(staged)) {
-            final var iterator = reader.load();
+        try (var stagedLoader = openStaged(staged)) {
+            final var iterator = stagedLoader.load();
             while (iterator.hasNext()) {
                 final var chunk = complete(iterator.next(), summary);
                 final var coords = chunk.getVerticesCoordinatesData();

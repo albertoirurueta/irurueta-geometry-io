@@ -1673,7 +1673,7 @@ class VTKXmlParserTest {
      * @throws LoaderException if the test fails.
      */
     private static float[] floats(final StagedArray array) throws IOException, LoaderException {
-        array.staging().openReader();
+        array.staging().openFileAccess();
         return array.staging().readFloats(array.offset(), (int) (array.count() * array.components()));
     }
 
@@ -1686,7 +1686,7 @@ class VTKXmlParserTest {
      * @throws LoaderException if the test fails.
      */
     private static short[] bytes(final StagedArray array) throws IOException, LoaderException {
-        array.staging().openReader();
+        array.staging().openFileAccess();
         return array.staging().readBytes(array.offset(), (int) (array.count() * array.components()));
     }
 
@@ -1702,7 +1702,7 @@ class VTKXmlParserTest {
     private static int[] ints(final StagedMesh<Integer> mesh, final PrimitiveGroup<Integer> group)
             throws IOException, LoaderException {
         final var ints = group.type().getCorners() * mesh.getCornerInts();
-        mesh.getPrimitives().openReader();
+        mesh.getPrimitives().openFileAccess();
         final var result = new ArrayList<Integer>();
         for (var b = 0; b < group.positions().length; b++) {
             for (final var value : mesh.getPrimitives().readInts(group.positions()[b], Integer.BYTES,

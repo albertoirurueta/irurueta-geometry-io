@@ -24,8 +24,8 @@ import javax.imageio.stream.ImageInputStream;
 
 /**
  * Reads the size of an image from its header, without decoding it, with {@code javax.imageio}. The image is any
- * {@link ImageInputStream}, so images stored in a range of a reader (see {@link GLTFBuffers.RangeInputStream}), in a
- * ZIP entry or in a plain {@link java.io.InputStream} are served by the same code. Only the bytes that the decoder
+ * {@link ImageInputStream}, so images stored in a range of a file access (see {@link GLTFBuffers.RangeInputStream}), in
+ * a ZIP entry or in a plain {@link java.io.InputStream} are served by the same code. Only the bytes that the decoder
  * needs to read the header are read.
  */
 public final class ImageSize {

@@ -441,7 +441,7 @@ public abstract class GeometryLoader extends AbstractFileLoader {
      */
     void abandonLoading() {
         try {
-            reader.seek(0);
+            fileAccess.seek(0);
         } catch (final Exception ignored) {
             // this is the best effort operation, if it fails it is ignored
         }
@@ -513,7 +513,7 @@ public abstract class GeometryLoader extends AbstractFileLoader {
             // load method
             try {
                 // attempt restart stream to initial position
-                reader.seek(0);
+                fileAccess.seek(0);
             } catch (final Exception ignored) {
                 // this is the best effort operation, if it fails it is ignored
             }

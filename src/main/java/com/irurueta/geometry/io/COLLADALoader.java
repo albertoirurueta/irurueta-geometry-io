@@ -186,8 +186,8 @@ public class COLLADALoader extends AbstractStagedLoader {
 
     /**
      * Determines if provided file is a valid file that can be read by this loader.
-     * A file is valid if its root element is {@code COLLADA}. The reader is left at the start of the file, so the file
-     * can be validated several times and loaded afterwards.
+     * A file is valid if its root element is {@code COLLADA}. The file access is left at the start of the file, so the
+     * file can be validated several times and loaded afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -198,11 +198,11 @@ public class COLLADALoader extends AbstractStagedLoader {
         checkCanValidateFile();
         try {
             final var head = new byte[HEAD_SIZE];
-            reader.seek(0);
-            final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
+            fileAccess.seek(0);
+            final var length = Math.max(fileAccess.read(head, 0, HEAD_SIZE), 0);
             return COLLADAFormat.isColladaHead(head, length);
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 

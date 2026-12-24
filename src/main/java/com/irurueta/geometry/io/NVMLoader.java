@@ -693,13 +693,13 @@ public class NVMLoader extends SfMLoader {
     }
 
     /**
-     * Opens the file with its own reader.
+     * Opens the file with its own file access.
      *
      * @return lines of the file.
      * @throws IOException if the file cannot be opened.
      */
     private ModelLines openLines() throws IOException {
-        return new ModelLines(createReader(file), file.length());
+        return new ModelLines(createFileAccess(file), file.length());
     }
 
     /**
@@ -997,14 +997,14 @@ public class NVMLoader extends SfMLoader {
     }
 
     /**
-     * Non-blank lines of the file, read with its own reader.
+     * Non-blank lines of the file, read with its own file access.
      */
     private static final class ModelLines implements Closeable {
 
         /**
-         * Reader of the file.
+         * File access to the file.
          */
-        private final AbstractFileReaderAndWriter reader;
+        private final AbstractFileAccess fileAccess;
 
         /**
          * Length of the file in bytes.
@@ -1014,11 +1014,11 @@ public class NVMLoader extends SfMLoader {
         /**
          * Constructor.
          *
-         * @param reader reader of the file.
+         * @param fileAccess file access to the file.
          * @param length length of the file in bytes.
          */
-        private ModelLines(final AbstractFileReaderAndWriter reader, final long length) {
-            this.reader = reader;
+        private ModelLines(final AbstractFileAccess fileAccess, final long length) {
+            this.fileAccess = fileAccess;
             this.length = length;
         }
 
@@ -1029,7 +1029,7 @@ public class NVMLoader extends SfMLoader {
          */
         @Override
         public void close() throws IOException {
-            reader.close();
+            fileAccess.close();
         }
 
         /**
@@ -1039,7 +1039,7 @@ public class NVMLoader extends SfMLoader {
          * @throws IOException if an I/O error occurs.
          */
         private long position() throws IOException {
-            return reader.getPosition();
+            return fileAccess.getPosition();
         }
 
         /**
@@ -1049,7 +1049,7 @@ public class NVMLoader extends SfMLoader {
          * @throws IOException if an I/O error occurs.
          */
         private void seek(final long position) throws IOException {
-            reader.seek(position);
+            fileAccess.seek(position);
         }
 
         /**
@@ -1059,9 +1059,9 @@ public class NVMLoader extends SfMLoader {
          * @throws IOException if an I/O error occurs.
          */
         private String nextLine() throws IOException {
-            var line = reader.readLine();
+            var line = fileAccess.readLine();
             while (line != null && line.isBlank()) {
-                line = reader.readLine();
+                line = fileAccess.readLine();
             }
             return line;
         }
@@ -1118,7 +1118,7 @@ public class NVMLoader extends SfMLoader {
         private long parseCount(final String line, final long minBytes) throws IOException, LoaderException {
             final var cursor = new Cursor(line);
             final var count = cursor.nextLong();
-            if (count < 0 || count > (length - reader.getPosition()) / minBytes) {
+            if (count < 0 || count > (length - fileAccess.getPosition()) / minBytes) {
                 throw new LoaderException("Truncated NVM file: it cannot hold " + count + " records");
             }
             if (!line.strip().equals(Long.toString(count))) {
@@ -1218,7 +1218,7 @@ public class NVMLoader extends SfMLoader {
         private GeometryLoaderIteratorListener iteratorListener;
 
         /**
-         * Constructor. It positions the reader at the first point.
+         * Constructor. It positions the file access at the first point.
          *
          * @throws IOException     if an I/O error occurs.
          * @throws LoaderException if the file is malformed.

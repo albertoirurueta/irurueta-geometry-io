@@ -168,7 +168,7 @@ public class VTKLoader extends AbstractStagedLoader {
     }
 
     /**
-     * Indicates whether the file is a legacy or XML VTK file. The reader is left at the start of the file.
+     * Indicates whether the file is a legacy or XML VTK file. The file access is left at the start of the file.
      *
      * @return true if the file is a VTK file, false otherwise.
      * @throws LockedException if this loader is locked.
@@ -179,11 +179,11 @@ public class VTKLoader extends AbstractStagedLoader {
         checkCanValidateFile();
         try {
             final var head = new byte[HEAD_SIZE];
-            reader.seek(0);
-            final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
+            fileAccess.seek(0);
+            final var length = Math.max(fileAccess.read(head, 0, HEAD_SIZE), 0);
             return VTKFormat.isLegacyHead(head, length) || isXmlHead(head, length);
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -200,9 +200,9 @@ public class VTKLoader extends AbstractStagedLoader {
         final var scene = new StagedScene();
         try (var stager = new MeshStager<Integer>(MAX_BUFFERED_INTS)) {
             final var head = new byte[HEAD_SIZE];
-            reader.seek(0);
-            final var headLength = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
-            reader.seek(0);
+            fileAccess.seek(0);
+            final var headLength = Math.max(fileAccess.read(head, 0, HEAD_SIZE), 0);
+            fileAccess.seek(0);
             if (VTKFormat.isLegacyHead(head, headLength)) {
                 final var length = file.length();
                 try (var in = progress.wrap(Files.newInputStream(file.toPath()), length)) {

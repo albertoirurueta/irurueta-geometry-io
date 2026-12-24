@@ -43,9 +43,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for {@link MappedFileReaderAndWriter}.
+ * Tests for {@link MappedFileAccess}.
  */
-class MappedFileReaderAndWriterTest {
+class MappedFileAccessTest {
 
     /**
      * Name of the temporary file used by the read and write tests.
@@ -212,9 +212,9 @@ class MappedFileReaderAndWriterTest {
     void constructor_whenReadWriteMode_createsFile() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertNotNull(readerWriter);
+            assertNotNull(fileAccess);
         }
         assertTrue(f.delete());
     }
@@ -228,14 +228,14 @@ class MappedFileReaderAndWriterTest {
     void write_whenSingleByte_readReturnsSameByte() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            readerWriter.write(BYTE_VALUE);
+            fileAccess.write(BYTE_VALUE);
         }
         assertEquals(1, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(BYTE_VALUE, readerWriter.read());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(BYTE_VALUE, fileAccess.read());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -251,15 +251,15 @@ class MappedFileReaderAndWriterTest {
         final var f = newFile();
         final var bytes = sequentialBytes(ARRAY_LENGTH);
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            readerWriter.write(bytes);
+            fileAccess.write(bytes);
         }
         assertEquals(ARRAY_LENGTH, f.length());
 
         final var bytes2 = new byte[ARRAY_LENGTH];
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            readerWriter.read(bytes2);
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            fileAccess.read(bytes2);
         }
 
         for (var i = 0; i < ARRAY_LENGTH; i++) {
@@ -279,15 +279,15 @@ class MappedFileReaderAndWriterTest {
         final var f = newFile();
         final var bytes = sequentialBytes(ARRAY_LENGTH);
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            readerWriter.write(bytes, OFFSET, WRITE_LENGTH);
+            fileAccess.write(bytes, OFFSET, WRITE_LENGTH);
         }
         assertEquals(WRITE_LENGTH, f.length());
 
         final var bytes2 = new byte[WRITE_LENGTH];
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            readerWriter.read(bytes2, 0, READ_LENGTH);
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            fileAccess.read(bytes2, 0, READ_LENGTH);
         }
 
         for (var i = 0; i < READ_LENGTH; i++) {
@@ -307,34 +307,34 @@ class MappedFileReaderAndWriterTest {
         final var f = newFile();
         final var bytes = sequentialBytes(ARRAY_LENGTH);
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.write(bytes);
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.write(bytes);
         }
         assertEquals(ARRAY_LENGTH, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
             var bytes2 = new byte[FIRST_CHUNK];
-            readerWriter.read(bytes2);
+            fileAccess.read(bytes2);
 
-            assertEquals(FIRST_CHUNK, readerWriter.getPosition());
+            assertEquals(FIRST_CHUNK, fileAccess.getPosition());
             for (var i = 0; i < FIRST_CHUNK; i++) {
                 assertEquals(bytes[i], bytes2[i]);
             }
 
-            readerWriter.skip(SKIP_COUNT);
+            fileAccess.skip(SKIP_COUNT);
             final var skipped = FIRST_CHUNK + SKIP_COUNT;
-            assertEquals(skipped, readerWriter.getPosition());
+            assertEquals(skipped, fileAccess.getPosition());
 
             // read remaining bytes
             bytes2 = new byte[ARRAY_LENGTH - skipped];
-            readerWriter.read(bytes2);
+            fileAccess.read(bytes2);
 
             for (var i = 0; i < bytes2.length; i++) {
                 assertEquals(bytes[skipped + i], bytes2[i]);
             }
-            assertEquals(ARRAY_LENGTH, readerWriter.getPosition());
+            assertEquals(ARRAY_LENGTH, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -350,33 +350,33 @@ class MappedFileReaderAndWriterTest {
         final var f = newFile();
         final var bytes = sequentialBytes(ARRAY_LENGTH);
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.write(bytes);
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.write(bytes);
         }
         assertEquals(ARRAY_LENGTH, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
             var bytes2 = new byte[FIRST_CHUNK];
-            readerWriter.read(bytes2);
+            fileAccess.read(bytes2);
 
-            assertEquals(FIRST_CHUNK, readerWriter.getPosition());
+            assertEquals(FIRST_CHUNK, fileAccess.getPosition());
             for (var i = 0; i < FIRST_CHUNK; i++) {
                 assertEquals(bytes[i], bytes2[i]);
             }
 
-            readerWriter.seek(SEEK_POSITION);
-            assertEquals(SEEK_POSITION, readerWriter.getPosition());
+            fileAccess.seek(SEEK_POSITION);
+            assertEquals(SEEK_POSITION, fileAccess.getPosition());
 
             // read remaining bytes
             bytes2 = new byte[ARRAY_LENGTH - SEEK_POSITION];
-            readerWriter.read(bytes2);
+            fileAccess.read(bytes2);
 
             for (var i = 0; i < bytes2.length; i++) {
                 assertEquals(bytes[SEEK_POSITION + i], bytes2[i]);
             }
-            assertEquals(ARRAY_LENGTH, readerWriter.getPosition());
+            assertEquals(ARRAY_LENGTH, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -391,19 +391,19 @@ class MappedFileReaderAndWriterTest {
     void writeBoolean_whenTrueAndFalse_readBooleanReturnsSameValues() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeBoolean(true);
-            readerWriter.writeBoolean(false);
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeBoolean(true);
+            fileAccess.writeBoolean(false);
         }
         assertEquals(2, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertTrue(readerWriter.readBoolean());
-            assertFalse(readerWriter.readBoolean());
-            assertEquals(2, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertTrue(fileAccess.readBoolean());
+            assertFalse(fileAccess.readBoolean());
+            assertEquals(2, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -418,18 +418,18 @@ class MappedFileReaderAndWriterTest {
     void writeByte_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeByte(BYTE_VALUE);
-            assertEquals(Byte.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeByte(BYTE_VALUE);
+            assertEquals(Byte.BYTES, fileAccess.getPosition());
         }
         assertEquals(Byte.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(BYTE_VALUE, readerWriter.readByte());
-            assertEquals(Byte.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(BYTE_VALUE, fileAccess.readByte());
+            assertEquals(Byte.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -444,18 +444,18 @@ class MappedFileReaderAndWriterTest {
     void writeUnsignedByte_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeUnsignedByte(UNSIGNED_BYTE_VALUE);
-            assertEquals(Byte.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeUnsignedByte(UNSIGNED_BYTE_VALUE);
+            assertEquals(Byte.BYTES, fileAccess.getPosition());
         }
         assertEquals(Byte.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(UNSIGNED_BYTE_VALUE, readerWriter.readUnsignedByte());
-            assertEquals(Byte.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(UNSIGNED_BYTE_VALUE, fileAccess.readUnsignedByte());
+            assertEquals(Byte.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -470,18 +470,18 @@ class MappedFileReaderAndWriterTest {
     void writeShort_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeShort(SHORT_VALUE);
-            assertEquals(Short.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeShort(SHORT_VALUE);
+            assertEquals(Short.BYTES, fileAccess.getPosition());
         }
         assertEquals(Short.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(SHORT_VALUE, readerWriter.readShort());
-            assertEquals(Short.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(SHORT_VALUE, fileAccess.readShort());
+            assertEquals(Short.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -496,22 +496,22 @@ class MappedFileReaderAndWriterTest {
     void writeShort_whenBigAndLittleEndian_readsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeShort(SHORT_VALUE, EndianType.BIG_ENDIAN_TYPE);
-            assertEquals(Short.BYTES, readerWriter.getPosition());
-            readerWriter.writeShort(SHORT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
-            assertEquals(Short.BYTES * 2, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeShort(SHORT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Short.BYTES, fileAccess.getPosition());
+            fileAccess.writeShort(SHORT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Short.BYTES * 2, fileAccess.getPosition());
         }
         assertEquals(Short.BYTES * 2, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(SHORT_VALUE, readerWriter.readShort(EndianType.BIG_ENDIAN_TYPE));
-            assertEquals(Short.BYTES, readerWriter.getPosition());
-            assertEquals(SHORT_VALUE, readerWriter.readShort(EndianType.LITTLE_ENDIAN_TYPE));
-            assertEquals(Short.BYTES * 2, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(SHORT_VALUE, fileAccess.readShort(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Short.BYTES, fileAccess.getPosition());
+            assertEquals(SHORT_VALUE, fileAccess.readShort(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Short.BYTES * 2, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -526,18 +526,18 @@ class MappedFileReaderAndWriterTest {
     void writeUnsignedShort_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeUnsignedShort(UNSIGNED_SHORT_VALUE);
-            assertEquals(Short.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeUnsignedShort(UNSIGNED_SHORT_VALUE);
+            assertEquals(Short.BYTES, fileAccess.getPosition());
         }
         assertEquals(Short.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(UNSIGNED_SHORT_VALUE, readerWriter.readUnsignedShort());
-            assertEquals(Short.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(UNSIGNED_SHORT_VALUE, fileAccess.readUnsignedShort());
+            assertEquals(Short.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -552,22 +552,22 @@ class MappedFileReaderAndWriterTest {
     void writeUnsignedShort_whenBigAndLittleEndian_readsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeUnsignedShort(UNSIGNED_SHORT_VALUE, EndianType.BIG_ENDIAN_TYPE);
-            assertEquals(Short.BYTES, readerWriter.getPosition());
-            readerWriter.writeUnsignedShort(UNSIGNED_SHORT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
-            assertEquals(Short.BYTES * 2, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeUnsignedShort(UNSIGNED_SHORT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Short.BYTES, fileAccess.getPosition());
+            fileAccess.writeUnsignedShort(UNSIGNED_SHORT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Short.BYTES * 2, fileAccess.getPosition());
         }
         assertEquals(Short.BYTES * 2, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(UNSIGNED_SHORT_VALUE, readerWriter.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
-            assertEquals(Short.BYTES, readerWriter.getPosition());
-            assertEquals(UNSIGNED_SHORT_VALUE, readerWriter.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
-            assertEquals(Short.BYTES * 2, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(UNSIGNED_SHORT_VALUE, fileAccess.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Short.BYTES, fileAccess.getPosition());
+            assertEquals(UNSIGNED_SHORT_VALUE, fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Short.BYTES * 2, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -582,18 +582,18 @@ class MappedFileReaderAndWriterTest {
     void writeInt_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeInt(INT_VALUE);
-            assertEquals(Integer.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeInt(INT_VALUE);
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
         }
         assertEquals(Integer.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(INT_VALUE, readerWriter.readInt());
-            assertEquals(Integer.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(INT_VALUE, fileAccess.readInt());
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -608,22 +608,22 @@ class MappedFileReaderAndWriterTest {
     void writeInt_whenBigAndLittleEndian_readsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeInt(INT_VALUE, EndianType.BIG_ENDIAN_TYPE);
-            assertEquals(Integer.BYTES, readerWriter.getPosition());
-            readerWriter.writeInt(INT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
-            assertEquals(Integer.BYTES * 2, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeInt(INT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
+            fileAccess.writeInt(INT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Integer.BYTES * 2, fileAccess.getPosition());
         }
         assertEquals(Integer.BYTES * 2, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(INT_VALUE, readerWriter.readInt(EndianType.BIG_ENDIAN_TYPE));
-            assertEquals(Integer.BYTES, readerWriter.getPosition());
-            assertEquals(INT_VALUE, readerWriter.readInt(EndianType.LITTLE_ENDIAN_TYPE));
-            assertEquals(Integer.BYTES * 2, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(INT_VALUE, fileAccess.readInt(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
+            assertEquals(INT_VALUE, fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Integer.BYTES * 2, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -638,18 +638,18 @@ class MappedFileReaderAndWriterTest {
     void writeUnsignedInt_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeUnsignedInt(UNSIGNED_INT_VALUE);
-            assertEquals(Integer.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeUnsignedInt(UNSIGNED_INT_VALUE);
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
         }
         assertEquals(Integer.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(UNSIGNED_INT_VALUE, readerWriter.readUnsignedInt());
-            assertEquals(Integer.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(UNSIGNED_INT_VALUE, fileAccess.readUnsignedInt());
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -664,22 +664,22 @@ class MappedFileReaderAndWriterTest {
     void writeUnsignedInt_whenBigAndLittleEndian_readsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeUnsignedInt(UNSIGNED_INT_VALUE, EndianType.BIG_ENDIAN_TYPE);
-            assertEquals(Integer.BYTES, readerWriter.getPosition());
-            readerWriter.writeUnsignedInt(UNSIGNED_INT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
-            assertEquals(Integer.BYTES * 2, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeUnsignedInt(UNSIGNED_INT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
+            fileAccess.writeUnsignedInt(UNSIGNED_INT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Integer.BYTES * 2, fileAccess.getPosition());
         }
         assertEquals(Integer.BYTES * 2, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(UNSIGNED_INT_VALUE, readerWriter.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE));
-            assertEquals(Integer.BYTES, readerWriter.getPosition());
-            assertEquals(UNSIGNED_INT_VALUE, readerWriter.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE));
-            assertEquals(Integer.BYTES * 2, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(UNSIGNED_INT_VALUE, fileAccess.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
+            assertEquals(UNSIGNED_INT_VALUE, fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Integer.BYTES * 2, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -694,18 +694,18 @@ class MappedFileReaderAndWriterTest {
     void writeLong_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeLong(LONG_VALUE);
-            assertEquals(Long.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeLong(LONG_VALUE);
+            assertEquals(Long.BYTES, fileAccess.getPosition());
         }
         assertEquals(Long.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(LONG_VALUE, readerWriter.readLong());
-            assertEquals(Long.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(LONG_VALUE, fileAccess.readLong());
+            assertEquals(Long.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -720,22 +720,22 @@ class MappedFileReaderAndWriterTest {
     void writeLong_whenBigAndLittleEndian_readsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeLong(LONG_VALUE, EndianType.BIG_ENDIAN_TYPE);
-            assertEquals(Long.BYTES, readerWriter.getPosition());
-            readerWriter.writeLong(LONG_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
-            assertEquals(Long.BYTES * 2, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeLong(LONG_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Long.BYTES, fileAccess.getPosition());
+            fileAccess.writeLong(LONG_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Long.BYTES * 2, fileAccess.getPosition());
         }
         assertEquals(Long.BYTES * 2, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(LONG_VALUE, readerWriter.readLong(EndianType.BIG_ENDIAN_TYPE));
-            assertEquals(Long.BYTES, readerWriter.getPosition());
-            assertEquals(LONG_VALUE, readerWriter.readLong(EndianType.LITTLE_ENDIAN_TYPE));
-            assertEquals(Long.BYTES * 2, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(LONG_VALUE, fileAccess.readLong(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Long.BYTES, fileAccess.getPosition());
+            assertEquals(LONG_VALUE, fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Long.BYTES * 2, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -750,18 +750,18 @@ class MappedFileReaderAndWriterTest {
     void writeFloat_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeFloat(FLOAT_VALUE);
-            assertEquals(Float.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeFloat(FLOAT_VALUE);
+            assertEquals(Float.BYTES, fileAccess.getPosition());
         }
         assertEquals(Float.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(FLOAT_VALUE, readerWriter.readFloat(), 0.0);
-            assertEquals(Float.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(FLOAT_VALUE, fileAccess.readFloat(), 0.0);
+            assertEquals(Float.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -776,22 +776,22 @@ class MappedFileReaderAndWriterTest {
     void writeFloat_whenBigAndLittleEndian_readsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeFloat(FLOAT_VALUE, EndianType.BIG_ENDIAN_TYPE);
-            assertEquals(Float.BYTES, readerWriter.getPosition());
-            readerWriter.writeFloat(FLOAT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
-            assertEquals(Float.BYTES * 2, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeFloat(FLOAT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Float.BYTES, fileAccess.getPosition());
+            fileAccess.writeFloat(FLOAT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Float.BYTES * 2, fileAccess.getPosition());
         }
         assertEquals(Float.BYTES * 2, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(FLOAT_VALUE, readerWriter.readFloat(EndianType.BIG_ENDIAN_TYPE), 0.0);
-            assertEquals(Float.BYTES, readerWriter.getPosition());
-            assertEquals(FLOAT_VALUE, readerWriter.readFloat(EndianType.LITTLE_ENDIAN_TYPE), 0.0);
-            assertEquals(Float.BYTES * 2, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(FLOAT_VALUE, fileAccess.readFloat(EndianType.BIG_ENDIAN_TYPE), 0.0);
+            assertEquals(Float.BYTES, fileAccess.getPosition());
+            assertEquals(FLOAT_VALUE, fileAccess.readFloat(EndianType.LITTLE_ENDIAN_TYPE), 0.0);
+            assertEquals(Float.BYTES * 2, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -806,18 +806,18 @@ class MappedFileReaderAndWriterTest {
     void writeDouble_whenReadBack_returnsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeDouble(DOUBLE_VALUE);
-            assertEquals(Double.BYTES, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeDouble(DOUBLE_VALUE);
+            assertEquals(Double.BYTES, fileAccess.getPosition());
         }
         assertEquals(Double.BYTES, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(DOUBLE_VALUE, readerWriter.readDouble(), 0.0);
-            assertEquals(Double.BYTES, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(DOUBLE_VALUE, fileAccess.readDouble(), 0.0);
+            assertEquals(Double.BYTES, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -832,22 +832,22 @@ class MappedFileReaderAndWriterTest {
     void writeDouble_whenBigAndLittleEndian_readsSameValue() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeDouble(DOUBLE_VALUE, EndianType.BIG_ENDIAN_TYPE);
-            assertEquals(Double.BYTES, readerWriter.getPosition());
-            readerWriter.writeDouble(DOUBLE_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
-            assertEquals(Double.BYTES * 2, readerWriter.getPosition());
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeDouble(DOUBLE_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Double.BYTES, fileAccess.getPosition());
+            fileAccess.writeDouble(DOUBLE_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Double.BYTES * 2, fileAccess.getPosition());
         }
         assertEquals(Double.BYTES * 2, f.length());
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.getPosition());
-            assertEquals(DOUBLE_VALUE, readerWriter.readDouble(EndianType.BIG_ENDIAN_TYPE), 0.0);
-            assertEquals(Double.BYTES, readerWriter.getPosition());
-            assertEquals(DOUBLE_VALUE, readerWriter.readDouble(EndianType.LITTLE_ENDIAN_TYPE), 0.0);
-            assertEquals(Double.BYTES * 2, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.getPosition());
+            assertEquals(DOUBLE_VALUE, fileAccess.readDouble(EndianType.BIG_ENDIAN_TYPE), 0.0);
+            assertEquals(Double.BYTES, fileAccess.getPosition());
+            assertEquals(DOUBLE_VALUE, fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE), 0.0);
+            assertEquals(Double.BYTES * 2, fileAccess.getPosition());
         }
         assertTrue(f.exists());
         assertTrue(f.delete());
@@ -862,15 +862,15 @@ class MappedFileReaderAndWriterTest {
     void readLine_whenTwoLines_returnsEachLine() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeASCII(TWO_LINES);
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeASCII(TWO_LINES);
         }
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            final var firstLine = readerWriter.readLine();
-            final var secondLine = readerWriter.readLine();
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            final var firstLine = fileAccess.readLine();
+            final var secondLine = fileAccess.readLine();
 
             assertEquals("first line", firstLine);
             assertEquals("second line", secondLine);
@@ -888,19 +888,19 @@ class MappedFileReaderAndWriterTest {
     void readWord_whenTwoLines_returnsWordsAndNullAtEnd() throws IOException {
         final var f = newFile();
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             assertTrue(f.exists());
-            assertEquals(0, readerWriter.getPosition());
-            readerWriter.writeASCII(TWO_LINES);
+            assertEquals(0, fileAccess.getPosition());
+            fileAccess.writeASCII(TWO_LINES);
         }
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            final var firstWord = readerWriter.readWord();
-            final var secondWord = readerWriter.readWord();
-            final var thirdWord = readerWriter.readWord();
-            final var fourthWord = readerWriter.readWord();
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            final var firstWord = fileAccess.readWord();
+            final var secondWord = fileAccess.readWord();
+            final var thirdWord = fileAccess.readWord();
+            final var fourthWord = fileAccess.readWord();
             // this is null because end is reached
-            final var fifthWord = readerWriter.readWord();
+            final var fifthWord = fileAccess.readWord();
 
             assertEquals("first", firstWord);
             assertEquals("line", secondWord);
@@ -919,10 +919,10 @@ class MappedFileReaderAndWriterTest {
      */
     @Test
     void read_whenEndOfStreamReached_returnsMinusOne() throws IOException {
-        try (final var readerWriter = new MappedFileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(CONTENT_LENGTH, readerWriter.read(new byte[CONTENT_LENGTH]));
+        try (final var fileAccess = new MappedFileAccess(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(CONTENT_LENGTH, fileAccess.read(new byte[CONTENT_LENGTH]));
 
-            assertEquals(-1, readerWriter.read());
+            assertEquals(-1, fileAccess.read());
         }
     }
 
@@ -933,11 +933,11 @@ class MappedFileReaderAndWriterTest {
      */
     @Test
     void read_whenArrayAndEndOfStreamReached_returnsMinusOne() throws IOException {
-        try (final var readerWriter = new MappedFileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(contentFile(), FileChannel.MapMode.READ_ONLY)) {
             final var buffer = new byte[CONTENT_LENGTH];
-            assertEquals(CONTENT_LENGTH, readerWriter.read(buffer));
+            assertEquals(CONTENT_LENGTH, fileAccess.read(buffer));
 
-            assertEquals(-1, readerWriter.read(buffer));
+            assertEquals(-1, fileAccess.read(buffer));
         }
     }
 
@@ -948,11 +948,11 @@ class MappedFileReaderAndWriterTest {
      */
     @Test
     void read_whenOffsetAndLengthAndEndOfStreamReached_returnsMinusOne() throws IOException {
-        try (final var readerWriter = new MappedFileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(contentFile(), FileChannel.MapMode.READ_ONLY)) {
             final var buffer = new byte[CONTENT_LENGTH];
-            assertEquals(CONTENT_LENGTH, readerWriter.read(buffer));
+            assertEquals(CONTENT_LENGTH, fileAccess.read(buffer));
 
-            assertEquals(-1, readerWriter.read(buffer, 0, CONTENT_LENGTH));
+            assertEquals(-1, fileAccess.read(buffer, 0, CONTENT_LENGTH));
         }
     }
 
@@ -963,9 +963,9 @@ class MappedFileReaderAndWriterTest {
      */
     @Test
     void skip_whenNegative_returnsZero() throws IOException {
-        try (final var readerWriter = new MappedFileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(0, readerWriter.skip(-1));
-            assertEquals(0, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, fileAccess.skip(-1));
+            assertEquals(0, fileAccess.getPosition());
         }
     }
 
@@ -977,8 +977,8 @@ class MappedFileReaderAndWriterTest {
     @Test
     void readUntilAnyOfTheseCharactersIsFound_whenEmptyPattern_throwsIllegalArgumentException()
             throws IOException {
-        try (final var readerWriter = new MappedFileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
-            assertThrows(IllegalArgumentException.class, () -> readerWriter.readUntilAnyOfTheseCharactersIsFound(""));
+        try (final var fileAccess = new MappedFileAccess(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+            assertThrows(IllegalArgumentException.class, () -> fileAccess.readUntilAnyOfTheseCharactersIsFound(""));
         }
     }
 
@@ -992,24 +992,24 @@ class MappedFileReaderAndWriterTest {
         final var crossing = Integer.MAX_VALUE - 2L;
         final var offset = Integer.MAX_VALUE + 16L;
         final var f = createSparseFile("large.bin", offset + Integer.BYTES);
-        try (final var writer = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var writer = new FileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             writer.seek(crossing);
             writer.writeInt(CROSSING_INT);
             writer.seek(offset);
             writer.writeInt(SPARSE_INT);
         }
 
-        try (final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            reader.seek(crossing);
-            assertEquals(CROSSING_INT, reader.readInt());
-            assertEquals(crossing + Integer.BYTES, reader.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            fileAccess.seek(crossing);
+            assertEquals(CROSSING_INT, fileAccess.readInt());
+            assertEquals(crossing + Integer.BYTES, fileAccess.getPosition());
 
-            reader.seek(0);
-            assertEquals(offset, reader.skip(offset));
-            assertFalse(reader.isEndOfStream());
-            assertEquals(SPARSE_INT, reader.readInt());
-            assertTrue(reader.isEndOfStream());
-            assertEquals(-1, reader.read());
+            fileAccess.seek(0);
+            assertEquals(offset, fileAccess.skip(offset));
+            assertFalse(fileAccess.isEndOfStream());
+            assertEquals(SPARSE_INT, fileAccess.readInt());
+            assertTrue(fileAccess.isEndOfStream());
+            assertEquals(-1, fileAccess.read());
         }
     }
 
@@ -1024,18 +1024,18 @@ class MappedFileReaderAndWriterTest {
     void read_whenSeveralSections_returnsSameValuesAsStreaming(final int sectionSize) throws IOException {
         final var f = createRandomFile();
 
-        try (final var expected = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-             final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
+        try (final var expected = new FileAccess(f, FileChannel.MapMode.READ_ONLY);
+             final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
             for (var position = 0; position <= SECTIONS_FILE_LENGTH - 2 * Long.BYTES; position++) {
                 expected.seek(position);
-                reader.seek(position);
+                fileAccess.seek(position);
 
                 // the second value starts at the position where the first one ends
-                assertEquals(expected.readLong(), reader.readLong());
-                assertEquals(expected.readUnsignedByte(), reader.readUnsignedByte());
-                assertEquals(expected.readShort(), reader.readShort());
-                assertEquals(expected.readInt(), reader.readInt());
-                assertEquals(expected.getPosition(), reader.getPosition());
+                assertEquals(expected.readLong(), fileAccess.readLong());
+                assertEquals(expected.readUnsignedByte(), fileAccess.readUnsignedByte());
+                assertEquals(expected.readShort(), fileAccess.readShort());
+                assertEquals(expected.readInt(), fileAccess.readInt());
+                assertEquals(expected.getPosition(), fileAccess.getPosition());
             }
         }
     }
@@ -1052,18 +1052,18 @@ class MappedFileReaderAndWriterTest {
         final var f = createRandomFile();
         final var contents = Files.readAllBytes(f.toPath());
 
-        try (final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
             final var result = new byte[SECTIONS_FILE_LENGTH + 1];
-            assertEquals(contents[0], (byte) reader.read());
-            assertEquals(SECTIONS_FILE_LENGTH - 1, reader.read(result, 1, SECTIONS_FILE_LENGTH));
+            assertEquals(contents[0], (byte) fileAccess.read());
+            assertEquals(SECTIONS_FILE_LENGTH - 1, fileAccess.read(result, 1, SECTIONS_FILE_LENGTH));
             result[0] = contents[0];
             assertArrayEquals(contents, Arrays.copyOf(result, SECTIONS_FILE_LENGTH));
-            assertTrue(reader.isEndOfStream());
-            assertEquals(-1, reader.read());
+            assertTrue(fileAccess.isEndOfStream());
+            assertEquals(-1, fileAccess.read());
 
-            reader.seek(0);
-            assertEquals(SECTIONS_FILE_LENGTH, reader.read(result));
-            assertEquals(SECTIONS_FILE_LENGTH, reader.getPosition());
+            fileAccess.seek(0);
+            assertEquals(SECTIONS_FILE_LENGTH, fileAccess.read(result));
+            assertEquals(SECTIONS_FILE_LENGTH, fileAccess.getPosition());
         }
     }
 
@@ -1079,13 +1079,13 @@ class MappedFileReaderAndWriterTest {
         final var f = tempDir.resolve("lines.txt").toFile();
         Files.writeString(f.toPath(), UTF8_LINES + "\r\n\r\n" + UTF8_LINES + "\r" + TWO_LINES);
 
-        try (final var expected = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-             final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
+        try (final var expected = new FileAccess(f, FileChannel.MapMode.READ_ONLY);
+             final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
             String line;
             do {
                 line = expected.readLine();
-                assertEquals(line, reader.readLine());
-                assertEquals(expected.getPosition(), reader.getPosition());
+                assertEquals(line, fileAccess.readLine());
+                assertEquals(expected.getPosition(), fileAccess.getPosition());
             } while (line != null);
         }
     }
@@ -1099,9 +1099,9 @@ class MappedFileReaderAndWriterTest {
     void isEndOfStream_whenEmptyFile_returnsTrue() throws IOException {
         final var f = Files.createFile(tempDir.resolve("empty.bin")).toFile();
 
-        try (final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertTrue(reader.isEndOfStream());
-            assertNull(reader.readLine());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertTrue(fileAccess.isEndOfStream());
+            assertNull(fileAccess.readLine());
         }
     }
 
@@ -1114,8 +1114,8 @@ class MappedFileReaderAndWriterTest {
     @ParameterizedTest
     @ValueSource(longs = {-1L, SECTIONS_FILE_LENGTH + 1L, Long.MAX_VALUE})
     void seek_whenOutsideFile_throwsIllegalArgumentException(final long position) throws IOException {
-        try (final var reader = new MappedFileReaderAndWriter(createRandomFile(), FileChannel.MapMode.READ_ONLY)) {
-            assertThrows(IllegalArgumentException.class, () -> reader.seek(position));
+        try (final var fileAccess = new MappedFileAccess(createRandomFile(), FileChannel.MapMode.READ_ONLY)) {
+            assertThrows(IllegalArgumentException.class, () -> fileAccess.seek(position));
         }
     }
 
@@ -1129,12 +1129,12 @@ class MappedFileReaderAndWriterTest {
         final var f = tempDir.resolve("skip.bin").toFile();
         Files.write(f.toPath(), new byte[]{1, 2, 3, 4});
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals(1, readerWriter.skip(1));
-            assertEquals(SKIP_REMAINING, readerWriter.skip(Integer.MAX_VALUE + 5L));
-            assertEquals(SKIP_FILE_LENGTH, readerWriter.getPosition());
-            assertEquals(0, readerWriter.skip(Long.MAX_VALUE));
-            assertEquals(SKIP_FILE_LENGTH, readerWriter.getPosition());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(1, fileAccess.skip(1));
+            assertEquals(SKIP_REMAINING, fileAccess.skip(Integer.MAX_VALUE + 5L));
+            assertEquals(SKIP_FILE_LENGTH, fileAccess.getPosition());
+            assertEquals(0, fileAccess.skip(Long.MAX_VALUE));
+            assertEquals(SKIP_FILE_LENGTH, fileAccess.getPosition());
         }
     }
 
@@ -1149,24 +1149,24 @@ class MappedFileReaderAndWriterTest {
         final var f = tempDir.resolve("utf8Lines.txt").toFile();
         Files.write(f.toPath(), UTF8_LINES.getBytes(StandardCharsets.UTF_8));
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
             var position = 0L;
             for (final var line : UTF8_LINES.split("\n")) {
-                assertEquals(line, readerWriter.readLine());
+                assertEquals(line, fileAccess.readLine());
                 position += utf8Length(line);
                 // the last line has no terminator
                 if (position < f.length()) {
                     position++;
                 }
-                assertEquals(position, readerWriter.getPosition());
+                assertEquals(position, fileAccess.getPosition());
             }
-            assertNull(readerWriter.readLine());
+            assertNull(fileAccess.readLine());
         }
     }
 
     /**
-     * Checks that lines ending in LF, CRLF or a lone CR are split in the same way by both readers, without keeping
-     * terminators, and that the position is right after the whole terminator.
+     * Checks that lines ending in LF, CRLF or a lone CR are split in the same way by both file accesses, without
+     * keeping terminators, and that the position is right after the whole terminator.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1181,14 +1181,14 @@ class MappedFileReaderAndWriterTest {
         }
         Files.write(f.toPath(), content.toString().getBytes(StandardCharsets.US_ASCII));
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
             var position = 0L;
             for (var i = 0; i < lines.size(); i++) {
-                assertEquals(lines.get(i), readerWriter.readLine());
+                assertEquals(lines.get(i), fileAccess.readLine());
                 position += lines.get(i).length() + terminators.get(i).length();
-                assertEquals(position, readerWriter.getPosition());
+                assertEquals(position, fileAccess.getPosition());
             }
-            assertNull(readerWriter.readLine());
+            assertNull(fileAccess.readLine());
         }
     }
 
@@ -1203,17 +1203,17 @@ class MappedFileReaderAndWriterTest {
         final var f = tempDir.resolve("utf8Words.txt").toFile();
         Files.write(f.toPath(), UTF8_WORDS.getBytes(StandardCharsets.UTF_8));
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
             final var words = UTF8_WORDS.split("[ \t\n]");
             var position = 0L;
             // the last word is not followed by any separator
             for (var i = 0; i < words.length - 1; i++) {
-                assertEquals(words[i], readerWriter.readWord());
+                assertEquals(words[i], fileAccess.readWord());
                 position += utf8Length(words[i]) + 1;
-                assertEquals(position, readerWriter.getPosition());
+                assertEquals(position, fileAccess.getPosition());
             }
-            assertEquals("end", readerWriter.readWord());
-            assertNull(readerWriter.readWord());
+            assertEquals("end", fileAccess.readWord());
+            assertNull(fileAccess.readWord());
         }
     }
 
@@ -1228,13 +1228,13 @@ class MappedFileReaderAndWriterTest {
         final var bytes = "\u65e5\u672c;ma\u00f1ana|".getBytes(StandardCharsets.UTF_8);
         Files.write(f.toPath(), bytes);
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals("\u65e5\u672c", readerWriter.readUntilAnyOfTheseCharactersIsFound(";"));
-            assertEquals(utf8Length("\u65e5\u672c;"), readerWriter.getPosition());
-            assertEquals("ma\u00f1ana", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
-            assertEquals(bytes.length, readerWriter.getPosition());
-            assertTrue(readerWriter.isEndOfStream());
-            assertEquals("", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals("\u65e5\u672c", fileAccess.readUntilAnyOfTheseCharactersIsFound(";"));
+            assertEquals(utf8Length("\u65e5\u672c;"), fileAccess.getPosition());
+            assertEquals("ma\u00f1ana", fileAccess.readUntilAnyOfTheseCharactersIsFound("|"));
+            assertEquals(bytes.length, fileAccess.getPosition());
+            assertTrue(fileAccess.isEndOfStream());
+            assertEquals("", fileAccess.readUntilAnyOfTheseCharactersIsFound("|"));
         }
     }
 
@@ -1250,10 +1250,10 @@ class MappedFileReaderAndWriterTest {
         final var bytes = new byte[]{'m', (byte) 0xff, 'x', '|'};
         Files.write(f.toPath(), bytes);
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals("m\ufffdx", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
-            assertEquals(bytes.length, readerWriter.getPosition());
-            assertTrue(readerWriter.isEndOfStream());
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals("m\ufffdx", fileAccess.readUntilAnyOfTheseCharactersIsFound("|"));
+            assertEquals(bytes.length, fileAccess.getPosition());
+            assertTrue(fileAccess.isEndOfStream());
         }
     }
 
@@ -1267,17 +1267,17 @@ class MappedFileReaderAndWriterTest {
         final var f = tempDir.resolve("unsignedByteBoundaries.bin").toFile();
         final var values = new short[]{0, Byte.MAX_VALUE, Byte.MAX_VALUE + 1, 255};
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             for (final var v : values) {
-                readerWriter.writeUnsignedByte(v);
+                fileAccess.writeUnsignedByte(v);
             }
         }
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
             for (final var v : values) {
-                assertEquals(v, readerWriter.readUnsignedByte());
+                assertEquals(v, fileAccess.readUnsignedByte());
             }
-            assertTrue(readerWriter.isEndOfStream());
+            assertTrue(fileAccess.isEndOfStream());
         }
     }
 
@@ -1292,21 +1292,21 @@ class MappedFileReaderAndWriterTest {
         final var f = tempDir.resolve("unsignedShortBoundaries.bin").toFile();
         final var values = new int[]{0, Short.MAX_VALUE, Short.MAX_VALUE + 1, 0xffff};
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             for (final var v : values) {
-                readerWriter.writeUnsignedShort(v);
-                readerWriter.writeUnsignedShort(v, EndianType.BIG_ENDIAN_TYPE);
-                readerWriter.writeUnsignedShort(v, EndianType.LITTLE_ENDIAN_TYPE);
+                fileAccess.writeUnsignedShort(v);
+                fileAccess.writeUnsignedShort(v, EndianType.BIG_ENDIAN_TYPE);
+                fileAccess.writeUnsignedShort(v, EndianType.LITTLE_ENDIAN_TYPE);
             }
         }
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
             for (final var v : values) {
-                assertEquals(v, readerWriter.readUnsignedShort());
-                assertEquals(v, readerWriter.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
-                assertEquals(v, readerWriter.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
+                assertEquals(v, fileAccess.readUnsignedShort());
+                assertEquals(v, fileAccess.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
+                assertEquals(v, fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
             }
-            assertTrue(readerWriter.isEndOfStream());
+            assertTrue(fileAccess.isEndOfStream());
         }
     }
 
@@ -1321,21 +1321,21 @@ class MappedFileReaderAndWriterTest {
         final var f = tempDir.resolve("unsignedIntBoundaries.bin").toFile();
         final var values = new long[]{0L, Integer.MAX_VALUE, Integer.MAX_VALUE + 1L, 0xffffffffL};
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_WRITE)) {
             for (final var v : values) {
-                readerWriter.writeUnsignedInt(v);
-                readerWriter.writeUnsignedInt(v, EndianType.BIG_ENDIAN_TYPE);
-                readerWriter.writeUnsignedInt(v, EndianType.LITTLE_ENDIAN_TYPE);
+                fileAccess.writeUnsignedInt(v);
+                fileAccess.writeUnsignedInt(v, EndianType.BIG_ENDIAN_TYPE);
+                fileAccess.writeUnsignedInt(v, EndianType.LITTLE_ENDIAN_TYPE);
             }
         }
 
-        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY)) {
             for (final var v : values) {
-                assertEquals(v, readerWriter.readUnsignedInt());
-                assertEquals(v, readerWriter.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE));
-                assertEquals(v, readerWriter.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE));
+                assertEquals(v, fileAccess.readUnsignedInt());
+                assertEquals(v, fileAccess.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE));
+                assertEquals(v, fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE));
             }
-            assertTrue(readerWriter.isEndOfStream());
+            assertTrue(fileAccess.isEndOfStream());
         }
     }
 

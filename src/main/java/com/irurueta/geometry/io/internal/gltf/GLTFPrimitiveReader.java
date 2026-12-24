@@ -55,7 +55,7 @@ import java.util.TreeMap;
  * <li>Strips, fans and loops become triangles and lines (see {@link GLTFIndexExpander}). Every index is checked.</li>
  * </ul>
  * All the accessors of a primitive must have the same number of elements as the positions. The data of a sparse
- * accessor must be in the same buffer reader as the rest of the accessor, which is always the case for a
+ * accessor must be in the same file access as the rest of the accessor, which is always the case for a
  * {@code .glb} and for the files written by this library.
  */
 public final class GLTFPrimitiveReader {
@@ -569,26 +569,26 @@ public final class GLTFPrimitiveReader {
             main = buffers.buffer(bufferView.buffer());
             view = view(main, bufferView, accessor.byteOffset(), bufferView.byteStride());
         }
-        var reader = main == null ? null : main.reader();
+        var fileAccess = main == null ? null : main.fileAccess();
         if (accessor.sparse() != null) {
             final var source = accessor.sparse();
             final var indicesView = document.getBufferViews().get(source.indicesBufferView());
             final var valuesView = document.getBufferViews().get(source.valuesBufferView());
             final var indicesSource = buffers.buffer(indicesView.buffer());
             final var valuesSource = buffers.buffer(valuesView.buffer());
-            if (indicesSource.reader() != valuesSource.reader()
-                    || reader != null && reader != indicesSource.reader()) {
+            if (indicesSource.fileAccess() != valuesSource.fileAccess()
+                    || fileAccess != null && fileAccess != indicesSource.fileAccess()) {
                 throw new LoaderException("The data of a sparse accessor must be in the same file as the accessor");
             }
-            reader = indicesSource.reader();
+            fileAccess = indicesSource.fileAccess();
             sparse = new GLTFAccessorReader.Sparse(source.count(),
                     view(indicesSource, indicesView, source.indicesByteOffset(), 0), source.indicesComponentType(),
                     view(valuesSource, valuesView, source.valuesByteOffset(), 0));
         }
-        if (reader == null) {
-            reader = document.getReader();
+        if (fileAccess == null) {
+            fileAccess = document.getFileAccess();
         }
-        return new GLTFAccessorReader(reader, accessor.count(), accessor.componentType(), accessor.type(),
+        return new GLTFAccessorReader(fileAccess, accessor.count(), accessor.componentType(), accessor.type(),
                 accessor.normalized(), view, sparse);
     }
 

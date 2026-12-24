@@ -15,9 +15,9 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -157,25 +157,25 @@ class GLTFDocumentTest {
     private Path tempDir;
 
     /**
-     * Readers to be closed after each test.
+     * File accesses to be closed after each test.
      */
-    private final List<AbstractFileReaderAndWriter> readers = new ArrayList<>();
+    private final List<AbstractFileAccess> fileAccesses = new ArrayList<>();
 
     /**
-     * Closes the readers opened by the test.
+     * Closes the file accesses opened by the test.
      *
-     * @throws IOException if a reader cannot be closed.
+     * @throws IOException if a file access cannot be closed.
      */
     @AfterEach
-    void closeReaders() throws IOException {
-        for (final var reader : readers) {
-            reader.close();
+    void closeFileAccesses() throws IOException {
+        for (final var fileAccess : fileAccesses) {
+            fileAccess.close();
         }
-        readers.clear();
+        fileAccesses.clear();
     }
 
     /**
-     * Checks that a null reader is rejected.
+     * Checks that a null file access is rejected.
      */
     @Test
     void open_whenNullReader_throwsIllegalArgumentException() {
@@ -189,9 +189,9 @@ class GLTFDocumentTest {
      */
     @Test
     void open_whenNegativeLength_throwsIllegalArgumentException() throws IOException {
-        final var reader = reader(MINIMAL.getBytes(StandardCharsets.UTF_8));
+        final var fileAccess = fileAccess(MINIMAL.getBytes(StandardCharsets.UTF_8));
 
-        assertThrows(IllegalArgumentException.class, () -> GLTFDocument.open(reader, -1));
+        assertThrows(IllegalArgumentException.class, () -> GLTFDocument.open(fileAccess, -1));
     }
 
     /**
@@ -207,7 +207,7 @@ class GLTFDocumentTest {
         assertEquals(-1, document.getBinaryChunkStart());
         assertEquals(-1, document.getBinaryChunkLength());
         assertEquals(-1, document.getDefaultScene());
-        assertNotNull(document.getReader());
+        assertNotNull(document.getFileAccess());
         assertTrue(document.getBuffers().isEmpty());
         assertTrue(document.getBufferViews().isEmpty());
         assertTrue(document.getAccessors().isEmpty());
@@ -1087,22 +1087,22 @@ class GLTFDocumentTest {
      * @throws LoaderException if the document is not valid.
      */
     private GLTFDocument open(final byte[] data) throws IOException, LoaderException {
-        return GLTFDocument.open(reader(data), data.length);
+        return GLTFDocument.open(fileAccess(data), data.length);
     }
 
     /**
-     * Creates a reader of some bytes, which is closed after the test.
+     * Creates a file access to some bytes, which is closed after the test.
      *
      * @param data content of the file.
-     * @return reader.
+     * @return file access.
      * @throws IOException if the file cannot be created.
      */
-    private AbstractFileReaderAndWriter reader(final byte[] data) throws IOException {
+    private AbstractFileAccess fileAccess(final byte[] data) throws IOException {
         final var file = Files.createTempFile(tempDir, "gltf", ".bin").toFile();
         Files.write(file.toPath(), data);
-        final var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
-        readers.add(reader);
-        return reader;
+        final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
+        fileAccesses.add(fileAccess);
+        return fileAccess;
     }
 
     /**

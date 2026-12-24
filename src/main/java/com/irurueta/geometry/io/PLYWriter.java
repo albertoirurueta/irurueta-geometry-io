@@ -772,8 +772,8 @@ public class PLYWriter extends GeometryWriter {
      */
     private static void writeVertices(final File staged, final Layout layout, final Sink sink)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
-        try (var reader = openStaged(staged)) {
-            final var iter = reader.load();
+        try (var stagedLoader = openStaged(staged)) {
+            final var iter = stagedLoader.load();
             while (iter.hasNext()) {
                 layout.writeVertices(iter.next(), sink);
             }
@@ -795,8 +795,8 @@ public class PLYWriter extends GeometryWriter {
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         final var withTexture = summary.needsTextureNumbers();
         var offset = 0L;
-        try (var reader = openStaged(staged)) {
-            final var iter = reader.load();
+        try (var stagedLoader = openStaged(staged)) {
+            final var iter = stagedLoader.load();
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 final var vertexCount = vertexCountOf(chunk);
@@ -835,8 +835,8 @@ public class PLYWriter extends GeometryWriter {
     private static void writeEdges(final File staged, final Sink sink)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         var offset = 0L;
-        try (var reader = openStaged(staged)) {
-            final var iter = reader.load();
+        try (var stagedLoader = openStaged(staged)) {
+            final var iter = stagedLoader.load();
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 final var vertexCount = vertexCountOf(chunk);

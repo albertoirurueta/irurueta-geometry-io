@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.e57;
 
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -365,7 +365,7 @@ class E57VectorDecoderTest {
         }
         final var scan = scan(List.of(field), MANY_RECORDS);
         final var file = write(tempDir, "many.e57", PAGE_SIZE, packets);
-        try (var mapped = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+        try (var mapped = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var decoder = new E57VectorDecoder(new E57PagedReader(mapped), scan);
             final var result = new double[MANY_RECORDS];
             final var block = new double[1][BLOCK_SIZE];
@@ -545,7 +545,7 @@ class E57VectorDecoderTest {
     @Test
     void read_whenFewerArraysThanFields_throwsIllegalArgumentException() throws Exception {
         final var file = write(tempDir, "few.e57", PAGE_SIZE, dataPacket(new byte[]{1}, new byte[]{2}));
-        try (var mapped = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+        try (var mapped = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var decoder = new E57VectorDecoder(new E57PagedReader(mapped),
                     scan(List.of(intField(), intField()), 1));
             final var values = new double[1][1];
@@ -601,7 +601,7 @@ class E57VectorDecoderTest {
     private double[][] readSection(final List<E57Field> fields, final int count, final int pageSize,
                                    final byte[] section) throws Exception {
         final var file = writeSection(tempDir, "section.e57", pageSize, section);
-        try (var mapped = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+        try (var mapped = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var decoder = new E57VectorDecoder(new E57PagedReader(mapped), scan(fields, count));
             final var values = new double[fields.size()][count];
             assertEquals(count, decoder.read(values, count));

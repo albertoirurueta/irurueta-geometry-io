@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.threeds;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.ThreeDSChunk;
 import java.io.IOException;
@@ -57,23 +57,24 @@ public final class ThreeDSChunkReader {
     }
 
     /**
-     * Reads the header of a child chunk at the current position of the reader, and leaves the reader right after it.
+     * Reads the header of a child chunk at the current position of the file access, and leaves the file access right
+     * after it.
      *
-     * @param reader    reader to read from.
-     * @param parentEnd position where the parent chunk ends.
+     * @param fileAccess file access to read from.
+     * @param parentEnd  position where the parent chunk ends.
      * @return the header of the child chunk.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if fewer than {@link #HEADER_SIZE} bytes are left before the end of the parent, if the
      *                         size of the child is smaller than its header or if the child ends after its parent.
      */
-    public static ThreeDSChunk readChild(final AbstractFileReaderAndWriter reader, final long parentEnd)
+    public static ThreeDSChunk readChild(final AbstractFileAccess fileAccess, final long parentEnd)
             throws IOException, LoaderException {
-        final var position = reader.getPosition();
+        final var position = fileAccess.getPosition();
         if (parentEnd - position < HEADER_SIZE) {
             throw new LoaderException("Truncated chunk header at position " + position);
         }
 
-        final var chunk = ThreeDSChunk.load(reader);
+        final var chunk = ThreeDSChunk.load(fileAccess);
         if (chunk.getSize() < HEADER_SIZE) {
             throw new LoaderException("Invalid chunk size " + chunk.getSize() + " at position " + position);
         }
@@ -84,24 +85,24 @@ public final class ThreeDSChunkReader {
     }
 
     /**
-     * Reads a zero-terminated name decoded as ISO-8859-1, so that every byte maps to a character. The reader is left
-     * right after the zero byte.
+     * Reads a zero-terminated name decoded as ISO-8859-1, so that every byte maps to a character. The file access is
+     * left right after the zero byte.
      *
-     * @param reader reader to read from.
-     * @param end    position where the enclosing chunk ends; the name cannot go beyond it.
+     * @param fileAccess file access to read from.
+     * @param end        position where the enclosing chunk ends; the name cannot go beyond it.
      * @return the name, without the zero byte.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if {@code end} is reached without finding a zero byte, or if the name is longer than
      *                         {@link #MAX_NAME_LENGTH} bytes.
      */
-    public static String readName(final AbstractFileReaderAndWriter reader, final long end)
+    public static String readName(final AbstractFileAccess fileAccess, final long end)
             throws IOException, LoaderException {
         final var buffer = new byte[NAME_BUFFER_SIZE];
         final var builder = new StringBuilder();
-        var position = reader.getPosition();
+        var position = fileAccess.getPosition();
         while (position < end) {
             final var length = (int) Math.min(NAME_BUFFER_SIZE, end - position);
-            final var read = reader.read(buffer, 0, length);
+            final var read = fileAccess.read(buffer, 0, length);
             if (read <= 0) {
                 break;
             }
@@ -109,7 +110,7 @@ public final class ThreeDSChunkReader {
             for (var i = 0; i < read; i++) {
                 if (buffer[i] == 0) {
                     builder.append(new String(buffer, 0, i, StandardCharsets.ISO_8859_1));
-                    reader.seek(position + i + 1);
+                    fileAccess.seek(position + i + 1);
                     return builder.toString();
                 }
             }
@@ -124,28 +125,28 @@ public final class ThreeDSChunkReader {
     }
 
     /**
-     * Moves the reader to the end of the chunk.
+     * Moves the file access to the end of the chunk.
      *
-     * @param reader reader to move.
-     * @param chunk  chunk to skip.
+     * @param fileAccess file access to move.
+     * @param chunk      chunk to skip.
      * @throws IOException if an I/O error occurs.
      */
-    public static void skip(final AbstractFileReaderAndWriter reader, final ThreeDSChunk chunk) throws IOException {
-        reader.seek(chunk.getEndStreamPosition());
+    public static void skip(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk) throws IOException {
+        fileAccess.seek(chunk.getEndStreamPosition());
     }
 
     /**
      * Checks that the chunk has at least the required number of bytes left from the current position.
      *
-     * @param reader   reader to get the current position from.
-     * @param chunk    chunk being read.
-     * @param required number of bytes required.
+     * @param fileAccess file access to get the current position from.
+     * @param chunk      chunk being read.
+     * @param required   number of bytes required.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if fewer than {@code required} bytes are left in the chunk.
      */
-    static void require(final AbstractFileReaderAndWriter reader, final ThreeDSChunk chunk, final long required)
+    static void require(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk, final long required)
             throws IOException, LoaderException {
-        final var position = reader.getPosition();
+        final var position = fileAccess.getPosition();
         if (chunk.getEndStreamPosition() - position < required) {
             throw new LoaderException(CHUNK_AT_POSITION + chunk.getStartStreamPosition()
                     + " is too short: " + required + " bytes required at position " + position);

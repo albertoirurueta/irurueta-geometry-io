@@ -22,7 +22,7 @@ import java.nio.channels.FileChannel;
 
 /**
  * Base class sharing the file handling code of {@link GeometryLoader} and
- * {@link MaterialLoader}: reader selection (memory mapped or streamed), file
+ * {@link MaterialLoader}: file access selection (memory mapped or streamed), file
  * management and locking.
  */
 abstract class AbstractFileLoader implements Closeable {
@@ -37,7 +37,7 @@ abstract class AbstractFileLoader implements Closeable {
     /**
      * Instance in charge of reading data from file.
      */
-    protected AbstractFileReaderAndWriter reader;
+    protected AbstractFileAccess fileAccess;
 
     /**
      * Boolean indicating that this instance is locked because decoding is being
@@ -61,7 +61,7 @@ abstract class AbstractFileLoader implements Closeable {
      */
     protected AbstractFileLoader() {
         fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT;
-        reader = null;
+        fileAccess = null;
         locked = false;
     }
 
@@ -75,7 +75,7 @@ abstract class AbstractFileLoader implements Closeable {
     protected AbstractFileLoader(final File f) throws IOException {
         this();
         file = f;
-        reader = createReader(f);
+        fileAccess = createFileAccess(f);
     }
 
     /**
@@ -113,7 +113,7 @@ abstract class AbstractFileLoader implements Closeable {
      * @return True if file has already been provided, false otherwise.
      */
     public boolean hasFile() {
-        return reader != null;
+        return fileAccess != null;
     }
 
     /**
@@ -131,12 +131,12 @@ abstract class AbstractFileLoader implements Closeable {
         }
         file = f;
 
-        if (reader != null) {
+        if (fileAccess != null) {
             // close previous file
-            reader.close();
+            fileAccess.close();
         }
 
-        reader = createReader(f);
+        fileAccess = createFileAccess(f);
     }
 
     /**
@@ -146,9 +146,9 @@ abstract class AbstractFileLoader implements Closeable {
      */
     @Override
     public void close() throws IOException {
-        if (reader != null) {
-            reader.close();
-            reader = null;
+        if (fileAccess != null) {
+            fileAccess.close();
+            fileAccess = null;
         }
     }
 
@@ -178,19 +178,19 @@ abstract class AbstractFileLoader implements Closeable {
     }
 
     /**
-     * Creates a reader for provided file. Files smaller than the limit to keep
+     * Creates a file access for provided file. Files smaller than the limit to keep
      * in memory are memory mapped, otherwise they are streamed.
      *
      * @param f file to be read.
-     * @return a reader for provided file.
+     * @return a file access for provided file.
      * @throws IOException raised if provided file does not exist or an I/O
      *                     exception occurs.
      */
-    AbstractFileReaderAndWriter createReader(final File f) throws IOException {
+    AbstractFileAccess createFileAccess(final File f) throws IOException {
         if (f.length() < fileSizeLimitToKeepInMemory) {
-            return new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
+            return new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY);
         } else {
-            return new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
+            return new FileAccess(f, FileChannel.MapMode.READ_ONLY);
         }
     }
 }

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.GeometryLoader;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Texture;
@@ -33,17 +33,17 @@ import java.util.regex.Pattern;
 import javax.imageio.stream.ImageInputStreamImpl;
 
 /**
- * Gives access to the bytes of the buffers and images of a glTF file, wherever they are stored, as ranges of readers:
- * the BIN chunk of a {@code .glb} and the external files are read in place (with the readers created by the loader,
- * which are mapped out of the heap unless the user sets a limit), and a {@code data:} URI is decoded by blocks to a
- * temporary file that is then read in the same way. Memory does not depend on the size of the data.
+ * Gives access to the bytes of the buffers and images of a glTF file, wherever they are stored, as ranges of file
+ * accesses: the BIN chunk of a {@code .glb} and the external files are read in place (with the file accesses created by
+ * the loader, which are mapped out of the heap unless the user sets a limit), and a {@code data:} URI is decoded by
+ * blocks to a temporary file that is then read in the same way. Memory does not depend on the size of the data.
  * <p>
  * External URIs are percent-decoded and must stay inside the folder of the glTF file (the same check as
  * {@link TextureOutput#findImage(GeometryLoader, File, Texture)}, which is shared). A remote URI, a missing file or a path
  * outside the folder is an error for a buffer, and makes an image unavailable.
  * <p>
  * Temporary files are deleted by {@link #close()}, and the ones of images by {@link #releaseImages()}. The main
- * reader of the glTF file is not closed. Instances are not thread safe.
+ * file access to the glTF file is not closed. Instances are not thread safe.
  */
 public final class GLTFBuffers implements Closeable {
 
@@ -83,7 +83,7 @@ public final class GLTFBuffers implements Closeable {
     private final File file;
 
     /**
-     * Creator of readers.
+     * Creator of file accesses.
      */
     private final ReaderFactory factory;
 
@@ -93,9 +93,9 @@ public final class GLTFBuffers implements Closeable {
     private final Map<Integer, Source> buffers = new HashMap<>();
 
     /**
-     * Readers of external files and temporary files that serve buffers, by path.
+     * File accesses of external files and temporary files that serve buffers, by path.
      */
-    private final Map<Path, AbstractFileReaderAndWriter> readers = new HashMap<>();
+    private final Map<Path, AbstractFileAccess> fileAccesses = new HashMap<>();
 
     /**
      * Temporary files of buffers.
@@ -103,9 +103,9 @@ public final class GLTFBuffers implements Closeable {
     private final List<Path> temporaryFiles = new ArrayList<>();
 
     /**
-     * Readers of the temporary files of images.
+     * File accesses to the temporary files of images.
      */
-    private final List<AbstractFileReaderAndWriter> imageReaders = new ArrayList<>();
+    private final List<AbstractFileAccess> imageFileAccesses = new ArrayList<>();
 
     /**
      * Temporary files of images.
@@ -117,7 +117,7 @@ public final class GLTFBuffers implements Closeable {
      *
      * @param document document that describes the buffers.
      * @param file     file of the document.
-     * @param factory  creator of readers of files.
+     * @param factory  creator of file accesses to files.
      */
     public GLTFBuffers(final GLTFDocument document, final File file, final ReaderFactory factory) {
         this.document = document;
@@ -126,15 +126,15 @@ public final class GLTFBuffers implements Closeable {
     }
 
     /**
-     * Closes the readers that have been created and deletes the temporary files.
+     * Closes the file accesses that have been created and deletes the temporary files.
      */
     @Override
     public void close() {
         releaseImages();
-        for (final var reader : readers.values()) {
-            closeQuietly(reader);
+        for (final var fileAccess : fileAccesses.values()) {
+            closeQuietly(fileAccess);
         }
-        readers.clear();
+        fileAccesses.clear();
         for (final var path : temporaryFiles) {
             deleteQuietly(path);
         }
@@ -180,27 +180,27 @@ public final class GLTFBuffers implements Closeable {
                     || view.byteLength() > buffer.length() - view.byteOffset()) {
                 throw new LoaderException("The buffer view of an image is out of its buffer");
             }
-            return new Source(buffer.reader(), buffer.start() + view.byteOffset(), view.byteLength());
+            return new Source(buffer.fileAccess(), buffer.start() + view.byteOffset(), view.byteLength());
         }
         if (image.isDataUri()) {
-            final var decoded = decodeDataUri(image.dataUriPosition(), imageFiles, imageReaders);
-            return new Source(decoded.reader(), 0, decoded.length());
+            final var decoded = decodeDataUri(image.dataUriPosition(), imageFiles, imageFileAccesses);
+            return new Source(decoded.fileAccess(), 0, decoded.length());
         }
         if (image.uri() == null || isRemote(image.uri())) {
             return null;
         }
         final var resolved = TextureOutput.resolveInside(file, GLTFMaterialDecoder.decode(image.uri()));
-        return resolved == null ? null : new Source(readerOf(resolved), 0, resolved.length());
+        return resolved == null ? null : new Source(fileAccessOf(resolved), 0, resolved.length());
     }
 
     /**
      * Closes and deletes the temporary files of the images that have been resolved.
      */
     public void releaseImages() {
-        for (final var reader : imageReaders) {
-            closeQuietly(reader);
+        for (final var fileAccess : imageFileAccesses) {
+            closeQuietly(fileAccess);
         }
-        imageReaders.clear();
+        imageFileAccesses.clear();
         for (final var path : imageFiles) {
             deleteQuietly(path);
         }
@@ -247,7 +247,7 @@ public final class GLTFBuffers implements Closeable {
         if (buffer.isDataUri()) {
             final var decoded = decodeDataUri(buffer.dataUriPosition(), temporaryFiles, null);
             checkLength(index, buffer.byteLength(), decoded.length());
-            source = new Source(decoded.reader(), 0, buffer.byteLength());
+            source = new Source(decoded.fileAccess(), 0, buffer.byteLength());
         } else if (buffer.uri() != null) {
             if (isRemote(buffer.uri())) {
                 throw new LoaderException(BUFFER + index + " is remote, which is not supported");
@@ -258,10 +258,10 @@ public final class GLTFBuffers implements Closeable {
                         + " does not exist or is not inside the folder of the file");
             }
             checkLength(index, buffer.byteLength(), resolved.length());
-            source = new Source(readerOf(resolved), 0, buffer.byteLength());
+            source = new Source(fileAccessOf(resolved), 0, buffer.byteLength());
         } else if (index == 0 && document.getBinaryChunkStart() >= 0) {
             checkLength(index, buffer.byteLength(), document.getBinaryChunkLength());
-            source = new Source(document.getReader(), document.getBinaryChunkStart(), buffer.byteLength());
+            source = new Source(document.getFileAccess(), document.getBinaryChunkStart(), buffer.byteLength());
         } else {
             throw new LoaderException(BUFFER + index + " has no data");
         }
@@ -274,13 +274,13 @@ public final class GLTFBuffers implements Closeable {
      *
      * @param position position of the URI in the document.
      * @param files    list where the path of the temporary file is recorded.
-     * @param images   list where the reader of the temporary file is recorded, or null to keep it by path.
-     * @return reader of the decoded data, and its length.
+     * @param images   list where the file access to the temporary file is recorded, or null to keep it by path.
+     * @return file access to the decoded data, and its length.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the URI is not valid.
      */
     private Decoded decodeDataUri(final long position, final List<Path> files,
-                                  final List<AbstractFileReaderAndWriter> images)
+                                  final List<AbstractFileAccess> images)
             throws IOException, LoaderException {
         final var path = Files.createTempFile(PREFIX, SUFFIX);
         files.add(path);
@@ -293,30 +293,30 @@ public final class GLTFBuffers implements Closeable {
             });
             length = counter[0];
         }
-        final var reader = factory.create(path.toFile());
+        final var fileAccess = factory.create(path.toFile());
         if (images == null) {
-            readers.put(path, reader);
+            fileAccesses.put(path, fileAccess);
         } else {
-            images.add(reader);
+            images.add(fileAccess);
         }
-        return new Decoded(reader, length);
+        return new Decoded(fileAccess, length);
     }
 
     /**
-     * Gets the reader of an external file, which is shared by the buffers that use it.
+     * Gets the file access of an external file, which is shared by the buffers that use it.
      *
      * @param resolved file.
-     * @return reader.
-     * @throws IOException if the reader cannot be created.
+     * @return file access.
+     * @throws IOException if the file access cannot be created.
      */
-    private AbstractFileReaderAndWriter readerOf(final File resolved) throws IOException {
+    private AbstractFileAccess fileAccessOf(final File resolved) throws IOException {
         final var key = resolved.toPath().toRealPath();
-        final var existing = readers.get(key);
+        final var existing = fileAccesses.get(key);
         if (existing != null) {
             return existing;
         }
         final var created = factory.create(resolved);
-        readers.put(key, created);
+        fileAccesses.put(key, created);
         return created;
     }
 
@@ -336,13 +336,13 @@ public final class GLTFBuffers implements Closeable {
     }
 
     /**
-     * Closes a reader ignoring failures.
+     * Closes a file access ignoring failures.
      *
-     * @param reader reader to be closed.
+     * @param fileAccess file access to be closed.
      */
-    private static void closeQuietly(final AbstractFileReaderAndWriter reader) {
+    private static void closeQuietly(final AbstractFileAccess fileAccess) {
         try {
-            reader.close();
+            fileAccess.close();
         } catch (final IOException ignored) {
             // best effort: the file is deleted afterwards
         }
@@ -362,33 +362,33 @@ public final class GLTFBuffers implements Closeable {
     }
 
     /**
-     * Creator of readers of files.
+     * Creator of file accesses to files.
      */
     @FunctionalInterface
     public interface ReaderFactory {
 
         /**
-         * Creates a reader.
+         * Creates a file access.
          *
          * @param f file to be read.
-         * @return reader.
-         * @throws IOException if the reader cannot be created.
+         * @return file access.
+         * @throws IOException if the file access cannot be created.
          */
-        AbstractFileReaderAndWriter create(File f) throws IOException;
+        AbstractFileAccess create(File f) throws IOException;
     }
 
     /**
-     * Range of bytes of a reader.
+     * Range of bytes of a file access.
      *
-     * @param reader reader that holds the bytes.
-     * @param start  position of the first byte.
-     * @param length number of bytes.
+     * @param fileAccess file access that holds the bytes.
+     * @param start      position of the first byte.
+     * @param length     number of bytes.
      */
-    public record Source(AbstractFileReaderAndWriter reader, long start, long length) {
+    public record Source(AbstractFileAccess fileAccess, long start, long length) {
     }
 
     /**
-     * Stream over a range of a reader.
+     * Stream over a range of a file access.
      */
     public static final class RangeInputStream extends ImageInputStreamImpl {
 
@@ -436,8 +436,8 @@ public final class GLTFBuffers implements Closeable {
             if (remaining <= 0) {
                 return -1;
             }
-            source.reader().seek(source.start() + streamPos);
-            final var n = source.reader().read(b, off, (int) Math.min(len, remaining));
+            source.fileAccess().seek(source.start() + streamPos);
+            final var n = source.fileAccess().read(b, off, (int) Math.min(len, remaining));
             if (n > 0) {
                 streamPos += n;
                 bitOffset = 0;
@@ -459,9 +459,9 @@ public final class GLTFBuffers implements Closeable {
     /**
      * Data decoded to a temporary file.
      *
-     * @param reader reader of the file.
+     * @param fileAccess file access to the file.
      * @param length number of bytes.
      */
-    private record Decoded(AbstractFileReaderAndWriter reader, long length) {
+    private record Decoded(AbstractFileAccess fileAccess, long length) {
     }
 }

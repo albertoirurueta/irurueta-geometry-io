@@ -350,7 +350,8 @@ public class PCDLoader extends PointCloudLoader {
      * Determines if provided file is a valid file that can be read by this loader.
      * A file is valid if it starts with text, its header can be read up to the {@code DATA} line and it has the
      * fields {@code x}, {@code y} and {@code z}. Data is not checked.
-     * The reader is left at the start of the file, so the file can be validated several times and loaded afterwards.
+     * The file access is left at the start of the file, so the file can be validated several times and loaded
+     * afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -360,21 +361,21 @@ public class PCDLoader extends PointCloudLoader {
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
         try {
-            reader.seek(0);
+            fileAccess.seek(0);
             if (!startsWithText()) {
                 return false;
             }
-            reader.seek(0);
+            fileAccess.seek(0);
             if (!startsWithKeyword()) {
                 return false;
             }
-            reader.seek(0);
-            checkCoordinates(PCDHeader.read(reader));
+            fileAccess.seek(0);
+            checkCoordinates(PCDHeader.read(fileAccess));
             return true;
         } catch (final LoaderException e) {
             return false;
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -430,14 +431,14 @@ public class PCDLoader extends PointCloudLoader {
 
     /**
      * Checks that the first bytes of the file are text.
-     * The reader position is undefined after this method returns.
+     * The file access position is undefined after this method returns.
      *
      * @return true if the first bytes are text.
      * @throws IOException if an I/O error occurs.
      */
     private boolean startsWithText() throws IOException {
         final var probe = new byte[(int) Math.min(PROBE_SIZE, file.length())];
-        final var read = reader.read(probe);
+        final var read = fileAccess.read(probe);
         for (var i = 0; i < read; i++) {
             final var b = probe[i];
             final var isControl = b < ' ' && b != '\t' && b != '\n' && b != '\r';
@@ -450,14 +451,14 @@ public class PCDLoader extends PointCloudLoader {
 
     /**
      * Checks that the first line that is not blank nor a comment starts with a keyword that a header begins with.
-     * The reader position is undefined after this method returns.
+     * The file access position is undefined after this method returns.
      *
      * @return true if the keyword is found.
      * @throws IOException if an I/O error occurs.
      */
     private boolean startsWithKeyword() throws IOException {
         String line;
-        while ((line = reader.readLine()) != null) {
+        while ((line = fileAccess.readLine()) != null) {
             final var tokens = TextLines.split(line);
             if (tokens.length > 0 && tokens[0].charAt(0) != PCDFormat.COMMENT) {
                 final var keyword = tokens[0].toUpperCase(Locale.ROOT);
@@ -489,13 +490,13 @@ public class PCDLoader extends PointCloudLoader {
     /**
      * Reads exactly the requested bytes.
      *
-     * @param source reader to read from.
+     * @param source file access to read from.
      * @param buffer array where bytes are stored.
      * @param length number of bytes to read.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if data ends before the requested bytes.
      */
-    private static void readFully(final AbstractFileReaderAndWriter source, final byte[] buffer, final int length)
+    private static void readFully(final AbstractFileAccess source, final byte[] buffer, final int length)
             throws IOException, LoaderException {
         var done = 0;
         while (done < length) {
@@ -689,9 +690,9 @@ public class PCDLoader extends PointCloudLoader {
         private byte[][] fieldBytes;
 
         /**
-         * Reader of the decoded temporary file of {@code binary_compressed} data, or null.
+         * File access to the decoded temporary file of {@code binary_compressed} data, or null.
          */
-        private AbstractFileReaderAndWriter dataReader;
+        private AbstractFileAccess dataAccess;
 
         /**
          * Temporary file of {@code binary_compressed} data, or null.
@@ -767,8 +768,8 @@ public class PCDLoader extends PointCloudLoader {
          */
         PCDLoaderIterator(final PCDLoader loader) throws IOException, LoaderException {
             this.loader = loader;
-            reader.seek(0);
-            header = PCDHeader.read(reader);
+            fileAccess.seek(0);
+            header = PCDHeader.read(fileAccess);
             checkCoordinates(header);
             points = header.getPoints();
             fileLength = file.length();
@@ -841,7 +842,7 @@ public class PCDLoader extends PointCloudLoader {
          */
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
-            if (reader == null) {
+            if (fileAccess == null) {
                 throw new IOException();
             }
             if (!hasNext()) {
@@ -858,16 +859,16 @@ public class PCDLoader extends PointCloudLoader {
         }
 
         /**
-         * Closes the reader of the temporary file and deletes it.
+         * Closes the file access to the temporary file and deletes it.
          */
         void release() {
-            if (dataReader != null) {
+            if (dataAccess != null) {
                 try {
-                    dataReader.close();
+                    dataAccess.close();
                 } catch (final IOException ignored) {
                     // this is the best effort operation, if it fails it is ignored
                 }
-                dataReader = null;
+                dataAccess = null;
             }
             if (temporaryFile != null) {
                 try {
@@ -974,7 +975,7 @@ public class PCDLoader extends PointCloudLoader {
             }
             final var recordSize = header.getRecordSize();
             final var dataPosition = header.getDataPosition();
-            reader.seek(dataPosition);
+            fileAccess.seek(dataPosition);
             switch (header.getData()) {
                 case ASCII -> {
                     // lines are read as chunks are requested
@@ -1021,8 +1022,8 @@ public class PCDLoader extends PointCloudLoader {
             if (fileLength - dataPosition < COMPRESSED_PREFIX_SIZE) {
                 throw new LoaderException(TRUNCATED_MESSAGE);
             }
-            final var compressedSize = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
-            final var uncompressedSize = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+            final var compressedSize = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+            final var uncompressedSize = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
             if (uncompressedSize != expectedBytes()) {
                 throw new LoaderException("PCD uncompressed size does not match the points");
             }
@@ -1040,7 +1041,7 @@ public class PCDLoader extends PointCloudLoader {
                 in.skipNBytes(dataPosition + COMPRESSED_PREFIX_SIZE);
                 PCDLzf.decode(in, compressedSize, out, uncompressedSize);
             }
-            dataReader = createReader(temporaryFile);
+            dataAccess = createFileAccess(temporaryFile);
 
             fieldBytes = new byte[fieldBuffers.length][];
             final var fields = header.getFields();
@@ -1137,7 +1138,7 @@ public class PCDLoader extends PointCloudLoader {
          * @throws IOException     if an I/O error occurs.
          */
         private void readAsciiPoint() throws LoaderException, IOException {
-            final var line = reader.readLine();
+            final var line = fileAccess.readLine();
             if (line == null) {
                 throw new LoaderException("PCD data has " + pointsRead + " points, but " + points + " are declared");
             }
@@ -1207,14 +1208,14 @@ public class PCDLoader extends PointCloudLoader {
          */
         private void readBlock(final int n) throws LoaderException, IOException {
             final var fields = header.getFields();
-            if (dataReader == null) {
-                readFully(reader, recordBytes, n * header.getRecordSize());
+            if (dataAccess == null) {
+                readFully(fileAccess, recordBytes, n * header.getRecordSize());
             } else {
                 for (var i = 0; i < fields.size(); i++) {
                     if (fieldBytes[i] != null) {
                         final var bytes = fields.get(i).bytes();
-                        dataReader.seek((long) fields.get(i).offset() * points + pointsRead * bytes);
-                        readFully(dataReader, fieldBytes[i], n * bytes);
+                        dataAccess.seek((long) fields.get(i).offset() * points + pointsRead * bytes);
+                        readFully(dataAccess, fieldBytes[i], n * bytes);
                     }
                 }
             }
@@ -1328,7 +1329,7 @@ public class PCDLoader extends PointCloudLoader {
                 return;
             }
             final var progress = finished ? 1.0f : header.getData() == PCDDataKind.ASCII
-                    ? (float) reader.getPosition() / fileLength : (float) pointsRead / points;
+                    ? (float) fileAccess.getPosition() / fileLength : (float) pointsRead / points;
             if (progress - lastProgress >= PROGRESS_DELTA || finished) {
                 lastProgress = progress;
                 loader.listener.onLoadProgressChange(loader, progress);

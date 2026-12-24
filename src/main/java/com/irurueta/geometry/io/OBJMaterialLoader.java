@@ -162,7 +162,7 @@ public class OBJMaterialLoader extends MaterialLoader {
         loadReleasingLockOnFailure(() -> {
             String line;
             do {
-                line = TextLines.readLogicalLine(reader);
+                line = TextLines.readLogicalLine(fileAccess);
                 if (line != null) {
                     parseLine(line);
                 }

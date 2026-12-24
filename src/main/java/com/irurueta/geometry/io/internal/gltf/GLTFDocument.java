@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.EndianType;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
@@ -36,7 +36,7 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * The document only holds the structure (buffers, buffer views, accessors, images, samplers, textures, materials,
  * meshes, nodes and scenes) as the immutable records declared here, which are read in any order of keys and ignoring
  * the keys that are unknown. The binary data is never read nor kept: the contents of the BIN chunk are given as a
- * range of the reader ({@link #getBinaryChunkStart()}, {@link #getBinaryChunkLength()}), external files are only
+ * range of the file access ({@link #getBinaryChunkStart()}, {@link #getBinaryChunkLength()}), external files are only
  * named, and the position of a {@code data:} URI is kept ({@link Buffer#dataUriPosition()},
  * {@link Image#dataUriPosition()}) so that it can be decoded later, by blocks, with
  * {@link #dataUriParser(long)}. The memory held is proportional to the size of the JSON structure, not to the one of
@@ -53,7 +53,7 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * are supported (the latter ones are optional and the ones that are not modelled are ignored).
  * <p>
  * A local parser of glTF is needed because no library of this project reads it and no new runtime dependency is
- * allowed. The reader is not closed by the document, and instances are not thread safe.
+ * allowed. The file access is not closed by the document, and instances are not thread safe.
  */
 public final class GLTFDocument {
 
@@ -183,9 +183,9 @@ public final class GLTFDocument {
             EXT_MATERIALS_DIFFUSE_TRANSMISSION, EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS);
 
     /**
-     * Reader of the file.
+     * File access to the file.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Position of the first byte of the JSON.
@@ -285,10 +285,10 @@ public final class GLTFDocument {
     /**
      * Constructor.
      *
-     * @param reader reader of the file.
+     * @param fileAccess file access to the file.
      */
-    private GLTFDocument(final AbstractFileReaderAndWriter reader) {
-        this.reader = reader;
+    private GLTFDocument(final AbstractFileAccess fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     /**
@@ -299,24 +299,24 @@ public final class GLTFDocument {
      * chunks and the type of the first chunk (JSON) are checked, the first BIN chunk is located, unknown chunks are
      * skipped, and zeros after the JSON are accepted as padding.
      *
-     * @param reader reader of the file, which is moved by this method and is not closed by it. It must stay open
-     *               while the document is used.
+     * @param fileAccess file access to the file, which is moved by this method and is not closed by it.
+     *               It must stay open while the document is used.
      * @param length length in bytes of the file.
      * @return document.
      * @throws IOException              if an I/O error occurs.
      * @throws LoaderException          if the container or the JSON are malformed or truncated, the version is not
      *                                  supported, a required extension is not supported, or the structure is not
      *                                  valid (see the description of this class).
-     * @throws IllegalArgumentException if the reader is null or the length is negative.
+     * @throws IllegalArgumentException if the file access is null or the length is negative.
      */
-    public static GLTFDocument open(final AbstractFileReaderAndWriter reader, final long length)
+    public static GLTFDocument open(final AbstractFileAccess fileAccess, final long length)
             throws IOException, LoaderException {
-        if (reader == null || length < 0) {
+        if (fileAccess == null || length < 0) {
             throw new IllegalArgumentException();
         }
-        final var document = new GLTFDocument(reader);
-        reader.seek(0);
-        if (length >= MAGIC_SIZE && reader.readInt(EndianType.LITTLE_ENDIAN_TYPE) == GLB_MAGIC) {
+        final var document = new GLTFDocument(fileAccess);
+        fileAccess.seek(0);
+        if (length >= MAGIC_SIZE && fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE) == GLB_MAGIC) {
             document.locateGlbChunks(length);
         } else {
             document.jsonStart = 0;
@@ -400,12 +400,12 @@ public final class GLTFDocument {
     }
 
     /**
-     * Gets the reader of the file.
+     * Gets the file access to the file.
      *
-     * @return reader, which is not closed by the document.
+     * @return file access, which is not closed by the document.
      */
-    AbstractFileReaderAndWriter getReader() {
-        return reader;
+    AbstractFileAccess getFileAccess() {
+        return fileAccess;
     }
 
     /**
@@ -446,7 +446,7 @@ public final class GLTFDocument {
      * @throws IllegalArgumentException if the position is not in the JSON.
      */
     JsonParser dataUriParser(final long position) {
-        final var parser = new JsonParser(reader, jsonStart, jsonEnd);
+        final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
         parser.seek(position, ELEMENT_DEPTH);
         return parser;
     }
@@ -490,11 +490,11 @@ public final class GLTFDocument {
         if (length < GLB_HEADER_SIZE) {
             throw new LoaderException("GLB header is truncated");
         }
-        final var containerVersion = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final var containerVersion = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         if (containerVersion != GLB_VERSION) {
             throw new LoaderException("Unsupported GLB container version " + containerVersion);
         }
-        final var total = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final var total = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         if (total > length) {
             throw new LoaderException("GLB is truncated: it declares " + total + " bytes but has " + length);
         }
@@ -507,9 +507,9 @@ public final class GLTFDocument {
             if (position + GLB_CHUNK_HEADER_SIZE > total) {
                 throw new LoaderException("GLB chunk header at " + position + " is truncated");
             }
-            reader.seek(position);
-            final var chunkLength = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
-            final var chunkType = reader.readInt(EndianType.LITTLE_ENDIAN_TYPE);
+            fileAccess.seek(position);
+            final var chunkLength = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+            final var chunkType = fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE);
             final var dataStart = position + GLB_CHUNK_HEADER_SIZE;
             if (dataStart + chunkLength > total) {
                 throw new LoaderException("GLB chunk at " + position + " exceeds the length of the file");
@@ -541,8 +541,8 @@ public final class GLTFDocument {
     private void trimJsonPadding() throws IOException {
         var trimmed = 0;
         while (trimmed < MAX_JSON_PADDING && jsonEnd > jsonStart) {
-            reader.seek(jsonEnd - 1);
-            if (reader.readByte() != 0) {
+            fileAccess.seek(jsonEnd - 1);
+            if (fileAccess.readByte() != 0) {
                 return;
             }
             jsonEnd--;
@@ -557,7 +557,7 @@ public final class GLTFDocument {
      * @throws LoaderException if the JSON is malformed or does not follow the specification.
      */
     private void parse() throws IOException, LoaderException {
-        final var parser = new JsonParser(reader, jsonStart, jsonEnd);
+        final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
         parser.beginObject();
         while (parser.hasNext()) {
             switch (parser.nextName()) {

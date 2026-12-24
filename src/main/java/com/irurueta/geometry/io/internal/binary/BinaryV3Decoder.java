@@ -18,7 +18,7 @@ package com.irurueta.geometry.io.internal.binary;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.Illumination;
@@ -52,8 +52,8 @@ import java.util.zip.CRC32;
  * {@link #BUFFER_SIZE} bytes and its typed views, so each array exists in the heap only once, and arrays larger than
  * 2 GB of file data can be read.
  * <p>
- * This class is not thread safe, and uses the reader of its loader, so its methods must not be interleaved with other
- * uses of that reader.
+ * This class is not thread safe, and uses the file access of its loader, so its methods must not be interleaved with
+ * other uses of that file access.
  */
 public final class BinaryV3Decoder {
 
@@ -293,9 +293,9 @@ public final class BinaryV3Decoder {
     private static final int EIGHT_BYTES = 8;
 
     /**
-     * Reader of the file.
+     * File access to the file.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Length of the file, in bytes.
@@ -390,13 +390,13 @@ public final class BinaryV3Decoder {
     /**
      * Constructor.
      *
-     * @param reader          reader of the file, which is used as it is.
+     * @param fileAccess      file access to the file, which is used as it is.
      * @param fileLength      length of the file, in bytes.
      * @param progressHandler handler notified of the progress of the reading.
      */
-    public BinaryV3Decoder(final AbstractFileReaderAndWriter reader, final long fileLength,
+    public BinaryV3Decoder(final AbstractFileAccess fileAccess, final long fileLength,
                            final ProgressHandler progressHandler) {
-        this.reader = reader;
+        this.fileAccess = fileAccess;
         this.fileLength = fileLength;
         this.progressHandler = progressHandler;
         setOrder(ByteOrder.LITTLE_ENDIAN);
@@ -441,7 +441,7 @@ public final class BinaryV3Decoder {
             throw new LoaderException("File is too short to contain a header");
         }
 
-        reader.seek(0);
+        fileAccess.seek(0);
         readFully(BinaryV3Format.HEADER_SIZE);
 
         if (!Arrays.equals(buffer, 0, BinaryV3Format.MAGIC_LENGTH, BinaryV3Format.MAGIC, 0,
@@ -512,8 +512,8 @@ public final class BinaryV3Decoder {
     }
 
     /**
-     * Reads every texture, passing it to a handler that finds the reader positioned at the first byte of the image.
-     * It must be called after {@link #readHeader()}.
+     * Reads every texture, passing it to a handler that finds the file access positioned at the first byte of the
+     * image. It must be called after {@link #readHeader()}.
      *
      * @param handler handler of the textures.
      * @throws IOException     if an I/O error occurs.
@@ -528,7 +528,7 @@ public final class BinaryV3Decoder {
             }
             final var sectionOffset = entryOffset;
             final var sectionSize = entryDataSize;
-            reader.seek(sectionOffset);
+            fileAccess.seek(sectionOffset);
             readFully(BinaryV3Format.TEXTURE_HEADER_SIZE);
             final var id = byteBuffer.getInt(TEXTURE_ID_OFFSET);
             final var width = byteBuffer.getInt(TEXTURE_WIDTH_OFFSET);
@@ -539,7 +539,7 @@ public final class BinaryV3Decoder {
                     || imageLength < 0 || imageLength > sectionSize - textureHeaderSize) {
                 throw new LoaderException("Invalid texture header");
             }
-            reader.seek(sectionOffset + textureHeaderSize);
+            fileAccess.seek(sectionOffset + textureHeaderSize);
             handler.onTexture(id, width, height, imageLength);
         }
     }
@@ -562,7 +562,7 @@ public final class BinaryV3Decoder {
             throw new LoaderException("Chunk section is too small");
         }
 
-        reader.seek(sectionOffset);
+        fileAccess.seek(sectionOffset);
         readFully(BinaryV3Format.CHUNK_HEADER_SIZE);
         final var vertexCount = unsigned(CHUNK_VERTEX_COUNT_OFFSET);
         final var indexCount = unsigned(CHUNK_INDEX_COUNT_OFFSET);
@@ -734,11 +734,11 @@ public final class BinaryV3Decoder {
      * @throws IOException if an I/O error occurs.
      */
     private void notifyProgress() throws IOException {
-        progressHandler.onProgress((float) reader.getPosition() / (float) fileLength);
+        progressHandler.onProgress((float) fileAccess.getPosition() / (float) fileLength);
     }
 
     /**
-     * Fills the first bytes of the buffer from the reader.
+     * Fills the first bytes of the buffer from the file access.
      *
      * @param length number of bytes to read, which cannot exceed the size of the buffer.
      * @throws IOException     if an I/O error occurs.
@@ -747,7 +747,7 @@ public final class BinaryV3Decoder {
     private void readFully(final int length) throws IOException, LoaderException {
         var read = 0;
         while (read < length) {
-            final var n = reader.read(buffer, read, length - read);
+            final var n = fileAccess.read(buffer, read, length - read);
             if (n <= 0) {
                 throw new LoaderException("Unexpected end of file");
             }
@@ -768,7 +768,7 @@ public final class BinaryV3Decoder {
     private void verifyCrc(final long expected, final long offset, final long size, final String name)
             throws IOException, LoaderException {
         final var crc = new CRC32();
-        reader.seek(offset);
+        fileAccess.seek(offset);
         var remaining = size;
         while (remaining > 0) {
             final var length = (int) Math.min(remaining, BUFFER_SIZE);
@@ -804,7 +804,7 @@ public final class BinaryV3Decoder {
      * @throws LoaderException if the entry is not valid.
      */
     private void readEntry(final long index, final int expectedType) throws IOException, LoaderException {
-        reader.seek(tocOffset + index * entrySize);
+        fileAccess.seek(tocOffset + index * entrySize);
         readFully(BinaryV3Format.ENTRY_SIZE);
         if (unsigned(0) != expectedType) {
             throw new LoaderException("Unexpected type of section " + unsigned(0) + " in entry " + index);
@@ -831,7 +831,7 @@ public final class BinaryV3Decoder {
         if (entryDataSize < BinaryV3Format.MATERIAL_HEADER_SIZE) {
             throw new LoaderException("Material section is too small");
         }
-        reader.seek(start);
+        fileAccess.seek(start);
         readFully(BinaryV3Format.MATERIAL_HEADER_SIZE);
         final var material = new Material();
         material.setId(byteBuffer.getInt(MATERIAL_ID_OFFSET));
@@ -842,7 +842,7 @@ public final class BinaryV3Decoder {
             if (end - position < BinaryV3Format.PROPERTY_HEADER_SIZE) {
                 throw new LoaderException(PROPERTY_OUT_OF_SECTION);
             }
-            reader.seek(position);
+            fileAccess.seek(position);
             readFully(BinaryV3Format.PROPERTY_HEADER_SIZE);
             final var tag = (int) unsigned(0);
             final var type = (int) unsigned(PROPERTY_TYPE_OFFSET);
@@ -1127,7 +1127,7 @@ public final class BinaryV3Decoder {
         final var readSize = descriptorSize >= BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME
                 ? BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME : BinaryV3Format.DESCRIPTOR_SIZE;
         for (var i = 0L; i < attributeCount; i++) {
-            reader.seek(sectionOffset + BinaryV3Format.CHUNK_HEADER_SIZE + i * descriptorSize);
+            fileAccess.seek(sectionOffset + BinaryV3Format.CHUNK_HEADER_SIZE + i * descriptorSize);
             readFully((int) readSize);
             final var semantic = unsigned(DESCRIPTOR_SEMANTIC_OFFSET);
             if (semantic < BinaryV3Format.SEMANTIC_POSITIONS || semantic > BinaryV3Format.SEMANTIC_EXTRA) {
@@ -1205,7 +1205,7 @@ public final class BinaryV3Decoder {
                 || nameOffset > sectionSize || nameLength > sectionSize - nameOffset) {
             throw new LoaderException("Invalid name of an attribute");
         }
-        reader.seek(sectionOffset + nameOffset);
+        fileAccess.seek(sectionOffset + nameOffset);
         return readString((int) nameLength);
     }
 
@@ -1221,12 +1221,12 @@ public final class BinaryV3Decoder {
         if (array == null) {
             return null;
         }
-        reader.seek(array.offset());
+        fileAccess.seek(array.offset());
         return readString(array.length());
     }
 
     /**
-     * Reads a UTF-8 string from the current position of the reader.
+     * Reads a UTF-8 string from the current position of the file access.
      *
      * @param length number of bytes, which cannot exceed the size of the buffer.
      * @return the string.
@@ -1251,7 +1251,7 @@ public final class BinaryV3Decoder {
         if (array == null) {
             return null;
         }
-        reader.seek(array.offset());
+        fileAccess.seek(array.offset());
         readFully(MATRIX_VALUES * Double.BYTES);
         try {
             final var matrix = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
@@ -1278,7 +1278,7 @@ public final class BinaryV3Decoder {
      */
     private float[] readFloats(final ChunkSplitter.StoredArray descriptor) throws IOException, LoaderException {
         final var result = new float[descriptor.length()];
-        reader.seek(descriptor.offset());
+        fileAccess.seek(descriptor.offset());
         final var step = BUFFER_SIZE / Float.BYTES;
         var done = 0;
         while (done < result.length) {
@@ -1301,7 +1301,7 @@ public final class BinaryV3Decoder {
      */
     private short[] readColors(final ChunkSplitter.StoredArray descriptor) throws IOException, LoaderException {
         final var result = new short[descriptor.length()];
-        reader.seek(descriptor.offset());
+        fileAccess.seek(descriptor.offset());
         var done = 0;
         while (done < result.length) {
             final var n = Math.min(result.length - done, BUFFER_SIZE);
@@ -1327,7 +1327,7 @@ public final class BinaryV3Decoder {
             throws IOException, LoaderException {
         final var result = new int[descriptor.length()];
         final var size = descriptor.componentSize();
-        reader.seek(descriptor.offset());
+        fileAccess.seek(descriptor.offset());
         final var step = BUFFER_SIZE / size;
         var done = 0;
         while (done < result.length) {
@@ -1440,7 +1440,7 @@ public final class BinaryV3Decoder {
     public interface TextureHandler {
 
         /**
-         * Called for each texture, with the reader positioned at the first byte of the image.
+         * Called for each texture, with the file access positioned at the first byte of the image.
          *
          * @param id          id of the texture.
          * @param width       width of the texture.

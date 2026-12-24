@@ -15,9 +15,9 @@
  */
 package com.irurueta.geometry.io.internal.e57;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -184,8 +184,8 @@ class E57PagedReaderTest {
     }
 
     /**
-     * Checks the stored CRC of a known page with a mocked reader: pages of 8 bytes, where the header is the physical
-     * start of the file, and the last page has the payload "1234" followed by the big endian CRC-32C F63AF4EE.
+     * Checks the stored CRC of a known page with a mocked file access: pages of 8 bytes, where the header is the
+     * physical start of the file, and the last page has the payload "1234" followed by the big endian CRC-32C F63AF4EE.
      *
      * @throws IOException     never.
      * @throws LoaderException never.
@@ -197,7 +197,7 @@ class E57PagedReaderTest {
         System.arraycopy(head, 0, content, 0, head.length);
         final var knownPage = new byte[]{'1', '2', '3', '4', (byte) 0xF6, 0x3A, (byte) 0xF4, (byte) 0xEE};
         System.arraycopy(knownPage, 0, content, KNOWN_FILE_LENGTH - TINY_PAGE_SIZE, TINY_PAGE_SIZE);
-        final var mock = mock(AbstractFileReaderAndWriter.class);
+        final var mock = mock(AbstractFileAccess.class);
         final var position = new AtomicLong();
         doAnswer(invocation -> {
             position.set(invocation.<Long>getArgument(0));
@@ -410,14 +410,14 @@ class E57PagedReaderTest {
     }
 
     /**
-     * Checks that a truncated last read of an existing file reader is reported (reader returning no data).
+     * Checks that a truncated last read of an existing file access is reported (file access returning no data).
      *
      * @throws IOException     never.
      * @throws LoaderException never.
      */
     @Test
     void constructor_whenReaderEndsBeforeProbe_throwsLoaderException() throws IOException, LoaderException {
-        final var mock = mock(AbstractFileReaderAndWriter.class);
+        final var mock = mock(AbstractFileAccess.class);
         final var head = header(1, 0, PAGE_SIZE, 0, 0, PAGE_SIZE, "ASTM-E57");
         final var calls = new AtomicLong();
         doAnswer(invocation -> {
@@ -432,7 +432,7 @@ class E57PagedReaderTest {
     }
 
     /**
-     * Checks positions and reads above 2 GB with a mocked reader.
+     * Checks positions and reads above 2 GB with a mocked file access.
      *
      * @throws IOException     never.
      * @throws LoaderException never.
@@ -449,7 +449,7 @@ class E57PagedReaderTest {
         first.finish();
         final var firstPage = firstOut.toByteArray();
 
-        final var mock = mock(AbstractFileReaderAndWriter.class);
+        final var mock = mock(AbstractFileAccess.class);
         final var position = new AtomicLong();
         final var maxSeek = new AtomicLong();
         doAnswer(invocation -> {
@@ -484,11 +484,11 @@ class E57PagedReaderTest {
      * Opens a file for reading.
      *
      * @param file file.
-     * @return mapped reader.
+     * @return mapped file access.
      * @throws IOException if the file cannot be opened.
      */
-    private static MappedFileReaderAndWriter open(final File file) throws IOException {
-        return new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+    private static MappedFileAccess open(final File file) throws IOException {
+        return new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
     }
 
     /**

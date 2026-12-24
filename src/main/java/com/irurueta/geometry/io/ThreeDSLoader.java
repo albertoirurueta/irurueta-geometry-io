@@ -213,7 +213,7 @@ public class ThreeDSLoader extends GeometryLoader {
      * Determines if provided file is a valid file that can be read by this loader.
      * A file is valid if it starts with a {@code M3DMAGIC} chunk that fits in the file and, when it has room for a
      * child, whose first child is a version, a mesh data or a keyframer chunk. A file without mesh data is valid and
-     * loads no chunks. The reader is left at the start of the file, so the file can be validated several times and
+     * loads no chunks. The file access is left at the start of the file, so the file can be validated several times and
      * loaded afterwards.
      *
      * @return true if file is valid, false otherwise.
@@ -225,11 +225,11 @@ public class ThreeDSLoader extends GeometryLoader {
         checkCanValidateFile();
         try {
             final var head = new byte[ThreeDSFormat.HEAD_SIZE];
-            reader.seek(0);
-            final var length = Math.max(reader.read(head, 0, ThreeDSFormat.HEAD_SIZE), 0);
+            fileAccess.seek(0);
+            final var length = Math.max(fileAccess.read(head, 0, ThreeDSFormat.HEAD_SIZE), 0);
             return ThreeDSFormat.isThreeDSHead(head, length, file.length());
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -283,8 +283,8 @@ public class ThreeDSLoader extends GeometryLoader {
      */
     private ThreeDSLoaderIterator createIterator() throws IOException, LoaderException {
         final var fileLength = file.length();
-        reader.seek(0);
-        final var root = ThreeDSChunkReader.readChild(reader, fileLength);
+        fileAccess.seek(0);
+        final var root = ThreeDSChunkReader.readChild(fileAccess, fileLength);
         if (root.getChunkId() != ThreeDSChunk.M3DMAGIC) {
             throw new LoaderException("File does not start with a 3DS main chunk");
         }
@@ -293,14 +293,14 @@ public class ThreeDSLoader extends GeometryLoader {
         var dataStart = -1L;
         var dataEnd = -1L;
         final var rootEnd = root.getEndStreamPosition();
-        while (dataStart < 0 && reader.getPosition() < rootEnd) {
-            final var child = ThreeDSChunkReader.readChild(reader, rootEnd);
+        while (dataStart < 0 && fileAccess.getPosition() < rootEnd) {
+            final var child = ThreeDSChunkReader.readChild(fileAccess, rootEnd);
             if (child.getChunkId() == ThreeDSChunk.MDATA) {
-                dataStart = reader.getPosition();
+                dataStart = fileAccess.getPosition();
                 dataEnd = child.getEndStreamPosition();
                 readMaterials(dataEnd, loadedMaterials);
             }
-            ThreeDSChunkReader.skip(reader, child);
+            ThreeDSChunkReader.skip(fileAccess, child);
         }
         if (dataStart < 0) {
             dataStart = dataEnd = 0;
@@ -310,7 +310,7 @@ public class ThreeDSLoader extends GeometryLoader {
     }
 
     /**
-     * Reads every material of the mesh data chunk, leaving the reader at the end of the chunk.
+     * Reads every material of the mesh data chunk, leaving the file access at the end of the chunk.
      *
      * @param dataEnd  end of the mesh data chunk.
      * @param produced list where materials are added in file order.
@@ -319,12 +319,12 @@ public class ThreeDSLoader extends GeometryLoader {
      */
     private void readMaterials(final long dataEnd, final List<ThreeDSMaterial> produced)
             throws IOException, LoaderException {
-        while (reader.getPosition() < dataEnd) {
-            final var child = ThreeDSChunkReader.readChild(reader, dataEnd);
+        while (fileAccess.getPosition() < dataEnd) {
+            final var child = ThreeDSChunkReader.readChild(fileAccess, dataEnd);
             if (child.getChunkId() == ThreeDSChunk.MAT_ENTRY) {
-                produced.add(ThreeDSMaterialDecoder.read(reader, child, produced.size()));
+                produced.add(ThreeDSMaterialDecoder.read(fileAccess, child, produced.size()));
             }
-            ThreeDSChunkReader.skip(reader, child);
+            ThreeDSChunkReader.skip(fileAccess, child);
         }
     }
 
@@ -438,7 +438,7 @@ public class ThreeDSLoader extends GeometryLoader {
          */
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
-            if (loader.reader == null) {
+            if (loader.fileAccess == null) {
                 throw new IOException();
             }
             if (!hasNext()) {
@@ -448,7 +448,7 @@ public class ThreeDSLoader extends GeometryLoader {
         }
 
         /**
-         * Notifies that the iterator finished and closes the reader.
+         * Notifies that the iterator finished and closes the file access.
          *
          * @throws IOException if an I/O error occurs.
          */
@@ -456,7 +456,7 @@ public class ThreeDSLoader extends GeometryLoader {
             if (listener != null) {
                 listener.onIteratorFinished(this);
             }
-            loader.reader.close();
+            loader.fileAccess.close();
         }
 
         /**
@@ -474,7 +474,7 @@ public class ThreeDSLoader extends GeometryLoader {
 
             final var finished = !builder.hasNext();
             if (loader.listener != null) {
-                final var progress = finished ? 1.0f : (float) loader.reader.getPosition() / fileLength;
+                final var progress = finished ? 1.0f : (float) loader.fileAccess.getPosition() / fileLength;
                 if (finished || (progress < 1.0f && progress - lastProgress >= PROGRESS_DELTA)) {
                     lastProgress = progress;
                     loader.listener.onLoadProgressChange(loader, progress);
@@ -493,13 +493,13 @@ public class ThreeDSLoader extends GeometryLoader {
          * @throws LoaderException if file data is corrupt or cannot be understood.
          */
         private void prepareNext() throws IOException, LoaderException {
-            final var reader = loader.reader;
+            final var fileAccess = loader.fileAccess;
             while (childPosition < dataEnd) {
-                reader.seek(childPosition);
-                final var child = ThreeDSChunkReader.readChild(reader, dataEnd);
+                fileAccess.seek(childPosition);
+                final var child = ThreeDSChunkReader.readChild(fileAccess, dataEnd);
                 childPosition = child.getEndStreamPosition();
                 if (child.getChunkId() == ThreeDSChunk.NAMED_OBJECT
-                        && readObject(reader, child)) {
+                        && readObject(fileAccess, child)) {
                     return;
                 }
             }
@@ -508,26 +508,26 @@ public class ThreeDSLoader extends GeometryLoader {
         /**
          * Reads a named object.
          *
-         * @param reader reader positioned after the header of the object.
+         * @param fileAccess file access positioned after the header of the object.
          * @param object the {@code NAMED_OBJECT} chunk.
          * @return true if the object has a triangle mesh with faces, whose chunks are ready.
          * @throws IOException     if an I/O error occurs.
          * @throws LoaderException if file data is corrupt or cannot be understood.
          */
-        private boolean readObject(final AbstractFileReaderAndWriter reader, final ThreeDSChunk object)
+        private boolean readObject(final AbstractFileAccess fileAccess, final ThreeDSChunk object)
                 throws IOException, LoaderException {
-            final var name = ThreeDSChunkReader.readName(reader, object.getEndStreamPosition());
+            final var name = ThreeDSChunkReader.readName(fileAccess, object.getEndStreamPosition());
             final var end = object.getEndStreamPosition();
-            while (reader.getPosition() < end) {
-                final var child = ThreeDSChunkReader.readChild(reader, end);
+            while (fileAccess.getPosition() < end) {
+                final var child = ThreeDSChunkReader.readChild(fileAccess, end);
                 if (child.getChunkId() == ThreeDSChunk.N_TRI_OBJECT) {
-                    if (meshReader.read(reader, child, name, materialIndices, mesh)) {
+                    if (meshReader.read(fileAccess, child, name, materialIndices, mesh)) {
                         builder.start(mesh, loader.materials);
                         return true;
                     }
                     return false;
                 }
-                ThreeDSChunkReader.skip(reader, child);
+                ThreeDSChunkReader.skip(fileAccess, child);
             }
             return false;
         }

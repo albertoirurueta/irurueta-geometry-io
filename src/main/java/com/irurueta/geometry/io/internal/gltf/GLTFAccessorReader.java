@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -24,8 +24,8 @@ import java.nio.FloatBuffer;
 import java.util.Arrays;
 
 /**
- * Reads the values of a glTF accessor by blocks from a reader, so that arrays in memory and staging files are served
- * by the same code and memory does not depend on the number of elements.
+ * Reads the values of a glTF accessor by blocks from a file access, so that arrays in memory and staging files are
+ * served by the same code and memory does not depend on the number of elements.
  * <p>
  * Supported are the component types allowed by glTF 2.0 for accessors ({@code BYTE}, {@code UNSIGNED_BYTE},
  * {@code SHORT}, {@code UNSIGNED_SHORT}, {@code UNSIGNED_INT} and {@code FLOAT}, all of them little-endian, so
@@ -37,10 +37,10 @@ import java.util.Arrays;
  * Every layout is validated with {@code long} arithmetic by the constructor, before any block is allocated or read: the
  * type, the alignment, and that the data fits in the buffer view and the buffer. Positions are {@code long}.
  * <p>
- * Data is read from the reader by blocks of up to {@value #BUFFER_SIZE} bytes and decoded from them, because a call to the
- * reader for each value is slow, and is a system call when the file is not mapped.
+ * Data is read from the file access by blocks of up to {@value #BUFFER_SIZE} bytes and decoded from them, because a
+ * call to the file access for each value is slow, and is a system call when the file is not mapped.
  * <p>
- * This class is not thread safe and moves the position of the reader: each block seeks where it needs.
+ * This class is not thread safe and moves the position of the file access: each block seeks where it needs.
  * It takes plain parameters instead of a document because glTF documents are parsed elsewhere; a local class
  * is needed because no irurueta library reads glTF accessors.
  */
@@ -117,9 +117,9 @@ final class GLTFAccessorReader {
     private static final float MAX_UNSIGNED_SHORT = 65535.0f;
 
     /**
-     * Reader of the data.
+     * File access to the data.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Number of elements of the accessor.
@@ -172,7 +172,7 @@ final class GLTFAccessorReader {
     private final long stride;
 
     /**
-     * Position in the reader of the first element, or -1 when there is no buffer view.
+     * Position in the file access to the first element, or -1 when there is no buffer view.
      */
     private final long dataStart;
 
@@ -182,12 +182,12 @@ final class GLTFAccessorReader {
     private final Sparse sparse;
 
     /**
-     * Position in the reader of the first sparse index.
+     * Position in the file access to the first sparse index.
      */
     private final long sparseIndicesStart;
 
     /**
-     * Position in the reader of the first sparse value.
+     * Position in the file access to the first sparse value.
      */
     private final long sparseValuesStart;
 
@@ -224,7 +224,7 @@ final class GLTFAccessorReader {
     /**
      * Validates the layout and prepares the reader.
      *
-     * @param reader        reader of the buffers.
+     * @param fileAccess    file access to the buffers.
      * @param count         number of elements of the accessor.
      * @param componentType component type of the accessor.
      * @param type          type of the accessor ({@code SCALAR}, {@code VEC2}...{@code MAT4}).
@@ -236,16 +236,16 @@ final class GLTFAccessorReader {
      *                         buffer view or the buffer.
      * @throws IOException     if the indices of the sparse substitution cannot be read.
      */
-    GLTFAccessorReader(final AbstractFileReaderAndWriter reader, final long count, final int componentType,
+    GLTFAccessorReader(final AbstractFileAccess fileAccess, final long count, final int componentType,
                        final String type, final boolean normalized, final View view, final Sparse sparse)
             throws LoaderException, IOException {
-        if (reader == null || type == null) {
+        if (fileAccess == null || type == null) {
             throw new IllegalArgumentException();
         }
         if (count < 0) {
             throw new LoaderException("Accessor count must not be negative: " + count);
         }
-        this.reader = reader;
+        this.fileAccess = fileAccess;
         this.count = count;
         this.componentType = componentType;
         this.normalized = normalized;
@@ -366,7 +366,7 @@ final class GLTFAccessorReader {
      * @param dest         array that receives {@code n * getComponents()} values, element after element.
      * @param destPosition position in {@code dest} of the first value.
      * @throws LoaderException if the range of elements or of the array is not valid, or sparse data is invalid.
-     * @throws IOException     if the reader fails.
+     * @throws IOException     if the file access fails.
      */
     void readFloats(final long start, final int n, final float[] dest, final int destPosition)
             throws LoaderException, IOException {
@@ -390,7 +390,7 @@ final class GLTFAccessorReader {
      * @param destPosition position in {@code dest} of the first value.
      * @throws LoaderException if the accessor is of float type, the range of elements or of the array is not valid, a
      *                         value does not fit in an {@code int}, or sparse data is invalid.
-     * @throws IOException     if the reader fails.
+     * @throws IOException     if the file access fails.
      */
     void readInts(final long start, final int n, final int[] dest, final int destPosition)
             throws LoaderException, IOException {
@@ -442,7 +442,7 @@ final class GLTFAccessorReader {
      * @param ints         destination of ints, or {@code null}.
      * @param destPosition first position in the destination.
      * @throws LoaderException if a value is not valid or data ends before expected.
-     * @throws IOException     if the reader fails.
+     * @throws IOException     if the file access fails.
      */
     private void readElements(final Window window, final long first, final long step, final int n,
                               final float[] floats, final int[] ints, final int destPosition)
@@ -476,7 +476,7 @@ final class GLTFAccessorReader {
      * @param dest         destination.
      * @param destPosition first position in the destination.
      * @throws LoaderException if data ends before expected.
-     * @throws IOException     if the reader fails.
+     * @throws IOException     if the file access fails.
      */
     private static void readContiguousFloats(final Window window, final long first, final int length,
                                              final float[] dest, final int destPosition)
@@ -542,7 +542,7 @@ final class GLTFAccessorReader {
      * @param ints         destination of ints, or {@code null}.
      * @param destPosition position in the destination of the first element.
      * @throws LoaderException if a value is not valid.
-     * @throws IOException     if the reader fails.
+     * @throws IOException     if the file access fails.
      */
     private void mergeSparse(final long start, final int n, final float[] floats, final int[] ints,
                              final int destPosition) throws LoaderException, IOException {
@@ -568,7 +568,7 @@ final class GLTFAccessorReader {
      * @param start index of an element of the accessor.
      * @return number of the entry, or the number of entries if there is none.
      * @throws LoaderException if data ends before expected.
-     * @throws IOException     if the reader fails.
+     * @throws IOException     if the file access fails.
      */
     private long firstSparseEntry(final long start) throws LoaderException, IOException {
         var low = 0L;
@@ -590,7 +590,7 @@ final class GLTFAccessorReader {
      * @param k number of the entry.
      * @return index of the substituted element.
      * @throws LoaderException if data ends before expected.
-     * @throws IOException     if the reader fails.
+     * @throws IOException     if the file access fails.
      */
     private long readSparseIndex(final long k) throws LoaderException, IOException {
         final var offset = sparseIndices.locate(sparseIndicesStart + k * sparseIndexSize, sparseIndexSize);
@@ -601,7 +601,7 @@ final class GLTFAccessorReader {
      * Checks that sparse indices are strictly increasing and inside the accessor.
      *
      * @throws LoaderException if they are not.
-     * @throws IOException     if the reader fails.
+     * @throws IOException     if the file access fails.
      */
     private void checkSparseIndices() throws LoaderException, IOException {
         var previous = -1L;
@@ -616,7 +616,7 @@ final class GLTFAccessorReader {
     }
 
     /**
-     * Validates a region of a buffer and gives its position in the reader.
+     * Validates a region of a buffer and gives its position in the file access.
      *
      * @param view          region.
      * @param n             number of elements.
@@ -624,7 +624,7 @@ final class GLTFAccessorReader {
      * @param step          distance between elements.
      * @param alignment     required alignment of the start.
      * @param name          name for messages.
-     * @return position of the first element in the reader.
+     * @return position of the first element in the file access.
      * @throws LoaderException if it does not fit or is not aligned.
      */
     private static long checkRegion(final View view, final long n, final int elementBytes, final long step,
@@ -701,10 +701,10 @@ final class GLTFAccessorReader {
     }
 
     /**
-     * Description of where data is stored: a buffer inside the reader, a range of it (the buffer view) and an offset
-     * of the accessor inside the view. All offsets are in bytes.
+     * Description of where data is stored: a buffer inside the file access, a range of it (the buffer view) and an
+     * offset of the accessor inside the view. All offsets are in bytes.
      *
-     * @param bufferStart  position in the reader of the first byte of the buffer.
+     * @param bufferStart  position in the file access to the first byte of the buffer.
      * @param bufferLength length of the buffer.
      * @param viewOffset   offset of the buffer view from the start of the buffer.
      * @param viewLength   length of the buffer view.
@@ -772,7 +772,7 @@ final class GLTFAccessorReader {
          * @param size     number of bytes, at most {@link #BUFFER_SIZE}.
          * @return offset of the first byte in the block.
          * @throws LoaderException if the file ends before expected.
-         * @throws IOException     if the reader fails.
+         * @throws IOException     if the file access fails.
          */
         int locate(final long position, final int size) throws LoaderException, IOException {
             if (position < start || position + size > start + length) {
@@ -786,7 +786,7 @@ final class GLTFAccessorReader {
          *
          * @param position position of the file.
          * @throws LoaderException if the file ends before expected.
-         * @throws IOException     if the reader fails.
+         * @throws IOException     if the file access fails.
          */
         private void fill(final long position) throws LoaderException, IOException {
             final var size = (int) Math.min(BUFFER_SIZE, limit - position);
@@ -795,9 +795,9 @@ final class GLTFAccessorReader {
                 floats = bytes.asFloatBuffer();
             }
             length = 0;
-            reader.seek(position);
+            fileAccess.seek(position);
             while (length < size) {
-                final var n = reader.read(bytes.array(), length, size - length);
+                final var n = fileAccess.read(bytes.array(), length, size - length);
                 if (n <= 0) {
                     throw new LoaderException("Unexpected end of the data of an accessor");
                 }

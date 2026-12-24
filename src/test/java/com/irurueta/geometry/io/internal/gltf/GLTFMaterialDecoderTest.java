@@ -15,11 +15,11 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
@@ -168,19 +168,19 @@ class GLTFMaterialDecoderTest {
     private Path tempDir;
 
     /**
-     * Readers to be closed after each test.
+     * File accesses to be closed after each test.
      */
-    private final List<AbstractFileReaderAndWriter> readers = new ArrayList<>();
+    private final List<AbstractFileAccess> fileAccesses = new ArrayList<>();
 
     /**
-     * Closes the readers opened by the test.
+     * Closes the file accesses opened by the test.
      *
-     * @throws IOException if a reader cannot be closed.
+     * @throws IOException if a file access cannot be closed.
      */
     @AfterEach
-    void closeReaders() throws IOException {
-        for (final var reader : readers) {
-            reader.close();
+    void closeFileAccesses() throws IOException {
+        for (final var fileAccess : fileAccesses) {
+            fileAccess.close();
         }
     }
 
@@ -863,9 +863,9 @@ class GLTFMaterialDecoderTest {
         final var data = json.getBytes(StandardCharsets.UTF_8);
         final var file = Files.createTempFile(tempDir, "material", ".json").toFile();
         Files.write(file.toPath(), data);
-        final var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
-        readers.add(reader);
-        return value(new JsonParser(reader, 0, data.length));
+        final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
+        fileAccesses.add(fileAccess);
+        return value(new JsonParser(fileAccess, 0, data.length));
     }
 
     /**

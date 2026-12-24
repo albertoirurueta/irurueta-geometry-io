@@ -15,11 +15,11 @@
  */
 package com.irurueta.geometry.io.internal.dxf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TestFiles;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
@@ -812,7 +812,7 @@ class DXFEntityReaderTest {
     }
 
     /**
-     * Checks the sample with a quad, a triangle and a line, with both readers.
+     * Checks the sample with a quad, a triangle and a line, with both file accesses.
      *
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is malformed.
@@ -1002,7 +1002,7 @@ class DXFEntityReaderTest {
     }
 
     /**
-     * Encodes a file and reads it with both readers, which must give the same chunks.
+     * Encodes a file and reads it with both file accesses, which must give the same chunks.
      *
      * @param content  content.
      * @param encoding encoding.
@@ -1047,10 +1047,10 @@ class DXFEntityReaderTest {
     private static List<DataChunk> readFile(final File file, final boolean mapped, final DoubleConsumer listener)
             throws IOException, LoaderException {
         try (var scene = new StagedScene();
-             AbstractFileReaderAndWriter reader = mapped
-                     ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
-                     : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            new DXFEntityReader(new DXFGroupReader(reader), file.length(), listener).read(scene);
+             AbstractFileAccess fileAccess = mapped
+                     ? new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)
+                     : new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            new DXFEntityReader(new DXFGroupReader(fileAccess), file.length(), listener).read(scene);
             final var result = new ArrayList<DataChunk>();
             for (final var instance : scene.getInstances()) {
                 collect(instance, result);
@@ -1070,8 +1070,8 @@ class DXFEntityReaderTest {
      */
     private static List<DataChunk> readFile(final File file, final long limit) throws IOException, LoaderException {
         try (var scene = new StagedScene();
-             var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            new DXFEntityReader(new DXFGroupReader(reader), file.length(), null, limit).read(scene);
+             var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            new DXFEntityReader(new DXFGroupReader(fileAccess), file.length(), null, limit).read(scene);
             final var result = new ArrayList<DataChunk>();
             for (final var instance : scene.getInstances()) {
                 collect(instance, result);

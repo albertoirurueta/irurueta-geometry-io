@@ -239,7 +239,7 @@ public class JsonLoader extends GeometryLoader {
     }
 
     /**
-     * Reads the leading bytes of the file, so that its version can be detected. The reader is left at the start of
+     * Reads the leading bytes of the file, so that its version can be detected. The file access is left at the start of
      * the file.
      *
      * @return the first {@value JsonHeadScanner#HEAD_SIZE} bytes of the file, or all of them if it is shorter.
@@ -247,16 +247,16 @@ public class JsonLoader extends GeometryLoader {
      */
     private byte[] readHead() throws IOException {
         final var head = new byte[(int) Math.min(JsonHeadScanner.HEAD_SIZE, file.length())];
-        reader.seek(0);
+        fileAccess.seek(0);
         var length = 0;
         while (length < head.length) {
-            final var n = reader.read(head, length, head.length - length);
+            final var n = fileAccess.read(head, length, head.length - length);
             if (n <= 0) {
                 break;
             }
             length += n;
         }
-        reader.seek(0);
+        fileAccess.seek(0);
         return length == head.length ? head : Arrays.copyOf(head, length);
     }
 
@@ -287,13 +287,13 @@ public class JsonLoader extends GeometryLoader {
     private JsonGeometryParser openMeshParser() throws IOException, LoaderException {
         final var head = readHead();
         if (JsonHeadScanner.jsonVersion(head, head.length) == 1) {
-            final var version1Parser = new JsonV1Parser(reader, 0, file.length());
+            final var version1Parser = new JsonV1Parser(fileAccess, 0, file.length());
             version1Parser.readStructure();
             if (!version1Parser.isVersion2()) {
                 return version1Parser;
             }
         }
-        final var version2Parser = new JsonV2Parser(reader, 0, file.length());
+        final var version2Parser = new JsonV2Parser(fileAccess, 0, file.length());
         version2Parser.readStructure();
         return version2Parser;
     }
@@ -494,7 +494,7 @@ public class JsonLoader extends GeometryLoader {
                 return result.chunk();
             }
 
-            splitter = new ChunkSplitter(staging.openReader(), result.stored(), getEffectiveMaxVerticesInChunk());
+            splitter = new ChunkSplitter(staging.openFileAccess(), result.stored(), getEffectiveMaxVerticesInChunk());
             return nextPiece();
         }
 
@@ -511,7 +511,7 @@ public class JsonLoader extends GeometryLoader {
             notifyProgress((float) (done / file.length()));
             if (!splitter.hasNext()) {
                 splitter = null;
-                staging.closeReader();
+                staging.closeFileAccess();
             }
             return piece;
         }

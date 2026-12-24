@@ -184,9 +184,9 @@ class GLTFWriterTest {
     Path checkDir;
 
     /**
-     * Readers to be closed after parsing.
+     * File accesses to be closed after parsing.
      */
-    private final List<AbstractFileReaderAndWriter> readers = new ArrayList<>();
+    private final List<AbstractFileAccess> fileAccesses = new ArrayList<>();
 
     /**
      * Checks the default state of the writers.
@@ -1392,12 +1392,12 @@ class GLTFWriterTest {
     private void parse(final byte[] json) throws Exception {
         final var file = Files.createTempFile(checkDir, "check", ".json").toFile();
         Files.write(file.toPath(), json);
-        final var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
-        readers.add(reader);
-        final var parser = new JsonParser(reader, 0, json.length);
+        final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
+        fileAccesses.add(fileAccess);
+        final var parser = new JsonParser(fileAccess, 0, json.length);
         parser.skipValue();
         parser.endDocument();
-        reader.close();
+        fileAccess.close();
     }
 
     /**

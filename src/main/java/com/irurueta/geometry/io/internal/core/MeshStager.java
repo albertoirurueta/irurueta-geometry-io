@@ -813,7 +813,7 @@ public final class MeshStager<K> implements AutoCloseable {
          * @throws IOException if the staging cannot be opened.
          */
         private PolygonReader() throws IOException {
-            polygons.openReader();
+            polygons.openFileAccess();
         }
 
         /**
@@ -898,7 +898,7 @@ public final class MeshStager<K> implements AutoCloseable {
         private final BlockMap blocks = new BlockMap();
 
         /**
-         * Whether the reader of the positions is open.
+         * Whether the file access to the positions is open.
          */
         private boolean open;
 
@@ -917,7 +917,7 @@ public final class MeshStager<K> implements AutoCloseable {
             var block = blocks.get(number);
             if (block == null) {
                 if (!open) {
-                    positions.staging.openReader();
+                    positions.staging.openFileAccess();
                     open = true;
                 }
                 final var first = (long) number * CACHE_BLOCK_VERTICES;
@@ -931,12 +931,12 @@ public final class MeshStager<K> implements AutoCloseable {
         }
 
         /**
-         * Releases the cache and the reader.
+         * Releases the cache and the file access.
          */
         private void close() {
             blocks.clear();
             if (open) {
-                positions.staging.closeReader();
+                positions.staging.closeFileAccess();
                 open = false;
             }
         }

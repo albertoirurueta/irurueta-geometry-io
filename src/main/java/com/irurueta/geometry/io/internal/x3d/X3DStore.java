@@ -55,7 +55,7 @@ final class X3DStore implements AutoCloseable {
     private boolean readable;
 
     /**
-     * Indicates whether the reader is open.
+     * Indicates whether the file access is open.
      */
     private boolean opened;
 
@@ -149,11 +149,11 @@ final class X3DStore implements AutoCloseable {
     }
 
     /**
-     * Closes the reader, which is opened again by the next read.
+     * Closes the file access, which is opened again by the next read.
      */
-    void closeReader() {
+    void closeFileAccess() {
         if (staging != null) {
-            staging.closeReader();
+            staging.closeFileAccess();
         }
         opened = false;
     }
@@ -175,7 +175,7 @@ final class X3DStore implements AutoCloseable {
     }
 
     /**
-     * Opens the reader if needed.
+     * Opens the file access if needed.
      *
      * @throws IOException if the file cannot be opened.
      */
@@ -185,7 +185,7 @@ final class X3DStore implements AutoCloseable {
             throw new IllegalStateException("the store has no values");
         }
         if (!opened) {
-            staging.openReader();
+            staging.openFileAccess();
             opened = true;
         }
     }

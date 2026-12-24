@@ -577,9 +577,9 @@ public abstract class PointCloudWriter extends GeometryWriter {
     private void writeFile(final OutputStream out, final File staged, final Summary summary)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         writeHeader(out, summary);
-        try (var reader = new BinaryLoader(staged)) {
-            reader.setMaxVerticesInChunk(GeometryLoader.UNLIMITED_VERTICES);
-            final var iter = reader.load();
+        try (var stagedLoader = new BinaryLoader(staged)) {
+            stagedLoader.setMaxVerticesInChunk(GeometryLoader.UNLIMITED_VERTICES);
+            final var iter = stagedLoader.load();
             var written = 0L;
             while (iter.hasNext()) {
                 final var chunk = complete(iter.next(), summary);

@@ -1432,7 +1432,7 @@ class USDASceneReaderTest {
      * @throws Exception if the staging cannot be read.
      */
     private float[] floats(final USDAModel.StagedArray array) throws Exception {
-        model.getStaging().openReader();
+        model.getStaging().openFileAccess();
         return model.getStaging().readFloats(array.offset(), (int) array.count());
     }
 
@@ -1444,7 +1444,7 @@ class USDASceneReaderTest {
      * @throws Exception if the staging cannot be read.
      */
     private int[] ints(final USDAModel.StagedArray array) throws Exception {
-        model.getStaging().openReader();
+        model.getStaging().openFileAccess();
         return model.getStaging().readInts(array.offset(), Integer.BYTES, (int) array.count());
     }
 

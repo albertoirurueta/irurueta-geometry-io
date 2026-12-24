@@ -19,7 +19,7 @@ import com.irurueta.geometry.io.LASAttribute;
 import com.irurueta.geometry.io.LASColorDepth;
 import com.irurueta.geometry.io.LASVersion;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -375,8 +375,8 @@ class LASHeaderTest {
         final var file = new File(tempDir, "unsigned2.las");
         Files.write(file.toPath(), data);
 
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var header = LASHeader.read(reader, 3_000_000_000L * RECORD_LENGTHS[0] + data.length);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var header = LASHeader.read(fileAccess, 3_000_000_000L * RECORD_LENGTHS[0] + data.length);
 
             assertEquals(UNSIGNED_COUNT, header.getNumberOfPoints());
         }
@@ -596,8 +596,8 @@ class LASHeaderTest {
 
         final var file = new File(tempDir, "v14.las");
         Files.write(file.toPath(), data);
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var read = LASHeader.read(reader, HUGE_COUNT * RECORD_LENGTHS[7] + data.length);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var read = LASHeader.read(fileAccess, HUGE_COUNT * RECORD_LENGTHS[7] + data.length);
             assertEquals(MINOR_4, read.getVersionMinor());
             assertEquals(FORMAT_7, read.getRecordFormat());
             assertEquals(HUGE_COUNT, read.getNumberOfPoints());
@@ -713,8 +713,8 @@ class LASHeaderTest {
     private LASHeader read(final byte[] data) throws IOException, LoaderException {
         final var file = new File(tempDir, "file" + System.nanoTime() + ".las");
         Files.write(file.toPath(), data);
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            return LASHeader.read(reader, data.length);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            return LASHeader.read(fileAccess, data.length);
         }
     }
 

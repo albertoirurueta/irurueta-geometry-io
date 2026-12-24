@@ -173,7 +173,7 @@ public class X3DLoader extends AbstractStagedLoader {
      * Determines if provided file is a valid file that can be read by this loader.
      * A file is valid if, after being decompressed when it is gzip, it starts with the header of the classic
      * encoding ({@code #VRML V2.0 utf8} or {@code #X3D Vx.y utf8}) or its XML root element is {@code X3D}. VRML 1.0
-     * and the binary encoding are recognised too, so that loading them gives a clear error. The reader is left at
+     * and the binary encoding are recognised too, so that loading them gives a clear error. The file access is left at
      * the start of the file, so the file can be validated several times and loaded afterwards.
      *
      * @return true if file is valid, false otherwise.
@@ -185,15 +185,15 @@ public class X3DLoader extends AbstractStagedLoader {
         checkCanValidateFile();
         try {
             final var head = new byte[X3DFormat.HEAD_SIZE];
-            reader.seek(0);
-            final var length = Math.max(reader.read(head, 0, X3DFormat.HEAD_SIZE), 0);
+            fileAccess.seek(0);
+            final var length = Math.max(fileAccess.read(head, 0, X3DFormat.HEAD_SIZE), 0);
             var bytes = Arrays.copyOf(head, length);
             if (GzipFiles.isGzip(bytes)) {
                 bytes = GzipFiles.readHead(file, X3DFormat.HEAD_SIZE);
             }
             return X3DFormat.kindOf(bytes, file.getName()) != X3DFormat.Encoding.UNKNOWN;
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 

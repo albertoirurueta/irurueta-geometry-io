@@ -1105,7 +1105,7 @@ class PLYLoaderTest {
 
     /**
      * Checks that files whose header ends lines with CRLF provide the same data as the ones using LF, for all storage
-     * modes and with both readers.
+     * modes and with both file accesses.
      *
      * @param format storage mode.
      * @param dir    temporary directory.
@@ -1124,7 +1124,7 @@ class PLYLoaderTest {
         final var crlfFile = PLYTestFileBuilder.writeBytes(dir, "crlf.ply",
                 crlfContent.getBytes(StandardCharsets.ISO_8859_1));
 
-        // the first limit keeps the file in memory (mapped reader), the second one streams it
+        // the first limit keeps the file in memory (mapped file access), the second one streams it
         for (final var limit : new long[]{Long.MAX_VALUE, 0L}) {
             assertSameFirstChunk(lfFile, crlfFile, limit);
         }

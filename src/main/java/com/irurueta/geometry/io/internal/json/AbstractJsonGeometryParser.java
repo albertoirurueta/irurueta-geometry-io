@@ -18,7 +18,7 @@ package com.irurueta.geometry.io.internal.json;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryLoader;
@@ -221,9 +221,9 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             JsonV2Format.KEY_COMPONENT_TYPE, JsonV2Format.KEY_COMPONENTS, JsonV2Format.KEY_VALUES);
 
     /**
-     * Reader of the bytes of the document.
+     * File access to the bytes of the document.
      */
-    protected final AbstractFileReaderAndWriter reader;
+    protected final AbstractFileAccess fileAccess;
 
     /**
      * Position of the first byte of the document.
@@ -313,14 +313,14 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     /**
      * Constructor.
      *
-     * @param reader reader of the bytes of the document. It is moved by this parser but not closed.
-     * @param start  position of the first byte of the document.
-     * @param end    position after the last byte of the document.
-     * @throws IllegalArgumentException if the reader is null or the range is not valid.
+     * @param fileAccess file access to the bytes of the document. It is moved by this parser but not closed.
+     * @param start      position of the first byte of the document.
+     * @param end        position after the last byte of the document.
+     * @throws IllegalArgumentException if the file access is null or the range is not valid.
      */
-    AbstractJsonGeometryParser(final AbstractFileReaderAndWriter reader, final long start, final long end) {
-        this.parser = new JsonParser(reader, start, end);
-        this.reader = reader;
+    AbstractJsonGeometryParser(final AbstractFileAccess fileAccess, final long start, final long end) {
+        this.parser = new JsonParser(fileAccess, start, end);
+        this.fileAccess = fileAccess;
         this.start = start;
         this.end = end;
     }
@@ -328,7 +328,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     /**
      * Gets the position of the next byte to be read by the parser, which can be used to notify the progress.
      *
-     * @return position in the reader.
+     * @return position in the file access.
      */
     @Override
     public long getPosition() {
@@ -1009,7 +1009,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * @throws LoaderException if the image is not valid base64, or the sink fails.
      */
     private long copyImage(final long position, final Base64Sink sink) throws IOException, LoaderException {
-        final var imageParser = new JsonParser(reader, start, end);
+        final var imageParser = new JsonParser(fileAccess, start, end);
         imageParser.seek(position, TEXTURE_DEPTH);
         return imageParser.nextBase64(sink);
     }

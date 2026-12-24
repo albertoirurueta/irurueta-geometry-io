@@ -292,7 +292,7 @@ class XYZLoaderTest {
     /**
      * Checks the layout of three columns.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws Exception if loading fails.
      */
     @ParameterizedTest
@@ -694,7 +694,7 @@ class XYZLoaderTest {
     /**
      * Checks that a big file is split in chunks.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws Exception if loading fails.
      */
     @ParameterizedTest
@@ -735,7 +735,7 @@ class XYZLoaderTest {
     /**
      * Checks that the loader can be loaded twice.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws Exception if loading fails.
      */
     @ParameterizedTest
@@ -748,7 +748,7 @@ class XYZLoaderTest {
 
         final var first = drain(loader);
         if (!mapped) {
-            // like in the other loaders, the stream reader is closed once the file is fully read
+            // like in the other loaders, the stream file access is closed once the file is fully read
             loader.setFile(file);
         }
         final var second = drain(loader);
@@ -900,7 +900,7 @@ class XYZLoaderTest {
     }
 
     /**
-     * Checks that only the first lines are examined, that the reader is left at the start and that the file can be
+     * Checks that only the first lines are examined, that the file access is left at the start and that the file can be
      * loaded afterwards.
      *
      * @throws Exception if validation fails.
@@ -950,7 +950,7 @@ class XYZLoaderTest {
      * Loads a file with a new loader.
      *
      * @param file     file to be loaded.
-     * @param mapped   true to use the mapped reader.
+     * @param mapped   true to use the mapped file access.
      * @param listener unused, always null.
      * @return chunks of the file.
      * @throws Exception if loading fails.
@@ -965,7 +965,7 @@ class XYZLoaderTest {
      *
      * @param loader loader to be used.
      * @param file   file to be loaded.
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @return chunks of the file.
      * @throws Exception if loading fails.
      */

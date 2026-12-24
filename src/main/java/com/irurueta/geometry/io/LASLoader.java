@@ -332,12 +332,12 @@ public class LASLoader extends PointCloudLoader {
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
         try {
-            final var header = LASHeader.read(reader, file.length());
+            final var header = LASHeader.read(fileAccess, file.length());
             return !header.isLaz() && !hasLazExtension();
         } catch (final LoaderException e) {
             return false;
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -471,7 +471,7 @@ public class LASLoader extends PointCloudLoader {
          */
         LASLoaderIterator(final LASLoader loader) throws IOException, LoaderException {
             fileLength = file.length();
-            header = LASHeader.read(reader, fileLength);
+            header = LASHeader.read(fileAccess, fileLength);
             if (header.isLaz() || hasLazExtension()) {
                 throw new LoaderException(LAZ_NOT_SUPPORTED);
             }
@@ -487,7 +487,7 @@ public class LASLoader extends PointCloudLoader {
             activeAttributes = selectAttributes(loader.attributes);
 
             if (remaining > 0) {
-                reader.seek(header.getOffsetToPoints());
+                fileAccess.seek(header.getOffsetToPoints());
                 readBlock(1);
                 resolveOrigin(coordinate(0, 0), coordinate(1, 0), coordinate(2, 0));
                 origin[0] = originX();
@@ -497,7 +497,7 @@ public class LASLoader extends PointCloudLoader {
                 resolveOrigin(0.0, 0.0, 0.0);
             }
             colorsAre8Bit = hasColor && resolveColorDepth(loader.colorDepth);
-            reader.seek(header.getOffsetToPoints());
+            fileAccess.seek(header.getOffsetToPoints());
         }
 
         /**
@@ -520,7 +520,7 @@ public class LASLoader extends PointCloudLoader {
          */
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
-            if (reader == null) {
+            if (fileAccess == null) {
                 throw new IOException();
             }
             if (!hasNext()) {
@@ -639,7 +639,7 @@ public class LASLoader extends PointCloudLoader {
             }
             var left = remaining;
             var colored = 0;
-            reader.seek(header.getOffsetToPoints());
+            fileAccess.seek(header.getOffsetToPoints());
             final var colorOffset = header.getColorOffset();
             while (left > 0 && colored < AUTO_COLOR_SAMPLE_POINTS) {
                 final var count = (int) Math.min(left, blockRecords);
@@ -673,7 +673,7 @@ public class LASLoader extends PointCloudLoader {
             final var length = count * recordLength;
             var done = 0;
             while (done < length) {
-                final var n = reader.read(block, done, length - done);
+                final var n = fileAccess.read(block, done, length - done);
                 if (n <= 0) {
                     throw new LoaderException("Truncated LAS points");
                 }

@@ -1089,7 +1089,7 @@ class JsonLoaderTest {
 
     /**
      * Checks that files written by {@link JsonWriter} are read back equal to the source, in both encodings, with
-     * a memory mapped and a streamed reader.
+     * a memory mapped and a streamed file access.
      *
      * @param base64   true to write arrays as base64.
      * @param streamed true to read the file without mapping it.
@@ -1340,7 +1340,7 @@ class JsonLoaderTest {
 
     /**
      * Checks that files written by {@link JsonWriter} as version 1 are read back equal to the source, with a memory
-     * mapped and a streamed reader.
+     * mapped and a streamed file access.
      *
      * @param streamed true to read the file without mapping it.
      * @throws Exception if something fails.

@@ -2106,7 +2106,7 @@ public final class COLLADASceneReader {
                 }
             }
             final var perWindow = Math.max(1, WINDOW_FLOATS / source.stride);
-            source.staging.openReader();
+            source.staging.openFileAccess();
             try {
                 var done = 0;
                 while (done < source.count) {
@@ -2120,7 +2120,7 @@ public final class COLLADASceneReader {
                     done += n;
                 }
             } finally {
-                source.staging.closeReader();
+                source.staging.closeFileAccess();
             }
         }
     }
@@ -2503,7 +2503,7 @@ public final class COLLADASceneReader {
                     if (vcount == null) {
                         throw new LoaderException("A polylist has no vcount");
                     }
-                    vcount.openReader();
+                    vcount.openFileAccess();
                     nextSize();
                 }
             }
@@ -2560,11 +2560,11 @@ public final class COLLADASceneReader {
             }
 
             /**
-             * Releases the staged {@code vcount} reader.
+             * Releases the staged {@code vcount} file access.
              */
             void close() {
                 if (vcount != null) {
-                    vcount.closeReader();
+                    vcount.closeFileAccess();
                 }
             }
 

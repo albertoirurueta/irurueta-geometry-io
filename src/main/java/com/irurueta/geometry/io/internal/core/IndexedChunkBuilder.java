@@ -117,7 +117,7 @@ public final class IndexedChunkBuilder<K> {
     private long returnedPrimitives;
 
     /**
-     * Indicates whether the readers of the stagings have been opened.
+     * Indicates whether the file accesses to the stagings have been opened.
      */
     private boolean opened;
 
@@ -337,7 +337,7 @@ public final class IndexedChunkBuilder<K> {
     }
 
     /**
-     * Opens the readers of the stagings, once.
+     * Opens the file accesses to the stagings, once.
      *
      * @throws IOException if a file cannot be opened.
      */
@@ -345,10 +345,10 @@ public final class IndexedChunkBuilder<K> {
         if (opened) {
             return;
         }
-        mesh.getPrimitives().openReader();
-        mesh.getPositions().staging().openReader();
+        mesh.getPrimitives().openFileAccess();
+        mesh.getPositions().staging().openFileAccess();
         for (final var array : allArrays(mesh)) {
-            array.staging().openReader();
+            array.staging().openFileAccess();
         }
         opened = true;
     }

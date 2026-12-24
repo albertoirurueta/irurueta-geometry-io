@@ -305,7 +305,7 @@ final class X3DGeometryData {
             stager.close();
             throw e;
         } finally {
-            closeReaders();
+            closeFileAccesses();
         }
     }
 
@@ -331,27 +331,27 @@ final class X3DGeometryData {
     }
 
     /**
-     * Closes the readers of all the stores that were read.
+     * Closes the file accesses of all the stores that were read.
      */
-    private void closeReaders() {
-        closeReader(coordIndex);
-        closeReader(normalIndex);
-        closeReader(texCoordIndex);
-        closeReader(colorIndex);
-        closeReader(coordinates);
-        closeReader(normals);
-        closeReader(textureCoordinates);
-        closeReader(colors);
+    private void closeFileAccesses() {
+        closeFileAccess(coordIndex);
+        closeFileAccess(normalIndex);
+        closeFileAccess(texCoordIndex);
+        closeFileAccess(colorIndex);
+        closeFileAccess(coordinates);
+        closeFileAccess(normals);
+        closeFileAccess(textureCoordinates);
+        closeFileAccess(colors);
     }
 
     /**
-     * Closes the reader of a store.
+     * Closes the file access to a store.
      *
      * @param store store, or {@code null}.
      */
-    private static void closeReader(final X3DStore store) {
+    private static void closeFileAccess(final X3DStore store) {
         if (store != null) {
-            store.closeReader();
+            store.closeFileAccess();
         }
     }
 

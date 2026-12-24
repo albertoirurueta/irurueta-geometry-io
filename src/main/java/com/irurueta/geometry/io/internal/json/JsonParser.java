@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.json;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
@@ -48,7 +48,7 @@ import java.util.Arrays;
  * subnormal or out of range, or when the {@code double} is so close to the midpoint of two floats that rounding twice
  * could give a different result than rounding once.
  * <p>
- * Instances are not thread safe. The reader is not closed by the parser.
+ * Instances are not thread safe. The file access is not closed by the parser.
  */
 public final class JsonParser {
 
@@ -483,9 +483,9 @@ public final class JsonParser {
     private static final byte[] BASE64_VALUES = buildBase64Values();
 
     /**
-     * Reader of the bytes.
+     * File access to the bytes.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Position of the first byte of the range.
@@ -600,16 +600,16 @@ public final class JsonParser {
     /**
      * Constructor.
      *
-     * @param reader reader of the bytes. It is not closed by the parser and it is moved by it.
-     * @param start  position of the first byte of the range to be parsed.
-     * @param end    position after the last byte of the range to be parsed.
-     * @throws IllegalArgumentException if the reader is null or the range is not valid.
+     * @param fileAccess file access to the bytes. It is not closed by the parser and it is moved by it.
+     * @param start      position of the first byte of the range to be parsed.
+     * @param end        position after the last byte of the range to be parsed.
+     * @throws IllegalArgumentException if the file access is null or the range is not valid.
      */
-    public JsonParser(final AbstractFileReaderAndWriter reader, final long start, final long end) {
-        if (reader == null || start < 0 || end < start) {
+    public JsonParser(final AbstractFileAccess fileAccess, final long start, final long end) {
+        if (fileAccess == null || start < 0 || end < start) {
             throw new IllegalArgumentException();
         }
-        this.reader = reader;
+        this.fileAccess = fileAccess;
         this.start = start;
         this.end = end;
         this.bufferStart = start;
@@ -881,7 +881,7 @@ public final class JsonParser {
      * Gets the position of the next byte to be read, that is, after the last consumed token or, when the next token
      * has been peeked, at the start of it. After {@link #nextName()} it is the position of the value of the member.
      *
-     * @return position in the reader.
+     * @return position in the file access.
      */
     public long getPosition() {
         return bufferStart + bufferPos;
@@ -1920,8 +1920,8 @@ public final class JsonParser {
         if (wanted <= 0) {
             return false;
         }
-        reader.seek(position);
-        final var count = reader.read(buffer, bufferLimit, wanted);
+        fileAccess.seek(position);
+        final var count = fileAccess.read(buffer, bufferLimit, wanted);
         if (count <= 0) {
             return false;
         }

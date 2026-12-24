@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.las;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LASVersion;
 import com.irurueta.geometry.io.LoaderException;
 import java.io.IOException;
@@ -29,7 +29,7 @@ import java.util.Arrays;
 /**
  * Header of a LAS file (versions 1.0 to 1.4).
  * <p>
- * It is read from a file with {@link #read(AbstractFileReaderAndWriter, long)}, and it is written with
+ * It is read from a file with {@link #read(AbstractFileAccess, long)}, and it is written with
  * {@link #write(ByteBuffer)} in version 1.2 or 1.4. It holds only what loaders and writers need: variable length
  * records, waveform data and coordinate reference systems are not interpreted.
  * <p>
@@ -280,7 +280,7 @@ public final class LASHeader {
     /**
      * Reads the header of a LAS file from its start.
      *
-     * @param reader     reader of the file. It is moved to the start of the file, and left after the header.
+     * @param fileAccess file access to the file. It is moved to the start of the file, and left after the header.
      * @param fileLength length of the file in bytes. It is used to check the number of points, unless the file is
      *                   compressed.
      * @return the header.
@@ -289,10 +289,10 @@ public final class LASHeader {
      *                         shorter than its format, a scale is 0 or not finite, or the points would end after the
      *                         end of the file.
      */
-    public static LASHeader read(final AbstractFileReaderAndWriter reader, final long fileLength)
+    public static LASHeader read(final AbstractFileAccess fileAccess, final long fileLength)
             throws IOException, LoaderException {
-        reader.seek(0);
-        final var first = readBytes(reader, LASFormat.HEADER_SIZE_1_2);
+        fileAccess.seek(0);
+        final var first = readBytes(fileAccess, LASFormat.HEADER_SIZE_1_2);
         for (var i = 0; i < LASFormat.SIGNATURE.length; i++) {
             if (first[i] != LASFormat.SIGNATURE[i]) {
                 throw new LoaderException("Not a LAS file: wrong signature");
@@ -308,7 +308,7 @@ public final class LASHeader {
         final var expectedSize = LASFormat.headerSize(minor);
         final var bytes = Arrays.copyOf(first, expectedSize);
         if (expectedSize > first.length) {
-            final var rest = readBytes(reader, expectedSize - first.length);
+            final var rest = readBytes(fileAccess, expectedSize - first.length);
             System.arraycopy(rest, 0, bytes, first.length, rest.length);
         }
         final var buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
@@ -603,18 +603,18 @@ public final class LASHeader {
     /**
      * Reads a number of bytes.
      *
-     * @param reader reader to read from.
+     * @param fileAccess file access to read from.
      * @param length number of bytes to read.
      * @return the bytes.
      * @throws IOException     if reading fails.
      * @throws LoaderException if the file ends before.
      */
-    private static byte[] readBytes(final AbstractFileReaderAndWriter reader, final int length)
+    private static byte[] readBytes(final AbstractFileAccess fileAccess, final int length)
             throws IOException, LoaderException {
         final var bytes = new byte[length];
         var read = 0;
         while (read < length) {
-            final var n = reader.read(bytes, read, length - read);
+            final var n = fileAccess.read(bytes, read, length - read);
             if (n <= 0) {
                 throw new LoaderException("Truncated LAS header");
             }

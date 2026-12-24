@@ -15,13 +15,38 @@
  */
 package com.irurueta.geometry.io;
 
-import java.io.Closeable;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 
 /**
- * Abstract class that provides methods to access file data at random positions.
+ * This class provides methods to access file data at random positions.
  */
-public abstract class AbstractFileReaderAndWriter implements Closeable {
+@SuppressWarnings("DuplicatedCode")
+public class FileAccess extends AbstractFileAccess {
+
+    /**
+     * Underlying input file.
+     */
+    private final RandomAccessFile randomAccessFile;
+
+    /**
+     * Constructor.
+     *
+     * @param f    file to read from or write to.
+     * @param mode file opening mode (read only or read write).
+     * @throws IOException if an I/O error occurs.
+     */
+    public FileAccess(final File f, final FileChannel.MapMode mode) throws IOException {
+        if (mode == FileChannel.MapMode.READ_ONLY) {
+            randomAccessFile = new RandomAccessFile(f, "r");
+        } else {
+            randomAccessFile = new RandomAccessFile(f, "rw");
+        }
+    }
 
     /**
      * Reads one byte at current file position and advances one position.
@@ -30,7 +55,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @throws IOException if an I/O error occurs. Not thrown if end-of-file has
      *                     been reached.
      */
-    public abstract int read() throws IOException;
+    @Override
+    public int read() throws IOException {
+        return randomAccessFile.read();
+    }
 
     /**
      * Reads up to b.length bytes of data from this file into an array of bytes.
@@ -43,7 +71,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                     than end of file, or if the file has been closed, or if some other I/O
      *                     error occurs.
      */
-    public abstract int read(byte[] b) throws IOException;
+    @Override
+    public int read(final byte[] b) throws IOException {
+        return randomAccessFile.read(b);
+    }
 
     /**
      * Reads up to len bytes of data from this file into an array of bytes. This
@@ -60,7 +91,42 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                     than end of file, or if the random access file has been closed, or if
      *                     some other I/O error occurs.
      */
-    public abstract int read(byte[] b, int off, int len) throws IOException;
+    @Override
+    public int read(final byte[] b, final int off, final int len) throws IOException {
+        return randomAccessFile.read(b, off, len);
+    }
+
+    /**
+     * Reads b.length bytes from this file into the byte array, starting at the
+     * current file pointer. This method reads repeatedly from the file until
+     * the requested number of bytes are read. This method blocks until the
+     * requested number of bytes are read, the end of the stream is detected, or
+     * an exception is thrown.
+     *
+     * @param b the buffer into which the data is read.
+     * @throws IOException if this file reaches the end before reading all the
+     *                     bytes.
+     */
+    public void readFully(final byte[] b) throws IOException {
+        randomAccessFile.readFully(b);
+    }
+
+    /**
+     * Reads exactly len bytes from this file into the byte array, starting at
+     * the current file pointer. This method reads repeatedly from the file
+     * until the requested number of bytes are read. This method blocks until
+     * the requested number of bytes are read, the end of the stream is
+     * detected, or an exception is thrown.
+     *
+     * @param b   the buffer into which the data is read.
+     * @param off the start offset of the data.
+     * @param len the number of byte to read.
+     * @throws IOException if this file reaches the end before reading all the
+     *                     bytes or if an I/O error occurs.
+     */
+    public void readFully(final byte[] b, final int off, final int len) throws IOException {
+        randomAccessFile.readFully(b, off, len);
+    }
 
     /**
      * Attempts to skip over n byte of input discarding the skipped bytes.
@@ -74,7 +140,21 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the actual number of bytes skipped.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract long skip(long n) throws IOException;
+    @Override
+    public long skip(final long n) throws IOException {
+        if (n <= 0) {
+            return 0;
+        }
+
+        // long math is used to support files larger than 2 GB
+        final var position = randomAccessFile.getFilePointer();
+        final var skipped = Math.min(n, randomAccessFile.length() - position);
+        if (skipped <= 0) {
+            return 0;
+        }
+        randomAccessFile.seek(position + skipped);
+        return skipped;
+    }
 
     /**
      * Writes the specified byte to this file. The write starts at the current
@@ -83,7 +163,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param b the byte to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void write(int b) throws IOException;
+    @Override
+    public void write(final int b) throws IOException {
+        randomAccessFile.write(b);
+    }
 
     /**
      * Writes b.length bytes from the specified byte array to this file,
@@ -92,7 +175,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param b the data.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void write(byte[] b) throws IOException;
+    @Override
+    public void write(final byte[] b) throws IOException {
+        randomAccessFile.write(b);
+    }
 
     /**
      * Writes len bytes from the specified byte array starting at offset off to
@@ -103,7 +189,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param len the number of bytes to write.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void write(byte[] b, int off, int len) throws IOException;
+    @Override
+    public void write(final byte[] b, final int off, final int len) throws IOException {
+        randomAccessFile.write(b, off, len);
+    }
 
     /**
      * Returns the current offset in this file.
@@ -112,7 +201,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * next read or write occurs.
      * @throws IOException in an I/O error occurs.
      */
-    public abstract long getPosition() throws IOException;
+    @Override
+    public long getPosition() throws IOException {
+        return randomAccessFile.getFilePointer();
+    }
 
     /**
      * Determines whether end of file has been reached (next read() will return
@@ -121,7 +213,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return True if end of file has been reached, false otherwise.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract boolean isEndOfStream() throws IOException;
+    @Override
+    public boolean isEndOfStream() throws IOException {
+        return getPosition() >= randomAccessFile.length();
+    }
 
     /**
      * Sets the file-pointer offset, measured from the beginning of this file,
@@ -135,7 +230,24 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *            the file, at which to set the file pointer.
      * @throws IOException if pos is less than 0 or if an I/O error occurs.
      */
-    public abstract void seek(long pos) throws IOException;
+    @Override
+    public void seek(final long pos) throws IOException {
+        randomAccessFile.seek(pos);
+    }
+
+    /**
+     * Closes this file stream and releases any system resources associated with
+     * the stream. A closed file cannot perform input or output operations and
+     * cannot be reopened.
+     * If this file has an associated channel then the channel is closed as
+     * well.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+        randomAccessFile.close();
+    }
 
     /**
      * Reads a boolean from this file. This method reads a single byte from the
@@ -146,7 +258,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the boolean value read.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract boolean readBoolean() throws IOException;
+    @Override
+    public boolean readBoolean() throws IOException {
+        return randomAccessFile.readBoolean();
+    }
 
     /**
      * Reads a signed eight-bit value from this file. This method reads a byte
@@ -158,7 +273,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next byte of this file is a signed eight-bit byte.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract byte readByte() throws IOException;
+    @Override
+    public byte readByte() throws IOException {
+        return randomAccessFile.readByte();
+    }
 
     /**
      * Reads an unsigned eight-bit number from this file. This method reads a
@@ -171,7 +289,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * number.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract short readUnsignedByte() throws IOException;
+    @Override
+    public short readUnsignedByte() throws IOException {
+        return (short) randomAccessFile.readUnsignedByte();
+    }
 
     /**
      * Reads a signed 16-bit number from this file. The method reads two byte
@@ -186,7 +307,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * number.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract short readShort() throws IOException;
+    @Override
+    public short readShort() throws IOException {
+        return randomAccessFile.readShort();
+    }
 
     /**
      * Reads a signed 16-bit number from this file assuming that file is encoded
@@ -201,13 +325,17 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * number encoded in provided endian type.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract short readShort(EndianType endianType) throws IOException;
+    @Override
+    public short readShort(final EndianType endianType) throws IOException {
+        final var value = randomAccessFile.readShort();
+        return Util.fromEndianType(endianType, value);
+    }
 
     /**
      * Reads an unsigned 16-bit number from this file. This method reads two
      * bytes from this file, starting at the current file pointer. If the bytes
      * read, in order, are b1 and b2, where 0 &lt;= b1, b2 &lt;= 255, then the
-     * result is equal to: (b1 &lt;&lt; 8) | b2
+     * result is equal to: (b1 &lt;&lt; 8) | b2.
      * This method blocks until the two bytes are read, the end of the stream is
      * detected, or an exception is thrown.
      *
@@ -215,7 +343,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * 16-bit integer.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract int readUnsignedShort() throws IOException;
+    @Override
+    public int readUnsignedShort() throws IOException {
+        return randomAccessFile.readUnsignedShort();
+    }
 
     /**
      * Reads an unsigned 16-bit number from this file. This method reads two
@@ -231,8 +362,13 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * 16-bit integer.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract int readUnsignedShort(EndianType endianType)
-            throws IOException;
+    @Override
+    public int readUnsignedShort(final EndianType endianType) throws IOException {
+        final var streamValue = randomAccessFile.readShort();
+        final var value = Util.fromEndianType(endianType, streamValue);
+
+        return Short.toUnsignedInt(value);
+    }
 
     /**
      * Reads a signed 32-bit integer from this file. This method reads 4 bytes
@@ -246,7 +382,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as an int.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract int readInt() throws IOException;
+    @Override
+    public int readInt() throws IOException {
+        return randomAccessFile.readInt();
+    }
 
     /**
      * Reads a signed 32-bit integer from this file. This method reads 4 bytes
@@ -261,7 +400,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as an int.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract int readInt(EndianType endianType) throws IOException;
+    @Override
+    public int readInt(final EndianType endianType) throws IOException {
+        final var value = randomAccessFile.readInt();
+        return Util.fromEndianType(endianType, value);
+    }
 
     /**
      * Reads an unsigned 32-bit integer from this file. This method reads 4
@@ -275,7 +418,12 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as a long.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract long readUnsignedInt() throws IOException;
+    @Override
+    public long readUnsignedInt() throws IOException {
+        final var value = randomAccessFile.readInt();
+
+        return Integer.toUnsignedLong(value);
+    }
 
     /**
      * Reads an unsigned 32-bit integer from this file. This method reads 4
@@ -290,8 +438,13 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as an int.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract long readUnsignedInt(EndianType endianType)
-            throws IOException;
+    @Override
+    public long readUnsignedInt(final EndianType endianType) throws IOException {
+        final var streamValue = randomAccessFile.readInt();
+        final var value = Util.fromEndianType(endianType, streamValue);
+
+        return Integer.toUnsignedLong(value);
+    }
 
     /**
      * Reads a signed 64-bit integer from this file. This method reads eight
@@ -309,7 +462,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next eight bytes of this file, interpreted as a long.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract long readLong() throws IOException;
+    @Override
+    public long readLong() throws IOException {
+        return randomAccessFile.readLong();
+    }
 
     /**
      * Reads a signed 64-bit integer from this file. This method reads eight
@@ -324,7 +480,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next eight bytes of this file, interpreted as a long
      * @throws IOException if an I/O error occurs.
      */
-    public abstract long readLong(EndianType endianType) throws IOException;
+    @Override
+    public long readLong(final EndianType endianType) throws IOException {
+        final var value = randomAccessFile.readLong();
+        return Util.fromEndianType(endianType, value);
+    }
 
     /**
      * Reads a float from this file. This method reads an int value, starting at
@@ -336,7 +496,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as a float.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract float readFloat() throws IOException;
+    @Override
+    public float readFloat() throws IOException {
+        return randomAccessFile.readFloat();
+    }
 
     /**
      * Reads a float from this file. This method reads four bytes using
@@ -350,7 +513,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as a float.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract float readFloat(EndianType endianType) throws IOException;
+    @Override
+    public float readFloat(final EndianType endianType) throws IOException {
+        final var value = randomAccessFile.readFloat();
+        return Util.fromEndianType(endianType, value);
+    }
 
     /**
      * Reads a double from this file. This method reads a long value, starting
@@ -363,7 +530,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next eight bytes of this file, interpreted as a double.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract double readDouble() throws IOException;
+    @Override
+    public double readDouble() throws IOException {
+        return randomAccessFile.readDouble();
+    }
 
     /**
      * Reads a double from this file. This method reads eight bytes using
@@ -377,7 +547,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next eight bytes of this file, interpreted as a double.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract double readDouble(EndianType endianType) throws IOException;
+    @Override
+    public double readDouble(final EndianType endianType) throws IOException {
+        final var value = randomAccessFile.readDouble();
+        return Util.fromEndianType(endianType, value);
+    }
 
     /**
      * Reads the next line of text from this file. This method successively
@@ -398,26 +572,32 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * encountered before even one byte is read.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract String readLine() throws IOException;
+    @Override
+    public String readLine() throws IOException {
+        final var line = randomAccessFile.readLine();
+        if (line == null) {
+            return null;
+        }
+        // RandomAccessFile#readLine maps each byte to one character, so bytes are recovered and decoded as UTF-8
+        return new String(line.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+    }
 
     /**
-     * Sequentially reads characters starting at current file position until
-     * either carriage return, new line, tab or space character is found.
-     * The result is considered a word and it is returned.
-     * Bytes are decoded as UTF-8 text and malformed input is replaced by the
-     * Unicode replacement character (U+FFFD).
+     * Reads in a string from this file. The string has been encoded using a
+     * modified UTF-8 format.
+     * The first two bytes are read, starting from the current file pointer, as
+     * if by readUnsignedShort. This value gives the number of following bytes
+     * that are in the encoded string, not the length of the resulting string.
+     * The following bytes are then interpreted as bytes encoding characters in
+     * the modified UTF-8 format and are converted into characters.
+     * This method blocks until all the bytes are read, the end of the stream is
+     * detected, or an exception is thrown.
      *
-     * @return Next work starting at current file position or null if end of
-     * stream is reached.
+     * @return a Unicode string.
      * @throws IOException if an I/O error occurs.
      */
-    public String readWord() throws IOException {
-        // reads until space, line feed, carriage return or tab is found
-        if (isEndOfStream()) {
-            return null;
-        } else {
-            return readUntilAnyOfTheseCharactersIsFound(" \r\n\t");
-        }
+    public String readUTF() throws IOException {
+        return randomAccessFile.readUTF();
     }
 
     /**
@@ -429,12 +609,32 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * Unicode replacement character (U+FFFD). Stop characters must be ASCII.
      *
      * @param pattern Stop characters (ASCII) to stop reading when they are found.
-     * @return String read so far until any of the pattern characters was found.
+     * @return String read so far until any of the pattern characters was found
+     * or an empty string if the first character is contained in provided
+     * pattern.
      * @throws IOException              if an I/O error occurs.
      * @throws IllegalArgumentException if no pattern characters are provided.
      */
-    public abstract String readUntilAnyOfTheseCharactersIsFound(String pattern)
-            throws IOException;
+    @Override
+    public String readUntilAnyOfTheseCharactersIsFound(final String pattern) throws IOException {
+        if (pattern.isEmpty()) {
+            throw new IllegalArgumentException();
+        }
+
+        final var buffer = new ByteArrayOutputStream();
+        final var charBuffer = new byte[1];
+        while (randomAccessFile.read(charBuffer) == 1) {
+            final var value = charBuffer[0];
+            if (value >= 0 && pattern.indexOf(value) >= 0) {
+                // ASCII stop character found
+                break;
+            }
+            // add byte to output buffer
+            buffer.write(value);
+        }
+
+        return buffer.toString(StandardCharsets.UTF_8);
+    }
 
     /**
      * Writes a boolean to the file as a one-byte value. The value true is
@@ -445,7 +645,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a boolean value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeBoolean(boolean v) throws IOException;
+    @Override
+    public void writeBoolean(final boolean v) throws IOException {
+        randomAccessFile.writeBoolean(v);
+    }
 
     /**
      * Writes a byte to the file as a one-byte value. The write starts at the
@@ -454,7 +657,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a byte value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeByte(byte v) throws IOException;
+    @Override
+    public void writeByte(final byte v) throws IOException {
+        randomAccessFile.writeByte(v);
+    }
 
     /**
      * Writes provided value in the range 0-255 as an unsigned byte. The write
@@ -463,7 +669,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a value to be written as an unsigned byte.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedByte(short v) throws IOException;
+    @Override
+    public void writeUnsignedByte(final short v) throws IOException {
+        final var data = (byte) v;
+        randomAccessFile.writeByte(data);
+    }
 
     /**
      * Writes a short to the file as two bytes, high byte first. The write
@@ -472,7 +682,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a short to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeShort(short v) throws IOException;
+    @Override
+    public void writeShort(final short v) throws IOException {
+        randomAccessFile.writeShort(v);
+    }
 
     /**
      * Writes a short to the file as two bytes using provided endian type.
@@ -485,8 +698,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeShort(short v, EndianType endianType)
-            throws IOException;
+    @Override
+    public void writeShort(final short v, final EndianType endianType) throws IOException {
+        final var value = Util.toEndianType(endianType, v);
+        randomAccessFile.writeShort(value);
+    }
 
     /**
      * Writes an unsigned short to the file as two bytes, high byte first.
@@ -498,7 +714,12 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *          short).
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedShort(int v) throws IOException;
+    @Override
+    public void writeUnsignedShort(final int v) throws IOException {
+        final var value = (short) v;
+
+        randomAccessFile.writeShort(value);
+    }
 
     /**
      * Writes an unsigned short to the file as two bytes, using provided endian
@@ -516,8 +737,13 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedShort(int v, EndianType endianType)
-            throws IOException;
+    @Override
+    public void writeUnsignedShort(final int v, final EndianType endianType) throws IOException {
+        final var machineValue = (short) v;
+        final var value = Util.toEndianType(endianType, machineValue);
+
+        randomAccessFile.writeShort(value);
+    }
 
     /**
      * Writes an int to the file as four bytes, high byte first. The write
@@ -526,7 +752,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v an int to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeInt(int v) throws IOException;
+    @Override
+    public void writeInt(final int v) throws IOException {
+        randomAccessFile.writeInt(v);
+    }
 
     /**
      * Writes an int to the file as four bytes, using provided endian type.
@@ -540,8 +769,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeInt(int v, EndianType endianType)
-            throws IOException;
+    @Override
+    public void writeInt(final int v, final EndianType endianType) throws IOException {
+        final var value = Util.toEndianType(endianType, v);
+        randomAccessFile.writeInt(value);
+    }
 
     /**
      * Writes an unsigned int to the file as four bytes, high byte first.
@@ -553,7 +785,12 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *          int).
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedInt(long v) throws IOException;
+    @Override
+    public void writeUnsignedInt(final long v) throws IOException {
+        final var value = (int) v;
+
+        randomAccessFile.writeInt(value);
+    }
 
     /**
      * Writes an unsigned int to the file as four bytes, using provided endian
@@ -571,8 +808,13 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedInt(long v, EndianType endianType)
-            throws IOException;
+    @Override
+    public void writeUnsignedInt(final long v, final EndianType endianType) throws IOException {
+        final var machineValue = (int) v;
+        final var value = Util.toEndianType(endianType, machineValue);
+
+        randomAccessFile.writeInt(value);
+    }
 
     /**
      * Writes a long to the file as eight bytes, high byte first. The write
@@ -581,7 +823,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a long to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeLong(long v) throws IOException;
+    @Override
+    public void writeLong(final long v) throws IOException {
+        randomAccessFile.writeLong(v);
+    }
 
     /**
      * Writes a long to the file as eight bytes, using provided endian type.
@@ -595,8 +840,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeLong(long v, EndianType endianType)
-            throws IOException;
+    @Override
+    public void writeLong(final long v, final EndianType endianType) throws IOException {
+        final var value = Util.toEndianType(endianType, v);
+        randomAccessFile.writeLong(value);
+    }
 
     /**
      * Converts the float argument to an int using the floatToIntBits method in
@@ -607,7 +855,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a float value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeFloat(float v) throws IOException;
+    @Override
+    public void writeFloat(final float v) throws IOException {
+        randomAccessFile.writeFloat(v);
+    }
 
     /**
      * Converts the float argument to an int using the floatToIntBits method in
@@ -623,8 +874,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeFloat(float v, EndianType endianType)
-            throws IOException;
+    @Override
+    public void writeFloat(final float v, final EndianType endianType) throws IOException {
+        final var value = Util.toEndianType(endianType, v);
+        randomAccessFile.writeFloat(value);
+    }
 
     /**
      * Converts the double argument to a long using the doubleToLongBits method
@@ -635,7 +889,10 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a double value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeDouble(double v) throws IOException;
+    @Override
+    public void writeDouble(final double v) throws IOException {
+        randomAccessFile.writeDouble(v);
+    }
 
     /**
      * Converts the double argument to a long using the doubleToLongBits method
@@ -651,8 +908,11 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeDouble(double v, EndianType endianType)
-            throws IOException;
+    @Override
+    public void writeDouble(final double v, final EndianType endianType) throws IOException {
+        final var value = Util.toEndianType(endianType, v);
+        randomAccessFile.writeDouble(value);
+    }
 
     /**
      * Writes the string to the file as a sequence of bytes. Each character in
@@ -662,5 +922,25 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param s a string of bytes to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeASCII(String s) throws IOException;
+    @Override
+    public void writeASCII(final String s) throws IOException {
+        randomAccessFile.writeBytes(s);
+    }
+
+    /**
+     * Writes a string to the file using modified UTF-8 encoding in a machine-
+     * independent manner.
+     * First, two bytes are written to the file, starting at the current file
+     * pointer, as if by the writeShort method giving the number of bytes to
+     * follow. This value is the number of bytes actually written out, not the
+     * length of the string.
+     * Following the length, each character of the string is output, in
+     * sequence, using the modified UTF-8 encoding for each character.
+     *
+     * @param str a string to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void writeUTF(final String str) throws IOException {
+        randomAccessFile.writeUTF(str);
+    }
 }

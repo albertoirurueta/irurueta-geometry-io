@@ -369,7 +369,7 @@ public class PLYLoader extends GeometryLoader {
      * Constructor.
      */
     public PLYLoader() {
-        reader = null;
+        fileAccess = null;
         header = null;
         validStream = false;
         validityChecked = false;
@@ -387,7 +387,7 @@ public class PLYLoader extends GeometryLoader {
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK.
      */
     public PLYLoader(final int maxVerticesInChunk) {
-        reader = null;
+        fileAccess = null;
         header = null;
         validStream = false;
         validityChecked = false;
@@ -408,7 +408,7 @@ public class PLYLoader extends GeometryLoader {
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK.
      */
     public PLYLoader(final int maxVerticesInChunk, final boolean allowDuplicateVerticesInChunk) {
-        reader = null;
+        fileAccess = null;
         header = null;
         validStream = false;
         validityChecked = false;
@@ -433,7 +433,7 @@ public class PLYLoader extends GeometryLoader {
      */
     public PLYLoader(final int maxVerticesInChunk, final boolean allowDuplicateVerticesInChunk,
                      final long maxStreamPositions) {
-        reader = null;
+        fileAccess = null;
         header = null;
         validStream = false;
         validityChecked = false;
@@ -538,7 +538,7 @@ public class PLYLoader extends GeometryLoader {
      */
     public PLYLoader(final GeometryLoaderListener listener) {
         super(listener);
-        reader = null;
+        fileAccess = null;
         header = null;
         validStream = false;
         validityChecked = false;
@@ -558,7 +558,7 @@ public class PLYLoader extends GeometryLoader {
      */
     public PLYLoader(final GeometryLoaderListener listener, final int maxVerticesInChunk) {
         super(listener);
-        reader = null;
+        fileAccess = null;
         header = null;
         validStream = false;
         validityChecked = false;
@@ -582,7 +582,7 @@ public class PLYLoader extends GeometryLoader {
     public PLYLoader(final GeometryLoaderListener listener, final int maxVerticesInChunk,
                      final boolean allowDuplicateVerticesInChunk) {
         super(listener);
-        reader = null;
+        fileAccess = null;
         header = null;
         validStream = false;
         validityChecked = false;
@@ -609,7 +609,7 @@ public class PLYLoader extends GeometryLoader {
     public PLYLoader(final GeometryLoaderListener listener, final int maxVerticesInChunk,
                      final boolean allowDuplicateVerticesInChunk, final long maxStreamPositions) {
         super(listener);
-        reader = null;
+        fileAccess = null;
         header = null;
         validStream = false;
         validityChecked = false;
@@ -1013,7 +1013,7 @@ public class PLYLoader extends GeometryLoader {
             throw new LockedException();
         }
 
-        if (reader == null) {
+        if (fileAccess == null) {
             throw new IOException();
         }
 
@@ -1128,7 +1128,7 @@ public class PLYLoader extends GeometryLoader {
 
         // do not leave this loader locked if file cannot be loaded
         loaderIterator = loadReleasingLockOnFailure(() -> {
-            if (reader == null) {
+            if (fileAccess == null) {
                 throw new IOException();
             }
 
@@ -1157,16 +1157,16 @@ public class PLYLoader extends GeometryLoader {
      *                         corrupted.
      */
     private void readHeader() throws IOException, LoaderException {
-        if (reader == null) {
+        if (fileAccess == null) {
             throw new IOException();
         }
 
         validityChecked = true;
 
         // first line must be equal to string "ply"
-        var str = reader.readLine();
+        var str = fileAccess.readLine();
 
-        if (!"ply".equals(str) || reader.isEndOfStream()) {
+        if (!"ply".equals(str) || fileAccess.isEndOfStream()) {
             validStream = false;
             throw new LoaderException();
         }
@@ -1177,9 +1177,9 @@ public class PLYLoader extends GeometryLoader {
             // loop is to avoid empty strings
             // (because of duplicate spaces or carriage returns)
             str = readWordOrEmpty();
-        } while (str.isEmpty() && !reader.isEndOfStream());
+        } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-        if (!"format".equals(str) || reader.isEndOfStream()) {
+        if (!"format".equals(str) || fileAccess.isEndOfStream()) {
             validStream = false;
             throw new LoaderException();
         }
@@ -1188,9 +1188,9 @@ public class PLYLoader extends GeometryLoader {
         do {
             // loop to avoid empty strings
             str = readWordOrEmpty();
-        } while (str.isEmpty() && !reader.isEndOfStream());
+        } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-        if (reader.isEndOfStream()) {
+        if (fileAccess.isEndOfStream()) {
             validStream = false;
             throw new LoaderException();
         }
@@ -1216,9 +1216,9 @@ public class PLYLoader extends GeometryLoader {
         do {
             // loop to avoid empty strings
             str = readWordOrEmpty();
-        } while (str.isEmpty() && !reader.isEndOfStream());
+        } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-        if (!"1.0".equals(str) || reader.isEndOfStream()) {
+        if (!"1.0".equals(str) || fileAccess.isEndOfStream()) {
             validStream = false;
             throw new LoaderException();
         }
@@ -1236,16 +1236,16 @@ public class PLYLoader extends GeometryLoader {
             do {
                 // loop to avoid empty strings
                 str = readWordOrEmpty();
-            } while (str.isEmpty() && !reader.isEndOfStream());
+            } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
             if ("comment".equals(str)) {
                 // if word is "comment", read until end of line
-                str = reader.readLine();
+                str = fileAccess.readLine();
                 // add comment to list of comments in header
                 header.getComments().add(str);
             } else if ("obj_info".equals(str)) {
                 // if word is "obj_info", read until end of line
-                str = reader.readLine();
+                str = fileAccess.readLine();
                 // add obj_info to list of obj_infos in header
                 header.getObjInfos().add(str);
             } else if (str.endsWith("element")) {
@@ -1256,9 +1256,9 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     // loop to avoid empty strings
                     str = readWordOrEmpty();
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-                if (reader.isEndOfStream()) {
+                if (fileAccess.isEndOfStream()) {
                     validStream = false;
                     throw new LoaderException();
                 }
@@ -1268,9 +1268,9 @@ public class PLYLoader extends GeometryLoader {
                 // next word contains number of instances of this element
                 do {
                     str = readWordOrEmpty();
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-                if (reader.isEndOfStream()) {
+                if (fileAccess.isEndOfStream()) {
                     validStream = false;
                     throw new LoaderException();
                 }
@@ -1307,9 +1307,9 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     // loop to avoid empty strings
                     str = readWordOrEmpty();
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-                if (reader.isEndOfStream()) {
+                if (fileAccess.isEndOfStream()) {
                     validStream = false;
                     throw new LoaderException();
                 }
@@ -1323,9 +1323,9 @@ public class PLYLoader extends GeometryLoader {
                         do {
                             // loop to avoid empty strings
                             str = readWordOrEmpty();
-                        } while (str.isEmpty() && !reader.isEndOfStream());
+                        } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-                        if (reader.isEndOfStream()) {
+                        if (fileAccess.isEndOfStream()) {
                             validStream = false;
                             throw new LoaderException();
                         }
@@ -1335,9 +1335,9 @@ public class PLYLoader extends GeometryLoader {
                         // read value data type
                         do {
                             str = readWordOrEmpty();
-                        } while (str.isEmpty() && !reader.isEndOfStream());
+                        } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-                        if (reader.isEndOfStream()) {
+                        if (fileAccess.isEndOfStream()) {
                             validStream = false;
                             throw new LoaderException();
                         }
@@ -1352,9 +1352,9 @@ public class PLYLoader extends GeometryLoader {
                     // read property name
                     do {
                         str = readWordOrEmpty();
-                    } while (str.isEmpty() && !reader.isEndOfStream());
+                    } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-                    if (reader.isEndOfStream()) {
+                    if (fileAccess.isEndOfStream()) {
                         validStream = false;
                         throw new LoaderException();
                     }
@@ -1378,9 +1378,9 @@ public class PLYLoader extends GeometryLoader {
                     // read property name
                     do {
                         str = readWordOrEmpty();
-                    } while (str.isEmpty() && !reader.isEndOfStream());
+                    } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
-                    if (reader.isEndOfStream()) {
+                    if (fileAccess.isEndOfStream()) {
                         validStream = false;
                         throw new LoaderException();
                     }
@@ -1417,11 +1417,11 @@ public class PLYLoader extends GeometryLoader {
      * @throws IOException if an I/O error occurs.
      */
     private void skipLineFeedAfterCarriageReturn() throws IOException {
-        final var position = reader.getPosition();
-        reader.seek(position - 1);
-        if (reader.read() == '\r' && reader.read() != '\n') {
+        final var position = fileAccess.getPosition();
+        fileAccess.seek(position - 1);
+        if (fileAccess.read() == '\r' && fileAccess.read() != '\n') {
             // next byte is already data
-            reader.seek(position);
+            fileAccess.seek(position);
         }
     }
 
@@ -1433,7 +1433,7 @@ public class PLYLoader extends GeometryLoader {
      * @throws IOException if an I/O error occurs.
      */
     private String readWordOrEmpty() throws IOException {
-        final var word = reader.readWord();
+        final var word = fileAccess.readWord();
         return word != null ? word : "";
     }
 
@@ -1523,7 +1523,7 @@ public class PLYLoader extends GeometryLoader {
             // load method
             try {
                 // attempt restart stream to current position
-                reader.seek(0);
+                fileAccess.seek(0);
             } catch (final Exception ignored) {
                 // operation is attempted, if it fails it is ignored
             }
@@ -2082,7 +2082,7 @@ public class PLYLoader extends GeometryLoader {
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
 
-            if (reader == null) {
+            if (fileAccess == null) {
                 throw new IOException();
             }
 
@@ -2197,7 +2197,7 @@ public class PLYLoader extends GeometryLoader {
             while ((currentVertex < numberOfVertices) && (verticesInChunk < loader.getEffectiveMaxVerticesInChunk())) {
                 readVertexData(buffer);
 
-                if (reader.isEndOfStream() && (currentVertex < (numberOfVertices - 1))) {
+                if (fileAccess.isEndOfStream() && (currentVertex < (numberOfVertices - 1))) {
                     throw new LoaderException();
                 }
 
@@ -2225,7 +2225,7 @@ public class PLYLoader extends GeometryLoader {
 
             var end = false;
             while ((currentFace < nElems) && !end) {
-                final var faceStreamPos = reader.getPosition();
+                final var faceStreamPos = fileAccess.getPosition();
 
                 if (readFace(buffer, faceStreamPos) == FaceReadStatus.DOES_NOT_FIT) {
                     end = true;
@@ -2254,26 +2254,26 @@ public class PLYLoader extends GeometryLoader {
             final var maxVertices = loader.getEffectiveMaxVerticesInChunk();
 
             if (currentEdge == 0) {
-                reader.seek(firstEdgeStreamPosition);
+                fileAccess.seek(firstEdgeStreamPosition);
             }
 
             var end = false;
             while ((currentEdge < numberOfEdges) && !end) {
-                final var edgeStreamPos = reader.getPosition();
+                final var edgeStreamPos = fileAccess.getPosition();
                 final var edgeIndices = readEdgeIndices(buffer);
 
                 if ((verticesInChunk + EDGE_VERTICES > maxVertices)
                         || ((long) indicesInChunk + EDGE_VERTICES > ChunkArrays.MAX_ARRAY_LENGTH)) {
                     // the edge does not fit: it starts the next chunk
-                    reader.seek(edgeStreamPos);
+                    fileAccess.seek(edgeStreamPos);
                     end = true;
                 } else {
-                    currentStreamPosition = reader.getPosition();
+                    currentStreamPosition = fileAccess.getPosition();
                     for (final var edgeIndex : edgeIndices) {
                         addEdgeVertexToChunk(buffer, edgeIndex);
                     }
                     // reset edge stream position
-                    reader.seek(currentStreamPosition);
+                    fileAccess.seek(currentStreamPosition);
                     currentEdge++;
                 }
 
@@ -2436,7 +2436,7 @@ public class PLYLoader extends GeometryLoader {
                 if (!faceFitsInChunk()) {
                     // no more vertices can be added to chunk so we reset stream
                     // to start on current face
-                    reader.seek(faceStreamPos);
+                    fileAccess.seek(faceStreamPos);
                     return FaceReadStatus.DOES_NOT_FIT;
                 }
 
@@ -2444,7 +2444,7 @@ public class PLYLoader extends GeometryLoader {
             }
 
             // keep current face stream position
-            currentStreamPosition = reader.getPosition();
+            currentStreamPosition = fileAccess.getPosition();
 
             if (skipped) {
                 if (!loader.continueIfTriangulationError) {
@@ -2461,7 +2461,7 @@ public class PLYLoader extends GeometryLoader {
 
             if (verticesInChunk > 0 && faceMaterialIndex != chunkMaterialIndex) {
                 // face uses a different texture than the chunk: it starts the next chunk
-                reader.seek(faceStreamPos);
+                fileAccess.seek(faceStreamPos);
                 return FaceReadStatus.DOES_NOT_FIT;
             }
             if (verticesInChunk == 0) {
@@ -2686,7 +2686,7 @@ public class PLYLoader extends GeometryLoader {
         private void checkFaceNotTruncated() throws LoaderException, IOException {
             final var truncated = readingEdges ? currentEdge < (numberOfEdges - 1)
                     : currentFace < (faceElement.getNumberOfInstances() - 1);
-            if (reader.isEndOfStream() && truncated) {
+            if (fileAccess.isEndOfStream() && truncated) {
                 throw new LoaderException();
             }
         }
@@ -2725,7 +2725,7 @@ public class PLYLoader extends GeometryLoader {
                     corners = buildTriangulatedIndices(polygonVertices);
                 } catch (final TriangulatorException e) {
                     // reset face stream position
-                    reader.seek(currentStreamPosition);
+                    fileAccess.seek(currentStreamPosition);
                     if (!loader.continueIfTriangulationError) {
                         throw new LoaderException(e);
                     }
@@ -2780,7 +2780,7 @@ public class PLYLoader extends GeometryLoader {
             }
 
             // reset face stream position
-            reader.seek(currentStreamPosition);
+            fileAccess.seek(currentStreamPosition);
             return true;
         }
 
@@ -2807,7 +2807,7 @@ public class PLYLoader extends GeometryLoader {
 
         /**
          * Builds the data chunk from current chunk arrays, notifying the
-         * listener and closing the reader when no more data is available.
+         * listener and closing the file access when no more data is available.
          *
          * @return data chunk.
          * @throws IOException if an I/O error occurs.
@@ -2885,8 +2885,8 @@ public class PLYLoader extends GeometryLoader {
                     listener.onIteratorFinished(this);
                 }
 
-                // no more chunks are available, then close input reader
-                reader.close();
+                // no more chunks are available, then close input file access
+                fileAccess.close();
             }
 
             return dataChunk;
@@ -3614,13 +3614,13 @@ public class PLYLoader extends GeometryLoader {
                     if (numberOfVertices == 0) {
                         throw new LoaderException();
                     }
-                    reader.seek(firstVertexStreamPosition);
+                    fileAccess.seek(firstVertexStreamPosition);
                 } else {
                     // set stream into 1st face position
                     if (!firstFaceStreamPositionAvailable) {
                         throw new LoaderException();
                     }
-                    reader.seek(firstFaceStreamPosition);
+                    fileAccess.seek(firstFaceStreamPosition);
                 }
 
             } catch (final NotAvailableException e) {
@@ -3847,20 +3847,20 @@ public class PLYLoader extends GeometryLoader {
 
                 if (VERTEX_ELEMENT.equals(element.getName())) {
                     // FIRST VERTEX FOUND!
-                    firstVertexStreamPosition = reader.getPosition();
+                    firstVertexStreamPosition = fileAccess.getPosition();
                     firstVertexStreamPositionAvailable = true;
 
                     vertexElement = element;
 
                 } else if (FACE_ELEMENT.equals(element.getName())) {
                     // FIRST FACE FOUND!
-                    firstFaceStreamPosition = reader.getPosition();
+                    firstFaceStreamPosition = fileAccess.getPosition();
                     firstFaceStreamPositionAvailable = true;
 
                     faceElement = element;
                 } else if (element == edgeElement) {
                     // FIRST EDGE FOUND!
-                    firstEdgeStreamPosition = reader.getPosition();
+                    firstEdgeStreamPosition = fileAccess.getPosition();
                     firstEdgeStreamPositionAvailable = true;
                 }
 
@@ -3869,7 +3869,7 @@ public class PLYLoader extends GeometryLoader {
                 // vertices of point clouds are read consecutively, so their end
                 // is checked when reading them
                 if (elementSize > 0 && !(isPointCloud() && element == vertexElement)
-                        && nElems > (file.length() - reader.getPosition()) / elementSize) {
+                        && nElems > (file.length() - fileAccess.getPosition()) / elementSize) {
                     // file does not contain all the declared data
                     throw new LoaderException();
                 }
@@ -3884,7 +3884,7 @@ public class PLYLoader extends GeometryLoader {
                 }
 
                 if (elementSize >= 0) {
-                    reader.seek(reader.getPosition() + nElems * elementSize);
+                    fileAccess.seek(fileAccess.getPosition() + nElems * elementSize);
                     counter += nElems;
                     continue;
                 }
@@ -3893,7 +3893,7 @@ public class PLYLoader extends GeometryLoader {
                 for (var i = 0L; i < nElems; i++) {
                     if (element == vertexElement) {
                         // vertices are read here to find the faces, so their positions are kept
-                        addVertexPosition(i, reader.getPosition());
+                        addVertexPosition(i, fileAccess.getPosition());
                     }
 
                     PLYReadValueFromStreamListener readLengthValueFromStreamListener;
@@ -3915,7 +3915,7 @@ public class PLYLoader extends GeometryLoader {
                             readLengthValueFromStreamListener = property.getReadLengthValueFromStreamListener();
                             readLengthValueFromStreamListener.readFromStream(buffer);
 
-                            if (reader.isEndOfStream() && (counter < (totalInstances - 1))) {
+                            if (fileAccess.isEndOfStream() && (counter < (totalInstances - 1))) {
                                 throw new LoaderException();
                             }
 
@@ -3930,7 +3930,7 @@ public class PLYLoader extends GeometryLoader {
                         for (var u = 0L; u < listElems; u++) {
                             readValueFromStreamListener.readFromStream(buffer);
 
-                            if (reader.isEndOfStream() && (counter < (totalInstances - 1))) {
+                            if (fileAccess.isEndOfStream() && (counter < (totalInstances - 1))) {
                                 throw new LoaderException();
                             }
                         }
@@ -4283,8 +4283,8 @@ public class PLYLoader extends GeometryLoader {
                 }
 
                 final var pos = firstVertexStreamPosition + (vertexIndex * vertexDataSize);
-                if (reader.getPosition() != pos) {
-                    reader.seek(pos);
+                if (fileAccess.getPosition() != pos) {
+                    fileAccess.seek(pos);
                 }
             }
         }
@@ -4328,8 +4328,8 @@ public class PLYLoader extends GeometryLoader {
                 // move to next vertex location if reading some vertex located
                 // further on the stream. For previous vertex indices, start from
                 // beginning
-                if (reader.getPosition() != startStreamPos) {
-                    reader.seek(startStreamPos);
+                if (fileAccess.getPosition() != startStreamPos) {
+                    fileAccess.seek(startStreamPos);
                 }
 
                 // read from stream until start of data of desired vertex
@@ -4337,7 +4337,7 @@ public class PLYLoader extends GeometryLoader {
 
                     // when traversing stream of data until reaching desired
                     // vertexIndex, we add all vertex positions into map
-                    final var streamPosition = reader.getPosition();
+                    final var streamPosition = fileAccess.getPosition();
                     addVertexPosition(i, streamPosition);
 
                     PLYReadValueFromStreamListener readValueFromStreamListener;
@@ -4353,13 +4353,13 @@ public class PLYLoader extends GeometryLoader {
                         // and read value
                         readValueFromStreamListener.readFromStream(fetchBuffer);
 
-                        if (reader.isEndOfStream() && (i < (vertexIndex - 1))) {
+                        if (fileAccess.isEndOfStream() && (i < (vertexIndex - 1))) {
                             throw new LoaderException();
                         }
                     }
                 }
 
-                vertexStreamPosition = reader.getPosition();
+                vertexStreamPosition = fileAccess.getPosition();
             }
         }
 
@@ -7751,7 +7751,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -7787,7 +7787,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -7824,7 +7824,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -7860,7 +7860,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -7897,7 +7897,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -7933,7 +7933,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -7970,7 +7970,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -8006,7 +8006,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -8042,7 +8042,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -8078,7 +8078,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -8115,7 +8115,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -8151,7 +8151,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -8188,7 +8188,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -8224,7 +8224,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -8261,7 +8261,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -8297,7 +8297,7 @@ public class PLYLoader extends GeometryLoader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while (str.isEmpty() && !reader.isEndOfStream());
+                } while (str.isEmpty() && !fileAccess.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -8326,7 +8326,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readByte();
+                final var value = fileAccess.readByte();
 
                 // save to buffer
                 buffer.put(0, value);
@@ -8350,7 +8350,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedByte();
+                final var value = fileAccess.readUnsignedByte();
 
                 // save to buffer
                 buffer.putShort(0, value);
@@ -8372,7 +8372,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readByte();
+                final var value = fileAccess.readByte();
 
                 // save to buffer
                 buffer.put(0, value);
@@ -8396,7 +8396,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedByte();
+                final var value = fileAccess.readUnsignedByte();
 
                 // save to buffer
                 buffer.putShort(0, value);
@@ -8419,7 +8419,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readShort(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readShort(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putShort(0, value);
@@ -8444,7 +8444,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putInt(0, value);
@@ -8467,7 +8467,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readInt(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putInt(0, value);
@@ -8492,7 +8492,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putLong(0, value);
@@ -8515,7 +8515,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readFloat(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readFloat(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putFloat(0, value);
@@ -8538,7 +8538,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putDouble(0, value);
@@ -8561,7 +8561,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readShort(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readShort(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putShort(0, value);
@@ -8586,7 +8586,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putInt(0, value);
@@ -8609,7 +8609,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readInt(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putInt(0, value);
@@ -8634,7 +8634,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putLong(0, value);
@@ -8657,7 +8657,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readFloat(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readFloat(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putFloat(0, value);
@@ -8680,7 +8680,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
+                final var value = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putDouble(0, value);
@@ -8703,7 +8703,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readShort(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readShort(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putShort(0, value);
@@ -8728,7 +8728,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putInt(0, value);
@@ -8751,7 +8751,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readInt(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readInt(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putInt(0, value);
@@ -8776,7 +8776,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putLong(0, value);
@@ -8799,7 +8799,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readFloat(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readFloat(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putFloat(0, value);
@@ -8822,7 +8822,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readDouble(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readDouble(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putDouble(0, value);
@@ -8845,7 +8845,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readShort(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readShort(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putShort(0, value);
@@ -8870,7 +8870,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putInt(0, value);
@@ -8893,7 +8893,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readInt(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readInt(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putInt(0, value);
@@ -8918,7 +8918,7 @@ public class PLYLoader extends GeometryLoader {
             public void readFromStream(final ByteBuffer buffer) throws IOException {
                 // Because Java doesn't support unsigned types, we use the next
                 // type that can hold all values
-                final var value = reader.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putLong(0, value);
@@ -8941,7 +8941,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readFloat(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readFloat(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putFloat(0, value);
@@ -8964,7 +8964,7 @@ public class PLYLoader extends GeometryLoader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                final var value = reader.readDouble(EndianType.BIG_ENDIAN_TYPE);
+                final var value = fileAccess.readDouble(EndianType.BIG_ENDIAN_TYPE);
 
                 // save to buffer
                 buffer.putDouble(0, value);

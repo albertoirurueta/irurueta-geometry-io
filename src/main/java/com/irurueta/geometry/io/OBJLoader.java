@@ -959,7 +959,7 @@ public class OBJLoader extends GeometryLoader {
         try {
             return startsWithKnownStatements();
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -995,19 +995,19 @@ public class OBJLoader extends GeometryLoader {
      * @throws IOException if an I/O error occurs.
      */
     private boolean startsWithKnownStatements() throws IOException {
-        reader.seek(0);
+        fileAccess.seek(0);
         // discard binary files before reading lines, since a large one might be a single line
         final var head = new byte[PROBE_SIZE];
-        final var length = reader.read(head);
+        final var length = fileAccess.read(head);
         for (var i = 0; i < length; i++) {
             if (head[i] == NUL) {
                 return false;
             }
         }
 
-        reader.seek(0);
+        fileAccess.seek(0);
         String line;
-        while ((line = TextLines.readLogicalLine(reader)) != null) {
+        while ((line = TextLines.readLogicalLine(fileAccess)) != null) {
             if (line.indexOf(NUL) >= 0) {
                 return false;
             }
@@ -1636,7 +1636,7 @@ public class OBJLoader extends GeometryLoader {
          */
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
-            if (reader == null) {
+            if (fileAccess == null) {
                 throw new IOException();
             }
 
@@ -1729,7 +1729,7 @@ public class OBJLoader extends GeometryLoader {
                     if (pendingElements != null) {
                         // continue the statement that did not fit in previous chunk
                         final var completed = addPendingElements(chunkPass);
-                        reader.seek(pendingResume);
+                        fileAccess.seek(pendingResume);
                         if (!completed) {
                             break;
                         }
@@ -1737,8 +1737,8 @@ public class OBJLoader extends GeometryLoader {
                         passRead++;
                         statementsDone++;
                     } else {
-                        final var faceStreamPos = reader.getPosition();
-                        final var line = TextLines.readLogicalLine(reader);
+                        final var faceStreamPos = fileAccess.getPosition();
+                        final var line = TextLines.readLogicalLine(fileAccess);
                         if (line == null) {
                             // unexpected end of file
                             throw new LoaderException();
@@ -1763,7 +1763,7 @@ public class OBJLoader extends GeometryLoader {
                                 // Stop reading this chunk and reset position to
                                 // beginning of line so that usemtl is read again
                                 materialChange = true;
-                                reader.seek(faceStreamPos);
+                                fileAccess.seek(faceStreamPos);
                                 break;
                             }
 
@@ -1771,7 +1771,7 @@ public class OBJLoader extends GeometryLoader {
 
                             if (nameStartsNewChunk()) {
                                 // face has another name than those of the chunk
-                                reader.seek(faceStreamPos);
+                                fileAccess.seek(faceStreamPos);
                                 break;
                             }
 
@@ -1836,12 +1836,12 @@ public class OBJLoader extends GeometryLoader {
                                     > ChunkArrays.MAX_ARRAY_LENGTH)) {
                                 // no more vertices can be added to chunk, so we reset
                                 // stream to start on current face
-                                reader.seek(faceStreamPos);
+                                fileAccess.seek(faceStreamPos);
                                 break;
                             }
 
                             // keep current stream position for next face
-                            currentStreamPosition = reader.getPosition();
+                            currentStreamPosition = fileAccess.getPosition();
 
                             if (!valuesSet.isEmpty()) {
                                 registerName();
@@ -1852,14 +1852,14 @@ public class OBJLoader extends GeometryLoader {
                                 }
                             }
                             // reset face stream position
-                            reader.seek(currentStreamPosition);
+                            fileAccess.seek(currentStreamPosition);
                             passRead++;
                             statementsDone++;
                         } else if (elementArguments != null) {
 
                             if (nameStartsNewChunk()) {
                                 // statement has another name than those of the chunk
-                                reader.seek(faceStreamPos);
+                                fileAccess.seek(faceStreamPos);
                                 break;
                             }
 
@@ -1872,7 +1872,7 @@ public class OBJLoader extends GeometryLoader {
                             }
                             pendingElements = elements;
                             pendingNext = 0;
-                            pendingResume = reader.getPosition();
+                            pendingResume = fileAccess.getPosition();
                             // added at the start of next iteration
                             continue;
                         } else {
@@ -1966,9 +1966,9 @@ public class OBJLoader extends GeometryLoader {
                 listener.onIteratorFinished(this);
             }
 
-            // if no more chunks are available, then close input reader
+            // if no more chunks are available, then close input file access
             if (!hasNext()) {
-                reader.close();
+                fileAccess.close();
             }
 
             return dataChunk;
@@ -2007,8 +2007,8 @@ public class OBJLoader extends GeometryLoader {
             // if we need to read next item, don't do anything, otherwise
             // move to next item located further on the stream. For previous
             // indices, start from beginning
-            if (reader.getPosition() != startStreamPos) {
-                reader.seek(startStreamPos);
+            if (fileAccess.getPosition() != startStreamPos) {
+                fileAccess.seek(startStreamPos);
             }
 
             // read from stream until start of data of desired item
@@ -2020,8 +2020,8 @@ public class OBJLoader extends GeometryLoader {
                 String str;
                 var end = false;
                 do {
-                    streamPosition = reader.getPosition();
-                    str = TextLines.readLogicalLine(reader);
+                    streamPosition = fileAccess.getPosition();
+                    str = TextLines.readLogicalLine(fileAccess);
                     if (str == null) {
                         end = true;
                         break;
@@ -2042,7 +2042,7 @@ public class OBJLoader extends GeometryLoader {
             }
 
             // seek to last streamPosition which contains the desired data
-            reader.seek(streamPosition);
+            fileAccess.seek(streamPosition);
         }
 
         /**
@@ -2117,7 +2117,7 @@ public class OBJLoader extends GeometryLoader {
             final var vertices = new ArrayList<OBJVertex>(values.length);
 
             // keep current stream position for next face
-            final var tempPosition = reader.getPosition();
+            final var tempPosition = fileAccess.getPosition();
 
             for (final var value : values) {
                 tmpVertex = new OBJVertex();
@@ -2169,7 +2169,7 @@ public class OBJLoader extends GeometryLoader {
                 vertices.add(tmpVertex);
             }
 
-            reader.seek(tempPosition);
+            fileAccess.seek(tempPosition);
             return vertices;
         }
 
@@ -2379,7 +2379,7 @@ public class OBJLoader extends GeometryLoader {
          * @throws IOException     if an I/O error occurs.
          */
         private String[] readDeclaration(final String keyword) throws LoaderException, IOException {
-            final var arguments = TextLines.argumentsOf(TextLines.readLogicalLine(reader), keyword);
+            final var arguments = TextLines.argumentsOf(TextLines.readLogicalLine(fileAccess), keyword);
             if (arguments == null) {
                 throw new LoaderException();
             }
@@ -2444,7 +2444,7 @@ public class OBJLoader extends GeometryLoader {
          */
         private void startPass() throws IOException {
             final var start = passStarts[pass];
-            reader.seek(start.position());
+            fileAccess.seek(start.position());
             declaredVertices = start.vertices();
             declaredTextureCoords = start.textures();
             declaredNormals = start.normals();
@@ -2711,8 +2711,8 @@ public class OBJLoader extends GeometryLoader {
             currentName = null;
 
             do {
-                final var streamPosition = reader.getPosition();
-                final var str = TextLines.readLogicalLine(reader);
+                final var streamPosition = fileAccess.getPosition();
+                final var str = TextLines.readLogicalLine(fileAccess);
                 if (str == null) {
                     break;
                 }

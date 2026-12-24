@@ -79,7 +79,7 @@ class ChunkStagingTest {
             staging.putInt(MANY_VALUES);
             staging.end();
             assertEquals(0, staging.bufferLength());
-            staging.openReader();
+            staging.openFileAccess();
 
             final var values = staging.readInts(0, Integer.BYTES, MANY_VALUES + 1);
             for (var i = 0; i <= MANY_VALUES; i++) {
@@ -134,7 +134,7 @@ class ChunkStagingTest {
 
             assertNotNull(staging.getPath());
             assertTrue(Files.exists(staging.getPath()));
-            assertNotNull(staging.openReader());
+            assertNotNull(staging.openFileAccess());
 
             final var floats = staging.readFloats(floatsOffset, MANY_VALUES);
             final var ints = staging.readInts(intsOffset, Integer.BYTES, MANY_VALUES);
@@ -164,7 +164,7 @@ class ChunkStagingTest {
             staging.begin();
             staging.putFloat(FLOAT_VALUE);
             staging.end();
-            staging.openReader();
+            staging.openFileAccess();
 
             assertThrows(LoaderException.class, () -> staging.readFloats(0, 2));
         } finally {
@@ -186,7 +186,7 @@ class ChunkStagingTest {
             staging.putInt(2);
             staging.end();
             final var path = staging.getPath();
-            staging.openReader();
+            staging.openFileAccess();
 
             staging.begin();
             assertEquals(0, staging.position());
@@ -221,7 +221,7 @@ class ChunkStagingTest {
         staging.begin();
         staging.end();
         assertNotNull(staging.getPath());
-        staging.closeReader();
+        staging.closeFileAccess();
         staging.close();
     }
 }

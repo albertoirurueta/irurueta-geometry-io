@@ -15,13 +15,13 @@
  */
 package com.irurueta.geometry.io.internal.json;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
@@ -388,25 +388,25 @@ class JsonV2ParserTest {
     private Path tempDir;
 
     /**
-     * Readers opened by a test, closed afterwards.
+     * File accesses opened by a test, closed afterwards.
      */
-    private final List<AbstractFileReaderAndWriter> readers = new ArrayList<>();
+    private final List<AbstractFileAccess> fileAccesses = new ArrayList<>();
 
     /**
-     * Closes the readers opened by the test.
+     * Closes the file accesses opened by the test.
      *
-     * @throws IOException if a reader cannot be closed.
+     * @throws IOException if a file access cannot be closed.
      */
     @AfterEach
-    void closeReaders() throws IOException {
-        for (final var reader : readers) {
-            reader.close();
+    void closeFileAccesses() throws IOException {
+        for (final var fileAccess : fileAccesses) {
+            fileAccess.close();
         }
-        readers.clear();
+        fileAccesses.clear();
     }
 
     /**
-     * Checks that constructor throws illegal argument exception when when null reader.
+     * Checks that constructor throws illegal argument exception when when null file access.
      */
     @Test
     void constructor_whenNullReader_throwsIllegalArgumentException() {
@@ -560,9 +560,9 @@ class JsonV2ParserTest {
         System.arraycopy(bytes, 0, data, JUNK, bytes.length);
         final var file = Files.createTempFile(tempDir, "embedded", ".json").toFile();
         Files.write(file.toPath(), data);
-        final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
-        readers.add(fileReader);
-        final var parser = new JsonV2Parser(fileReader, JUNK, JUNK + bytes.length);
+        final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
+        fileAccesses.add(fileAccess);
+        final var parser = new JsonV2Parser(fileAccess, JUNK, JUNK + bytes.length);
 
         parser.readStructure();
         parser.readMaterials();
@@ -1078,7 +1078,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readChunk give the same chunks when when both readers are used.
+     * Checks that readChunk give the same chunks when when both file accesses are used.
      *
      * @throws IOException if an I/O error occurs.
      * @throws LoaderException if the document is rejected unexpectedly.
@@ -1856,7 +1856,7 @@ class JsonV2ParserTest {
      * Opens a parser over a text.
      *
      * @param text   content of the document.
-     * @param mapped true to use the mapped reader, false to use the streamed one.
+     * @param mapped true to use the mapped file access, false to use the streamed one.
      * @return parser of the document.
      * @throws IOException if the file cannot be created.
      */
@@ -1864,11 +1864,11 @@ class JsonV2ParserTest {
         final var bytes = text.getBytes(StandardCharsets.UTF_8);
         final var file = Files.createTempFile(tempDir, "v2", ".json").toFile();
         Files.write(file.toPath(), bytes);
-        final AbstractFileReaderAndWriter fileReader = mapped
-                ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
-                : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
-        readers.add(fileReader);
-        return new JsonV2Parser(fileReader, 0, bytes.length);
+        final AbstractFileAccess fileAccess = mapped
+                ? new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)
+                : new FileAccess(file, FileChannel.MapMode.READ_ONLY);
+        fileAccesses.add(fileAccess);
+        return new JsonV2Parser(fileAccess, 0, bytes.length);
     }
 
     /**

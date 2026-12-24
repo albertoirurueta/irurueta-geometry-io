@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.dxf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -146,9 +146,9 @@ public final class DXFGroupReader {
     }
 
     /**
-     * Reader of the file.
+     * File access to the file.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Whether the file has the binary encoding.
@@ -191,27 +191,27 @@ public final class DXFGroupReader {
     private double doubleValue;
 
     /**
-     * Constructor. Detects the encoding and leaves the reader at the first group.
+     * Constructor. Detects the encoding and leaves the file access at the first group.
      *
-     * @param reader reader of the file.
+     * @param fileAccess file access to the file.
      * @throws IOException if an I/O error occurs.
      */
-    public DXFGroupReader(final AbstractFileReaderAndWriter reader) throws IOException {
-        this.reader = reader;
-        reader.seek(0);
+    public DXFGroupReader(final AbstractFileAccess fileAccess) throws IOException {
+        this.fileAccess = fileAccess;
+        fileAccess.seek(0);
         final var head = new byte[SENTINEL.length];
-        final var length = reader.read(head, 0, head.length);
+        final var length = fileAccess.read(head, 0, head.length);
         if (length == head.length && Arrays.equals(head, SENTINEL)) {
             binary = true;
-            final var start = reader.getPosition();
-            final var first = reader.read();
-            final var second = reader.read();
+            final var start = fileAccess.getPosition();
+            final var first = fileAccess.read();
+            final var second = fileAccess.read();
             wideCodes = first != EXTENDED_CODE && second >= 0 && second <= MAX_WIDE_HIGH_BYTE;
-            reader.seek(start);
+            fileAccess.seek(start);
         } else {
             binary = false;
             wideCodes = false;
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -245,13 +245,13 @@ public final class DXFGroupReader {
     }
 
     /**
-     * Gets the position of the reader in the file.
+     * Gets the position of the file access in the file.
      *
      * @return position in bytes.
      * @throws IOException if an I/O error occurs.
      */
     long getPosition() throws IOException {
-        return reader.getPosition();
+        return fileAccess.getPosition();
     }
 
     /**
@@ -338,9 +338,9 @@ public final class DXFGroupReader {
      * @throws LoaderException if the file is truncated or malformed.
      */
     private boolean nextText() throws IOException, LoaderException {
-        var line = reader.readLine();
+        var line = fileAccess.readLine();
         while (line != null && line.isBlank()) {
-            line = reader.readLine();
+            line = fileAccess.readLine();
         }
         if (line == null) {
             return false;
@@ -350,7 +350,7 @@ public final class DXFGroupReader {
         } catch (final NumberFormatException e) {
             throw new LoaderException("DXF group code is not an integer: " + line, e);
         }
-        final var value = reader.readLine();
+        final var value = fileAccess.readLine();
         if (value == null) {
             throw new LoaderException("DXF file is truncated: the group " + code + " has no value");
         }
@@ -366,7 +366,7 @@ public final class DXFGroupReader {
      * @throws LoaderException if the file is truncated.
      */
     private boolean nextBinary() throws IOException, LoaderException {
-        final var first = reader.read();
+        final var first = fileAccess.read();
         if (first < 0) {
             return false;
         }
@@ -411,7 +411,7 @@ public final class DXFGroupReader {
      * @throws LoaderException if the file ends.
      */
     private int readByte() throws IOException, LoaderException {
-        final var value = reader.read();
+        final var value = fileAccess.read();
         if (value < 0) {
             throw truncated();
         }
@@ -429,7 +429,7 @@ public final class DXFGroupReader {
         final var array = fixed.array();
         var done = 0;
         while (done < count) {
-            final var read = reader.read(array, done, count - done);
+            final var read = fileAccess.read(array, done, count - done);
             if (read <= 0) {
                 throw truncated();
             }

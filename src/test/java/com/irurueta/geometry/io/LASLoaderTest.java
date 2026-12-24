@@ -715,7 +715,7 @@ class LASLoaderTest {
     }
 
     /**
-     * Checks that both readers give the same data.
+     * Checks that both file accesses give the same data.
      *
      * @throws Exception if loading fails.
      */

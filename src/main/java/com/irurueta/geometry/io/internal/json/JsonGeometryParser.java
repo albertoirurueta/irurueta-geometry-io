@@ -37,7 +37,7 @@ public interface JsonGeometryParser {
     /**
      * Gets the position of the next byte to be read by the parser, which can be used to notify the progress.
      *
-     * @return position in the reader.
+     * @return position in the file access.
      */
     long getPosition();
 
@@ -138,7 +138,7 @@ public interface JsonGeometryParser {
     /**
      * Reads the next chunk, which is not returned whole when it has more vertices than a limit: its arrays are copied
      * by blocks to the staging file (so they are never held in the heap) and the description of the stored chunk is
-     * returned, to be divided by a {@link ChunkSplitter} over {@link ChunkStaging#openReader()}.
+     * returned, to be divided by a {@link ChunkSplitter} over {@link ChunkStaging#openFileAccess()}.
      * {@link #hasNextChunk()} must have returned true. A chunk whose number of vertices is not known before its first
      * array (version 1, or a document written by hand) is staged and then compared with the limit.
      *

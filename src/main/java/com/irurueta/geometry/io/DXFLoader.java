@@ -158,8 +158,8 @@ public class DXFLoader extends AbstractStagedLoader {
 
     /**
      * Determines if provided file is a valid file that can be read by this loader.
-     * A file is valid if it starts as a DXF file (see {@link DXFFormat#isDxfHead(byte[], int)}). The reader is left at the
-     * start of the file, so the file can be validated several times and loaded afterwards.
+     * A file is valid if it starts as a DXF file (see {@link DXFFormat#isDxfHead(byte[], int)}). The file access is
+     * left at the start of the file, so the file can be validated several times and loaded afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -170,11 +170,11 @@ public class DXFLoader extends AbstractStagedLoader {
         checkCanValidateFile();
         try {
             final var head = new byte[HEAD_SIZE];
-            reader.seek(0);
-            final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
+            fileAccess.seek(0);
+            final var length = Math.max(fileAccess.read(head, 0, HEAD_SIZE), 0);
             return DXFFormat.isDxfHead(head, length);
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -190,7 +190,7 @@ public class DXFLoader extends AbstractStagedLoader {
     StagedScene stage(final Progress progress) throws IOException, LoaderException {
         final var scene = new StagedScene();
         try {
-            final var groups = new DXFGroupReader(reader);
+            final var groups = new DXFGroupReader(fileAccess);
             new DXFEntityReader(groups, file.length(), progress::report).read(scene);
             return scene;
         } catch (final IOException | LoaderException | RuntimeException e) {

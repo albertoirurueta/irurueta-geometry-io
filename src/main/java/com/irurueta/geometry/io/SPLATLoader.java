@@ -203,10 +203,10 @@ public class SPLATLoader extends GeometryLoader {
             }
             final var count = (int) Math.min(VALIDATED_SPLATS, length / RECORD_BYTES);
             final var bytes = new byte[count * RECORD_BYTES];
-            reader.seek(0);
+            fileAccess.seek(0);
             var done = 0;
             while (done < bytes.length) {
-                final var n = reader.read(bytes, done, bytes.length - done);
+                final var n = fileAccess.read(bytes, done, bytes.length - done);
                 if (n <= 0) {
                     return false;
                 }
@@ -220,7 +220,7 @@ public class SPLATLoader extends GeometryLoader {
             }
             return true;
         } finally {
-            reader.seek(0);
+            fileAccess.seek(0);
         }
     }
 
@@ -325,7 +325,7 @@ public class SPLATLoader extends GeometryLoader {
             blockRecords = BLOCK_BYTES / RECORD_BYTES;
             block = new byte[BLOCK_BYTES];
             buffer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
-            reader.seek(0);
+            fileAccess.seek(0);
         }
 
         // CPD-OFF: iterates the chunks as LASLoaderIterator does; only the layout of the records differs.
@@ -349,7 +349,7 @@ public class SPLATLoader extends GeometryLoader {
          */
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
-            if (reader == null) {
+            if (fileAccess == null) {
                 throw new IOException();
             }
             if (!hasNext()) {
@@ -468,7 +468,7 @@ public class SPLATLoader extends GeometryLoader {
             final var length = count * RECORD_BYTES;
             var done = 0;
             while (done < length) {
-                final var n = reader.read(block, done, length - done);
+                final var n = fileAccess.read(block, done, length - done);
                 if (n <= 0) {
                     throw new LoaderException("Truncated .splat records");
                 }

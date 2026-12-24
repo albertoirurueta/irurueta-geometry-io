@@ -15,10 +15,10 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -288,7 +288,7 @@ class GLTFAccessorReaderTest {
     File folder;
 
     /**
-     * Checks that floats are read with every reader.
+     * Checks that floats are read with every file access.
      *
      * @throws Exception if something fails.
      */
@@ -304,9 +304,9 @@ class GLTFAccessorReaderTest {
         }
         final var bytes = data.array();
         for (final var mapped : new boolean[]{true, false}) {
-            try (var reader = open(bytes, mapped)) {
+            try (var fileAccess = open(bytes, mapped)) {
                 final var view = new GLTFAccessorReader.View(BUFFER_START, bytes.length, 0, bytes.length, PREFIX, 0);
-                final var accessor = new GLTFAccessorReader(reader, ELEMENTS, GLTFFormat.COMPONENT_TYPE_FLOAT,
+                final var accessor = new GLTFAccessorReader(fileAccess, ELEMENTS, GLTFFormat.COMPONENT_TYPE_FLOAT,
                         GLTFFormat.TYPE_VEC3, false, view, null);
                 assertEquals(ELEMENTS, accessor.getCount());
                 assertEquals(VEC3_COMPONENTS, accessor.getComponents());
@@ -363,9 +363,9 @@ class GLTFAccessorReaderTest {
             data.putFloat(i).putFloat(i + 0.5f);
         }
         final var bytes = data.array();
-        try (var reader = open(bytes, true)) {
+        try (var fileAccess = open(bytes, true)) {
             final var view = new GLTFAccessorReader.View(BUFFER_START, bytes.length, 0, bytes.length, 0, stride);
-            final var accessor = new GLTFAccessorReader(reader, 3, GLTFFormat.COMPONENT_TYPE_FLOAT,
+            final var accessor = new GLTFAccessorReader(fileAccess, 3, GLTFFormat.COMPONENT_TYPE_FLOAT,
                     GLTFFormat.TYPE_VEC2, false, view, null);
             assertArrayEquals(new float[]{0, 0.5f, 1, 1.5f, 2, 2.5f}, readAll(accessor), ERROR);
         }
@@ -379,9 +379,9 @@ class GLTFAccessorReaderTest {
     @Test
     void readFloats_whenByteMat3_skipsColumnPadding() throws Exception {
         final var bytes = new byte[]{1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0};
-        try (var reader = open(bytes, false)) {
+        try (var fileAccess = open(bytes, false)) {
             final var view = new GLTFAccessorReader.View(BUFFER_START, bytes.length, 0, bytes.length, 0, 0);
-            final var accessor = new GLTFAccessorReader(reader, 1, GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE,
+            final var accessor = new GLTFAccessorReader(fileAccess, 1, GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE,
                     "MAT3", false, view, null);
             assertEquals(MAT3_COMPONENTS, accessor.getComponents());
             assertArrayEquals(new float[]{1, 2, 3, 4, 5, 6, 7, 8, 9}, readAll(accessor), ERROR);
@@ -398,18 +398,18 @@ class GLTFAccessorReaderTest {
         final var shorts = ByteBuffer.allocate(TWO_SHORTS_BYTES).order(ByteOrder.LITTLE_ENDIAN)
                 .putShort((short) MAX_UNSIGNED_SHORT)
                 .putShort((short) SHORT_SAMPLE).array();
-        try (var reader = open(shorts, true)) {
+        try (var fileAccess = open(shorts, true)) {
             final var view = new GLTFAccessorReader.View(BUFFER_START, 4, 0, 4, 0, 0);
-            final var accessor = new GLTFAccessorReader(reader, 2, GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT,
+            final var accessor = new GLTFAccessorReader(fileAccess, 2, GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT,
                     GLTFFormat.TYPE_SCALAR, false, view, null);
             final var result = new int[2];
             accessor.readInts(0, 2, result, 0);
             assertArrayEquals(new int[]{65535, 3}, result);
         }
         final var ints = ByteBuffer.allocate(ONE_INT_BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(-1).array();
-        try (var reader = open(ints, true)) {
+        try (var fileAccess = open(ints, true)) {
             final var view = new GLTFAccessorReader.View(BUFFER_START, 4, 0, 4, 0, 0);
-            final var accessor = new GLTFAccessorReader(reader, 1, GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT,
+            final var accessor = new GLTFAccessorReader(fileAccess, 1, GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT,
                     GLTFFormat.TYPE_SCALAR, false, view, null);
             final var result = new int[1];
             assertThrows(LoaderException.class, () -> accessor.readInts(0, 1, result, 0));
@@ -424,9 +424,9 @@ class GLTFAccessorReaderTest {
     @Test
     void readInts_whenFloatAccessor_throwsLoaderException() throws Exception {
         final var bytes = new byte[ONE_FLOAT_BYTES];
-        try (var reader = open(bytes, true)) {
+        try (var fileAccess = open(bytes, true)) {
             final var view = new GLTFAccessorReader.View(BUFFER_START, 4, 0, 4, 0, 0);
-            final var accessor = new GLTFAccessorReader(reader, 1, GLTFFormat.COMPONENT_TYPE_FLOAT,
+            final var accessor = new GLTFAccessorReader(fileAccess, 1, GLTFFormat.COMPONENT_TYPE_FLOAT,
                     GLTFFormat.TYPE_SCALAR, false, view, null);
             assertThrows(LoaderException.class, () -> accessor.readInts(0, 1, new int[1], 0));
         }
@@ -439,8 +439,8 @@ class GLTFAccessorReaderTest {
      */
     @Test
     void readFloats_whenNoBufferView_returnsZeros() throws Exception {
-        try (var reader = open(new byte[ZEROS_BUFFER_BYTES], true)) {
-            final var accessor = new GLTFAccessorReader(reader, 3, GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT,
+        try (var fileAccess = open(new byte[ZEROS_BUFFER_BYTES], true)) {
+            final var accessor = new GLTFAccessorReader(fileAccess, 3, GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT,
                     GLTFFormat.TYPE_VEC2, false, null, null);
             final var result = new float[ZEROS_VALUES];
             Arrays.fill(result, FILL_VALUE);
@@ -478,8 +478,8 @@ class GLTFAccessorReaderTest {
         expected[70] = SPARSE_FIRST_VALUE;
         expected[199] = SPARSE_SECOND_VALUE;
         for (final var mapped : new boolean[]{true, false}) {
-            try (var reader = open(bytes, mapped)) {
-                final var accessor = sparseAccessor(reader, bytes.length, count, true, indicesOffset, valuesOffset);
+            try (var fileAccess = open(bytes, mapped)) {
+                final var accessor = sparseAccessor(fileAccess, bytes.length, count, true, indicesOffset, valuesOffset);
                 assertArrayEquals(expected, readAll(accessor), ERROR);
                 final var block = new float[READ_BLOCK_SIZE];
                 accessor.readFloats(READ_START, READ_BLOCK_SIZE, block, 0);
@@ -503,13 +503,13 @@ class GLTFAccessorReaderTest {
         // values are unsigned ints stored as the accessor type
         final var buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         buffer.putInt(valuesOffset, SPARSE_FIRST_INT).putInt(valuesOffset + 4, SPARSE_SECOND_INT);
-        try (var reader = open(bytes, true)) {
+        try (var fileAccess = open(bytes, true)) {
             final var indices = new GLTFAccessorReader.View(BUFFER_START, bytes.length, 0, bytes.length, 0, 0);
             final var values = new GLTFAccessorReader.View(BUFFER_START, bytes.length, 0, bytes.length,
                     valuesOffset, 0);
             final var sparse = new GLTFAccessorReader.Sparse(2, indices, GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT,
                     values);
-            final var accessor = new GLTFAccessorReader(reader, 6, GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT,
+            final var accessor = new GLTFAccessorReader(fileAccess, 6, GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT,
                     GLTFFormat.TYPE_SCALAR, false, null, sparse);
             final var result = new int[SPARSE_INT_COUNT];
             accessor.readInts(0, SPARSE_INT_COUNT, result, 0);
@@ -527,9 +527,9 @@ class GLTFAccessorReaderTest {
         final var data = ByteBuffer.allocate(8 + 8).order(ByteOrder.LITTLE_ENDIAN);
         data.putShort((short) UNORDERED_INDEX).putShort((short) UNORDERED_INDEX).putInt(0).putFloat(1).putFloat(2);
         final var bytes = data.array();
-        try (var reader = open(bytes, true)) {
+        try (var fileAccess = open(bytes, true)) {
             assertThrows(LoaderException.class,
-                    () -> sparseAccessor(reader, bytes.length, ACCESSOR_COUNT, false, 0, SPARSE_VALUES_OFFSET));
+                    () -> sparseAccessor(fileAccess, bytes.length, ACCESSOR_COUNT, false, 0, SPARSE_VALUES_OFFSET));
         }
     }
 
@@ -543,9 +543,9 @@ class GLTFAccessorReaderTest {
         final var data = ByteBuffer.allocate(8 + 8).order(ByteOrder.LITTLE_ENDIAN);
         data.putShort((short) 1).putShort((short) OUT_OF_RANGE_INDEX).putInt(0).putFloat(1).putFloat(2);
         final var bytes = data.array();
-        try (var reader = open(bytes, true)) {
+        try (var fileAccess = open(bytes, true)) {
             assertThrows(LoaderException.class,
-                    () -> sparseAccessor(reader, bytes.length, ACCESSOR_COUNT, false, 0, SPARSE_VALUES_OFFSET));
+                    () -> sparseAccessor(fileAccess, bytes.length, ACCESSOR_COUNT, false, 0, SPARSE_VALUES_OFFSET));
         }
     }
 
@@ -556,43 +556,43 @@ class GLTFAccessorReaderTest {
      */
     @Test
     void constructor_whenLayoutInvalid_throwsLoaderException() throws Exception {
-        try (var reader = open(new byte[INVALID_LAYOUT_BUFFER_BYTES], true)) {
+        try (var fileAccess = open(new byte[INVALID_LAYOUT_BUFFER_BYTES], true)) {
             final var f = GLTFFormat.COMPONENT_TYPE_FLOAT;
             final var vec3 = GLTFFormat.TYPE_VEC3;
             // data out of the view
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 6, f, vec3, false,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 6, f, vec3, false,
                     view(64, 0, 64, 0, 0), null));
             // view out of the buffer
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1, f, vec3, false,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 32, 64, 0, 0), null));
             // offset not aligned
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1, f, vec3, false,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 0, 64, 2, 0), null));
             // stride smaller than the element or unaligned
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1, f, vec3, false,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 0, 64, 0, 8), null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1, f, vec3, false,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 0, 64, 0, 14), null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1, f, vec3, false,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 0, 64, 0, -4), null));
             // negative values
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, -1, f, vec3, false, null,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, -1, f, vec3, false, null,
                     null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1, f, vec3, false,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, -1, 64, 0, 0), null));
             // unknown type and component type, and normalisation of floats
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1, f, "VEC5", false, null,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, "VEC5", false, null,
                     null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1,
                     GLTFFormat.COMPONENT_TYPE_INT, vec3, false, null, null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 1, f, vec3, true, null,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, true, null,
                     null));
             // wrong sparse
             final var v = view(64, 0, 64, 0, 0);
             final var us = GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT;
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 2, f, vec3, false, null,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 2, f, vec3, false, null,
                     new GLTFAccessorReader.Sparse(3, v, us, v)));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 2, f, vec3, false, null,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 2, f, vec3, false, null,
                     new GLTFAccessorReader.Sparse(1, v, f, v)));
         }
     }
@@ -604,10 +604,10 @@ class GLTFAccessorReaderTest {
      */
     @Test
     void constructor_whenCountOverflows_throwsLoaderException() throws Exception {
-        try (var reader = open(new byte[INVALID_LAYOUT_BUFFER_BYTES], true)) {
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, Long.MAX_VALUE,
+        try (var fileAccess = open(new byte[INVALID_LAYOUT_BUFFER_BYTES], true)) {
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, Long.MAX_VALUE,
                     GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_VEC4, false, view(64, 0, 64, 0, 0), null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(reader, 2,
+            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 2,
                     GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_SCALAR, false,
                     new GLTFAccessorReader.View(0, Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE, 4, 0), null));
         }
@@ -620,8 +620,8 @@ class GLTFAccessorReaderTest {
      */
     @Test
     void readFloats_whenRangeInvalid_throwsLoaderException() throws Exception {
-        try (var reader = open(new byte[READ_RANGE_BUFFER_BYTES], true)) {
-            final var accessor = new GLTFAccessorReader(reader, 4, GLTFFormat.COMPONENT_TYPE_FLOAT,
+        try (var fileAccess = open(new byte[READ_RANGE_BUFFER_BYTES], true)) {
+            final var accessor = new GLTFAccessorReader(fileAccess, 4, GLTFFormat.COMPONENT_TYPE_FLOAT,
                     GLTFFormat.TYPE_SCALAR, false, view(16, 0, 16, 0, 0), null);
             final var dest = new float[DEST_LENGTH];
             assertThrows(LoaderException.class, () -> accessor.readFloats(OUT_OF_RANGE_START, 2, dest, 0));
@@ -634,7 +634,8 @@ class GLTFAccessorReaderTest {
     }
 
     /**
-     * Checks that data larger than a block is read with every reader, interleaved or not, with a few calls to the reader.
+     * Checks that data larger than a block is read with every file access, interleaved or not, with a few calls to the
+     * file access.
      *
      * @throws Exception never happens.
      */
@@ -649,16 +650,16 @@ class GLTFAccessorReaderTest {
                 data.putFloat(i / VEC3_COMPONENTS * stride + i % VEC3_COMPONENTS * ONE_FLOAT_BYTES, expected[i]);
             }
             for (final var mapped : new boolean[]{true, false}) {
-                try (var reader = spy(open(data.array(), mapped))) {
-                    final var accessor = new GLTFAccessorReader(reader, MANY_ELEMENTS,
+                try (var fileAccess = spy(open(data.array(), mapped))) {
+                    final var accessor = new GLTFAccessorReader(fileAccess, MANY_ELEMENTS,
                             GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_VEC3, false,
                             view(data.capacity(), 0, data.capacity(), 0, stride), null);
 
                     assertArrayEquals(expected, readAll(accessor), 0.0f);
 
                     final var blocks = data.capacity() / GLTFAccessorReader.BUFFER_SIZE + 2;
-                    verify(reader, atMost(blocks)).read(any(byte[].class), anyInt(), anyInt());
-                    verify(reader, never()).readFloat(any());
+                    verify(fileAccess, atMost(blocks)).read(any(byte[].class), anyInt(), anyInt());
+                    verify(fileAccess, never()).readFloat(any());
                 }
             }
         }
@@ -677,11 +678,11 @@ class GLTFAccessorReaderTest {
         data.position(SPARSE_VALUES_OFFSET);
         final var values = new float[]{10.0f, 20.0f, 30.0f};
         data.asFloatBuffer().put(values);
-        try (var reader = open(data.array(), true)) {
+        try (var fileAccess = open(data.array(), true)) {
             final var length = data.capacity();
             final var sparse = new GLTFAccessorReader.Sparse(3, view(length, 0, length, 0, 0),
                     GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT, view(length, 0, length, SPARSE_VALUES_OFFSET, 0));
-            final var accessor = new GLTFAccessorReader(reader, SPARSE_SECOND_INDEX + 1L,
+            final var accessor = new GLTFAccessorReader(fileAccess, SPARSE_SECOND_INDEX + 1L,
                     GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_SCALAR, false, null, sparse);
             final var last = new float[2];
             final var first = new float[2];
@@ -704,8 +705,8 @@ class GLTFAccessorReaderTest {
      */
     @Test
     void readFloats_whenFileIsShorterThanDeclared_throwsLoaderException() throws Exception {
-        try (var reader = open(new byte[ONE_FLOAT_BYTES], true)) {
-            final var accessor = new GLTFAccessorReader(reader, 2, GLTFFormat.COMPONENT_TYPE_FLOAT,
+        try (var fileAccess = open(new byte[ONE_FLOAT_BYTES], true)) {
+            final var accessor = new GLTFAccessorReader(fileAccess, 2, GLTFFormat.COMPONENT_TYPE_FLOAT,
                     GLTFFormat.TYPE_SCALAR, false, view(TWO_INTS_BYTES, 0, TWO_INTS_BYTES, 0, 0), null);
 
             assertThrows(LoaderException.class, () -> accessor.readFloats(0, 2, new float[2], 0));
@@ -730,7 +731,7 @@ class GLTFAccessorReaderTest {
     /**
      * Creates a float scalar accessor, sparse with unsigned short indices.
      *
-     * @param reader        reader.
+     * @param fileAccess    file access.
      * @param length        length of the buffer.
      * @param count         number of elements.
      * @param withBase      whether the accessor has base data at the start of the buffer.
@@ -739,7 +740,7 @@ class GLTFAccessorReaderTest {
      * @return the accessor.
      * @throws Exception if the layout is not valid.
      */
-    private static GLTFAccessorReader sparseAccessor(final AbstractFileReaderAndWriter reader, final long length,
+    private static GLTFAccessorReader sparseAccessor(final AbstractFileAccess fileAccess, final long length,
                                                      final long count, final boolean withBase,
                                                      final long indicesOffset, final long valuesOffset)
             throws Exception {
@@ -748,7 +749,7 @@ class GLTFAccessorReaderTest {
         final var sparse = new GLTFAccessorReader.Sparse(withBase ? 3 : 2, indices,
                 GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT, values);
         final var base = withBase ? view(length, 0, length, 0, 0) : null;
-        return new GLTFAccessorReader(reader, count, GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_SCALAR,
+        return new GLTFAccessorReader(fileAccess, count, GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_SCALAR,
                 false, base, sparse);
     }
 
@@ -764,8 +765,8 @@ class GLTFAccessorReaderTest {
      */
     private float[] readScalars(final byte[] bytes, final int componentType, final boolean normalized,
                                 final int count) throws Exception {
-        try (var reader = open(bytes, true)) {
-            final var accessor = new GLTFAccessorReader(reader, count, componentType, GLTFFormat.TYPE_SCALAR,
+        try (var fileAccess = open(bytes, true)) {
+            final var accessor = new GLTFAccessorReader(fileAccess, count, componentType, GLTFFormat.TYPE_SCALAR,
                     normalized, view(bytes.length, 0, bytes.length, 0, 0), null);
             return readAll(accessor);
         }
@@ -794,16 +795,16 @@ class GLTFAccessorReaderTest {
      * Writes data to a file after a prefix and opens it.
      *
      * @param bytes  data.
-     * @param mapped whether to use the mapped reader.
-     * @return the reader.
+     * @param mapped whether to use the mapped file access.
+     * @return the file access.
      * @throws IOException if the file cannot be written or read.
      */
-    private AbstractFileReaderAndWriter open(final byte[] bytes, final boolean mapped) throws IOException {
+    private AbstractFileAccess open(final byte[] bytes, final boolean mapped) throws IOException {
         final var file = File.createTempFile("accessor", ".bin", folder);
         final var all = new byte[BUFFER_START + bytes.length];
         System.arraycopy(bytes, 0, all, BUFFER_START, bytes.length);
         Files.write(file.toPath(), all);
-        return mapped ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
-                : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+        return mapped ? new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)
+                : new FileAccess(file, FileChannel.MapMode.READ_ONLY);
     }
 }

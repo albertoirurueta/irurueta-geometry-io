@@ -583,7 +583,7 @@ public class BundlerLoader extends SfMLoader {
      * @throws LoaderException if the header is malformed.
      */
     private BundleLines openBundle() throws IOException, LoaderException {
-        final var lines = new BundleLines(createReader(file), file.length());
+        final var lines = new BundleLines(createFileAccess(file), file.length());
         try {
             lines.readHeader();
             return lines;
@@ -662,14 +662,14 @@ public class BundlerLoader extends SfMLoader {
                 : new File(file.getAbsoluteFile().getParentFile(), IMAGE_LIST_NAME);
         final var result = new ArrayList<String>();
         if (list.isFile()) {
-            try (var reader = createReader(list)) {
-                var line = reader.readLine();
+            try (var fileAccess = createFileAccess(list)) {
+                var line = fileAccess.readLine();
                 while (line != null) {
                     final var words = TextLines.split(line);
                     if (words.length > 0) {
                         result.add(words[0]);
                     }
-                    line = reader.readLine();
+                    line = fileAccess.readLine();
                 }
             }
         }
@@ -823,14 +823,14 @@ public class BundlerLoader extends SfMLoader {
     }
 
     /**
-     * Non-blank lines of the file, read with its own reader.
+     * Non-blank lines of the file, read with its own file access.
      */
     private static final class BundleLines implements Closeable {
 
         /**
-         * Reader of the file.
+         * File access to the file.
          */
-        private final AbstractFileReaderAndWriter reader;
+        private final AbstractFileAccess fileAccess;
 
         /**
          * Length of the file in bytes.
@@ -850,11 +850,11 @@ public class BundlerLoader extends SfMLoader {
         /**
          * Constructor.
          *
-         * @param reader reader of the file.
+         * @param fileAccess file access to the file.
          * @param length length of the file in bytes.
          */
-        private BundleLines(final AbstractFileReaderAndWriter reader, final long length) {
-            this.reader = reader;
+        private BundleLines(final AbstractFileAccess fileAccess, final long length) {
+            this.fileAccess = fileAccess;
             this.length = length;
         }
 
@@ -865,7 +865,7 @@ public class BundlerLoader extends SfMLoader {
          */
         @Override
         public void close() throws IOException {
-            reader.close();
+            fileAccess.close();
         }
 
         /**
@@ -875,7 +875,7 @@ public class BundlerLoader extends SfMLoader {
          * @throws IOException if an I/O error occurs.
          */
         private long position() throws IOException {
-            return reader.getPosition();
+            return fileAccess.getPosition();
         }
 
         /**
@@ -886,9 +886,9 @@ public class BundlerLoader extends SfMLoader {
          * @throws LoaderException if the file ends.
          */
         private String requireLine() throws IOException, LoaderException {
-            var line = reader.readLine();
+            var line = fileAccess.readLine();
             while (line != null && line.isBlank()) {
-                line = reader.readLine();
+                line = fileAccess.readLine();
             }
             if (line == null) {
                 throw new LoaderException("Truncated Bundler file");
@@ -925,7 +925,7 @@ public class BundlerLoader extends SfMLoader {
             }
             final var cameraCount = parseLong(words[0]);
             final var pointCount = parseLong(words[1]);
-            final var available = length - reader.getPosition();
+            final var available = length - fileAccess.getPosition();
             if (cameraCount < 0 || pointCount < 0 || cameraCount > available / CAMERA_MIN_BYTES
                     || pointCount > available / POINT_MIN_BYTES
                     || cameraCount * CAMERA_MIN_BYTES + pointCount * POINT_MIN_BYTES > available) {
@@ -1040,7 +1040,7 @@ public class BundlerLoader extends SfMLoader {
         private GeometryLoaderIteratorListener iteratorListener;
 
         /**
-         * Constructor. It positions the reader at the first point.
+         * Constructor. It positions the file access at the first point.
          *
          * @throws IOException     if an I/O error occurs.
          * @throws LoaderException if the file is malformed.

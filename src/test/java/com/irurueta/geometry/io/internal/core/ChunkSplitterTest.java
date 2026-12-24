@@ -16,9 +16,9 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter.StoredArray;
@@ -186,10 +186,10 @@ class ChunkSplitterTest {
      */
     @Test
     void constructor_whenNoPositions_throwsLoaderException() {
-        final var reader = mock(AbstractFileReaderAndWriter.class);
+        final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = storedChunk(null, null, 0);
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(reader, stored, TRIANGLE_LIMIT));
+        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, TRIANGLE_LIMIT));
     }
 
     /**
@@ -197,10 +197,10 @@ class ChunkSplitterTest {
      */
     @Test
     void constructor_whenIndexCountIsNotMultipleOfThree_throwsLoaderException() {
-        final var reader = mock(AbstractFileReaderAndWriter.class);
+        final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = storedChunk(positions(), indices(1, Byte.BYTES), ODD_INDEX_COUNT);
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(reader, stored, TRIANGLE_LIMIT));
+        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, TRIANGLE_LIMIT));
     }
 
     /**
@@ -208,10 +208,10 @@ class ChunkSplitterTest {
      */
     @Test
     void constructor_whenLimitCannotHoldTriangle_throwsLoaderException() {
-        final var reader = mock(AbstractFileReaderAndWriter.class);
+        final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = storedChunk(positions(), indices(1, Byte.BYTES), INDEX_COUNT);
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(reader, stored, BELOW_TRIANGLE_LIMIT));
+        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, BELOW_TRIANGLE_LIMIT));
     }
 
     /**
@@ -221,9 +221,9 @@ class ChunkSplitterTest {
      */
     @Test
     void next_whenFileEndsEarly_throwsLoaderException() throws Exception {
-        final var reader = mock(AbstractFileReaderAndWriter.class);
-        doReturn(-1).when(reader).read(any(byte[].class), anyInt(), anyInt());
-        final var splitter = new ChunkSplitter(reader, storedChunk(positions(), null, 0), TRIANGLE_LIMIT);
+        final var fileAccess = mock(AbstractFileAccess.class);
+        doReturn(-1).when(fileAccess).read(any(byte[].class), anyInt(), anyInt());
+        final var splitter = new ChunkSplitter(fileAccess, storedChunk(positions(), null, 0), TRIANGLE_LIMIT);
 
         assertTrue(splitter.hasNext());
         assertThrows(LoaderException.class, splitter::next);
@@ -236,9 +236,10 @@ class ChunkSplitterTest {
      */
     @Test
     void next_whenFileEndsWhileReadingIndices_throwsLoaderException() throws Exception {
-        final var reader = mock(AbstractFileReaderAndWriter.class);
-        doReturn(-1).when(reader).read(any(byte[].class), anyInt(), anyInt());
-        final var splitter = new ChunkSplitter(reader, storedChunk(positions(), indices(1, Byte.BYTES), INDEX_COUNT),
+        final var fileAccess = mock(AbstractFileAccess.class);
+        doReturn(-1).when(fileAccess).read(any(byte[].class), anyInt(), anyInt());
+        final var splitter = new ChunkSplitter(fileAccess,
+                storedChunk(positions(), indices(1, Byte.BYTES), INDEX_COUNT),
                 TRIANGLE_LIMIT);
 
         assertThrows(LoaderException.class, splitter::next);
@@ -252,8 +253,8 @@ class ChunkSplitterTest {
     @Test
     void next_whenIndicesAre8Bit_returnsChunksWithTriangles() throws Exception {
         final var file = writeFile();
-        try (final var reader = new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var splitter = new ChunkSplitter(reader, storedChunk(positions(), indices(1, Byte.BYTES),
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = new ChunkSplitter(fileAccess, storedChunk(positions(), indices(1, Byte.BYTES),
                     INDEX_COUNT), TRIANGLE_LIMIT);
 
             final var first = splitter.next();
@@ -298,12 +299,12 @@ class ChunkSplitterTest {
                 new StoredArray(positionsSize, Integer.BYTES, 1, DISTANT_INDICES.length), null, null, null, null,
                 null, null, List.of());
 
-        try (final var reader = spy(new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY))) {
-            final var chunk = new ChunkSplitter(reader, stored, TRIANGLE_LIMIT).next();
+        try (final var fileAccess = spy(new FileAccess(file, FileChannel.MapMode.READ_ONLY))) {
+            final var chunk = new ChunkSplitter(fileAccess, stored, TRIANGLE_LIMIT).next();
 
             assertArrayEquals(expected, chunk.getVerticesCoordinatesData());
             final var lengths = ArgumentCaptor.forClass(Integer.class);
-            verify(reader, atLeastOnce()).read(any(byte[].class), anyInt(), lengths.capture());
+            verify(fileAccess, atLeastOnce()).read(any(byte[].class), anyInt(), lengths.capture());
             assertEquals(indicesSize + expected.length * Float.BYTES,
                     lengths.getAllValues().stream().mapToInt(Integer::intValue).sum());
         }
@@ -314,12 +315,12 @@ class ChunkSplitterTest {
      */
     @Test
     void constructor_whenIndexCountIsNotMultipleOfTwoLines_throwsLoaderException() {
-        final var reader = mock(AbstractFileReaderAndWriter.class);
+        final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = new StoredChunk(null, null, PrimitiveType.LINES, VERTEX_COUNT, TRIANGLE_LIMIT,
                 ByteOrder.LITTLE_ENDIAN, positions(), null, indices(1, Byte.BYTES), null, null, null, null, null,
                 null, List.of());
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(reader, stored, FULL_LIMIT));
+        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, FULL_LIMIT));
     }
 
     /**
@@ -327,12 +328,12 @@ class ChunkSplitterTest {
      */
     @Test
     void constructor_whenLimitCannotHoldLine_throwsLoaderException() {
-        final var reader = mock(AbstractFileReaderAndWriter.class);
+        final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = new StoredChunk(null, null, PrimitiveType.LINES, VERTEX_COUNT, INDEX_COUNT,
                 ByteOrder.LITTLE_ENDIAN, positions(), null, indices(1, Byte.BYTES), null, null, null, null, null,
                 null, List.of());
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(reader, stored, 1));
+        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, 1));
     }
 
     /**
@@ -354,8 +355,8 @@ class ChunkSplitterTest {
         var vertices = 0;
         var storedIndices = 0;
         var pieces = 0;
-        try (final var reader = new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var splitter = new ChunkSplitter(reader, stored, FULL_LIMIT);
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = new ChunkSplitter(fileAccess, stored, FULL_LIMIT);
             while (splitter.hasNext()) {
                 final var piece = splitter.next();
 
@@ -385,8 +386,8 @@ class ChunkSplitterTest {
     @Test
     void next_whenChunkHasNoNewArrays_returnsPiecesWithoutThem() throws Exception {
         final var file = writeFile();
-        try (final var reader = new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var chunk = new ChunkSplitter(reader, storedChunk(positions(), indices(1, Byte.BYTES),
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var chunk = new ChunkSplitter(fileAccess, storedChunk(positions(), indices(1, Byte.BYTES),
                     INDEX_COUNT), TRIANGLE_LIMIT).next();
 
             assertEquals(PrimitiveType.TRIANGLES, chunk.getPrimitiveType());

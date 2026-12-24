@@ -394,17 +394,17 @@ public class SPZLoader extends GeometryLoader {
      * @throws LoaderException if the file is not compressed and starts with the magic number.
      */
     private void checkNotZstd() throws IOException, LoaderException {
-        reader.seek(0);
+        fileAccess.seek(0);
         final var magic = new byte[Integer.BYTES];
         var done = 0;
         while (done < magic.length) {
-            final var n = reader.read(magic, done, magic.length - done);
+            final var n = fileAccess.read(magic, done, magic.length - done);
             if (n <= 0) {
                 break;
             }
             done += n;
         }
-        reader.seek(0);
+        fileAccess.seek(0);
         if (done == magic.length && ByteBuffer.wrap(magic).order(ByteOrder.LITTLE_ENDIAN).getInt() == SPZFormat.MAGIC) {
             throw new LoaderException(VERSION_TEXT + ZSTD_VERSION + " is not supported: it uses ZSTD");
         }
@@ -561,7 +561,7 @@ public class SPZLoader extends GeometryLoader {
          */
         @Override
         public DataChunk next() throws NotAvailableException, LoaderException, IOException {
-            if (reader == null || hasNext() && data == null) {
+            if (fileAccess == null || hasNext() && data == null) {
                 throw new IOException();
             }
             if (!hasNext()) {

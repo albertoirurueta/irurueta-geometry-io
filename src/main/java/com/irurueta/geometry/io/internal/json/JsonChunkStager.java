@@ -249,7 +249,7 @@ final class JsonChunkStager {
      * @throws LoaderException if the staging file is not valid.
      */
     void fill(final DataChunk chunk) throws IOException, LoaderException {
-        staging.openReader();
+        staging.openFileAccess();
         try {
             if (positions != null) {
                 chunk.setVerticesCoordinatesData(readFloats(positions));
@@ -279,7 +279,7 @@ final class JsonChunkStager {
                         readFloats(attribute.values())));
             }
         } finally {
-            staging.closeReader();
+            staging.closeFileAccess();
         }
     }
 

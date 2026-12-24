@@ -33,9 +33,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.withSettings;
 
 /**
- * Tests for {@link AbstractFileReaderAndWriter}.
+ * Tests for {@link AbstractFileAccess}.
  */
-class AbstractFileReaderAndWriterTest {
+class AbstractFileAccessTest {
 
     /**
      * Characters that delimit a word.
@@ -43,7 +43,7 @@ class AbstractFileReaderAndWriterTest {
     private static final String WORD_DELIMITERS = " \r\n\t";
 
     /**
-     * Word returned by the mocked reader.
+     * Word returned by the mocked file access.
      */
     private static final String WORD = "word";
 
@@ -54,11 +54,11 @@ class AbstractFileReaderAndWriterTest {
      */
     @Test
     void readWord_whenEndOfStream_returnsNull() throws IOException {
-        final var reader = createReader();
-        doReturn(true).when(reader).isEndOfStream();
+        final var fileAccess = createFileAccess();
+        doReturn(true).when(fileAccess).isEndOfStream();
 
-        assertNull(reader.readWord());
-        verify(reader, never()).readUntilAnyOfTheseCharactersIsFound(anyString());
+        assertNull(fileAccess.readWord());
+        verify(fileAccess, never()).readUntilAnyOfTheseCharactersIsFound(anyString());
     }
 
     /**
@@ -68,12 +68,12 @@ class AbstractFileReaderAndWriterTest {
      */
     @Test
     void readWord_whenDataAvailable_readsUntilWhitespace() throws IOException {
-        final var reader = createReader();
-        doReturn(false).when(reader).isEndOfStream();
-        doReturn(WORD).when(reader).readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
+        final var fileAccess = createFileAccess();
+        doReturn(false).when(fileAccess).isEndOfStream();
+        doReturn(WORD).when(fileAccess).readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
 
-        assertEquals(WORD, reader.readWord());
-        verify(reader).readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
+        assertEquals(WORD, fileAccess.readWord());
+        verify(fileAccess).readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
     }
 
     /**
@@ -83,10 +83,10 @@ class AbstractFileReaderAndWriterTest {
      */
     @Test
     void readWord_whenEndOfStreamCheckFails_throwsIOException() throws IOException {
-        final var reader = createReader();
-        doThrow(IOException.class).when(reader).isEndOfStream();
+        final var fileAccess = createFileAccess();
+        doThrow(IOException.class).when(fileAccess).isEndOfStream();
 
-        assertThrows(IOException.class, reader::readWord);
+        assertThrows(IOException.class, fileAccess::readWord);
     }
 
     /**
@@ -96,20 +96,20 @@ class AbstractFileReaderAndWriterTest {
      */
     @Test
     void readWord_whenReadFails_throwsIOException() throws IOException {
-        final var reader = createReader();
-        doReturn(false).when(reader).isEndOfStream();
-        doThrow(IOException.class).when(reader).readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
+        final var fileAccess = createFileAccess();
+        doReturn(false).when(fileAccess).isEndOfStream();
+        doThrow(IOException.class).when(fileAccess).readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
 
-        assertThrows(IOException.class, reader::readWord);
+        assertThrows(IOException.class, fileAccess::readWord);
     }
 
     /**
      * Creates a mock that executes the concrete methods of the abstract class.
      *
-     * @return mocked reader and writer.
+     * @return mocked file access.
      */
-    private static AbstractFileReaderAndWriter createReader() {
-        return mock(AbstractFileReaderAndWriter.class,
+    private static AbstractFileAccess createFileAccess() {
+        return mock(AbstractFileAccess.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
     }
 }

@@ -378,9 +378,9 @@ class DXFLoaderTest {
     }
 
     /**
-     * Checks the committed sample with a line, which is skipped, with both readers.
+     * Checks the committed sample with a line, which is skipped, with both file accesses.
      *
-     * @param limit memory limit that selects the reader.
+     * @param limit memory limit that selects the file access.
      * @throws Exception if something fails.
      */
     @ParameterizedTest
@@ -406,9 +406,9 @@ class DXFLoaderTest {
     }
 
     /**
-     * Checks the committed sample of the egg, with both readers.
+     * Checks the committed sample of the egg, with both file accesses.
      *
-     * @param limit memory limit that selects the reader.
+     * @param limit memory limit that selects the file access.
      * @throws Exception if something fails.
      */
     @ParameterizedTest
@@ -540,7 +540,7 @@ class DXFLoaderTest {
     }
 
     /**
-     * Writes a file and loads it with both readers, checking that they return the same.
+     * Writes a file and loads it with both file accesses, checking that they return the same.
      *
      * @param content  content of the file.
      * @param encoding encoding.

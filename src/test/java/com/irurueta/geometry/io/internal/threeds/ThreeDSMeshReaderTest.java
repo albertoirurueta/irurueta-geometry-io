@@ -15,10 +15,10 @@
  */
 package com.irurueta.geometry.io.internal.threeds;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.FileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.ThreeDSChunk;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for {@link ThreeDSMeshReader}, with both the memory mapped and the random access file readers.
+ * Tests for {@link ThreeDSMeshReader}, with both the memory mapped and the random access file accesses.
  */
 class ThreeDSMeshReaderTest {
 
@@ -176,9 +176,9 @@ class ThreeDSMeshReaderTest {
     private Path tempDir;
 
     /**
-     * Checks that a plain object is read and the reader is left at the end of the chunk.
+     * Checks that a plain object is read and the file access is left at the end of the chunk.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -189,9 +189,9 @@ class ThreeDSMeshReaderTest {
                 .object(new ThreeDSTestFileBuilder.ObjectSpec(OBJECT_NAME, QUAD, QUAD_FACES)).build());
         final var mesh = new ThreeDSMesh();
 
-        try (final var reader = open(file, mapped)) {
-            final var tri = locate(reader);
-            assertTrue(new ThreeDSMeshReader().read(reader, tri, OBJECT_NAME, MATERIALS, mesh));
+        try (final var fileAccess = open(file, mapped)) {
+            final var tri = locate(fileAccess);
+            assertTrue(new ThreeDSMeshReader().read(fileAccess, tri, OBJECT_NAME, MATERIALS, mesh));
 
             assertEquals(OBJECT_NAME, mesh.getName());
             assertEquals(QUAD_VERTEX_COUNT, mesh.getVertexCount());
@@ -203,14 +203,14 @@ class ThreeDSMeshReaderTest {
             assertFalse(mesh.hasTexCoords());
             assertFalse(mesh.hasGroups());
             assertFalse(mesh.isMirrored());
-            assertEquals(tri.getEndStreamPosition(), reader.getPosition());
+            assertEquals(tri.getEndStreamPosition(), fileAccess.getPosition());
         }
     }
 
     /**
      * Checks that texture coordinates are kept when there is one for each point.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -227,7 +227,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that texture coordinates are ignored when their count differs from the number of points.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -244,7 +244,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that smoothing groups are read.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -263,7 +263,7 @@ class ThreeDSMeshReaderTest {
      * Checks that several material groups assign materials, that the last group wins for a face in two groups and
      * that an unknown material name gives -1.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -287,7 +287,7 @@ class ThreeDSMeshReaderTest {
      * Checks that a mirroring matrix reflects the points through the plane of the local Y and Z axes and keeps the
      * order of the faces.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -306,7 +306,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that a mirroring matrix with rotated axes and an origin gives the positions that MeshLab returns.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -325,7 +325,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that a mirrored object whose reflected coordinates are not finite is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the chunk cannot be located.
      */
@@ -338,17 +338,17 @@ class ThreeDSMeshReaderTest {
                         .matrix(OVERFLOWING_MIRROR)).build());
         final var mesh = new ThreeDSMesh();
 
-        try (final var reader = open(file, mapped)) {
-            final var tri = locate(reader);
+        try (final var fileAccess = open(file, mapped)) {
+            final var tri = locate(fileAccess);
             assertThrows(LoaderException.class,
-                    () -> new ThreeDSMeshReader().read(reader, tri, OBJECT_NAME, MATERIALS, mesh));
+                    () -> new ThreeDSMeshReader().read(fileAccess, tri, OBJECT_NAME, MATERIALS, mesh));
         }
     }
 
     /**
      * Checks that a regular matrix keeps the points and the faces.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -366,7 +366,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that chunks can appear in any order, and that unknown children are skipped.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -387,7 +387,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that a repeated point array replaces the previous one.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -402,7 +402,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that an object without faces returns false.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -418,7 +418,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that an object without points returns false.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -431,7 +431,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that a non finite coordinate is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -445,7 +445,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that a face index out of range is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -459,7 +459,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that a face index of a material group out of range is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -476,7 +476,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that fewer smoothing groups than faces are rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -491,7 +491,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that a count larger than the bytes of the chunk is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
@@ -513,7 +513,7 @@ class ThreeDSMeshReaderTest {
     /**
      * Checks that a file that ends before the data announced by its chunks is rejected.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file header is invalid.
      */
@@ -526,17 +526,17 @@ class ThreeDSMeshReaderTest {
         final var file = write(Arrays.copyOf(full, full.length - TRUNCATED_BYTES));
         final var mesh = new ThreeDSMesh();
 
-        try (final var reader = open(file, mapped)) {
-            final var triObject = locate(reader);
+        try (final var fileAccess = open(file, mapped)) {
+            final var triObject = locate(fileAccess);
             assertThrows(LoaderException.class,
-                    () -> new ThreeDSMeshReader().read(reader, triObject, OBJECT_NAME, MATERIALS, mesh));
+                    () -> new ThreeDSMeshReader().read(fileAccess, triObject, OBJECT_NAME, MATERIALS, mesh));
         }
     }
 
     /**
      * Checks that a mesh reused with a smaller object after a larger one has only the data of the second one.
      *
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
@@ -566,7 +566,7 @@ class ThreeDSMeshReaderTest {
      * Reads an object built with the test file builder.
      *
      * @param object object to write.
-     * @param mapped true to use the memory mapped reader.
+     * @param mapped true to use the memory mapped file access.
      * @return the mesh read.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
@@ -575,8 +575,8 @@ class ThreeDSMeshReaderTest {
             throws IOException, LoaderException {
         final var file = write(new ThreeDSTestFileBuilder().object(object).build());
         final var mesh = new ThreeDSMesh();
-        try (final var reader = open(file, mapped)) {
-            assertTrue(new ThreeDSMeshReader().read(reader, locate(reader), OBJECT_NAME, MATERIALS, mesh));
+        try (final var fileAccess = open(file, mapped)) {
+            assertTrue(new ThreeDSMeshReader().read(fileAccess, locate(fileAccess), OBJECT_NAME, MATERIALS, mesh));
         }
         return mesh;
     }
@@ -585,7 +585,7 @@ class ThreeDSMeshReaderTest {
      * Reads an object whose children are given.
      *
      * @param children bytes of the children of the {@code N_TRI_OBJECT} chunk.
-     * @param mapped   true to use the memory mapped reader.
+     * @param mapped   true to use the memory mapped file access.
      * @return the mesh read.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
@@ -600,7 +600,7 @@ class ThreeDSMeshReaderTest {
      * Reads an object whose children are given into a mesh.
      *
      * @param children bytes of the children of the {@code N_TRI_OBJECT} chunk.
-     * @param mapped   true to use the memory mapped reader.
+     * @param mapped   true to use the memory mapped file access.
      * @param mesh     mesh to fill.
      * @return result of the read.
      * @throws IOException     if an I/O error occurs.
@@ -611,8 +611,8 @@ class ThreeDSMeshReaderTest {
         final var tri = chunk(ThreeDSChunk.N_TRI_OBJECT, children);
         final var file = write(new ThreeDSTestFileBuilder().rawDataChunk(ThreeDSChunk.NAMED_OBJECT,
                 ThreeDSTestFileBuilder.COMPUTED_SIZE, concat(ThreeDSTestFileBuilder.name(OBJECT_NAME), tri)).build());
-        try (final var reader = open(file, mapped)) {
-            return new ThreeDSMeshReader().read(reader, locate(reader), OBJECT_NAME, MATERIALS, mesh);
+        try (final var fileAccess = open(file, mapped)) {
+            return new ThreeDSMeshReader().read(fileAccess, locate(fileAccess), OBJECT_NAME, MATERIALS, mesh);
         }
     }
 
@@ -720,27 +720,27 @@ class ThreeDSMeshReaderTest {
     }
 
     /**
-     * Moves the reader to the content of the first {@code N_TRI_OBJECT} chunk.
+     * Moves the file access to the content of the first {@code N_TRI_OBJECT} chunk.
      *
-     * @param reader reader at the start of the file.
+     * @param fileAccess file access at the start of the file.
      * @return the {@code N_TRI_OBJECT} chunk.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the file is invalid.
      */
-    private static ThreeDSChunk locate(final AbstractFileReaderAndWriter reader) throws IOException, LoaderException {
-        final var main = ThreeDSChunk.load(reader);
-        var child = ThreeDSChunkReader.readChild(reader, main.getEndStreamPosition());
+    private static ThreeDSChunk locate(final AbstractFileAccess fileAccess) throws IOException, LoaderException {
+        final var main = ThreeDSChunk.load(fileAccess);
+        var child = ThreeDSChunkReader.readChild(fileAccess, main.getEndStreamPosition());
         while (child.getChunkId() != ThreeDSChunk.MDATA) {
-            ThreeDSChunkReader.skip(reader, child);
-            child = ThreeDSChunkReader.readChild(reader, main.getEndStreamPosition());
+            ThreeDSChunkReader.skip(fileAccess, child);
+            child = ThreeDSChunkReader.readChild(fileAccess, main.getEndStreamPosition());
         }
-        var inner = ThreeDSChunkReader.readChild(reader, child.getEndStreamPosition());
+        var inner = ThreeDSChunkReader.readChild(fileAccess, child.getEndStreamPosition());
         while (inner.getChunkId() != ThreeDSChunk.NAMED_OBJECT) {
-            ThreeDSChunkReader.skip(reader, inner);
-            inner = ThreeDSChunkReader.readChild(reader, child.getEndStreamPosition());
+            ThreeDSChunkReader.skip(fileAccess, inner);
+            inner = ThreeDSChunkReader.readChild(fileAccess, child.getEndStreamPosition());
         }
-        ThreeDSChunkReader.readName(reader, inner.getEndStreamPosition());
-        return ThreeDSChunkReader.readChild(reader, inner.getEndStreamPosition());
+        ThreeDSChunkReader.readName(fileAccess, inner.getEndStreamPosition());
+        return ThreeDSChunkReader.readChild(fileAccess, inner.getEndStreamPosition());
     }
 
     /**
@@ -757,17 +757,17 @@ class ThreeDSMeshReaderTest {
     }
 
     /**
-     * Opens a reader.
+     * Opens a file access.
      *
      * @param file   file to read.
-     * @param mapped true to use the memory mapped reader, false for the random access file one.
-     * @return the reader.
+     * @param mapped true to use the memory mapped file access, false for the random access file one.
+     * @return the file access.
      * @throws IOException if an I/O error occurs.
      */
-    private static AbstractFileReaderAndWriter open(final File file, final boolean mapped) throws IOException {
+    private static AbstractFileAccess open(final File file, final boolean mapped) throws IOException {
         if (mapped) {
-            return new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+            return new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
         }
-        return new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+        return new FileAccess(file, FileChannel.MapMode.READ_ONLY);
     }
 }

@@ -274,7 +274,7 @@ class TriangleBlocksTest {
      */
     private static <K> int[] read(final ChunkStaging staging, final Group<K> group)
             throws IOException, LoaderException {
-        staging.openReader();
+        staging.openFileAccess();
         final var result = new ArrayList<Integer>();
         for (var b = 0; b < group.positions().length; b++) {
             for (final var value : staging.readInts(group.positions()[b], Integer.BYTES, group.counts()[b] * INTS)) {
