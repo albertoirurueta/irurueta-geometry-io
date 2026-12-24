@@ -1,12 +1,12 @@
 = glTF Format
-:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFLoader reads them, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
-:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFLoader, GLTFStorageMode, GLTFWriterListener, GLTFLoaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, Draco, meshopt, PBR
+:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
+:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, Draco, meshopt, PBR
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 glTF 2.0 is the Khronos format used by web viewers, game engines and Blender. `GLTFWriter` re-encodes a mesh as a `.glb`
-(one binary file) or a `.gltf` (JSON text with its `.bin` and image files, or all embedded), and `GLTFLoader` reads both.
-No library was added for it: the JSON is read with the strict streaming parser of xref:format-json.adoc[JsonLoader] and
+(one binary file) or a `.gltf` (JSON text with its `.bin` and image files, or all embedded), and `GLTFReader` reads both.
+No library was added for it: the JSON is read with the strict streaming parser of xref:format-json.adoc[JsonReader] and
 written with plain strings.
 
 Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
@@ -15,29 +15,29 @@ warnings), three.js and Blender, and read back with the same vertices, triangles
 
 == Writing a glTF file
 
-`GLTFWriter` wraps *any* `GeometryLoader` (already pointed at its own source file, in any supported format, glTF included)
-and drives it internally -- you do not call `loader.load()` yourself. Every `DataChunk` becomes one node with one mesh with
+`GLTFWriter` wraps *any* `GeometryReader` (already pointed at its own source file, in any supported format, glTF included)
+and drives it internally -- you do not call `reader.read()` yourself. Every `DataChunk` becomes one node with one mesh with
 one primitive.
 
 [source,java]
 ----
 // .glb: a single binary file
-final var writer = new GLTFWriter(GeometryLoader.create(new File("model.ply")), new File("model.glb"));
+final var writer = new GLTFWriter(GeometryReader.create(new File("model.ply")), new File("model.glb"));
 writer.write();
 
 // .gltf: JSON with model.bin next to it, and the images
-final var separate = new GLTFWriter(new OBJLoader(new File("model.obj")), new File("out/model.gltf"));
+final var separate = new GLTFWriter(new OBJReader(new File("model.obj")), new File("out/model.gltf"));
 separate.write();
 
 // .gltf with everything inside (the buffer is a base64 data URI)
-final var embedded = new GLTFWriter(new PLYLoader(new File("model.ply")), new File("model-embedded.gltf"));
+final var embedded = new GLTFWriter(new PLYReader(new File("model.ply")), new File("model-embedded.gltf"));
 embedded.setStorageMode(GLTFStorageMode.EMBEDDED);
 embedded.write();
 ----
 
-`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`. The setters
+`write()` throws `GeometryDataException`, `IOException`, `NotReadyException` and `LockedException`. The setters
 (`setStorageMode`, `setTemporaryFolder`, `setStrict`) throw `LockedException` while writing. A `File` is
-needed, or an `OutputStream` (see <<_writing_to_a_stream>>). The output is never written over the file read by the loader (nor
+needed, or an `OutputStream` (see <<_writing_to_a_stream>>). The output is never written over the file read by the reader (nor
 over one of the external buffers of a glTF source): `write()` fails before opening the output.
 
 === Storage modes
@@ -52,7 +52,7 @@ over one of the external buffers of a glTF source): `write()` fails before openi
 | One `.glb` file: header, JSON and the BIN chunk with the data and the images.
 | Default for any `File` that does not end in `.gltf`, and for streams. The JSON must go before the data, so the data is
 staged in a temporary file of about the size of the mesh (`setTemporaryFolder` chooses where; it is deleted at the end and
-after a failure). A `.glb` cannot exceed 4 GiB (32-bit lengths): the writing fails with `LoaderException` as soon as the
+after a failure). A `.glb` cannot exceed 4 GiB (32-bit lengths): the writing fails with `GeometryDataException` as soon as the
 data exceeds it, the partial file is deleted, and the message recommends `SEPARATE`.
 
 | `SEPARATE`
@@ -67,14 +67,14 @@ unique names, never over existing files, and referenced by percent-encoded relat
 the size of the data.
 |===
 
-The mode is read with `getStorageMode()`; `getFile()` is the output file, `isReady()` is `true` when there is a loader and
+The mode is read with `getStorageMode()`; `getFile()` is the output file, `isReady()` is `true` when there is a reader and
 an output, and `getTemporaryFolder()` is `null` for the default folder.
 
 === Writing to a stream
 
 With an `OutputStream` the writer cannot decide where the `.bin` files and the images go, so `GLB` and `EMBEDDED` write
 everything to the stream (an `EMBEDDED` file is a `.gltf` document), and `SEPARATE` needs a `GLTFWriterListener`, which gives
-the stream of each buffer and each image. Without it, `write()` throws `LoaderException` before writing anything. The writer
+the stream of each buffer and each image. Without it, `write()` throws `GeometryDataException` before writing anything. The writer
 closes the streams that the listener returns. A stream has no name, so the buffers are called
 `GLTFWriter.DEFAULT_STREAM_NAME` (`model`), `model_1`...
 
@@ -98,7 +98,7 @@ final var listener = new GLTFWriterListener() {
     // ... the methods of GeometryWriterListener (onWriteStart, onWriteEnd, onFeatureLost...)
 };
 try (final var out = new FileOutputStream("out/model.gltf")) {
-    final var writer = new GLTFWriter(GeometryLoader.create(new File("model.ply")), out, listener);
+    final var writer = new GLTFWriter(GeometryReader.create(new File("model.ply")), out, listener);
     writer.setStorageMode(GLTFStorageMode.SEPARATE);
     writer.write();
 }
@@ -147,7 +147,7 @@ mesh) is kept.
 | See <<_materials>>.
 |===
 
-glTF cannot hold non-finite values. A coordinate that is `NaN` or infinite is a `LoaderException`, because the geometry would
+glTF cannot hold non-finite values. A coordinate that is `NaN` or infinite is a `GeometryDataException`, because the geometry would
 change. In the other attributes the value is written as zero (+Z for a whole normal) and the attribute is reported as lost. Data is
 converted by blocks, without copying whole arrays, and `getLostFeatures()` reports what could not be stored; see xref:conversion.adoc[] for the conversion matrix.
 
@@ -179,23 +179,23 @@ it, as `OBJWriter` does.
 === Colours
 
 glTF holds colours as linear values and the library as sRGB from 0 to 255, so `GLTFWriter` converts them (a table of
-256 values; alpha is not converted) and `GLTFLoader` converts them back, so the 256 levels of a colour are read back exactly.
+256 values; alpha is not converted) and `GLTFReader` converts them back, so the 256 levels of a colour are read back exactly.
 Float colours (`DataChunk.getFloatColorData()`) are kept as they are in both directions. Only one set (`COLOR_0`) exists in the file.
 
 === Texture coordinates and V
 
 The library keeps the origin of V at the *bottom* of the image, as OBJ does, and glTF at the *top*. The writer stores
-`1 - v` and the loader reads `1 - v`, also for the offset of `KHR_texture_transform` (`1 - scaleV - offsetV`), so a mesh goes
+`1 - v` and the reader reads `1 - v`, also for the offset of `KHR_texture_transform` (`1 - scaleV - offsetV`), so a mesh goes
 through glTF and returns with the V of its source within the precision of a `float`.
 
-== Loading a glTF file
+== Reading a glTF file
 
-`GLTFLoader` reads a `.gltf` or a `.glb` and returns the chunks one at a time:
+`GLTFReader` reads a `.gltf` or a `.glb` and returns the chunks one at a time:
 
 [source,java]
 ----
-try (final var loader = new GLTFLoader(new File("model.glb"))) {
-    final var iterator = loader.load();
+try (final var reader = new GLTFReader(new File("model.glb"))) {
+    final var iterator = reader.read();
     while (iterator.hasNext()) {
         final var chunk = iterator.next();
         // chunk.getVerticesCoordinatesData(), chunk.getMaterial(), chunk.getName(), ...
@@ -203,9 +203,9 @@ try (final var loader = new GLTFLoader(new File("model.glb"))) {
 }
 ----
 
-It has the four constructors of `JsonLoader` (with or without a `File` and a `GeometryLoaderListener`), and
+It has the four constructors of `JsonReader` (with or without a `File` and a `GeometryReaderListener`), and
 `UNLIMITED_VERTICES` by default, so the chunks are returned as stored in the file unless you set a lower
-`setMaxVerticesInChunk`. `GeometryLoader.create(File)` returns a `GLTFLoader` for glTF files.
+`setMaxVerticesInChunk`. `GeometryReader.create(File)` returns a `GLTFReader` for glTF files.
 
 * *Scene.* The default scene (or the first one, or the root nodes when there is no scene) is flattened: each node that
 places a mesh gives one chunk for each primitive of the mesh, in depth-first order, so a mesh used by several nodes is
@@ -225,23 +225,23 @@ data.
 increasing) and accessors without `bufferView` (zeros) are read by blocks. All the counts and ranges are checked with `long`
 arithmetic before anything is allocated. `KHR_mesh_quantization` is therefore supported. The values of a sparse accessor
 must be in the same buffer file as the rest of the accessor.
-* *Buffers.* The BIN chunk of a `.glb` and the external `.bin` files are read in place with mapped readers (see
+* *Buffers.* The BIN chunk of a `.glb` and the external `.bin` files are read in place with mapped file accesses (see
 `setFileSizeLimitToKeepInMemory`); a `data:` URI is decoded by blocks to a temporary file. An external URI is percent-decoded
 and must stay inside the folder of the glTF file. Remote URLs are never downloaded: for a buffer they are an error and a remote
-image is not delivered. Readers and temporary files are released at the end, on failure, in `close()` and when the loading is
-abandoned, and `load()` can be called again.
+image is not delivered. File accesses and temporary files are released at the end, on failure, in `close()` and when the reading is
+abandoned, and `read()` can be called again.
 * *Large primitives.* A primitive with more vertices than `getMaxVerticesInChunk()` is copied by blocks to a temporary file
-and divided with the same algorithm as `BinaryLoader`, whatever its mode, so the pieces are equal to those of the binary
-loader for the same mesh and limit.
+and divided with the same algorithm as `BinaryReader`, whatever its mode, so the pieces are equal to those of the binary
+reader for the same mesh and limit.
 * *Memory.* With the default `UNLIMITED_VERTICES` a primitive is returned in one chunk, so all of it must fit in the heap. Set
 `setMaxVerticesInChunk` (e.g. to `MAX_VERTICES_16_BIT_INDICES`) to read large primitives with bounded memory: a file of 324 MB with
 one primitive of 18 million triangles fails with `OutOfMemoryError` at `-Xmx200m` without a limit, and needs about 8 MB with it.
-* *Errors.* `LoaderException` with a clear message: version 1 or a `minVersion` over 2.0, an entry of `extensionsRequired` that
+* *Errors.* `GeometryDataException` with a clear message: version 1 or a `minVersion` over 2.0, an entry of `extensionsRequired` that
 is not supported (by name), a truncated or corrupted file, and any out-of-range index.
 
 === Detection
 
-`GeometryLoader.create(File)` recognises glTF (`GeometryFormat.GLTF`, the last constant of the
+`GeometryReader.create(File)` recognises glTF (`GeometryFormat.GLTF`, the last constant of the
 enum) by content: the `glTF` magic (`0x46546C67`) of a `.glb`, or a JSON object whose `asset` has a `version`, within the first
 64 KB. A JSON mesh of this library is recognised first, and the extensions `.gltf` and `.glb` (ignoring case) are the last
 resort.
@@ -249,36 +249,36 @@ resort.
 === Textures
 
 Every image used by a material is delivered once, wherever it is stored (a buffer view, a `data:` URI or an external file),
-to a `GLTFLoaderListener`, which gives the file where the image is copied. The size is read from the header of the PNG or JPEG
+to a `GLTFReaderListener`, which gives the file where the image is copied. The size is read from the header of the PNG or JPEG
 with `javax.imageio`, without decoding the image, and is `-1` when it is not known. The id of the texture is the index of the
 image in the glTF file.
 
 [source,java]
 ----
-final var loader = new GLTFLoader(new File("model.gltf"), new GLTFLoaderListener() {
+final var reader = new GLTFReader(new File("model.gltf"), new GLTFReaderListener() {
     @Override
-    public File onTextureReceived(final GLTFLoader loader, final int textureId, final int width, final int height) {
+    public File onTextureReceived(final GLTFReader reader, final int textureId, final int width, final int height) {
         return new File("textures", textureId + ".img");   // the image is copied here; null skips it
     }
 
     @Override
-    public boolean onTextureDataAvailable(final GLTFLoader loader, final File textureFile, final int textureId,
+    public boolean onTextureDataAvailable(final GLTFReader reader, final File textureFile, final int textureId,
                                           final int width, final int height) {
-        return true;                                       // false fails the load with LoaderException
+        return true;                                       // false fails the read with GeometryDataException
     }
 
     @Override
-    public void onLoadStart(final GeometryLoader loader) { }
+    public void onReadStart(final GeometryReader reader) { }
 
     @Override
-    public void onLoadEnd(final GeometryLoader loader) { }
+    public void onReadEnd(final GeometryReader reader) { }
 
     @Override
-    public void onLoadProgressChange(final GeometryLoader loader, final float progress) { }
+    public void onReadProgressChange(final GeometryReader reader, final float progress) { }
 });
 ----
 
-Without a `GLTFLoaderListener`, images are not copied. An image that is not in the file (a remote URL, or a file that does not
+Without a `GLTFReaderListener`, images are not copied. An image that is not in the file (a remote URL, or a file that does not
 exist or is outside the folder) is not delivered, and the texture keeps its name. Each map of a material has its own `Texture`
 (its sampling can differ), and the metallic and roughness maps are two textures with the same id.
 
@@ -319,7 +319,7 @@ coordinates other than 0 or 1, or whose texture has no image, is ignored.
 == What is not supported
 
 * *Compression.* Files that require `KHR_draco_mesh_compression` or `EXT_meshopt_compression` are *rejected* with a clear
-`LoaderException` that names the extension (for example `The file requires Draco compressed data: KHR_draco_mesh_compression
+`GeometryDataException` that names the extension (for example `The file requires Draco compressed data: KHR_draco_mesh_compression
 compression is not supported`). Decompressors would need a library, which is not added.
 * *Not read and not written:* animations, skins, morph targets, cameras, lights, `TANGENT`, `JOINTS_n`, `WEIGHTS_n`,
 `TEXCOORD_2` and above, and `extras`. Any other extension in `extensionsRequired` is rejected by name.
@@ -328,7 +328,7 @@ compression is not supported`). Decompressors would need a library, which is not
 
 == Sizes and limits
 
-* Memory is bounded: the writer converts by blocks and the loader reads by blocks from mapped files, so neither depends on the
+* Memory is bounded: the writer converts by blocks and the reader reads by blocks from mapped files, so neither depends on the
 number of vertices. A mesh of 64 million vertices and 128 million triangles (2.43 GB PLY) is written and read with `-Xmx200m`,
 and also with `-Xmx64m`. See xref:reference.adoc#_gltf_memory_and_speed[glTF: memory and speed].
 * A `.glb` cannot exceed 4 GiB (2^32 - 1 bytes, because its lengths are 32-bit): use `SEPARATE` or `EMBEDDED` for larger
@@ -337,9 +337,9 @@ meshes. A `.glb` over 2 GB works. The `.gltf` is not limited by it.
 A chunk larger than that goes alone in its own buffer.
 * A chunk of more than 65535 vertices uses 32-bit indices.
 * Positions, lengths and counts are `long` throughout. A single primitive over about 715 million vertices fails when it has to be
-divided (the division keeps its lengths in `int`, as `JsonLoader` does).
+divided (the division keeps its lengths in `int`, as `JsonReader` does).
 * The reader of a sparse accessor takes one buffer: sparse data that lies in another buffer file than the base data is rejected.
-* Text is UTF-8 (the JSON of glTF always is), and malformed UTF-8 is an error, as in `JsonLoader`.
+* Text is UTF-8 (the JSON of glTF always is), and malformed UTF-8 is an error, as in `JsonReader`.
 
 == Conversion with the other formats
 
@@ -365,15 +365,15 @@ page lists (a transform that cannot be stored is applied, only one set of colour
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFStorageMode.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFStorageMode.html[Javadoc]
 
-| `GLTFLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFLoader.html[Javadoc]
+| `GLTFReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFReader.html[Javadoc]
 
-| `GLTFLoaderListener`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFLoaderListener.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFLoaderListener.html[Javadoc]
+| `GLTFReaderListener`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFReaderListener.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFReaderListener.html[Javadoc]
 
-| `GeometryLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
+| `GeometryReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html[Javadoc]
 |===

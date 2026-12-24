@@ -1,32 +1,32 @@
 = VRML and X3D Format
-:description: How to load VRML 2.0 and X3D scenes in Java with X3DLoader: the .wrl, .x3dv, .x3d and gzipped encodings, the nodes that are read, materials and textures, what is skipped and the limits.
-:keywords: VRML, X3D, X3DLoader, .wrl, .wrz, .x3d, .x3dv, Java X3D loader, 3D scene loading
+:description: How to read VRML 2.0 and X3D scenes in Java with X3DReader: the .wrl, .x3dv, .x3d and gzipped encodings, the nodes that are read, materials and textures, what is skipped and the limits.
+:keywords: VRML, X3D, X3DReader, .wrl, .wrz, .x3d, .x3dv, Java X3D reader, 3D scene reading
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-VRML 2.0 (VRML97) and X3D are encodings of the same node model, and `X3DLoader` reads them all, like `GeometryFormat.X3D`: the
+VRML 2.0 (VRML97) and X3D are encodings of the same node model, and `X3DReader` reads them all, like `GeometryFormat.X3D`: the
 classic text encoding (`#VRML V2.0 utf8`, `.wrl`, and `#X3D V3.3 utf8`, `.x3dv`), the XML encoding (`.x3d`), and files compressed
 with gzip (`.wrz`, or a gzipped `.wrl` or `.x3d`). It is a source of every writer, but there is no VRML or X3D writer. What each
 conversion keeps and loses is in xref:conversion.adoc[].
 
-== Loading a VRML or X3D file
+== Reading a VRML or X3D file
 
 [source,java]
 ----
-final var loader = new X3DLoader(new File("scene.wrl")); // or .x3d, .x3dv, .wrz
-final var it = loader.load();
+final var reader = new X3DReader(new File("scene.wrl")); // or .x3d, .x3dv, .wrz
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     // chunk.getName() is the DEF of the shape or of its nearest named group
 }
 ----
 
-`X3DLoader` has the same eight constructors as `STLLoader`. A gzipped file is decompressed to a temporary file, which is deleted
+`X3DReader` has the same eight constructors as `STLReader`. A gzipped file is decompressed to a temporary file, which is deleted
 afterwards.
 
 == Detection
 
-`GeometryLoader.create(File)` recognises `#VRML V2.0`, `#X3D V`, an `<X3D` root element (the DOCTYPE is skipped) and gzipped
+`GeometryReader.create(File)` recognises `#VRML V2.0`, `#X3D V`, an `<X3D` root element (the DOCTYPE is skipped) and gzipped
 files whose content is one of them. The extensions `.wrl`, `.wrz`, `.x3d`, `.x3dv` and `.x3db` are used when the content is not
 recognised.
 
@@ -46,16 +46,16 @@ recognised.
 
 == What is not supported
 
-VRML 1.0 (`#VRML V1.0 ascii`) and the binary encoding `.x3db` are recognised and give a `LoaderException` that says so. `PROTO`
+VRML 1.0 (`#VRML V1.0 ascii`) and the binary encoding `.x3db` are recognised and give a `GeometryDataException` that says so. `PROTO`
 instances, `Inline`, scripts, `Extrusion`, `ElevationGrid`, the primitive shapes (`Box`, `Sphere`...) and any other node are skipped,
-whole, with everything inside. A `USE` of an undefined name is ignored, and a cycle is a `LoaderException`.
+whole, with everything inside. A `USE` of an undefined name is ignored, and a cycle is a `GeometryDataException`.
 
 == Limits
 
 The arrays and indices of geometries are staged in temporary files, and only the records of nodes and the list of instances of
 meshes are in memory.
 
-A file is rejected with a `LoaderException` when:
+A file is rejected with a `GeometryDataException` when:
 
 * nodes are nested deeper than 64 levels (skipped nodes and what they contain are not counted);
 * the scene has more than 1 000 000 instances of meshes, counting each shape and each mesh repeated by a `USE`.
@@ -64,4 +64,4 @@ See xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientif
 
 == Related classes
 
-* `X3DLoader`, `GeometryFormat.X3D`.
+* `X3DReader`, `GeometryFormat.X3D`.

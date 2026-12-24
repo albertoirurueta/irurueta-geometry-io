@@ -4,7 +4,7 @@
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-Every `GeometryWriter` re-encodes what a `GeometryLoader` reads, and no two formats hold the same data. This page lists what each format
+Every `GeometryWriter` re-encodes what a `GeometryReader` reads, and no two formats hold the same data. This page lists what each format
 can hold, what each conversion keeps or loses, and how a writer tells you what it dropped.
 
 == Reporting lost data
@@ -14,13 +14,13 @@ applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, 
 
 * `GeometryWriterListener.onFeatureLost(GeometryWriter, GeometryFeature)` is a `default` method, called once for each feature and `write()`.
 * `GeometryWriter.getLostFeatures()` returns the features reported by the latest `write()`.
-* `GeometryWriter.setStrict(true)` makes `write()` throw `LostDataException` (a subclass of `LoaderException`, whose
+* `GeometryWriter.setStrict(true)` makes `write()` throw `LostDataException` (a subclass of `GeometryDataException`, whose
   `getFeature()` is the first feature found) instead of going on. The output can then be incomplete, as after any other
   failure. `GeometryWriter.isStrict()` is `false` by default (`GeometryWriter.DEFAULT_STRICT`).
 
 [source,java]
 ----
-final var writer = new STLWriter(GeometryLoader.create(new File("model.ply")), new File("model.stl"));
+final var writer = new STLWriter(GeometryReader.create(new File("model.ply")), new File("model.stl"));
 writer.setStrict(false);
 writer.write();
 for (final var feature : writer.getLostFeatures()) {
@@ -28,8 +28,8 @@ for (final var feature : writer.getLostFeatures()) {
 }
 ----
 
-The report covers what the writer *receives*, so data that a loader does not return is not reported (see
-<<_what_loaders_do_not_return>>).
+The report covers what the writer *receives*, so data that a reader does not return is not reported (see
+<<_what_readers_do_not_return>>).
 
 === Mesh features
 
@@ -244,7 +244,7 @@ as lost.
 | yes (`edge`)
 | no
 | yes
-| no (`LoaderException`)
+| no (`GeometryDataException`)
 | yes
 | yes
 | yes (mode 1)
@@ -427,20 +427,20 @@ as lost.
 Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and STL, so the geometry is kept and
 `TRANSFORMS` is not reported. Binary v2 drops them and reports `TRANSFORMS`. JSON v2 and v1 hold them. glTF holds them as the
 `matrix` of the node when it can be decomposed into translation, rotation and scale (possibly with a reflection), and otherwise
-applies them to the coordinates, so `TRANSFORMS` is not reported either. `GLTFLoader` applies the transforms of the nodes to
+applies them to the coordinates, so `TRANSFORMS` is not reported either. `GLTFReader` applies the transforms of the nodes to
 the data, so its chunks have none. 3MF holds them as the `transform` of the component or item when it is affine, finite and has a
 positive determinant, and otherwise `ThreeMFWriter` applies them to the coordinates, so `TRANSFORMS` is not reported either;
-`ThreeMFLoader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZLoader` applies those of every ancestor, so its chunks have none. `OFFWriter` and `VTKWriter` apply them to the coordinates, and `COLLADALoader`, `DXFLoader` and `X3DLoader` apply those of the scene, so their chunks have none. The loaders of XYZ, PCD, LAS and E57 return chunks without a transform (E57 applies the pose of each scan), and their writers add the origin of the source loader back to the coordinates.
+`ThreeMFReader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZReader` applies those of every ancestor, so its chunks have none. `OFFWriter` and `VTKWriter` apply them to the coordinates, and `COLLADAReader`, `DXFReader` and `X3DReader` apply those of the scene, so their chunks have none. The readers of XYZ, PCD, LAS and E57 return chunks without a transform (E57 applies the pose of each scan), and their writers add the origin of the source reader back to the coordinates.
 
 == Conversion matrix
 
-Each row is a source loaded with every opt-in setting on (names, lines and points, edges) and with every feature that its
+Each row is a source read with every opt-in setting on (names, lines and points, edges) and with every feature that its
 format can hold. Each cell is the exact set of features that the writer reports as lost for that pair. `Full` means that
-nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (binary v2 cannot hold lines). The JSON v2 and
-JSON v1 rows are the sources that `JsonLoader` reads, written from the binary v3 source, so they equal the binary v3 row.
-The glTF row is the `.glb` that `GLTFLoader` reads, written from the binary v3 source too, and the glTF column is a `.glb`
-(`SEPARATE` and `EMBEDDED` report the same features). The 3MF row is the `.3mf` that `ThreeMFLoader` reads, written from the binary v3 source too,
-with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The 3DS row is a generated `.3ds` file with two named objects, smoothing groups, texture coordinates and two named materials, one with a texture map whose image is next to the file, read by `ThreeDSLoader` (see xref:format-3ds.adoc[]); there is no 3DS column, because there is no 3DS writer. The USD row is a `.usdz` package with a USDA layer that `USDZLoader` reads (USDC cannot be read), written from the binary v3 source too, and the two USD columns are a `.usdz` package with a USDC layer and another with a USDA layer, written by `USDZWriter`: both lose the same features, because they are written through the same code. The XYZ row is a text file, the PCD row a binary file with normals, colours with alpha and two attributes, the LAS row a LAS 1.2 file with colours and intensity and the E57 row an E57 file with normals, colours and intensity, all of them written from a binary v3 point cloud and read back by their loader (the lost features of each cell are those of a source that holds only what the format holds). The XYZ, PCD (`PCD_ASCII` and `PCD_BINARY`), LAS and E57 columns are the files that `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` write. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
+nothing is reported, and `Unsupported` that `write()` throws `GeometryDataException` (binary v2 cannot hold lines). The JSON v2 and
+JSON v1 rows are the sources that `JsonReader` reads, written from the binary v3 source, so they equal the binary v3 row.
+The glTF row is the `.glb` that `GLTFReader` reads, written from the binary v3 source too, and the glTF column is a `.glb`
+(`SEPARATE` and `EMBEDDED` report the same features). The 3MF row is the `.3mf` that `ThreeMFReader` reads, written from the binary v3 source too,
+with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The 3DS row is a generated `.3ds` file with two named objects, smoothing groups, texture coordinates and two named materials, one with a texture map whose image is next to the file, read by `ThreeDSReader` (see xref:format-3ds.adoc[]); there is no 3DS column, because there is no 3DS writer. The USD row is a `.usdz` package with a USDA layer that `USDZReader` reads (USDC cannot be read), written from the binary v3 source too, and the two USD columns are a `.usdz` package with a USDC layer and another with a USDA layer, written by `USDZWriter`: both lose the same features, because they are written through the same code. The XYZ row is a text file, the PCD row a binary file with normals, colours with alpha and two attributes, the LAS row a LAS 1.2 file with colours and intensity and the E57 row an E57 file with normals, colours and intensity, all of them written from a binary v3 point cloud and read back by their reader (the lost features of each cell are those of a source that holds only what the format holds). The XYZ, PCD (`PCD_ASCII` and `PCD_BINARY`), LAS and E57 columns are the files that `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` write. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
 by `Float.MAX_VALUE`, which is not a lost feature).
 
 The OFF row is a `CNOFF` file with normals, colours with alpha, two triangles and a line, and the VTK (legacy) row a file with normals, texture coordinates, an extra attribute, two triangles and a line; the VTK (XML) row is the `.vtp` written from it. The COLLADA row has normals, texture coordinates, colours, a named node and a textured material; the DXF row two coloured `3DFACE` entities in a layer; and the VRML / X3D row a textured and coloured shape, a line set and a point set. The `.splat` and SPZ rows are committed samples (the SPZ one has harmonics) and the PLY (3DGS) row a 3DGS PLY of degree 0. COLLADA, DXF and VRML and X3D have no column, because they are read only (see xref:format-off.adoc[], xref:format-vtk.adoc[], xref:format-collada.adoc[], xref:format-dxf.adoc[], xref:format-x3d.adoc[] and xref:format-splats.adoc[]). The VTK columns are the files that `VTKWriter` writes as legacy binary and as XML with raw data, and the SPZ column is version 3.
@@ -1079,7 +1079,7 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
 * STL loses everything but positions, `NORMALS`, `NAMES` (ASCII only), `VERTEX_COLORS` and `TRANSFORMS`. Colours are
   lost for ASCII files, when `setFacetColorsEnabled(true)` was not called, or when a colour changes when stored. `NORMALS`
   are lost when the three normals of a facet differ. Chunks of points and lines are skipped and reported.
-* For every target, `MATERIALS` is lost when the source OBJ has an `mtllib` that could not be loaded.
+* For every target, `MATERIALS` is lost when the source OBJ has an `mtllib` that could not be read.
 * glTF loses `MATERIALS` when a material has Phong colours, a specular coefficient, transparency or an illumination: they
   are approximated as PBR (`MaterialConverter.fillPbr` on a copy, so the material of the source is never modified). It
   loses `TEXTURES` that are the ambient, specular or bump maps, an alpha map that is not the image of the base colour,
@@ -1109,7 +1109,7 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   as `Points` and `BasisCurves` prims, so `POINTS` and `LINES` are not lost, and neither are `TRANSFORMS`, `NAMES`,
   `MATERIAL_NAMES`, `TEXTURE_SAMPLING` and the second set of texture coordinates. A coordinate that is not finite is an error.
   Chunks without vertices or primitives are skipped. A USD package cannot exceed 4 GiB (see xref:format-usdz.adoc[]).
-* A 3DS source (`ThreeDSLoader`) returns triangles with computed normals, texture coordinates, named objects and `ThreeDSMaterial` instances (Phong colours, specular coefficient, transparency, two-sided flag and the diffuse texture by file name, without pixels). The writers find the images through the `GeometryWriterListener` or in the folder of the source, ignoring case when only one file fits, and drop a texture without image (`TEXTURES`). The cells follow the rules of each target: `MATERIALS` is lost where the target holds no Phong data (STL and the point cloud formats), or only the Phong data it cannot hold, `MATERIAL_NAMES` where names are not stored and `NAMES` where objects have no names. 3MF loses `NORMALS`.
+* A 3DS source (`ThreeDSReader`) returns triangles with computed normals, texture coordinates, named objects and `ThreeDSMaterial` instances (Phong colours, specular coefficient, transparency, two-sided flag and the diffuse texture by file name, without pixels). The writers find the images through the `GeometryWriterListener` or in the folder of the source, ignoring case when only one file fits, and drop a texture without image (`TEXTURES`). The cells follow the rules of each target: `MATERIALS` is lost where the target holds no Phong data (STL and the point cloud formats), or only the Phong data it cannot hold, `MATERIAL_NAMES` where names are not stored and `NAMES` where objects have no names. 3MF loses `NORMALS`.
 * The writers of the point cloud formats (`XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer`) write the vertices of a chunk and
   nothing else, so a mesh loses its faces: they report `TRIANGLES` (and `LINES` for a chunk of lines) as lost, and `write()` throws
   `LostDataException` in strict mode. This is why `GeometryFeature.TRIANGLES` exists: the other formats hold triangles. They
@@ -1119,7 +1119,7 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   coordinates and normals.
 * XYZ holds normals, colours and `intensity`, and loses `COLOR_ALPHA` and every other attribute (`EXTRA_ATTRIBUTES`). PCD holds normals, colours with alpha (`rgba`) and every attribute. LAS loses `NORMALS`,
   `COLOR_ALPHA` and the attributes that are not a `LASAttribute`. E57 holds normals, colours and `intensity`, and loses `NAMES`
-  (it writes a single scan), `COLOR_ALPHA` and the other attributes. The loaders of these formats have no `LINES`, `NAMES`
+  (it writes a single scan), `COLOR_ALPHA` and the other attributes. The readers of these formats have no `LINES`, `NAMES`
   (except the name of an E57 scan) or materials, so most of their cells are `Full` or lose only the data the target does not hold.
   A PCD intensity from 0 to 1 is stored as a whole number in LAS, which is a rule of the format and is not reported.
 * Binary and JSON writers ignore the materials of a source without a `GeometryWriterListener` that provides the library and the
@@ -1137,10 +1137,10 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
 
 == Structure-from-Motion sources
 
-The sources `COLMAPLoader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader` and `E57Loader` (see xref:format-sfm.adoc[]) return sparse points with colour and the extra attributes `error` and `track_length`,
-plus cameras, images and tracks through the `SfMLoader` API, which only `COLMAPWriter` holds. Two features describe them:
+The sources `COLMAPReader`, `NVMReader`, `BundlerReader`, `MeshroomReader` and `E57Reader` (see xref:format-sfm.adoc[]) return sparse points with colour and the extra attributes `error` and `track_length`,
+plus cameras, images and tracks through the `SfMReader` API, which only `COLMAPWriter` holds. Two features describe them:
 
-* `GeometryFeature.CAMERAS`: reported once for each `write()` by every writer except `COLMAPWriter` when the source is an `SfMLoader` with cameras.
+* `GeometryFeature.CAMERAS`: reported once for each `write()` by every writer except `COLMAPWriter` when the source is an `SfMReader` with cameras.
 * `GeometryFeature.LENS_DISTORTION`: reported by `COLMAPWriter` when a distortion had to be approximated or dropped (the inverse distortion of NVM is fitted as `RADIAL`).
 
 Every SfM source holds the same kinds of data, so the row is the same for all of them. The cells are the features that each writer reports as lost (`CAMERAS` always, plus):
@@ -1168,16 +1168,16 @@ Every SfM source holds the same kinds of data, so the row is the same for all of
 Written to COLMAP (text or binary), COLMAP, Bundler and Meshroom sources lose nothing (an E57 source only when its cameras are pinhole), and an NVM source (or any source with an inverse distortion) reports `LENS_DISTORTION`. In strict mode, `write()` throws
 `LostDataException` for those features as for the others.
 
-== What loaders do not return
+== What readers do not return
 
-The report only covers what reaches the writer. A conversion also loses data that the loader does not return:
+The report only covers what reaches the writer. A conversion also loses data that the reader does not return:
 
-* Polygons are already triangulated by `OBJLoader` and `PLYLoader`.
+* Polygons are already triangulated by `OBJReader` and `PLYReader`.
 * OBJ smoothing groups (`s`) are not read.
-* OBJ lines and points, PLY edges, OBJ names and PLY face colours need the settings of the loader
+* OBJ lines and points, PLY edges, OBJ names and PLY face colours need the settings of the reader
   (`linesAndPointsEnabled`, `edgesEnabled`, `splitByNameEnabled`, `faceColorsEnabled`). Without them the data is not read
   and so not written.
-* Texture options of the MTL that the loader drops (`-bm`, `-mm`, `-blendu`, `-t`...).
+* Texture options of the MTL that the reader drops (`-bm`, `-mm`, `-blendu`, `-t`...).
 
 == Writing guide by target
 

@@ -1,18 +1,18 @@
 = VTK Format
-:description: How to load and write VTK PolyData in Java with VTKLoader and VTKWriter: legacy .vtk (ASCII and binary) and XML .vtp files, point data mapping, storage modes, what is skipped and the limits.
-:keywords: VTK format, VTKLoader, VTKWriter, Visualization Toolkit, vtp, PolyData, legacy VTK, Java VTK loader, scientific meshes
+:description: How to read and write VTK PolyData in Java with VTKReader and VTKWriter: legacy .vtk (ASCII and binary) and XML .vtp files, point data mapping, storage modes, what is skipped and the limits.
+:keywords: VTK format, VTKReader, VTKWriter, Visualization Toolkit, vtp, PolyData, legacy VTK, Java VTK reader, scientific meshes
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-The Visualization Toolkit formats (`.vtk` legacy and `.vtp` XML, both of `PolyData`) are read by `VTKLoader` and written by
+The Visualization Toolkit formats (`.vtk` legacy and `.vtp` XML, both of `PolyData`) are read by `VTKReader` and written by
 `VTKWriter`. What each conversion keeps and loses is in xref:conversion.adoc[].
 
-== Loading a VTK file
+== Reading a VTK file
 
 [source,java]
 ----
-final var loader = new VTKLoader(new File("surface.vtk")); // or "surface.vtp"
-final var it = loader.load();
+final var reader = new VTKReader(new File("surface.vtk")); // or "surface.vtp"
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final float[] vertices = chunk.getVerticesCoordinatesData();
@@ -24,7 +24,7 @@ while (it.hasNext()) {
 }
 ----
 
-`VTKLoader` has the same eight constructors as `STLLoader`. The reader is chosen by the content, not by the extension.
+`VTKReader` has the same eight constructors as `STLReader`. The reader is chosen by the content, not by the extension.
 
 == Detection
 
@@ -35,13 +35,13 @@ A file that starts with `# vtk DataFile` is legacy, and one whose root element i
 
 *Legacy files* (`DATASET POLYDATA`, `ASCII` or `BINARY`, which is big endian): `POINTS n type`, and the cells `VERTICES`, `LINES`,
 `POLYGONS` and `TRIANGLE_STRIPS`, either as `count size` with `n i1 ... in` records, or (version 5) as `OFFSETS` and `CONNECTIVITY`.
-Another data set (grids, image data) is a `LoaderException` that names it. The types are `bit`, `[unsigned_]char|short|int|long`,
+Another data set (grids, image data) is a `GeometryDataException` that names it. The types are `bit`, `[unsigned_]char|short|int|long`,
 `vtkIdType`, `vtktypeint64`, `float` and `double`. Names are percent-encoded. In binary files the strings of string arrays are
 length-prefixed, and they are skipped, as the arrays of cell data, `METADATA` blocks and fields that are not point data.
 
 *XML files* (`VTKFile type="PolyData"`): `byte_order`, `header_type` (`UInt32` when missing, or `UInt64`), `DataArray` with `format`
 `ascii`, `binary` (base64) or `appended` (`raw` or `base64`), and the compressor `vtkZLibDataCompressor` (read with `java.util.zip`);
-any other compressor (LZ4, LZMA) is a `LoaderException` that names it. Each `Piece` is returned as a mesh of its own.
+any other compressor (LZ4, LZMA) is a `GeometryDataException` that names it. Each `Piece` is returned as a mesh of its own.
 
 *Mapping*:
 
@@ -56,7 +56,7 @@ any other compressor (LZ4, LZMA) is a `LoaderException` that names it. Each `Pie
 
 [source,java]
 ----
-final var writer = new VTKWriter(GeometryLoader.create(new File("scan.ply")), new File("scan.vtp"));
+final var writer = new VTKWriter(GeometryReader.create(new File("scan.ply")), new File("scan.vtp"));
 writer.setStorageMode(VTKStorageMode.XML_RAW); // the default for an output file that ends in .vtp
 writer.write();
 ----
@@ -79,10 +79,10 @@ Data sets other than PolyData, LZ4 and LZMA compression, and cell data (skipped)
 Staging in a temporary file makes the heap independent of the size of the file, and the arrays are written one by one, so
 files over 2 GB are handled.
 
-Vertex indices are 32-bit, so a file has at most 2^31 - 1 points; a larger one is a `LoaderException`. The offsets of the
+Vertex indices are 32-bit, so a file has at most 2^31 - 1 points; a larger one is a `GeometryDataException`. The offsets of the
 cells are 64-bit, so the connectivity can have more than 2^31 values (legacy version 5.1, and `Int64` or `UInt64` arrays
 in `.vtp` files). See xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
 
 == Related classes
 
-* `VTKLoader`, `VTKWriter`, `VTKStorageMode`, `GeometryFormat.VTK`.
+* `VTKReader`, `VTKWriter`, `VTKStorageMode`, `GeometryFormat.VTK`.

@@ -1,19 +1,19 @@
 = 3DS Format
-:description: How to load 3DS (Autodesk 3D Studio) meshes and materials in Java with ThreeDSLoader: the chunks that are read, normals from smoothing groups, textures by file name, what is skipped and the limits of the format.
-:keywords: 3DS format, ThreeDSLoader, Autodesk 3D Studio, .3ds, smoothing groups, MAT_ENTRY, N_TRI_OBJECT, Java 3DS loader, 3D mesh loading
+:description: How to read 3DS (Autodesk 3D Studio) meshes and materials in Java with ThreeDSReader: the chunks that are read, normals from smoothing groups, textures by file name, what is skipped and the limits of the format.
+:keywords: 3DS format, ThreeDSReader, Autodesk 3D Studio, .3ds, smoothing groups, MAT_ENTRY, N_TRI_OBJECT, Java 3DS reader, 3D mesh reading
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-The 3DS format of Autodesk 3D Studio (`.3ds`) is read by `ThreeDSLoader`. It is a source of every writer (OBJ, PLY, STL, binary,
+The 3DS format of Autodesk 3D Studio (`.3ds`) is read by `ThreeDSReader`. It is a source of every writer (OBJ, PLY, STL, binary,
 JSON, glTF, 3MF, USD and the point cloud formats), but there is no 3DS writer. What each conversion keeps and loses is in
 xref:conversion.adoc[].
 
-== Loading a 3DS file
+== Reading a 3DS file
 
 [source,java]
 ----
-final var loader = new ThreeDSLoader(new File("model.3ds"));
-final var it = loader.load();
+final var reader = new ThreeDSReader(new File("model.3ds"));
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final float[] vertices = chunk.getVerticesCoordinatesData();
@@ -25,17 +25,17 @@ while (it.hasNext()) {
 }
 ----
 
-`ThreeDSLoader` has the same eight constructors as `STLLoader` (with an optional file, listener and `maxVerticesInChunk`).
-The `ThreeDSLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
-`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException` and
+`ThreeDSReader` has the same eight constructors as `STLReader` (with an optional file, listener and `maxVerticesInChunk`).
+The `ThreeDSReader(File)` constructor throws `IOException`; `read()` throws `LockedException`, `NotReadyException`,
+`IOException` and `GeometryDataException`; `DataChunkIterator.next()` throws `NotAvailableException`, `GeometryDataException` and
 `IOException`.
 
 === Converting to glTF
 
 [source,java]
 ----
-try (final var loader = GeometryLoader.create(new File("model.3ds"))) { // a ThreeDSLoader
-    final var writer = new GLTFWriter(loader, new File("model.glb"));
+try (final var reader = GeometryReader.create(new File("model.3ds"))) { // a ThreeDSReader
+    final var writer = new GLTFWriter(reader, new File("model.glb"));
     writer.write();
 }
 ----
@@ -47,14 +47,14 @@ Textures are referred to by file name (see <<_materials_and_textures>>): a `Geom
 
 `isValidFile()` is `true` when the file starts with the `M3DMAGIC` chunk (`0x4D4D`), whose size is at least 6 bytes and not
 larger than the file, and, when it has room for a child, the first child is the version (`M3D_VERSION`), the editor data
-(`MDATA`) or the keyframer (`KFDATA`). `GeometryLoader.create(File)` recognises the content before `BINARY2` (so a file
+(`MDATA`) or the keyframer (`KFDATA`). `GeometryReader.create(File)` recognises the content before `BINARY2` (so a file
 that starts with `MM` but is not 3DS is not taken as one), and uses the extension `.3ds`, ignoring case, when the head cannot
 be read. The value of the format is `GeometryFormat.THREE_DS`.
 
 == What is read
 
 Every chunk is an identifier (16 bits), a size (32 bits, header included) and its content, little endian. A chunk smaller than
-its header, that ends after its parent or that is cut by the end of the file is a `LoaderException`, and so is a name
+its header, that ends after its parent or that is cut by the end of the file is a `GeometryDataException`, and so is a name
 longer than 1024 bytes. Chunks that are not
 listed are skipped.
 
@@ -66,7 +66,7 @@ listed are skipped.
 | `POINT_ARRAY` | count, `x y z` | positions
 | `TEX_VERTS` | count, `u v` | texture coordinates, used only when there is one for each position
 | `MESH_MATRIX` | 12 floats | the vertices are reflected when the determinant of the 3x3 part is negative
-| `FACE_ARRAY` | count, `a b c flags` | triangles; an index out of range is a `LoaderException`
+| `FACE_ARRAY` | count, `a b c flags` | triangles; an index out of range is a `GeometryDataException`
 | `MSH_MAT_GROUP` | material name, face indices | material of those faces (the last group wins)
 | `SMOOTH_GROUP` | one 32-bit mask for each face | smoothing groups of the normals
 | `MAT_NAME` | name | `ThreeDSMaterial.getMaterialName()`
@@ -79,7 +79,7 @@ listed are skipped.
 
 Colours are `COLOR_24` or `COLOR_F` when present, and the gamma corrected `LIN_COLOR_24` or `LIN_COLOR_F` only when they are
 alone. Percentages are `INT_PERCENTAGE` (0 to 100) or `FLOAT_PERCENTAGE` (0 to 1); a float that is not finite is a
-`LoaderException`. Names are decoded as ISO-8859-1.
+`GeometryDataException`. Names are decoded as ISO-8859-1.
 
 == Chunks, normals and mirrored objects
 
@@ -102,7 +102,7 @@ alone. Percentages are `INT_PERCENTAGE` (0 to 100) or `FLOAT_PERCENTAGE` (0 to 1
 
 `ThreeDSMaterial` is a `Material` with the name of the material (`getMaterialName()`). The shininess is stored as the specular
 coefficient and the transparency as the percentage of the file. When a `MAT_TEXMAP` has a `MAT_MAPNAME`, the diffuse texture map
-of the material is a `Texture` that only has the file name (3DS stores 8.3 names, usually in upper case), as in PLY. The loader
+of the material is a `Texture` that only has the file name (3DS stores 8.3 names, usually in upper case), as in PLY. The reader
 does not read images. Writers ask the `GeometryWriterListener` for the image (`onValidateTexture`) or look for it in the
 folder of the source file, where a name is also matched ignoring case when exactly one file fits. A texture without image is
 removed from the material and reported as lost (`TEXTURES`). A group that names an unknown material gives chunks without
@@ -128,5 +128,5 @@ not grow with the size of the file. Time is linear in the number of objects; see
 
 == Related classes
 
-* `ThreeDSLoader`, `ThreeDSMaterial`, `GeometryFormat.THREE_DS`.
+* `ThreeDSReader`, `ThreeDSMaterial`, `GeometryFormat.THREE_DS`.
 * xref:conversion.adoc[] for what every writer keeps from a 3DS source.

@@ -1,22 +1,22 @@
 = E57 Format
-:description: E57 (ASTM E2807) point cloud files in Java with E57Loader and E57Writer: scans, Cartesian and spherical coordinates, poses, colours and intensity, the origin and precision, the CRC of each page and what is not supported.
-:keywords: E57 format, ASTM E2807, point cloud, laser scan, E57Loader, E57Writer, scan pose, spherical coordinates, CompressedVector, bit packing, CRC-32C, Java E57 reader
+:description: E57 (ASTM E2807) point cloud files in Java with E57Reader and E57Writer: scans, Cartesian and spherical coordinates, poses, colours and intensity, the origin and precision, the CRC of each page and what is not supported.
+:keywords: E57 format, ASTM E2807, point cloud, laser scan, E57Reader, E57Writer, scan pose, spherical coordinates, CompressedVector, bit packing, CRC-32C, Java E57 reader
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 E57 (ASTM E2807) is the vendor-neutral format of terrestrial laser scanners: a binary file made of pages with a CRC, holding
-the points of one or more scans in compressed vectors and an XML section that describes them. `E57Loader` reads the Cartesian
+the points of one or more scans in compressed vectors and an XML section that describes them. `E57Reader` reads the Cartesian
 and spherical points of every scan, with colour, intensity and the pose of the scan, and `E57Writer` writes one scan. Only
 the JDK is used (`javax.xml.stream` for the XML and `java.util.zip.CRC32C` for the CRC). Both classes work in chunks, so
 memory does not depend on the number of points (see <<_sizes_and_limits>>). What each conversion keeps and loses is in
 xref:conversion.adoc[].
 
-== Loading an E57 file
+== Reading an E57 file
 
 [source,java]
 ----
-final var loader = new E57Loader(new File("scan.e57"));
-final var it = loader.load();
+final var reader = new E57Reader(new File("scan.e57"));
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final String scan = chunk.getName();                        // name of the scan
@@ -24,20 +24,20 @@ while (it.hasNext()) {
     final short[] colors = chunk.getColorData();                // null if the scan has no colours
     final var intensity = chunk.getVertexAttribute("intensity");
 }
-final double[] origin = loader.getOrigin();   // add it back to get the coordinates of the file
+final double[] origin = reader.getOrigin();   // add it back to get the coordinates of the file
 ----
 
-The `E57Loader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
-`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
-and `IOException` (omitted above for brevity). `GeometryLoader.create(File)` returns an `E57Loader` for a file that starts
+The `E57Reader(File)` constructor throws `IOException`; `read()` throws `LockedException`, `NotReadyException`,
+`IOException` and `GeometryDataException`; `DataChunkIterator.next()` throws `NotAvailableException`, `GeometryDataException`
+and `IOException` (omitted above for brevity). `GeometryReader.create(File)` returns an `E57Reader` for a file that starts
 with `ASTM-E57` (or has the `.e57` extension).
 
-`load()` reads the 48-byte header and the XML, and the iterator goes through the scans in order. Each scan gives its own
+`read()` reads the 48-byte header and the XML, and the iterator goes through the scans in order. Each scan gives its own
 chunks, named after the scan, with at most `maxVerticesInChunk` points. A scan without points or without coordinates is
 skipped. `isValidFile()` is true when the header and the XML are readable.
 
-*The CRC of every page is verified* (CRC-32C, which the JDK accelerates): a corrupted page fails the load with a
-`LoaderException`.
+*The CRC of every page is verified* (CRC-32C, which the JDK accelerates): a corrupted page fails the read with a
+`GeometryDataException`.
 
 == What is read
 
@@ -56,7 +56,7 @@ skipped. `isValidFile()` is true when the header and the XML are readable.
 | `pose` of the scan (`rotation` and `translation`)
 | Read, applied
 | Applied to the coordinates and normals, so the chunks have no transform. `setPoseApplied(false)` leaves the points in the
-frame of the scan (`E57Loader.DEFAULT_POSE_APPLIED` is `true`).
+frame of the scan (`E57Reader.DEFAULT_POSE_APPLIED` is `true`).
 
 | `cartesianInvalidState`, `sphericalInvalidState`
 | Read
@@ -97,7 +97,7 @@ each point with primitive arithmetic, because creating `Point3D` objects for eac
 
 == Images
 
-`E57Loader` extends `SfMLoader` (see xref:format-sfm.adoc[]), so the `images2D` of a file are available as cameras and images through
+`E57Reader` extends `SfMReader` (see xref:format-sfm.adoc[]), so the `images2D` of a file are available as cameras and images through
 `getCameras()` and `images()`, with no tracks (`hasTracks()` is false) and no observations. Each `image2D` becomes one camera and one image, both with the index of the image as id, with
 the pose of the image (rotation and translation, as the scans) and the size from `imageWidth` and `imageHeight`:
 
@@ -109,17 +109,17 @@ The image blobs (JPEG or PNG) are not decoded. The camera axes of the pinhole po
 == Origin and precision
 
 E57 stores `double` coordinates (or scaled integers), usually in a local frame, but a pose with a UTM translation gives large
-values, and `DataChunk` holds `float` coordinates. So `E57Loader` computes the coordinates, with the pose, in `double`, subtracts an
+values, and `DataChunk` holds `float` coordinates. So `E57Reader` computes the coordinates, with the pose, in `double`, subtracts an
 origin and converts to `float`. The origin is automatic by default, as in xref:format-xyz.adoc#_origin_and_precision[XYZ] (0
 for an axis whose first coordinate is below 10 000 in magnitude, otherwise that coordinate rounded down to a whole number).
 `getOrigin(), `setOrigin(x, y, z)`, `clearOrigin()` and
-`setOriginSubtracted(false)` are those of `PointCloudLoader`.
+`setOriginSubtracted(false)` are those of `PointCloudReader`.
 
 == Writing an E57 file
 
 [source,java]
 ----
-final var writer = new E57Writer(GeometryLoader.create(new File("survey.las")), new File("survey.e57"));
+final var writer = new E57Writer(GeometryReader.create(new File("survey.las")), new File("survey.e57"));
 writer.write();
 ----
 
@@ -131,7 +131,7 @@ CRC. It writes *one scan with all the points* (so that the XML does not grow wit
 * `intensity` as single precision `Float`.
 * `nor:normalX`, `nor:normalY` and `nor:normalZ` as single precision `Float`.
 
-Coordinates are written as `(double) value + origin`: the origin is that of the source when it is a `PointCloudLoader`, and
+Coordinates are written as `(double) value + origin`: the origin is that of the source when it is a `PointCloudReader`, and
 `setOrigin(x, y, z)` / `clearOrigin()` override it. The source is read once and staged in a temporary binary v3 file
 (`setTemporaryFolder(File)`; *free disk space of about the size of the cloud is needed*).
 
@@ -144,10 +144,10 @@ xref:conversion.adoc[].
 
 * The points of a scan are read in blocks, so memory does not depend on the size of the
   file (which can be over 2 GB). With `-Xmx200m`, an E57 file of 100 million points with colours and intensity (1.91 GB) is
-  written in 9.6 s and loaded in 4.4 s, and one of 120 million points (2.29 GB) in 17.8 s and 8.2 s, with a heap peak
+  written in 9.6 s and read in 4.4 s, and one of 120 million points (2.29 GB) in 17.8 s and 8.2 s, with a heap peak
   under 200 MB. See xref:reference.adoc#_point_clouds_memory_and_speed[Point clouds: memory and speed].
 * Attributes are `float` values.
-* A file with a wrong length, a bad CRC or a scan without prototype is rejected with a `LoaderException`.
+* A file with a wrong length, a bad CRC or a scan without prototype is rejected with a `GeometryDataException`.
 * Not supported: decoding the image blobs of `images2D` (see <<_images>>), the grouping and the index-based reads of points, codecs other than bit packing, and a
   compressed or multi-scan writer.
 
@@ -157,32 +157,32 @@ xref:conversion.adoc[].
 |===
 | Class | Source | Javadoc
 
-| `E57Loader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/E57Loader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/E57Loader.html[Javadoc]
+| `E57Reader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/E57Reader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/E57Reader.html[Javadoc]
 
 | `E57Writer`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/E57Writer.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/E57Writer.html[Javadoc]
 
-| `PointCloudLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudLoader.html[Javadoc]
+| `PointCloudReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudReader.html[Javadoc]
 
 | `PointCloudWriter`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudWriter.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudWriter.html[Javadoc]
 
-| `GeometryLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
+| `GeometryReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html[Javadoc]
 
 | `DataChunk`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html[Javadoc]
 
-| `LoaderException`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html[Javadoc]
+| `GeometryDataException`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html[Javadoc]
 |===
 

@@ -1,19 +1,19 @@
 = PLY Format
-:description: How to load PLY (Polygon File Format / Stanford Triangle Format) mesh files in Java with PLYLoader, covering ASCII and binary variants and the self-describing header.
-:keywords: PLY format, Stanford Triangle Format, Polygon File Format, PLYLoader, PLYHeader, Java PLY loader, 3D mesh loading, ASCII binary PLY
+:description: How to read PLY (Polygon File Format / Stanford Triangle Format) mesh files in Java with PLYReader, covering ASCII and binary variants and the self-describing header.
+:keywords: PLY format, Stanford Triangle Format, Polygon File Format, PLYReader, PLYHeader, Java PLY reader, 3D mesh reading, ASCII binary PLY
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 The PLY (Polygon File Format / Stanford Triangle Format) format, in both its ASCII and binary
-(big- or little-endian) variants, is read by `PLYLoader`. It is written by `PLYWriter` (see <<_writing_a_ply_file>>). What each
+(big- or little-endian) variants, is read by `PLYReader`. It is written by `PLYWriter` (see <<_writing_a_ply_file>>). What each
 conversion keeps and loses is in xref:conversion.adoc[].
 
-== Loading a PLY file
+== Reading a PLY file
 
 [source,java]
 ----
-final var loader = new PLYLoader(new File("model.ply"));
-final var it = loader.load();
+final var reader = new PLYReader(new File("model.ply"));
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final float[] vertices = chunk.getVerticesCoordinatesData();
@@ -25,8 +25,8 @@ while (it.hasNext()) {
 }
 ----
 
-The `PLYLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
-`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
+The `PLYReader(File)` constructor throws `IOException`; `read()` throws `LockedException`, `NotReadyException`,
+`IOException` and `GeometryDataException`; `DataChunkIterator.next()` throws `NotAvailableException`, `GeometryDataException`
 and `IOException` (omitted above for brevity).
 
 The storage mode (`ascii`, `binary_big_endian` or `binary_little_endian`) is declared in the file's own header
@@ -43,11 +43,11 @@ corresponding vertex property isn't present in that particular file.
 == Point clouds
 
 A file whose header has no `face` element, or whose `face` element has 0 items, is a point cloud. Its vertices are
-loaded in chunks, and the chunks have no indices: `chunk.getIndicesData()` returns `null`. Before, loading such a file
-threw `LoaderException`.
+read in chunks, and the chunks have no indices: `chunk.getIndicesData()` returns `null`. Before, reading such a file
+threw `GeometryDataException`.
 
-Triangle strips are not supported: a file with a `tristrips` element and no faces fails with `LoaderException` instead
-of being loaded as a point cloud.
+Triangle strips are not supported: a file with a `tristrips` element and no faces fails with `GeometryDataException` instead
+of being read as a point cloud.
 
 == Textures and materials
 
@@ -75,17 +75,17 @@ of being loaded as a point cloud.
 |===
 | Class | Source | Javadoc
 
-| `PLYLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYLoader.html[Javadoc]
+| `PLYReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYReader.html[Javadoc]
 
-| `GeometryLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
+| `GeometryReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html[Javadoc]
 
-| `GeometryLoaderIterator`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoaderIterator.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoaderIterator.html[Javadoc]
+| `DataChunkIterator`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunkIterator.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunkIterator.html[Javadoc]
 
 | `DataChunk`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
@@ -103,9 +103,9 @@ of being loaded as a point cloud.
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYProperty.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYProperty.html[Javadoc]
 
-| `LoaderException`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html[Javadoc]
+| `GeometryDataException`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html[Javadoc]
 
 | `LockedException`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LockedException.java[Source]
@@ -122,7 +122,7 @@ of being loaded as a point cloud.
 
 == Extra attributes, edges and face colours
 
-`PLYLoader` has three settings, which can only be changed while it is not loading (`LockedException` otherwise):
+`PLYReader` has three settings, which can only be changed while it is not reading (`LockedException` otherwise):
 
 [cols="2,1,4", options="header"]
 |===
@@ -156,12 +156,12 @@ skipped (+162% in time). A file with 4 unknown scalar properties and 5 million v
 its live heap went from 22 to 33 MB. Call `setExtraAttributesEnabled(false)` to get the previous behaviour and speed when you
 only need the positions.
 
-*Edges.* When enabled, after the faces (or the points of a point cloud) the loader returns chunks of
+*Edges.* When enabled, after the faces (or the points of a point cloud) the reader returns chunks of
 `PrimitiveType.LINES`, with the segments of the scalar properties `vertex1` and `vertex2` of each edge, and with the vertex
 data (positions, colours, attributes...) of the chunk. A file with edges but without `vertex1` and `vertex2`, or with a
-limit of vertices under 2, fails with `LoaderException`. Finding the element can need an extra pass over the file, so when
+limit of vertices under 2, fails with `GeometryDataException`. Finding the element can need an extra pass over the file, so when
 it is disabled the element is skipped without any extra reading. In a benchmark of 1 million vertices, 2 million faces
-and 3 million edges, loading took 486 ms ignoring the edges and 1174 ms reading them, because the edges become a second
+and 3 million edges, reading took 486 ms ignoring the edges and 1174 ms reading them, because the edges become a second
 set of chunks.
 
 *Face colours.* When enabled and the `face` element has `red`, `green` and `blue` (and optionally `alpha`), every vertex
@@ -172,11 +172,11 @@ million vertices into 9.0 million and the time into 1607 ms. That is why it is o
 
 [source,java]
 ----
-final var loader = new PLYLoader(new File("splat.ply"));
-loader.setEdgesEnabled(true);
-loader.setFaceColorsEnabled(true);
-// loader.setExtraAttributesEnabled(false);   // only positions needed: faster and lighter
-final var it = loader.load();
+final var reader = new PLYReader(new File("splat.ply"));
+reader.setEdgesEnabled(true);
+reader.setFaceColorsEnabled(true);
+// reader.setExtraAttributesEnabled(false);   // only positions needed: faster and lighter
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final var opacity = chunk.getVertexAttribute("opacity");   // null if missing
@@ -186,11 +186,11 @@ while (it.hasNext()) {
 
 == Triangulating polygon faces
 
-Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. `PLYLoader` has
-these options, which can only be changed while it is not loading (otherwise `LockedException` is thrown):
+Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. `PLYReader` has
+these options, which can only be changed while it is not reading (otherwise `LockedException` is thrown):
 
 * `triangulationEnabled` (default `true`). When it is `false`, polygon faces are not triangulated: they are skipped
-  and the rest of the file loads.
+  and the rest of the file is read.
 * `triangulatorMethod` (default `TriangulatorMethod.VAN_GOGH_TRIANGULATOR`, ear clipping). Any
   `TriangulatorMethod` of `irurueta-geometry` is accepted. The face boundary is kept (except in huge faces, see below), so concave
   faces do not produce triangles outside the face. `DELAUNAY_TRIANGULATOR` and `CONSTRAINED_DELAUNAY_TRIANGULATOR` work well on
@@ -203,22 +203,22 @@ these options, which can only be changed while it is not loading (otherwise `Loc
   keeps the boundary too. A face with more than 8192 vertices becomes a fan around its first vertex whatever the
   method: it is immediate, but the triangles of a concave face can then overlap or fall outside the face.
 * `continueIfTriangulationError` (default `true`). A face that cannot be triangulated, or that is skipped because
-  triangulation is disabled, is skipped when it is `true`; the load fails with `LoaderException` when it is `false`.
-* `getSkippedFaces()` returns how many polygon faces were skipped during the last `load()`. It is reset by each
-  `load()`.
+  triangulation is disabled, is skipped when it is `true`; the read fails with `GeometryDataException` when it is `false`.
+* `getSkippedFaces()` returns how many polygon faces were skipped during the last `read()`. It is reset by each
+  `read()`.
 
 [source,java]
 ----
-final var loader = new PLYLoader(new File("model.ply"));
-loader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
-// loader.setTriangulationEnabled(false);   // skip polygon faces instead
-// loader.setContinueIfTriangulationError(false);   // fail instead of skipping
-final var it = loader.load();
+final var reader = new PLYReader(new File("model.ply"));
+reader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
+// reader.setTriangulationEnabled(false);   // skip polygon faces instead
+// reader.setContinueIfTriangulationError(false);   // fail instead of skipping
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     // process the chunk's geometry here
 }
-final long skipped = loader.getSkippedFaces();
+final long skipped = reader.getSkippedFaces();
 ----
 
 NOTE: OpenGL ES, WebGL, Vulkan and Metal only draw triangles, so disabling triangulation drops polygon faces instead
@@ -252,8 +252,8 @@ of keeping them.
 
 | `element face`: `vertex_indices` or `vertex_index` (list)
 | Read
-| Face vertices. This is the only list used as the index list: with faces but without it, the load fails with
-`LoaderException`. Polygons are triangulated.
+| Face vertices. This is the only list used as the index list: with faces but without it, the read fails with
+`GeometryDataException`. Polygons are triangulated.
 
 | `element face`: `texcoord` (list)
 | Read
@@ -287,7 +287,7 @@ of keeping them.
 
 | `element tristrips`
 | Not supported
-| The load fails with `LoaderException` when the file has triangle strips and no faces.
+| The read fails with `GeometryDataException` when the file has triangle strips and no faces.
 
 | Other elements
 | Ignored
@@ -305,8 +305,8 @@ of keeping them.
 
 == Notes
 
-* `loader.isValidFile()` only parses the header (a cheap check) — actual per-vertex/per-face data errors
-  surface as a `LoaderException` during `load()`/iteration.
+* `reader.isValidFile()` only parses the header (a cheap check) — actual per-vertex/per-face data errors
+  surface as a `GeometryDataException` during `read()`/iteration.
 * Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`, see
   xref:reference.adoc#_chunk_size_limits[Chunk size limits] to change it) instead of being held entirely
   in memory. See xref:reference.adoc#_memory_and_size_limits[Memory and size limits].
@@ -321,7 +321,7 @@ or ASCII with `setStorageMode`. The output is a `File` or an `OutputStream`.
 
 [source,java]
 ----
-final var writer = new PLYWriter(GeometryLoader.create(new File("model.obj")), new File("model.ply"));
+final var writer = new PLYWriter(GeometryReader.create(new File("model.obj")), new File("model.ply"));
 writer.setStorageMode(PLYStorageMode.PLY_ASCII);
 writer.write();
 ----
@@ -330,7 +330,7 @@ Positions, normals, colours (with alpha when any chunk has it), texture coordina
 lines (as `edge`) and points are written, with the transform of each chunk applied. Chunks that lack a property that
 others have get 0 in normals, texture coordinates and attributes and 255 in colours.
 
-A PLY file has a single list of vertices, but a loader returns chunks. To keep memory bounded by a chunk, the mesh is
+A PLY file has a single list of vertices, but a reader returns chunks. To keep memory bounded by a chunk, the mesh is
 staged in a temporary binary v3 file and read back to write each element. *The temporary file needs free disk space of about
 the size of the mesh* and is deleted when the writing ends, also after a failure. `setTemporaryFolder(File)` chooses where
 it goes (by default the folder of the output file, or the temporary folder of the system when writing to a stream).
@@ -360,4 +360,4 @@ Textures are referenced by `comment TextureFile` lines, and a face refers to its
 are several, or when only some of the faces have a texture (`-1` for the others). Images already in the output folder are
 never overwritten: an image with the same name and other contents gets a suffix. Only the diffuse map (or the base colour one when there is no diffuse) is written; other maps, and maps
 without a file name, used by lines or not shared by all the points of a point cloud, are reported as lost. Without a listener, the writer finds the images in the folder of the source PLY
-or OBJ. Reading edges back needs `edgesEnabled` in `PLYLoader`. See xref:conversion.adoc[] for lost data.
+or OBJ. Reading edges back needs `edgesEnabled` in `PLYReader`. See xref:conversion.adoc[] for lost data.

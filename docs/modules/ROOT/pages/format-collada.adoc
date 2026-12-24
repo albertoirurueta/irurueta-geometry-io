@@ -1,27 +1,27 @@
 = COLLADA Format
-:description: How to load COLLADA (.dae) meshes in Java with COLLADALoader: geometries, scene graph flattening, materials, textures, units and up axis, what is skipped and the limits.
-:keywords: COLLADA format, COLLADALoader, .dae, scene graph, getMetersPerUnit, getUpAxis, Java COLLADA loader, 3D mesh loading
+:description: How to read COLLADA (.dae) meshes in Java with COLLADAReader: geometries, scene graph flattening, materials, textures, units and up axis, what is skipped and the limits.
+:keywords: COLLADA format, COLLADAReader, .dae, scene graph, getMetersPerUnit, getUpAxis, Java COLLADA reader, 3D mesh reading
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-COLLADA (`.dae`, versions 1.4 and 1.5) is read by `COLLADALoader`. It is a source of every writer, but there is no COLLADA
+COLLADA (`.dae`, versions 1.4 and 1.5) is read by `COLLADAReader`. It is a source of every writer, but there is no COLLADA
 writer. What each conversion keeps and loses is in xref:conversion.adoc[].
 
-== Loading a COLLADA file
+== Reading a COLLADA file
 
 [source,java]
 ----
-final var loader = new COLLADALoader(new File("scene.dae"));
-final var it = loader.load();
+final var reader = new COLLADAReader(new File("scene.dae"));
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     // chunk.getName() is the name of the node, or of the geometry
 }
-final double metersPerUnit = loader.getMetersPerUnit(); // available once the document is loaded
-final COLLADAUpAxis upAxis = loader.getUpAxis();
+final double metersPerUnit = reader.getMetersPerUnit(); // available once the document is read
+final COLLADAUpAxis upAxis = reader.getUpAxis();
 ----
 
-`COLLADALoader` has the same eight constructors as `STLLoader`.
+`COLLADAReader` has the same eight constructors as `STLReader`.
 
 == Detection
 
@@ -36,7 +36,7 @@ The value of the format is `GeometryFormat.COLLADA`.
   lost) and `COLOR`. Polygons are triangulated.
 * Scene graph, flattened: `library_visual_scenes` and `library_nodes` with `matrix`, `translate`, `rotate`, `scale`, `skew` and
   `lookat` composed in order, `instance_geometry`, `instance_controller` (the source geometry with its `bind_shape_matrix`) and
-  `instance_node` (a cycle is a `LoaderException`). Transforms are applied to the coordinates, so chunks carry none, and an
+  `instance_node` (a cycle is a `GeometryDataException`). Transforms are applied to the coordinates, so chunks carry none, and an
   instanced mesh gives chunks for each instance. Only the scene of `<scene>` is returned; without one, every geometry once.
 * Materials: `profile_COMMON` with `phong`, `blinn`, `lambert` or `constant` (`ambient`, `diffuse`, `specular`, `emission`,
   `shininess`, `transparent` with `opaque` `A_ONE` or `RGB_ZERO`, and `transparency`), with `bind_material`. Material names are not
@@ -46,7 +46,7 @@ The value of the format is `GeometryFormat.COLLADA`.
 == Coordinates and units
 
 Coordinates are returned as stored, with no change of units or up axis: the document declares them, and `getMetersPerUnit()` and
-`getUpAxis()` (`COLLADAUpAxis`) give them once it has been loaded, so the caller can scale or rotate the result.
+`getUpAxis()` (`COLLADAUpAxis`) give them once it has been read, so the caller can scale or rotate the result.
 
 == What is skipped
 
@@ -59,7 +59,7 @@ Each geometry is staged in a temporary file when it is read, so the arrays of th
 records of the document (nodes, materials and the other library entries) are in memory, and so is the list of instances of the
 flattened scene, one record for each mesh of each instance.
 
-So that a small file cannot expand without end, a document is rejected with a `LoaderException` when:
+So that a small file cannot expand without end, a document is rejected with a `GeometryDataException` when:
 
 * a node is more than 256 levels below its root node, counting nested nodes and nodes reached by `instance_node`;
 * flattening the scene visits more than 100 000 nodes and instances of geometries and controllers, all counted together.
@@ -69,4 +69,4 @@ xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific a
 
 == Related classes
 
-* `COLLADALoader`, `COLLADAUpAxis`, `GeometryFormat.COLLADA`.
+* `COLLADAReader`, `COLLADAUpAxis`, `GeometryFormat.COLLADA`.

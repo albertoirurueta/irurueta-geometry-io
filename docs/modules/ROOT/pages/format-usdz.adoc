@@ -1,12 +1,12 @@
 = USD, USDA, USDC and USDZ Format
-:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZLoader reads the USDA subset that the writer produces, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
-:keywords: USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZLoader, USDZLoaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender
+:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads the USDA subset that the writer produces, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
+:keywords: USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 USDZ is the format that the Apple AR stack takes directly (AR Quick Look, RealityKit, Reality Composer and Preview). It is an
 uncompressed ZIP package whose first file is a USD layer. `USDZWriter` re-encodes a mesh as a USD layer, in the text encoding
-(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZLoader` reads back the USDA subset
+(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZReader` reads back the USDA subset
 that the writer produces. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
 encoding was written from the OpenUSD sources and checked with the tools listed in <<_checks_with_external_tools>>.
 
@@ -53,34 +53,34 @@ leaves nothing behind. Write a plain `.usdc` (or `.usda`) layer instead: a plain
 
 == Writing a USD file
 
-`USDZWriter` wraps *any* `GeometryLoader` (already pointed at its own source file, in any supported format) and drives it
-internally -- you do not call `loader.load()` yourself.
+`USDZWriter` wraps *any* `GeometryReader` (already pointed at its own source file, in any supported format) and drives it
+internally -- you do not call `reader.read()` yourself.
 
 [source,java]
 ----
 // a USDZ package with a USDC layer (the default of .usdz)
-final var writer = new USDZWriter(GeometryLoader.create(new File("model.ply")), new File("model.usdz"));
+final var writer = new USDZWriter(GeometryReader.create(new File("model.ply")), new File("model.usdz"));
 writer.write();
 
 // a package whose root layer is text, with Z as the up axis
-final var text = new USDZWriter(new OBJLoader(new File("model.obj")), new File("model.usdz"));
+final var text = new USDZWriter(new OBJReader(new File("model.obj")), new File("model.usdz"));
 text.setLayerEncoding(USDLayerEncoding.USDA);
 text.setUpAxis(USDUpAxis.Z);
 text.write();
 
 // a plain crate layer to a stream
 try (final var out = new FileOutputStream("model.usdc")) {
-    final var toStream = new USDZWriter(new STLLoader(new File("model.stl")), out);
+    final var toStream = new USDZWriter(new STLReader(new File("model.stl")), out);
     toStream.setPackaged(false);
     toStream.write();
 }
 ----
 
-`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`. The setters
+`write()` throws `GeometryDataException`, `IOException`, `NotReadyException` and `LockedException`. The setters
 (`setLayerEncoding`, `setPackaged`, `setMetersPerUnit`, `setUpAxis`, `setWidth` and `setTemporaryFolder`) throw `LockedException`
-while writing. `getFile()` is the output file (`null` for a stream) and `isReady()` is `true` when there is a loader and an
-output. The output is never written over the file of the loader. After a failure the output file and the temporary files are
-deleted, and a stream of the caller is never closed. The writer has the four constructors of `GLTFWriter` (loader and file or
+while writing. `getFile()` is the output file (`null` for a stream) and `isReady()` is `true` when there is a reader and an
+output. The output is never written over the file of the reader. After a failure the output file and the temporary files are
+deleted, and a stream of the caller is never closed. The writer has the four constructors of `GLTFWriter` (reader and file or
 stream, with an optional listener).
 
 The layer and the images are staged in temporary files when they are packaged (the layer must be the first file of the package
@@ -138,7 +138,7 @@ is omitted. Otherwise it is applied to the coordinates.
 
 Chunks of points and lines are written as such, and not skipped, because a `Mesh` holds only faces. Points and lines whose
 indices are not `0..n-1` are gathered through them. All the primvars are `vertex` primvars. A coordinate that is not finite is a
-`LoaderException`; in the other attributes it is written as zero and the attribute is reported as lost. Chunks without
+`GeometryDataException`; in the other attributes it is written as zero and the attribute is reported as lost. Chunks without
 vertices or without primitives are skipped. `setWidth(float)` sets the width of points and lines, in units of the scene
 (`USDZWriter.DEFAULT_WIDTH`, 0.01).
 
@@ -186,44 +186,44 @@ See xref:conversion.adoc[] for the lost features of every conversion, and `setSt
 
 == Reading a USD file
 
-`USDZLoader` reads the subset that `USDZWriter` produces, as a plain `.usda` file or as the root layer of a `.usdz` package.
+`USDZReader` reads the subset that `USDZWriter` produces, as a plain `.usda` file or as the root layer of a `.usdz` package.
 
 [source,java]
 ----
-final var loader = new USDZLoader(new File("model.usdz"));
-if (loader.isValidFile()) {
-    final var iterator = loader.load();
+final var reader = new USDZReader(new File("model.usdz"));
+if (reader.isValidFile()) {
+    final var iterator = reader.read();
     while (iterator.hasNext()) {
         final var chunk = iterator.next();
         // chunk.getVerticesCoordinatesData(), chunk.getIndicesData(), chunk.getMaterial()...
     }
-    final var metersPerUnit = loader.getMetersPerUnit();
-    final var upAxis = loader.getUpAxis();
-    loader.close();
+    final var metersPerUnit = reader.getMetersPerUnit();
+    final var upAxis = reader.getUpAxis();
+    reader.close();
 }
 ----
 
-`GeometryLoader.create(File)` recognises USD by its content (the `#usda` header, the `PXR-USDC`
+`GeometryReader.create(File)` recognises USD by its content (the `#usda` header, the `PXR-USDC`
 magic and a ZIP whose first entry is a USD layer, checked before STL) and by the extensions `.usdz`, `.usda`, `.usdc` and `.usd`,
-and returns a `USDZLoader` (`GeometryFormat.USDZ`). `USDZLoader` has the four constructors of `GLTFLoader`, and
-`USDZLoaderListener` (which extends `GeometryLoaderListener`) receives the images used by the textures with `onTextureReceived`
+and returns a `USDZReader` (`GeometryFormat.USDZ`). `USDZReader` has the four constructors of `GLTFReader`, and
+`USDZReaderListener` (which extends `GeometryReaderListener`) receives the images used by the textures with `onTextureReceived`
 and `onTextureDataAvailable`, once for each image. Images are found in the package, or next to the file without leaving its
-folder. `getMetersPerUnit()` and `getUpAxis()` give the declaration of the layer (`null` before loading). Coordinates are
+folder. `getMetersPerUnit()` and `getUpAxis()` give the declaration of the layer (`null` before reading). Coordinates are
 returned as stored, whatever the unit.
 
-`load()` parses the layer and stages the data that grows with the geometry in a temporary file (it can be written in any
+`read()` parses the layer and stages the data that grows with the geometry in a temporary file (it can be written in any
 order and faces can refer to any vertex, with no quadratic time), and each `next()` returns a chunk of a prim, in the order of
 the layer, with the transforms of its ancestors applied, so chunks have no transform. Chunks have at most
 `maxVerticesInChunk` vertices. Colours are linear float colours, with 4 components when the prim has `displayOpacity`.
-The temporary files and the ZIP are released at the end, after a failure, in `close()` and in `abandonLoading()`, and `load()`
+The temporary files and the ZIP are released at the end, after a failure, in `close()` and in `abandonReading()`, and `read()`
 works again afterwards.
 
 === Limits of the reader
 
 The reader is not a general USD reader. It accepts `Mesh`, `Points` and linear `BasisCurves` prims, inside `Xform` and `Scope`
-prims, with `UsdPreviewSurface` materials. It fails with a `LoaderException` that names what is not supported, on:
+prims, with `UsdPreviewSurface` materials. It fails with a `GeometryDataException` that names what is not supported, on:
 
-* USDC layers (a file with the crate magic is detected, `isValidFile()` is false and `load()` says that USDC cannot be read);
+* USDC layers (a file with the crate magic is detected, `isValidFile()` is false and `read()` says that USDC cannot be read);
 * `faceVarying` and `uniform` primvars, and indexed primvars;
 * faces that are not triangles;
 * references, payloads, variants, time samples, animation and skinning;
@@ -286,18 +286,18 @@ online viewer was possible either: the Needle viewer did not load an uploaded fi
 [source,java]
 ----
 // Convert any source to USDZ and look at what was lost
-final var writer = new USDZWriter(GeometryLoader.create(new File("scan.ply")), new File("scan.usdz"));
+final var writer = new USDZWriter(GeometryReader.create(new File("scan.ply")), new File("scan.usdz"));
 writer.write();
 for (final var feature : writer.getLostFeatures()) {
     System.out.println("Not stored in the USDZ file: " + feature);
 }
 
 // Convert a USDA layer (or a USDA package) to another format
-final var obj = new OBJWriter(new USDZLoader(new File("scan.usda")), new File("scan.obj"));
+final var obj = new OBJWriter(new USDZReader(new File("scan.usda")), new File("scan.obj"));
 obj.write();
 
 // Points and lines of a source that holds them are written as Points and BasisCurves prims
-final var plain = new USDZWriter(new OBJLoader(new File("cloud.obj")), new File("cloud.usdc"));
+final var plain = new USDZWriter(new OBJReader(new File("cloud.obj")), new File("cloud.usdc"));
 plain.setWidth(0.002f);
 plain.write();
 ----

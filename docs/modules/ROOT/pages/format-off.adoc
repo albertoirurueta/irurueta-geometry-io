@@ -1,18 +1,18 @@
 = OFF Format
-:description: How to load and write OFF (Object File Format) meshes in Java with OFFLoader and OFFWriter: the header keywords, colours, normals, texture coordinates, polygons, what is skipped and the limits.
-:keywords: OFF format, OFFLoader, OFFWriter, Geomview, CGAL, ModelNet, .off, Java OFF loader, 3D mesh loading
+:description: How to read and write OFF (Object File Format) meshes in Java with OFFReader and OFFWriter: the header keywords, colours, normals, texture coordinates, polygons, what is skipped and the limits.
+:keywords: OFF format, OFFReader, OFFWriter, Geomview, CGAL, ModelNet, .off, Java OFF reader, 3D mesh reading
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-The text OFF format (Object File Format of Geomview, also written by CGAL and the ModelNet dataset, `.off`) is read by `OFFLoader`
+The text OFF format (Object File Format of Geomview, also written by CGAL and the ModelNet dataset, `.off`) is read by `OFFReader`
 and written by `OFFWriter`. What each conversion keeps and loses is in xref:conversion.adoc[].
 
-== Loading an OFF file
+== Reading an OFF file
 
 [source,java]
 ----
-final var loader = new OFFLoader(new File("model.off"));
-final var it = loader.load();
+final var reader = new OFFReader(new File("model.off"));
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final float[] vertices = chunk.getVerticesCoordinatesData();
@@ -23,14 +23,14 @@ while (it.hasNext()) {
 }
 ----
 
-`OFFLoader` has the same eight constructors as `STLLoader` (with an optional file, listener and `maxVerticesInChunk`).
-`GeometryLoader.create(File)` returns an `OFFLoader` for an OFF file.
+`OFFReader` has the same eight constructors as `STLReader` (with an optional file, listener and `maxVerticesInChunk`).
+`GeometryReader.create(File)` returns an `OFFReader` for an OFF file.
 
 == Detection
 
 `isValidFile()` is `true` when the head of the file has a keyword `[ST][C][N]OFF` (the counts may follow it on the same line,
 even glued, as in `OFF490 518 0` of ModelNet). The keyword is optional in a file with the extension `.off`, which may start
-with the counts, so `GeometryLoader.create(File)` takes that extension as OFF when the content has no other format. The value of
+with the counts, so `GeometryReader.create(File)` takes that extension as OFF when the content has no other format. The value of
 the format is `GeometryFormat.OFF`.
 
 == What is read
@@ -53,7 +53,7 @@ Coordinates are returned as stored. Material names are not kept and there are no
 
 [source,java]
 ----
-final var writer = new OFFWriter(GeometryLoader.create(new File("model.ply")), new File("model.off"));
+final var writer = new OFFWriter(GeometryReader.create(new File("model.ply")), new File("model.off"));
 writer.write();
 ----
 
@@ -67,17 +67,17 @@ reported as lost (see xref:conversion.adoc[]).
 
 == What is not supported
 
-The binary encoding (`OFF BINARY`), `4OFF` and `nOFF` give a `LoaderException`, as do truncated files, wrong counts and face
+The binary encoding (`OFF BINARY`), `4OFF` and `nOFF` give a `GeometryDataException`, as do truncated files, wrong counts and face
 indices out of range.
 
 == Limits
 
-Vertices and faces are staged in a temporary file, which is deleted when loading ends, fails or the loader is closed, so the
+Vertices and faces are staged in a temporary file, which is deleted when reading ends, fails or the reader is closed, so the
 heap does not depend on the size of the file; counts and positions are `long`, so files over 2 GB are read.
 
-Vertex indices are 32-bit, so a file has at most 2^31 - 1 vertices; a larger one is a `LoaderException`. See
+Vertex indices are 32-bit, so a file has at most 2^31 - 1 vertices; a larger one is a `GeometryDataException`. See
 xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
 
 == Related classes
 
-* `OFFLoader`, `OFFWriter`, `GeometryFormat.OFF`.
+* `OFFReader`, `OFFWriter`, `GeometryFormat.OFF`.
