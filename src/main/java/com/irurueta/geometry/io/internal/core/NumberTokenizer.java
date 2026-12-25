@@ -39,21 +39,6 @@ public final class NumberTokenizer {
     static final int MAX_TOKEN_LENGTH = 512;
 
     /**
-     * Greatest power of ten that is exactly representable as a {@code double}.
-     */
-    private static final int MAX_EXACT_POWER = 22;
-
-    /**
-     * Number of bits of the significand of a {@code double}.
-     */
-    private static final int MANTISSA_BITS = 53;
-
-    /**
-     * Greatest integer that is exactly representable as a {@code double}.
-     */
-    private static final long MAX_EXACT_MANTISSA = 1L << MANTISSA_BITS;
-
-    /**
      * Maximum number of significant digits accumulated in a {@code long} mantissa.
      */
     private static final int MAX_MANTISSA_DIGITS = 18;
@@ -82,14 +67,6 @@ public final class NumberTokenizer {
      * Long spelling of infinity, in lower case.
      */
     private static final String INFINITY = "infinity";
-
-    /**
-     * Powers of ten that are exactly representable as a {@code double}.
-     */
-    private static final double[] POWERS_OF_TEN = {
-        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18,
-        1e19, 1e20, 1e21, 1e22
-    };
 
     /**
      * Receiver of the numbers.
@@ -285,9 +262,9 @@ public final class NumberTokenizer {
 
         final var scale = exponent - fractionDigits;
         final double value;
-        if (!inexact && mantissa <= MAX_EXACT_MANTISSA && Math.abs(scale) <= MAX_EXACT_POWER) {
-            final var m = (double) mantissa;
-            value = scale >= 0 ? m * POWERS_OF_TEN[scale] : m / POWERS_OF_TEN[-scale];
+        if (!inexact && mantissa <= DecimalParser.MAX_EXACT_MANTISSA
+                && Math.abs(scale) <= DecimalParser.MAX_EXACT_EXPONENT) {
+            value = DecimalParser.exactDouble(mantissa, scale);
         } else {
             value = Double.parseDouble(new String(token, 0, n));
             sink.onDouble(value);

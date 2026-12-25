@@ -21,8 +21,11 @@ import com.irurueta.geometry.Triangulator3D;
 import com.irurueta.geometry.TriangulatorException;
 import com.irurueta.geometry.TriangulatorMethod;
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.DecimalParser;
 import com.irurueta.geometry.io.internal.core.FaceTriangulator;
+import com.irurueta.geometry.io.internal.core.LongIntMap;
 import com.irurueta.geometry.io.internal.core.StreamPositionIndex;
+import com.irurueta.geometry.io.internal.core.TextBuffer;
 import com.irurueta.geometry.io.internal.core.TextLines;
 import java.io.File;
 import java.io.IOException;
@@ -35,7 +38,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
+import java.util.function.ToLongFunction;
 
 /**
  * Reads PLY files.
@@ -138,6 +141,11 @@ public class PLYReader extends GeometryReader {
      * Number of vertices of a triangle.
      */
     private static final int TRIANGLE_VERTICES = 3;
+
+    /**
+     * Positions in a triangular face of the corners of its only triangle. It is never modified.
+     */
+    private static final int[] TRIANGLE_CORNERS = {0, 1, 2};
 
     /**
      * Number of coordinates (x, y, z) of a vertex or normal.
@@ -1919,14 +1927,6 @@ public class PLYReader extends GeometryReader {
         private int[] indicesInChunkArray;
 
         /**
-         * Indices of vertices in file. Original indices might differ of indices
-         * numeration in current chunk because for each chunk indices start
-         * again at zero. Indices are stored sequentially in sets of 3
-         * forming triangles like: t1a, t1b, t1c, t2a, t2b, t2c, etc.
-         */
-        private long[] originalIndicesInChunkArray;
-
-        /**
          * Normals of vertices in current chunk.
          * Normals are stored sequentially for each vertex like this: n1x, n1y,
          * n1z, n2x, n2y, n2z, etc.
@@ -1985,9 +1985,24 @@ public class PLYReader extends GeometryReader {
 
         /**
          * Map containing relations between original indices of the stream (key)
-         * and their corresponding index in the chunk (value).
+         * and the index of their vertex in the chunk (value).
          */
-        private final TreeMap<Long, Integer> indicesMap;
+        private final LongIntMap indicesMap;
+
+        /**
+         * Original indices of the vertices of the triangular face being read, reused for all triangles.
+         */
+        private final long[] triangleFaceIndices = new long[TRIANGLE_VERTICES];
+
+        /**
+         * Original indices of the vertices of the edge being read, reused for all edges.
+         */
+        private final long[] currentEdgeIndices = new long[EDGE_VERTICES];
+
+        /**
+         * Last word read from an ASCII file, reused for all values.
+         */
+        private final TextBuffer word = new TextBuffer();
 
         /**
          * Known stream positions of vertices. Only used for ASCII files.
@@ -2027,7 +2042,6 @@ public class PLYReader extends GeometryReader {
             coordsInChunkArray = null;
             colorsInChunkArray = null;
             indicesInChunkArray = null;
-            originalIndicesInChunkArray = null;
             normalsInChunkArray = null;
             textureCoordsInChunkArray = null;
             texcoordProperty = texnumberProperty = null;
@@ -2038,7 +2052,7 @@ public class PLYReader extends GeometryReader {
             verticesInChunk = indicesInChunk = 0;
             indicesInChunkSize = 0;
             vertexStreamPosition = 0;
-            indicesMap = new TreeMap<>();
+            indicesMap = new LongIntMap();
             verticesStreamPositions = new StreamPositionIndex(reader.maxStreamPositions);
 
             minX = minY = minZ = Float.MAX_VALUE;
@@ -2307,24 +2321,23 @@ public class PLYReader extends GeometryReader {
          * Reads all properties of an edge, keeping the indices of its two vertices and dropping the others.
          *
          * @param buffer temporal buffer to read values.
-         * @return original indices of the two vertices of the edge.
+         * @return original indices of the two vertices of the edge, in an array that is reused for the next edge.
          * @throws NotAvailableException if a listener is not available.
          * @throws GeometryDataException if file data is corrupt or an index is out of range.
          * @throws IOException           if an I/O error occurs.
          */
         private long[] readEdgeIndices(final ByteBuffer buffer)
                 throws NotAvailableException, GeometryDataException, IOException {
-            final var result = new long[EDGE_VERTICES];
             for (final var property : edgeElement.getProperties()) {
                 if (property == edgeVertex1Property) {
-                    result[0] = readEdgeVertexIndex(property, buffer);
+                    currentEdgeIndices[0] = readEdgeVertexIndex(property, buffer);
                 } else if (property == edgeVertex2Property) {
-                    result[1] = readEdgeVertexIndex(property, buffer);
+                    currentEdgeIndices[1] = readEdgeVertexIndex(property, buffer);
                 } else {
                     skipProperty(property, buffer);
                 }
             }
-            return result;
+            return currentEdgeIndices;
         }
 
         /**
@@ -2592,7 +2605,8 @@ public class PLYReader extends GeometryReader {
          *
          * @param property list property containing vertex indices.
          * @param buffer   temporal buffer to read values.
-         * @return array containing the original vertex indices of the face.
+         * @return array containing the original vertex indices of the face. The array of a triangle is reused for the
+         * next one.
          * @throws NotAvailableException if a listener is not available.
          * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
@@ -2602,7 +2616,7 @@ public class PLYReader extends GeometryReader {
             final var streamListener = property.getReadValueFromStreamListener();
             final var bufferListener = property.getReadValueFromBufferListener();
 
-            final var faceIndices = new long[listElems];
+            final var faceIndices = listElems == TRIANGLE_VERTICES ? triangleFaceIndices : new long[listElems];
             for (var u = 0; u < faceIndices.length; u++) {
                 // reads face index from stream and saves it into buffer
                 streamListener.readFromStream(buffer);
@@ -2733,10 +2747,7 @@ public class PLYReader extends GeometryReader {
                     return false;
                 }
             } else {
-                corners = new int[faceIndices.length];
-                for (var i = 0; i < corners.length; i++) {
-                    corners[i] = i;
-                }
+                corners = TRIANGLE_CORNERS;
             }
 
             // texture coordinates of faces are only used when there is one pair per corner
@@ -2931,7 +2942,6 @@ public class PLYReader extends GeometryReader {
             // point clouds have no indices
             final var hasIndices = readingEdges || !isPointCloud();
             indicesInChunkArray = hasIndices ? new int[capacity] : null;
-            originalIndicesInChunkArray = hasIndices ? new long[capacity] : null;
             normalsInChunkArray = new float[capacity * COORDS_PER_VERTEX];
             textureCoordsInChunkArray = textureCoordinatesAvailable
                     ? new float[capacity * TEXTURE_COORDS_PER_VERTEX] : null;
@@ -2962,13 +2972,7 @@ public class PLYReader extends GeometryReader {
                 return texturedIndex != null ? texturedIndex : -1;
             }
 
-            final var chunkIndex = indicesMap.get(originalIndex);
-
-            if (chunkIndex == null) {
-                return -1;
-            }
-
-            return indicesInChunkArray[chunkIndex];
+            return indicesMap.get(originalIndex);
         }
 
         /**
@@ -2999,10 +3003,9 @@ public class PLYReader extends GeometryReader {
                 increaseIndicesArraySize();
             }
             indicesInChunkArray[indicesInChunk] = verticesInChunk;
-            originalIndicesInChunkArray[indicesInChunk] = index;
             // store original index in map, so we can search chunk index by
             // original index
-            indicesMap.put(index, indicesInChunk);
+            indicesMap.put(index, verticesInChunk);
             if (texcoordProperty != null || faceColorsActive) {
                 texturedVerticesMap.put(new TexturedVertexKey(index, texU, texV, packedFaceColor()), verticesInChunk);
             }
@@ -3102,7 +3105,6 @@ public class PLYReader extends GeometryReader {
                 increaseIndicesArraySize();
             }
             indicesInChunkArray[indicesInChunk] = existingIndex;
-            originalIndicesInChunkArray[indicesInChunk] = index;
 
             indicesInChunk++;
         }
@@ -3120,7 +3122,6 @@ public class PLYReader extends GeometryReader {
 
             // copy contents of old arrays and set new arrays and new size
             indicesInChunkArray = Arrays.copyOf(indicesInChunkArray, newIndicesInChunkSize);
-            originalIndicesInChunkArray = Arrays.copyOf(originalIndicesInChunkArray, newIndicesInChunkSize);
             indicesInChunkSize = newIndicesInChunkSize;
         }
 
@@ -3205,8 +3206,42 @@ public class PLYReader extends GeometryReader {
             } else {
                 // allow garbage collection
                 indicesInChunkArray = null;
-                originalIndicesInChunkArray = null;
             }
+        }
+
+        /**
+         * Reads the next non-empty word of an ASCII file into {@link #word}. The word is only empty when the end of
+         * the stream has been reached.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void readNextWord() throws IOException {
+            do {
+                fileAccess.readWordInto(word);
+                // loop to avoid empty strings
+            } while (word.length() == 0 && !fileAccess.isEndOfStream());
+        }
+
+        /**
+         * Parses {@link #word} as an integer of a given range, without creating a string when it is valid.
+         *
+         * @param min       minimum value of the range.
+         * @param max       maximum value of the range.
+         * @param jdkParser parser of the JDK for the type of the range, used when the word is not a valid value, so
+         *                  that the exception is the one of the JDK.
+         * @return the value.
+         * @throws NumberFormatException if the word is not an integer within the range.
+         */
+        private long parseIntegerWord(final long min, final long max, final ToLongFunction<String> jdkParser) {
+            try {
+                final var value = DecimalParser.parseLong(word.array(), 0, word.length());
+                if (value >= min && value <= max) {
+                    return value;
+                }
+            } catch (final NumberFormatException ignored) {
+                // the parser of the JDK raises the exception below
+            }
+            return jdkParser.applyAsLong(word.toString());
         }
 
         /**
@@ -4297,6 +4332,11 @@ public class PLYReader extends GeometryReader {
         private class AsciiVertexFetcherListener implements VertexFetcherListener {
 
             /**
+             * Temporal buffer where the values of skipped vertices are read, reused for all searches.
+             */
+            private final ByteBuffer fetchBuffer = ByteBuffer.allocate(BUFFER_SIZE);
+
+            /**
              * Fetches vertex position and sets current stream position to
              * desired vertex.
              *
@@ -4313,8 +4353,6 @@ public class PLYReader extends GeometryReader {
                 if (vertexIndex < 0 || vertexIndex >= nElems) {
                     throw new GeometryDataException();
                 }
-
-                final var fetchBuffer = ByteBuffer.allocate(BUFFER_SIZE);
 
                 var startStreamPos = firstVertexStreamPosition;
                 var startIndex = 0L;
@@ -7746,20 +7784,11 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Byte.parseByte(str);
-
-                    // save to buffer
-                    buffer.put(0, value);
+                    buffer.put(0, (byte) parseIntegerWord(Byte.MIN_VALUE, Byte.MAX_VALUE,
+                            Byte::parseByte));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -7782,21 +7811,13 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
-
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
+                readNextWord();
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
                 try {
-                    final var value = Short.parseShort(str);
-
-                    // save to buffer
-                    buffer.putShort(0, value);
+                    buffer.putShort(0, (short) parseIntegerWord(Short.MIN_VALUE, Short.MAX_VALUE,
+                            Short::parseShort));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -7819,20 +7840,11 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Short.parseShort(str);
-
-                    // save to buffer
-                    buffer.putShort(0, value);
+                    buffer.putShort(0, (short) parseIntegerWord(Short.MIN_VALUE, Short.MAX_VALUE,
+                            Short::parseShort));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -7855,21 +7867,13 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
-
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
+                readNextWord();
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
                 try {
-                    final var value = Integer.parseInt(str);
-
-                    // save to buffer
-                    buffer.putInt(0, value);
+                    buffer.putInt(0, (int) parseIntegerWord(Integer.MIN_VALUE, Integer.MAX_VALUE,
+                            Integer::parseInt));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -7892,20 +7896,11 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Integer.parseInt(str);
-
-                    // save to buffer
-                    buffer.putInt(0, value);
+                    buffer.putInt(0, (int) parseIntegerWord(Integer.MIN_VALUE, Integer.MAX_VALUE,
+                            Integer::parseInt));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -7928,21 +7923,13 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
-
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
+                readNextWord();
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
                 try {
-                    final var value = Long.parseLong(str);
-
-                    // save to buffer
-                    buffer.putLong(0, value);
+                    buffer.putLong(0, parseIntegerWord(Long.MIN_VALUE, Long.MAX_VALUE,
+                            Long::parseLong));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -7965,20 +7952,10 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Float.parseFloat(str);
-
-                    // save to buffer
-                    buffer.putFloat(0, value);
+                    buffer.putFloat(0, DecimalParser.parseFloat(word.array(), 0, word.length()));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8001,20 +7978,10 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Double.parseDouble(str);
-
-                    // save to buffer
-                    buffer.putDouble(0, value);
+                    buffer.putDouble(0, DecimalParser.parseDouble(word.array(), 0, word.length()));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8037,20 +8004,11 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Byte.parseByte(str);
-
-                    // save to buffer
-                    buffer.put(0, value);
+                    buffer.put(0, (byte) parseIntegerWord(Byte.MIN_VALUE, Byte.MAX_VALUE,
+                            Byte::parseByte));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8073,21 +8031,13 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
-
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
+                readNextWord();
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
                 try {
-                    final var value = Short.parseShort(str);
-
-                    // save to buffer
-                    buffer.putShort(0, value);
+                    buffer.putShort(0, (short) parseIntegerWord(Short.MIN_VALUE, Short.MAX_VALUE,
+                            Short::parseShort));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8110,20 +8060,11 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Short.parseShort(str);
-
-                    // save to buffer
-                    buffer.putShort(0, value);
+                    buffer.putShort(0, (short) parseIntegerWord(Short.MIN_VALUE, Short.MAX_VALUE,
+                            Short::parseShort));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8146,21 +8087,13 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
-
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
+                readNextWord();
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
                 try {
-                    final var value = Integer.parseInt(str);
-
-                    // save to buffer
-                    buffer.putInt(0, value);
+                    buffer.putInt(0, (int) parseIntegerWord(Integer.MIN_VALUE, Integer.MAX_VALUE,
+                            Integer::parseInt));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8183,20 +8116,11 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Integer.parseInt(str);
-
-                    // save to buffer
-                    buffer.putInt(0, value);
+                    buffer.putInt(0, (int) parseIntegerWord(Integer.MIN_VALUE, Integer.MAX_VALUE,
+                            Integer::parseInt));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8219,21 +8143,13 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
-
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
+                readNextWord();
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
                 try {
-                    final var value = Long.parseLong(str);
-
-                    // save to buffer
-                    buffer.putLong(0, value);
+                    buffer.putLong(0, parseIntegerWord(Long.MIN_VALUE, Long.MAX_VALUE,
+                            Long::parseLong));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8256,20 +8172,10 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Float.parseFloat(str);
-
-                    // save to buffer
-                    buffer.putFloat(0, value);
+                    buffer.putFloat(0, DecimalParser.parseFloat(word.array(), 0, word.length()));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }
@@ -8292,20 +8198,10 @@ public class PLYReader extends GeometryReader {
              */
             @Override
             public void readFromStream(final ByteBuffer buffer) throws IOException {
-                String str;
+                readNextWord();
 
-                // read word
-                do {
-                    str = readWordOrEmpty();
-                    // loop to avoid empty strings
-                } while (str.isEmpty() && !fileAccess.isEndOfStream());
-
-                // retrieve word value
                 try {
-                    final var value = Double.parseDouble(str);
-
-                    // save to buffer
-                    buffer.putDouble(0, value);
+                    buffer.putDouble(0, DecimalParser.parseDouble(word.array(), 0, word.length()));
                 } catch (final NumberFormatException e) {
                     throw new CorruptValueException(e);
                 }

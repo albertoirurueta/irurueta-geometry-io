@@ -15,23 +15,94 @@
  */
 package com.irurueta.geometry.io;
 
-import java.io.ByteArrayOutputStream;
+import com.irurueta.geometry.io.internal.core.TextBuffer;
+import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * This class provides methods to access file data at random positions.
+ * <p>
+ * The file is read by pages that are kept in memory, so that reading values or text does not need a system call
+ * for each of them. When the file is opened only for reading, its length is obtained once. Data written by other
+ * means into bytes that are already in memory is not seen until their page is replaced.
  */
 @SuppressWarnings("DuplicatedCode")
 public class FileAccess extends AbstractFileAccess {
 
     /**
+     * Size in bytes of each page of the file kept in memory.
+     */
+    static final int PAGE_SIZE = 8192;
+
+    /**
+     * Number of pages kept in memory. Several are needed because readers alternate between distant parts of a file,
+     * such as its faces and its vertices.
+     */
+    static final int PAGE_COUNT = 16;
+
+    /**
+     * Value of {@link #writePosition} when the position of the file is not known.
+     */
+    private static final long UNKNOWN = -1;
+
+    /**
      * Underlying input file.
      */
     private final RandomAccessFile randomAccessFile;
+
+    /**
+     * Indicates whether the file is opened only for reading, in which case its length is constant.
+     */
+    private final boolean readOnly;
+
+    /**
+     * Latest known length of the file. Only used when the file is read only: it is requested again to the operating
+     * system when a position at or beyond it is reached, so that data appended by others is found without a system
+     * call for each value.
+     */
+    private long knownLength;
+
+    /**
+     * Pages of the file kept in memory.
+     */
+    private final Page[] pages = Stream.generate(Page::new).limit(PAGE_COUNT).toArray(Page[]::new);
+
+    /**
+     * Buffer reused to read lines and words.
+     */
+    private final TextBuffer textBuffer = new TextBuffer();
+
+    /**
+     * Latest page that has been used.
+     */
+    private Page page = pages[0];
+
+    /**
+     * Current position in the file.
+     */
+    private long position;
+
+    /**
+     * Position where the latest write ended if the file is still there and no page has been read since, or
+     * {@link #UNKNOWN}. A write at this position needs neither to move the file nor to discard pages.
+     */
+    private long writePosition = UNKNOWN;
+
+    /**
+     * Counter used to know which page was used least recently.
+     */
+    private long uses;
+
+    /**
+     * Indicates whether this instance has been closed.
+     */
+    private boolean closed;
 
     /**
      * Constructor.
@@ -41,10 +112,14 @@ public class FileAccess extends AbstractFileAccess {
      * @throws IOException if an I/O error occurs.
      */
     public FileAccess(final File f, final FileChannel.MapMode mode) throws IOException {
-        if (mode == FileChannel.MapMode.READ_ONLY) {
-            randomAccessFile = new RandomAccessFile(f, "r");
-        } else {
-            randomAccessFile = new RandomAccessFile(f, "rw");
+        readOnly = mode == FileChannel.MapMode.READ_ONLY;
+        randomAccessFile = new RandomAccessFile(f, readOnly ? "r" : "rw");
+        try {
+            knownLength = randomAccessFile.length();
+        } catch (final IOException e) {
+            // do not leak file descriptor if length cannot be obtained
+            randomAccessFile.close();
+            throw e;
         }
     }
 
@@ -57,7 +132,13 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public int read() throws IOException {
-        return randomAccessFile.read();
+        final var current = currentPage();
+        if (current == null) {
+            return -1;
+        }
+        final var value = current.data[(int) (position - current.start)];
+        position++;
+        return Byte.toUnsignedInt(value);
     }
 
     /**
@@ -73,7 +154,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public int read(final byte[] b) throws IOException {
-        return randomAccessFile.read(b);
+        return read(b, 0, b.length);
     }
 
     /**
@@ -93,7 +174,32 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public int read(final byte[] b, final int off, final int len) throws IOException {
-        return randomAccessFile.read(b, off, len);
+        Objects.checkFromIndexSize(off, len, b.length);
+        if (len == 0) {
+            checkOpen();
+            return 0;
+        }
+        if (len >= PAGE_SIZE) {
+            // large arrays do not benefit from pages
+            writePosition = UNKNOWN;
+            randomAccessFile.seek(position);
+            final var result = randomAccessFile.read(b, off, len);
+            if (result > 0) {
+                position += result;
+            }
+            return result;
+        }
+
+        var count = 0;
+        Page current;
+        while (count < len && (current = currentPage()) != null) {
+            final var offset = (int) (position - current.start);
+            final var length = Math.min(current.length - offset, len - count);
+            System.arraycopy(current.data, offset, b, off + count, length);
+            count += length;
+            position += length;
+        }
+        return count == 0 ? -1 : count;
     }
 
     /**
@@ -108,7 +214,7 @@ public class FileAccess extends AbstractFileAccess {
      *                     bytes.
      */
     public void readFully(final byte[] b) throws IOException {
-        randomAccessFile.readFully(b);
+        readFully(b, 0, b.length);
     }
 
     /**
@@ -125,7 +231,15 @@ public class FileAccess extends AbstractFileAccess {
      *                     bytes or if an I/O error occurs.
      */
     public void readFully(final byte[] b, final int off, final int len) throws IOException {
-        randomAccessFile.readFully(b, off, len);
+        Objects.checkFromIndexSize(off, len, b.length);
+        var count = 0;
+        do {
+            final var result = read(b, off + count, len - count);
+            if (result < 0) {
+                throw new EOFException();
+            }
+            count += result;
+        } while (count < len);
     }
 
     /**
@@ -147,12 +261,14 @@ public class FileAccess extends AbstractFileAccess {
         }
 
         // long math is used to support files larger than 2 GB
-        final var position = randomAccessFile.getFilePointer();
-        final var skipped = Math.min(n, randomAccessFile.length() - position);
+        final var current = getPosition();
+        // the addition saturates, since n can be as large as Long.MAX_VALUE
+        final var target = current > Long.MAX_VALUE - n ? Long.MAX_VALUE : current + n;
+        final var skipped = Math.min(n, length(target) - current);
         if (skipped <= 0) {
             return 0;
         }
-        randomAccessFile.seek(position + skipped);
+        position = current + skipped;
         return skipped;
     }
 
@@ -165,7 +281,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void write(final int b) throws IOException {
+        startWrite();
         randomAccessFile.write(b);
+        endWrite(Byte.BYTES);
     }
 
     /**
@@ -177,7 +295,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void write(final byte[] b) throws IOException {
+        startWrite();
         randomAccessFile.write(b);
+        endWrite(b.length);
     }
 
     /**
@@ -191,7 +311,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void write(final byte[] b, final int off, final int len) throws IOException {
+        startWrite();
         randomAccessFile.write(b, off, len);
+        endWrite(len);
     }
 
     /**
@@ -203,7 +325,8 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public long getPosition() throws IOException {
-        return randomAccessFile.getFilePointer();
+        checkOpen();
+        return position;
     }
 
     /**
@@ -215,7 +338,8 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public boolean isEndOfStream() throws IOException {
-        return getPosition() >= randomAccessFile.length();
+        final var current = getPosition();
+        return current >= length(current);
     }
 
     /**
@@ -232,7 +356,11 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void seek(final long pos) throws IOException {
-        randomAccessFile.seek(pos);
+        checkOpen();
+        if (pos < 0) {
+            throw new IOException("Negative seek offset");
+        }
+        position = pos;
     }
 
     /**
@@ -246,6 +374,8 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void close() throws IOException {
+        closed = true;
+        discardPages();
         randomAccessFile.close();
     }
 
@@ -260,7 +390,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public boolean readBoolean() throws IOException {
-        return randomAccessFile.readBoolean();
+        return readByte() != 0;
     }
 
     /**
@@ -275,7 +405,11 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public byte readByte() throws IOException {
-        return randomAccessFile.readByte();
+        final var value = read();
+        if (value < 0) {
+            throw new EOFException();
+        }
+        return (byte) value;
     }
 
     /**
@@ -291,7 +425,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public short readUnsignedByte() throws IOException {
-        return (short) randomAccessFile.readUnsignedByte();
+        return (short) Byte.toUnsignedInt(readByte());
     }
 
     /**
@@ -309,7 +443,13 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public short readShort() throws IOException {
-        return randomAccessFile.readShort();
+        final var current = pageHolding(Short.BYTES);
+        if (current == null) {
+            return (short) readAcrossPages(Short.BYTES);
+        }
+        final var value = current.buffer.getShort((int) (position - current.start));
+        position += Short.BYTES;
+        return value;
     }
 
     /**
@@ -327,8 +467,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public short readShort(final EndianType endianType) throws IOException {
-        final var value = randomAccessFile.readShort();
-        return Util.fromEndianType(endianType, value);
+        return Util.fromEndianType(endianType, readShort());
     }
 
     /**
@@ -345,7 +484,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public int readUnsignedShort() throws IOException {
-        return randomAccessFile.readUnsignedShort();
+        return Short.toUnsignedInt(readShort());
     }
 
     /**
@@ -364,10 +503,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public int readUnsignedShort(final EndianType endianType) throws IOException {
-        final var streamValue = randomAccessFile.readShort();
-        final var value = Util.fromEndianType(endianType, streamValue);
-
-        return Short.toUnsignedInt(value);
+        return Short.toUnsignedInt(readShort(endianType));
     }
 
     /**
@@ -384,7 +520,13 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public int readInt() throws IOException {
-        return randomAccessFile.readInt();
+        final var current = pageHolding(Integer.BYTES);
+        if (current == null) {
+            return (int) readAcrossPages(Integer.BYTES);
+        }
+        final var value = current.buffer.getInt((int) (position - current.start));
+        position += Integer.BYTES;
+        return value;
     }
 
     /**
@@ -402,8 +544,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public int readInt(final EndianType endianType) throws IOException {
-        final var value = randomAccessFile.readInt();
-        return Util.fromEndianType(endianType, value);
+        return Util.fromEndianType(endianType, readInt());
     }
 
     /**
@@ -420,9 +561,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public long readUnsignedInt() throws IOException {
-        final var value = randomAccessFile.readInt();
-
-        return Integer.toUnsignedLong(value);
+        return Integer.toUnsignedLong(readInt());
     }
 
     /**
@@ -440,10 +579,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public long readUnsignedInt(final EndianType endianType) throws IOException {
-        final var streamValue = randomAccessFile.readInt();
-        final var value = Util.fromEndianType(endianType, streamValue);
-
-        return Integer.toUnsignedLong(value);
+        return Integer.toUnsignedLong(readInt(endianType));
     }
 
     /**
@@ -464,7 +600,13 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public long readLong() throws IOException {
-        return randomAccessFile.readLong();
+        final var current = pageHolding(Long.BYTES);
+        if (current == null) {
+            return readAcrossPages(Long.BYTES);
+        }
+        final var value = current.buffer.getLong((int) (position - current.start));
+        position += Long.BYTES;
+        return value;
     }
 
     /**
@@ -482,8 +624,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public long readLong(final EndianType endianType) throws IOException {
-        final var value = randomAccessFile.readLong();
-        return Util.fromEndianType(endianType, value);
+        return Util.fromEndianType(endianType, readLong());
     }
 
     /**
@@ -498,7 +639,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public float readFloat() throws IOException {
-        return randomAccessFile.readFloat();
+        return Float.intBitsToFloat(readInt());
     }
 
     /**
@@ -515,8 +656,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public float readFloat(final EndianType endianType) throws IOException {
-        final var value = randomAccessFile.readFloat();
-        return Util.fromEndianType(endianType, value);
+        return Util.fromEndianType(endianType, readFloat());
     }
 
     /**
@@ -532,7 +672,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public double readDouble() throws IOException {
-        return randomAccessFile.readDouble();
+        return Double.longBitsToDouble(readLong());
     }
 
     /**
@@ -549,8 +689,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public double readDouble(final EndianType endianType) throws IOException {
-        final var value = randomAccessFile.readDouble();
-        return Util.fromEndianType(endianType, value);
+        return Util.fromEndianType(endianType, readDouble());
     }
 
     /**
@@ -574,12 +713,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public String readLine() throws IOException {
-        final var line = randomAccessFile.readLine();
-        if (line == null) {
-            return null;
-        }
-        // RandomAccessFile#readLine maps each byte to one character, so bytes are recovered and decoded as UTF-8
-        return new String(line.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+        return readLineInto(textBuffer) ? textBuffer.toString() : null;
     }
 
     /**
@@ -597,7 +731,13 @@ public class FileAccess extends AbstractFileAccess {
      * @throws IOException if an I/O error occurs.
      */
     public String readUTF() throws IOException {
-        return randomAccessFile.readUTF();
+        writePosition = UNKNOWN;
+        randomAccessFile.seek(position);
+        try {
+            return randomAccessFile.readUTF();
+        } finally {
+            position = randomAccessFile.getFilePointer();
+        }
     }
 
     /**
@@ -621,19 +761,9 @@ public class FileAccess extends AbstractFileAccess {
             throw new IllegalArgumentException();
         }
 
-        final var buffer = new ByteArrayOutputStream();
-        final var charBuffer = new byte[1];
-        while (randomAccessFile.read(charBuffer) == 1) {
-            final var value = charBuffer[0];
-            if (value >= 0 && pattern.indexOf(value) >= 0) {
-                // ASCII stop character found
-                break;
-            }
-            // add byte to output buffer
-            buffer.write(value);
-        }
-
-        return buffer.toString(StandardCharsets.UTF_8);
+        textBuffer.clear();
+        readUntil(textBuffer, pattern);
+        return textBuffer.toString();
     }
 
     /**
@@ -647,7 +777,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeBoolean(final boolean v) throws IOException {
+        startWrite();
         randomAccessFile.writeBoolean(v);
+        endWrite(Byte.BYTES);
     }
 
     /**
@@ -659,7 +791,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeByte(final byte v) throws IOException {
+        startWrite();
         randomAccessFile.writeByte(v);
+        endWrite(Byte.BYTES);
     }
 
     /**
@@ -671,8 +805,10 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeUnsignedByte(final short v) throws IOException {
+        startWrite();
         final var data = (byte) v;
         randomAccessFile.writeByte(data);
+        endWrite(Byte.BYTES);
     }
 
     /**
@@ -684,7 +820,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeShort(final short v) throws IOException {
+        startWrite();
         randomAccessFile.writeShort(v);
+        endWrite(Short.BYTES);
     }
 
     /**
@@ -700,8 +838,10 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeShort(final short v, final EndianType endianType) throws IOException {
+        startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeShort(value);
+        endWrite(Short.BYTES);
     }
 
     /**
@@ -716,9 +856,11 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeUnsignedShort(final int v) throws IOException {
+        startWrite();
         final var value = (short) v;
 
         randomAccessFile.writeShort(value);
+        endWrite(Short.BYTES);
     }
 
     /**
@@ -739,10 +881,12 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeUnsignedShort(final int v, final EndianType endianType) throws IOException {
+        startWrite();
         final var machineValue = (short) v;
         final var value = Util.toEndianType(endianType, machineValue);
 
         randomAccessFile.writeShort(value);
+        endWrite(Short.BYTES);
     }
 
     /**
@@ -754,7 +898,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeInt(final int v) throws IOException {
+        startWrite();
         randomAccessFile.writeInt(v);
+        endWrite(Integer.BYTES);
     }
 
     /**
@@ -771,8 +917,10 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeInt(final int v, final EndianType endianType) throws IOException {
+        startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeInt(value);
+        endWrite(Integer.BYTES);
     }
 
     /**
@@ -787,9 +935,11 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeUnsignedInt(final long v) throws IOException {
+        startWrite();
         final var value = (int) v;
 
         randomAccessFile.writeInt(value);
+        endWrite(Integer.BYTES);
     }
 
     /**
@@ -810,10 +960,12 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeUnsignedInt(final long v, final EndianType endianType) throws IOException {
+        startWrite();
         final var machineValue = (int) v;
         final var value = Util.toEndianType(endianType, machineValue);
 
         randomAccessFile.writeInt(value);
+        endWrite(Integer.BYTES);
     }
 
     /**
@@ -825,7 +977,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeLong(final long v) throws IOException {
+        startWrite();
         randomAccessFile.writeLong(v);
+        endWrite(Long.BYTES);
     }
 
     /**
@@ -842,8 +996,10 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeLong(final long v, final EndianType endianType) throws IOException {
+        startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeLong(value);
+        endWrite(Long.BYTES);
     }
 
     /**
@@ -857,7 +1013,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeFloat(final float v) throws IOException {
+        startWrite();
         randomAccessFile.writeFloat(v);
+        endWrite(Float.BYTES);
     }
 
     /**
@@ -876,8 +1034,10 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeFloat(final float v, final EndianType endianType) throws IOException {
+        startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeFloat(value);
+        endWrite(Float.BYTES);
     }
 
     /**
@@ -891,7 +1051,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeDouble(final double v) throws IOException {
+        startWrite();
         randomAccessFile.writeDouble(v);
+        endWrite(Double.BYTES);
     }
 
     /**
@@ -910,8 +1072,10 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeDouble(final double v, final EndianType endianType) throws IOException {
+        startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeDouble(value);
+        endWrite(Double.BYTES);
     }
 
     /**
@@ -924,7 +1088,9 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public void writeASCII(final String s) throws IOException {
+        startWrite();
         randomAccessFile.writeBytes(s);
+        endWrite(s.length());
     }
 
     /**
@@ -941,6 +1107,273 @@ public class FileAccess extends AbstractFileAccess {
      * @throws IOException if an I/O error occurs.
      */
     public void writeUTF(final String str) throws IOException {
+        startWrite();
         randomAccessFile.writeUTF(str);
+        position = randomAccessFile.getFilePointer();
+        writePosition = position;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    boolean readLineInto(final TextBuffer text) throws IOException {
+        text.clear();
+        if (currentPage() == null) {
+            return false;
+        }
+
+        // a line feed right after a carriage return belongs to the same terminator, even in another page
+        if (readUntil(text, LINE_TERMINATORS) == '\r') {
+            final var current = currentPage();
+            if (current != null && current.data[(int) (position - current.start)] == '\n') {
+                position++;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    boolean readWordInto(final TextBuffer text) throws IOException {
+        text.clear();
+        if (isEndOfStream()) {
+            return false;
+        }
+
+        readUntil(text, WORD_DELIMITERS);
+        return true;
+    }
+
+    /**
+     * Reads bytes of text until a stop character or the end of the file is found, scanning each page directly. The
+     * stop character is consumed but not stored.
+     *
+     * @param text  buffer where read bytes are appended.
+     * @param stops ASCII stop characters.
+     * @return the stop character that was found, or -1 if the end of the file was reached.
+     * @throws IOException if an I/O error occurs.
+     */
+    private int readUntil(final TextBuffer text, final String stops) throws IOException {
+        final var highest = highestCharacter(stops);
+        Page current;
+        while ((current = currentPage()) != null) {
+            final var data = current.data;
+            final var start = (int) (position - current.start);
+            var index = start;
+            while (index < current.length && !isStopCharacter(data[index], stops, highest)) {
+                index++;
+            }
+            text.append(data, start, index - start);
+            if (index < current.length) {
+                position = current.start + index + 1;
+                return data[index];
+            }
+            position = current.start + index;
+        }
+        return -1;
+    }
+
+    /**
+     * Reads a big endian value one byte at a time, which is needed when it is split between two pages.
+     *
+     * @param count number of bytes of the value.
+     * @return the value.
+     * @throws IOException  if an I/O error occurs.
+     * @throws EOFException if the end of the file is reached before reading all the bytes.
+     */
+    private long readAcrossPages(final int count) throws IOException {
+        var value = 0L;
+        for (var i = 0; i < count; i++) {
+            value = (value << Byte.SIZE) | Byte.toUnsignedInt(readByte());
+        }
+        return value;
+    }
+
+    /**
+     * Gets the page containing the whole value at the current position.
+     *
+     * @param count number of bytes of the value.
+     * @return the page, or null if the value is not completely contained in a single page.
+     * @throws IOException if an I/O error occurs.
+     */
+    private Page pageHolding(final int count) throws IOException {
+        final var current = currentPage();
+        return current != null && position - current.start <= current.length - count ? current : null;
+    }
+
+    /**
+     * Gets the page containing the byte at the current position, reading it from the file if needed.
+     *
+     * @return the page, or null if the end of the file has been reached.
+     * @throws IOException if an I/O error occurs.
+     */
+    private Page currentPage() throws IOException {
+        if (!page.holds(position)) {
+            page = findPage();
+        }
+        return page.holds(position) ? page : null;
+    }
+
+    /**
+     * Finds the page for the current position. When it is not in memory, it replaces the least recently used one.
+     *
+     * @return page for the current position.
+     * @throws IOException if an I/O error occurs.
+     */
+    private Page findPage() throws IOException {
+        final var start = position - position % PAGE_SIZE;
+        var target = pages[0];
+        for (final var candidate : pages) {
+            if (candidate.start == start) {
+                target = candidate;
+                break;
+            }
+            if (candidate.lastUse < target.lastUse) {
+                target = candidate;
+            }
+        }
+
+        // a page at the end of the file is read again in case the file has grown
+        if (!target.holds(position)) {
+            load(target, start);
+        }
+        target.lastUse = ++uses;
+        return target;
+    }
+
+    /**
+     * Reads a page from the file.
+     *
+     * @param target page to be filled.
+     * @param start  position in the file of the first byte of the page.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void load(final Page target, final long start) throws IOException {
+        target.discard();
+        writePosition = UNKNOWN;
+        randomAccessFile.seek(start);
+        var count = 0;
+        while (count < PAGE_SIZE) {
+            final var result = randomAccessFile.read(target.data, count, PAGE_SIZE - count);
+            if (result < 0) {
+                break;
+            }
+            count += result;
+        }
+        target.start = start;
+        target.length = count;
+    }
+
+    /**
+     * Gets the length of the file. When the file is read only, it is requested to the operating system only if the
+     * known length does not exceed the position that is needed, in case the file has grown.
+     *
+     * @param needed position that the caller needs to compare with the length.
+     * @return length of the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long length(final long needed) throws IOException {
+        if (!readOnly || needed >= knownLength) {
+            knownLength = randomAccessFile.length();
+        }
+        return knownLength;
+    }
+
+    /**
+     * Prepares a write at the current position. Unless the previous operation was a write that ended at this
+     * position, pages are discarded, because their contents might change, and the file is moved to the position.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void startWrite() throws IOException {
+        if (writePosition != position) {
+            discardPages();
+            randomAccessFile.seek(position);
+        }
+        // not known again until the write succeeds
+        writePosition = UNKNOWN;
+    }
+
+    /**
+     * Advances the current position after a successful write.
+     *
+     * @param count number of bytes written.
+     */
+    private void endWrite(final int count) {
+        position += count;
+        writePosition = position;
+    }
+
+    /**
+     * Discards all the pages kept in memory.
+     */
+    private void discardPages() {
+        for (final var candidate : pages) {
+            candidate.discard();
+        }
+    }
+
+    /**
+     * Checks that this instance has not been closed.
+     *
+     * @throws IOException if it has been closed.
+     */
+    private void checkOpen() throws IOException {
+        if (closed) {
+            throw new IOException("Stream Closed");
+        }
+    }
+
+    /**
+     * A part of the file kept in memory.
+     */
+    private static final class Page {
+
+        /**
+         * Bytes of the page.
+         */
+        private final byte[] data = new byte[PAGE_SIZE];
+
+        /**
+         * View of the bytes of the page to read values of several bytes.
+         */
+        private final ByteBuffer buffer = ByteBuffer.wrap(data);
+
+        /**
+         * Position in the file of the first byte, or -1 if the page is empty.
+         */
+        private long start = -1;
+
+        /**
+         * Number of bytes read from the file.
+         */
+        private int length;
+
+        /**
+         * Value of the use counter the latest time this page was selected.
+         */
+        private long lastUse;
+
+        /**
+         * Determines whether a position of the file is contained in this page.
+         *
+         * @param filePosition position in the file.
+         * @return true if it is contained.
+         */
+        private boolean holds(final long filePosition) {
+            return filePosition >= start && filePosition - start < length;
+        }
+
+        /**
+         * Empties this page.
+         */
+        private void discard() {
+            start = -1;
+            length = 0;
+            lastUse = 0;
+        }
     }
 }

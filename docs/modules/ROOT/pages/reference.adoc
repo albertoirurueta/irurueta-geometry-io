@@ -148,12 +148,114 @@ A second read does not keep materials from the previous one.
 
 * All readers read and return the mesh in chunks, so the memory that they need does not depend on the number of vertices or faces of the file.
 * Files of any size are memory-mapped by default with `MappedFileAccess`, in sections of 1 GB. Mapped data does not use the Java heap: the operating system loads the portions of the file that are used and discards them when memory is needed.
-* `setFileSizeLimitToKeepInMemory` makes the reader stream the files whose size is equal to or larger than the limit with `FileAccess`. It is much slower because each value is requested to the operating system, so use it only if files cannot be mapped. Call it before `setFile`.
+* `setFileSizeLimitToKeepInMemory` makes the reader stream the files whose size is equal to or larger than the limit with `FileAccess`, which reads them through 16 pages of 8 KB, replacing the least recently used one. Mapping is still the default and the faster option, so set a limit only if files cannot be mapped. Call it before `setFile`.
+* A read-only `FileAccess` requests the length of the file again only when its end is reached, so data appended by others is found. Bytes already held in a page do not reflect changes made to the file by others until that page is replaced.
 * On Windows, a mapped file may not be deleted or replaced for a while after closing the reader, until the garbage collector releases it.
 * Faces of OBJ and ASCII PLY files refer to vertices located anywhere in the file. Readers keep up to `maxStreamPositions` positions evenly spaced along the file (at most 1048576), plus the latest ones (at most 262144), so a vertex is reached by reading only a few lines, whatever the order of the faces. OBJ files keep them separately for vertices, texture coordinates and normals.
 * `skip` operations in both `FileAccess` and `MappedFileAccess` support counts above 2 GB.
 * OBJ reads text line by line. `readLine()` is not bounded, so memory is proportional to the longest line (lines of 4 MB or 1 million tokens are read fine).
 * Several file names in one OBJ `mtllib` line are not supported.
+
+=== Text readers: memory and speed
+
+`OBJReader`, `PLYReader` (ASCII), `STLReader` (ASCII) and `XYZReader` parse the text in reused buffers, without creating a `String` for each line or number. Numbers give the same values as those of the JDK. Binary PLY files are read with a map of primitives and reused face arrays, and `OBJReader` keeps the latest parsed vertices, texture coordinates and normals (at most 65536 of each) so that a declaration is not read twice. The chunks that are returned and the public API do not change.
+
+Measured with JDK 21, `-Xmx1g` and the serial garbage collector, best of 7 runs (XYZ: best of 45), before and after this change:
+
+[cols="2,1,1,1,1,1", options="header"]
+|===
+| File | Size | Time before (s) | Time after (s) | Allocated before (MB) | Allocated after (MB)
+
+| OBJ
+| 147 MB
+| 5.008
+| 0.919
+| 18134
+| 476
+
+| ASCII STL
+| 326 MB
+| 2.230
+| 0.726
+| 7011
+| 337
+
+| ASCII PLY
+| 105 MB
+| 2.057
+| 0.680
+| 5157
+| 210
+
+| Binary PLY, shuffled faces
+| -
+| 1.313
+| 0.421
+| 1071
+| 332
+
+| Binary PLY, ordered faces
+| -
+| 0.430
+| 0.144
+| 706
+| 173
+
+| XYZ
+| 91 MB
+| 0.715
+| 0.375
+| 2258
+| 694
+|===
+
+Files that reach the limit of `setFileSizeLimitToKeepInMemory` are streamed with `FileAccess`. Reading small files that way:
+
+[cols="2,1,1,1", options="header"]
+|===
+| File | Size | Time before (s) | Time after (s)
+
+| OBJ
+| 1.8 MB
+| 3.997
+| 0.054
+
+| ASCII STL
+| 4.5 MB
+| 1.802
+| 0.031
+
+| ASCII PLY
+| 1.3 MB
+| 1.067
+| 0.040
+
+| Binary PLY
+| 0.8 MB
+| 0.190
+| 0.021
+|===
+
+Files over 2 GB, read with `-Xmx200m`:
+
+[cols="3,1,1", options="header"]
+|===
+| File | Time before (s) | Time after (s)
+
+| Binary PLY of 2.2 GB, ordered faces
+| 29.8
+| 5.9
+
+| Binary PLY of 2.2 GB, faces in random order
+| 81.8
+| 27.9
+
+| OBJ of 3.0 GB
+| 106.4
+| 24.5
+|===
+
+Converting files of the formats above is also faster, mostly because the source is read faster. The readers of the other formats are not rewritten, but those that read their text by lines through `MappedFileAccess` also allocate less.
 
 === Writers: memory and speed
 

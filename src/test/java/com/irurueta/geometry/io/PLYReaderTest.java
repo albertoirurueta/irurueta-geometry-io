@@ -37,6 +37,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -327,6 +328,58 @@ class PLYReaderTest {
      * Existing file used in tests.
      */
     private static final File BOOKS_BINARY = TestFiles.get(BOOKS_BINARY_PATH);
+
+    /**
+     * Maximum number of vertices of a chunk that holds two triangles sharing two vertices, but not a third one.
+     */
+    private static final int TWO_TRIANGLES_CHUNK_VERTICES = 6;
+
+    /**
+     * Header and vertices of an ASCII mesh of five vertices and three faces.
+     */
+    private static final String FAN_START = "ply\nformat ascii 1.0\nelement vertex 5\nproperty float x\n"
+            + "property float y\nproperty float z\nelement face 3\n"
+            + "property list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n-1 1 0\n";
+
+    /**
+     * Coordinates of the vertices of the first chunk of the fan mesh.
+     */
+    private static final float[] FAN_FIRST_CHUNK_COORDINATES = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0};
+
+    /**
+     * Coordinates of the vertices of the second chunk of the fan mesh.
+     */
+    private static final float[] FAN_SECOND_CHUNK_COORDINATES = {0, 0, 0, 0, 1, 0, -1, 1, 0};
+
+    /**
+     * Indices of the first chunk of the fan mesh.
+     */
+    private static final int[] FAN_FIRST_CHUNK_INDICES = {0, 1, 2, 0, 2, 3};
+
+    /**
+     * Indices of the second chunk of the fan mesh.
+     */
+    private static final int[] FAN_SECOND_CHUNK_INDICES = {0, 1, 2};
+
+    /**
+     * Coordinates of the corners of the triangle located before the polygon of the mixed mesh.
+     */
+    private static final float[] MIXED_FIRST_TRIANGLE = {0, 0, 0, 1, 0, 0, 1, 1, 0};
+
+    /**
+     * Coordinates of the corners of the triangle located after the polygon of the mixed mesh.
+     */
+    private static final float[] MIXED_LAST_TRIANGLE = {1, 1, 0, 0, 1, 0, -1, 1, 0};
+
+    /**
+     * Number of indices of the mixed mesh: two triangles and a quad split in two.
+     */
+    private static final int MIXED_INDICES = 12;
+
+    /**
+     * Number of different vertices of the mixed mesh.
+     */
+    private static final int MIXED_VERTICES = 5;
 
     /**
      * Checks that the file used in tests exists.
@@ -2053,6 +2106,96 @@ class PLYReaderTest {
     }
 
     /**
+     * Checks that vertices are shared by the faces of a chunk and repeated in the next chunk that uses them.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenVerticesAreUsedInTwoChunks_sharesThemInsideEachChunk(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "fan.ply",
+                FAN_START + "3 0 1 2\n3 0 2 3\n3 0 3 4\n");
+
+        final var chunks = readChunks(file, TWO_TRIANGLES_CHUNK_VERTICES);
+
+        assertEquals(2, chunks.size());
+        assertAll(
+                () -> assertArrayEquals(FAN_FIRST_CHUNK_COORDINATES,
+                        chunks.getFirst().getVerticesCoordinatesData()),
+                () -> assertArrayEquals(FAN_FIRST_CHUNK_INDICES, chunks.getFirst().getIndicesData()),
+                () -> assertArrayEquals(FAN_SECOND_CHUNK_COORDINATES,
+                        chunks.getLast().getVerticesCoordinatesData()),
+                () -> assertArrayEquals(FAN_SECOND_CHUNK_INDICES, chunks.getLast().getIndicesData()));
+    }
+
+    /**
+     * Checks that triangles located before and after a polygon keep their own vertices.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenTrianglesAndPolygonsAreMixed_keepsVerticesOfEachFace(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "mixed.ply",
+                FAN_START + "3 0 1 2\n4 0 1 2 3\n3 2 3 4\n");
+
+        final var chunks = readChunks(file, MAX_VERTICES_IN_CHUNK);
+
+        assertEquals(1, chunks.size());
+        final var coords = expandTriangles(chunks);
+        assertAll(
+                () -> assertEquals(MIXED_INDICES, chunks.getFirst().getIndicesData().length),
+                () -> assertEquals(MIXED_VERTICES * COORDINATES_PER_VERTEX,
+                        chunks.getFirst().getVerticesCoordinatesData().length),
+                () -> assertArrayEquals(MIXED_FIRST_TRIANGLE,
+                        Arrays.copyOf(coords, MIXED_FIRST_TRIANGLE.length)),
+                () -> assertArrayEquals(MIXED_LAST_TRIANGLE,
+                        Arrays.copyOfRange(coords, coords.length - MIXED_LAST_TRIANGLE.length, coords.length)));
+    }
+
+    /**
+     * Checks that a text that is not a value of the type of a property, or that is out of its range, is reported as
+     * corrupt data caused by the error that the parser of the JDK raises for it.
+     *
+     * @param type  type of the coordinates.
+     * @param value text of the x coordinate.
+     * @param dir   temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("invalidAsciiValues")
+    void next_whenAsciiValueIsInvalid_throwsGeometryDataException(
+            final String type, final String value, @TempDir final Path dir) throws Exception {
+        final var file = writeSingleVertexFile(dir, type, value);
+        final var expected = assertThrows(NumberFormatException.class, () -> parseWithJdk(type, value));
+
+        try (final var reader = new PLYReader(file)) {
+            final var exception = assertThrows(GeometryDataException.class, () -> consume(reader));
+
+            assertEquals(expected.getMessage(), exception.getCause().getCause().getMessage());
+        }
+    }
+
+    /**
+     * Checks that the values at the limits of the range of each type are accepted.
+     *
+     * @param type  type of the coordinates.
+     * @param value text of the x coordinate.
+     * @param dir   temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("limitAsciiValues")
+    void next_whenAsciiValueIsAtTheLimitOfItsType_readsIt(
+            final String type, final String value, @TempDir final Path dir) throws Exception {
+        final var file = writeSingleVertexFile(dir, type, value);
+
+        final var chunks = readChunks(file, MAX_VERTICES_IN_CHUNK);
+
+        assertEquals((float) Double.parseDouble(value), chunks.getFirst().getVerticesCoordinatesData()[0]);
+    }
+
+    /**
      * Writes a generated binary PLY file whose vertices lie on a diagonal and whose faces form a triangle strip.
      *
      * @param dir      directory where the file is written.
@@ -2235,6 +2378,81 @@ class PLYReaderTest {
             }
         }
         return result;
+    }
+
+    /**
+     * Writes an ASCII point cloud having a single vertex.
+     *
+     * @param dir   temporary directory.
+     * @param type  type of the coordinates.
+     * @param value text of the x coordinate.
+     * @return written file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File writeSingleVertexFile(final Path dir, final String type, final String value)
+            throws IOException {
+        return PLYTestFileBuilder.writeText(dir, "value.ply", "ply\nformat ascii 1.0\nelement vertex 1\n"
+                + "property " + type + " x\nproperty " + type + " y\nproperty " + type + " z\nend_header\n"
+                + value + " 0 0\n");
+    }
+
+    /**
+     * Parses a value with the parser of the JDK used for a PLY type.
+     *
+     * @param type  PLY type.
+     * @param value text to be parsed.
+     * @return parsed value.
+     * @throws NumberFormatException if the text is not valid for the type.
+     */
+    private static Number parseWithJdk(final String type, final String value) {
+        return switch (type) {
+            case "int8", "char" -> Byte.parseByte(value);
+            case "uint8", "uchar", "int16", "short" -> Short.parseShort(value);
+            case "uint16", "ushort", "int32", "int" -> Integer.parseInt(value);
+            case "uint32", "uint" -> Long.parseLong(value);
+            case "float32", "float" -> Float.parseFloat(value);
+            default -> Double.parseDouble(value);
+        };
+    }
+
+    /**
+     * Provides texts that are corrupt or out of range for each type.
+     *
+     * @return type and text.
+     */
+    private static Stream<Arguments> invalidAsciiValues() {
+        return Stream.of(
+                Arguments.of("int8", "128"), Arguments.of("int8", "a"),
+                Arguments.of("char", "-129"), Arguments.of("char", "1.5"),
+                Arguments.of("uint8", "32768"), Arguments.of("uint8", "1e2"),
+                Arguments.of("uchar", "-32769"), Arguments.of("uchar", "+"),
+                Arguments.of("int16", "32768"), Arguments.of("int16", "--1"),
+                Arguments.of("short", "-32769"), Arguments.of("short", "1x"),
+                Arguments.of("uint16", "2147483648"), Arguments.of("uint16", "0x10"),
+                Arguments.of("ushort", "-2147483649"), Arguments.of("ushort", "-"),
+                Arguments.of("int32", "2147483648"), Arguments.of("int32", "1,0"),
+                Arguments.of("int", "-2147483649"), Arguments.of("int", "1."),
+                Arguments.of("uint32", "9223372036854775808"), Arguments.of("uint32", "a1"),
+                Arguments.of("uint", "-9223372036854775809"), Arguments.of("uint", "4u"),
+                Arguments.of("float32", "1.0.0"), Arguments.of("float", "e5"),
+                Arguments.of("float64", "."), Arguments.of("double", "1e"));
+    }
+
+    /**
+     * Provides texts at the limits of the range of each type.
+     *
+     * @return type and text.
+     */
+    private static Stream<Arguments> limitAsciiValues() {
+        return Stream.of(
+                Arguments.of("int8", "-128"), Arguments.of("char", "+127"),
+                Arguments.of("uint8", "255"), Arguments.of("uchar", "0"),
+                Arguments.of("int16", "-32768"), Arguments.of("short", "32767"),
+                Arguments.of("uint16", "65535"), Arguments.of("ushort", "0"),
+                Arguments.of("int32", "-2147483648"), Arguments.of("int", "2147483647"),
+                Arguments.of("uint32", "4294967295"), Arguments.of("uint", "0"),
+                Arguments.of("float32", "-3.4028235e38"), Arguments.of("float", "-0.0"),
+                Arguments.of("float64", "0.1"), Arguments.of("double", "Infinity"));
     }
 
     /**

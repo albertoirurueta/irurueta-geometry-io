@@ -15,13 +15,25 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.TextBuffer;
 import java.io.Closeable;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Abstract class that provides methods to access file data at random positions.
  */
 public abstract class AbstractFileAccess implements Closeable {
+
+    /**
+     * Characters that end a word.
+     */
+    static final String WORD_DELIMITERS = " \r\n\t";
+
+    /**
+     * Characters that end a line.
+     */
+    static final String LINE_TERMINATORS = "\r\n";
 
     /**
      * Reads one byte at current file position and advances one position.
@@ -416,7 +428,7 @@ public abstract class AbstractFileAccess implements Closeable {
         if (isEndOfStream()) {
             return null;
         } else {
-            return readUntilAnyOfTheseCharactersIsFound(" \r\n\t");
+            return readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
         }
     }
 
@@ -663,4 +675,76 @@ public abstract class AbstractFileAccess implements Closeable {
      * @throws IOException if an I/O error occurs.
      */
     public abstract void writeASCII(String s) throws IOException;
+
+    /**
+     * Reads the next line of text, as {@link #readLine()} does, into a buffer that can be reused, so that
+     * subclasses do not need to create an object for each line.
+     * The buffer holds the bytes of the line without its terminator. They are decoded with its
+     * {@link TextBuffer#toString()} method. This implementation uses {@link #readLine()}.
+     *
+     * @param text buffer where the line is stored. It is cleared first.
+     * @return false if the end of the file is reached before any byte is read, true otherwise.
+     * @throws IOException if an I/O error occurs.
+     */
+    boolean readLineInto(final TextBuffer text) throws IOException {
+        return store(readLine(), text);
+    }
+
+    /**
+     * Reads the next word, as {@link #readWord()} does, into a buffer that can be reused, so that subclasses do
+     * not need to create an object for each word.
+     * The buffer holds the bytes of the word without its delimiter. They are decoded with its
+     * {@link TextBuffer#toString()} method. This implementation uses {@link #readWord()}.
+     *
+     * @param text buffer where the word is stored. It is cleared first.
+     * @return false if the end of the file had been reached, true otherwise.
+     * @throws IOException if an I/O error occurs.
+     */
+    boolean readWordInto(final TextBuffer text) throws IOException {
+        return store(readWord(), text);
+    }
+
+    /**
+     * Gets the highest character of a set of stop characters, so that most bytes of a text can be discarded with a
+     * single comparison.
+     *
+     * @param stops stop characters.
+     * @return highest character.
+     */
+    static int highestCharacter(final String stops) {
+        var highest = 0;
+        for (var i = 0; i < stops.length(); i++) {
+            highest = Math.max(highest, stops.charAt(i));
+        }
+        return highest;
+    }
+
+    /**
+     * Determines whether a byte of a text is one of the stop characters. Only ASCII bytes can be stop characters.
+     *
+     * @param value   byte to be checked.
+     * @param stops   stop characters.
+     * @param highest highest stop character.
+     * @return true if the byte is a stop character.
+     */
+    static boolean isStopCharacter(final byte value, final String stops, final int highest) {
+        return value >= 0 && value <= highest && stops.indexOf(value) >= 0;
+    }
+
+    /**
+     * Stores a text into a buffer.
+     *
+     * @param value text to be stored or null.
+     * @param text  buffer where the text is stored. It is cleared first.
+     * @return false if there is no text, true otherwise.
+     */
+    private static boolean store(final String value, final TextBuffer text) {
+        text.clear();
+        if (value == null) {
+            return false;
+        }
+        final var bytes = value.getBytes(StandardCharsets.UTF_8);
+        text.append(bytes, 0, bytes.length);
+        return true;
+    }
 }

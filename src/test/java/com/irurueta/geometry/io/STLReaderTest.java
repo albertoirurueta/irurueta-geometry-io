@@ -403,6 +403,23 @@ class STLReaderTest {
     private static final int DEFAULT_CHUNK = STLReader.DEFAULT_MAX_VERTICES_IN_CHUNK;
 
     /**
+     * ASCII solid with one facet, using lower case keywords and single blanks.
+     */
+    private static final String PLAIN_SOLID = "solid a\nfacet normal 0 0 1\nouter loop\nvertex 1.5 -2.25 0\n"
+            + "vertex 3.5e1 0.1 1e-3\nvertex -0.0 16777217 100\nendloop\nendfacet\nendsolid a\n";
+
+    /**
+     * Vertex coordinates of {@link #PLAIN_SOLID}.
+     */
+    private static final float[] PLAIN_SOLID_COORDINATES = {1.5f, -2.25f, 0.0f, 35.0f, 0.1f, 0.001f, -0.0f,
+        16777216.0f, 100.0f};
+
+    /**
+     * Normal coordinates of {@link #PLAIN_SOLID}.
+     */
+    private static final float[] PLAIN_SOLID_NORMALS = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+
+    /**
      * Folder where temporary files are created.
      */
     @TempDir
@@ -1399,6 +1416,136 @@ class STLReaderTest {
     }
 
     /**
+     * Checks that keywords of ASCII files are recognised in any case.
+     *
+     * @param content ASCII solid written with keywords in upper or mixed case.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SOLID a\nFACET NORMAL 0 0 1\nOUTER LOOP\nVERTEX 1.5 -2.25 0\nVERTEX 3.5E1 0.1 1E-3\n"
+                    + "VERTEX -0.0 16777217 100\nENDLOOP\nENDFACET\nENDSOLID a\n",
+            "Solid a\nfAcEt NoRmAl 0 0 1\nOuter Loop\nVerTex 1.5 -2.25 0\nverteX 3.5e1 0.1 1e-3\n"
+                    + "vERTEX -0.0 16777217 100\nEndLoop\nendFacet\nEndSolid a\n"
+    })
+    void next_whenAsciiKeywordsInMixedCase_readsSameData(final String content) throws Exception {
+        final var f = writeAscii("case.stl", content);
+
+        assertPlainSolid(f);
+    }
+
+    /**
+     * Checks that words of ASCII files can be separated by any number of blanks, tabs and line endings.
+     *
+     * @param separator text that replaces each blank of the file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"   ", "\t", " \t \t", "\n\n", "\r\n\t"})
+    void next_whenAsciiHasSeveralBlanksAndTabs_readsSameData(final String separator) throws Exception {
+        final var body = PLAIN_SOLID.substring(PLAIN_SOLID.indexOf('\n'), PLAIN_SOLID.lastIndexOf("endsolid"));
+        final var f = writeAscii("blanks.stl",
+                "solid a" + body.replace(" ", separator).replace("\n", separator + "\n" + separator)
+                        + "endsolid a\n");
+
+        assertPlainSolid(f);
+    }
+
+    /**
+     * Checks that corrupt numbers are reported with the failure of the JDK parser.
+     *
+     * @param number corrupt number.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "1.2.3", "1,5", "--1", "1e", "0x1", "."})
+    void next_whenAsciiNumberIsCorrupt_throwsGeometryDataExceptionWithNumberFormatCause(final String number)
+            throws Exception {
+        final var f = writeAscii("corrupt.stl", "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 " + number);
+
+        try (final var reader = new STLReader(f)) {
+            final var it = reader.read();
+            final var e = assertThrows(GeometryDataException.class, it::next);
+            assertInstanceOf(NumberFormatException.class, e.getCause());
+            final var expected = assertThrows(NumberFormatException.class, () -> Float.parseFloat(number));
+            assertEquals(expected.getMessage(), e.getCause().getMessage());
+        }
+    }
+
+    /**
+     * Checks that a file that ends where a number is expected fails.
+     *
+     * @param content truncated ASCII solid.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "solid a\nfacet normal",
+            "solid a\nfacet normal 0 0 ",
+            "solid a\nfacet normal 0 0 1\nouter loop\nvertex",
+            "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0\n\n"
+    })
+    void next_whenAsciiFileIsCutBeforeNumber_throwsGeometryDataExceptionWithNullPointerCause(final String content)
+            throws Exception {
+        final var f = writeAscii("cut.stl", content);
+
+        try (final var reader = new STLReader(f)) {
+            final var it = reader.read();
+            final var e = assertThrows(GeometryDataException.class, it::next);
+            assertInstanceOf(NullPointerException.class, e.getCause());
+        }
+    }
+
+    /**
+     * Checks that a file that ends where a keyword is expected fails.
+     *
+     * @param content truncated ASCII solid.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "solid a\nfacet ",
+            "solid a\nfacet normal 0 0 1\nouter ",
+            "solid a\nfacet normal 0 0 1\nouter loop\nvert",
+            "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n",
+            "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\n"
+    })
+    void next_whenAsciiFileIsCutBeforeKeyword_throwsGeometryDataExceptionWithoutCause(final String content)
+            throws Exception {
+        final var f = writeAscii("cut.stl", content);
+
+        try (final var reader = new STLReader(f)) {
+            final var it = reader.read();
+            final var e = assertThrows(GeometryDataException.class, it::next);
+            assertNull(e.getCause());
+        }
+    }
+
+    /**
+     * Checks that words that are not ASCII are not taken as keywords, even when ignoring case would make one
+     * of their characters match an ASCII letter.
+     *
+     * @param content ASCII solid with a word that is not ASCII where a statement is expected.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "solid a\nfacét normal 0 0 1\n",
+            "solid a\nfacet normal 0 0 1\nendloop\nend\u017folid a\n",
+            "solid a\nfacet n\u00f3rmal 0 0 1\n",
+            "solid a\nfacet normal 0 0 1\nouter l\u00f3op\n"
+    })
+    void next_whenAsciiKeywordIsNotAscii_throwsGeometryDataException(final String content) throws Exception {
+        final var f = tempDir.resolve("unicode.stl").toFile();
+        Files.writeString(f.toPath(), content, StandardCharsets.UTF_8);
+
+        try (final var reader = new STLReader(f)) {
+            final var it = reader.read();
+            assertThrows(GeometryDataException.class, it::next);
+        }
+    }
+
+    /**
      * Checks that a file containing only the "solid" keyword is rejected.
      *
      * @throws Exception if any unexpected error occurs.
@@ -2188,6 +2335,20 @@ class STLReaderTest {
         assertEquals(SMALL_MESH_TRIANGLES * COMPONENTS, chunks.get(0).getIndicesData().length);
         assertEquals(SMALL_MESH_TRIANGLES * COMPONENTS * COMPONENTS,
                 chunks.get(0).getVerticesCoordinatesData().length);
+    }
+
+    /**
+     * Asserts that a file contains the data of {@link #PLAIN_SOLID}.
+     *
+     * @param f file to be read.
+     * @throws Exception if reading or iterating fails.
+     */
+    private static void assertPlainSolid(final File f) throws Exception {
+        final var chunks = readChunks(f, false, DEFAULT_CHUNK);
+
+        assertEquals(1, chunks.size());
+        assertArrayEquals(PLAIN_SOLID_COORDINATES, chunks.get(0).getVerticesCoordinatesData());
+        assertArrayEquals(PLAIN_SOLID_NORMALS, chunks.get(0).getNormalsData());
     }
 
     /**

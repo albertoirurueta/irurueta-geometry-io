@@ -130,6 +130,11 @@ class XYZReaderTest {
     private static final int EXPECTED_CHUNKS = 3;
 
     /**
+     * Number of the column of the corrupt values, as reported in messages.
+     */
+    private static final String CORRUPT_VALUE_MESSAGE = "Line 2, column 2 is not a number";
+
+    /**
      * Temporary folder of the tests.
      */
     @TempDir
@@ -916,6 +921,157 @@ class XYZReaderTest {
             assertTrue(reader.isValidFile());
             assertTrue(reader.isValidFile());
             assertThrows(GeometryDataException.class, () -> drain(reader));
+        }
+    }
+
+    /**
+     * Checks that the lines that follow the first point are split by every default separator and line terminator.
+     *
+     * @param mapped true to use the mapped file access.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void read_whenSeparatorsAfterFirstPoint_readsPoints(final boolean mapped) throws Exception {
+        final var file = write("a.xyz", "1 2 3\n 4 5 6 \r\n\t7\t8\t9\r,10,,11,12,\n;13;14;;15;\n \f16 , 17 ;\t18");
+
+        final var chunk = read(file, mapped, null).getFirst();
+
+        assertArrayEquals(new float[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18},
+                chunk.getVerticesCoordinatesData());
+    }
+
+    /**
+     * Checks that comments and blank lines between points are skipped.
+     *
+     * @param mapped true to use the mapped file access.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void read_whenCommentsBetweenPoints_skipsThem(final boolean mapped) throws Exception {
+        final var file = write("a.xyz", "1 2 3\n# 7 8 9\n  \t// x y z\n\n \u000b\f\u001c \n#\n//\nx y z\n4 5 6\n");
+
+        try (var reader = new XYZReader()) {
+            reader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
+            final var ex = assertThrows(GeometryDataException.class, () -> read(reader, file, mapped));
+
+            // a line of names is only skipped before the first point
+            assertEquals("Line 8, column 1 is not a number", ex.getMessage());
+        }
+        final var valid = write("b.xyz", "1 2 3\n# 7 8 9\n  \t// x y z\n\n \u000b\f\u001c \n#\n//\n4 5 6\n");
+        assertArrayEquals(new float[]{1, 2, 3, 4, 5, 6},
+                read(valid, mapped, null).getFirst().getVerticesCoordinatesData());
+    }
+
+    /**
+     * Checks that the lines with a single whole number are skipped as point counts, also between points.
+     *
+     * @param mapped true to use the mapped file access.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void read_whenPointCountsBetweenPoints_skipsThem(final boolean mapped) throws Exception {
+        final var file = write("a.pts", "2\n1 2 3\n1\n  42 \n,7;\n4 5 6\n");
+
+        final var chunk = read(file, mapped, null).getFirst();
+
+        assertArrayEquals(new float[]{1, 2, 3, 4, 5, 6}, chunk.getVerticesCoordinatesData());
+    }
+
+    /**
+     * Checks that a line after the first point with a single token that is not a whole number is rejected.
+     *
+     * @param line line with a single token.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"1.0", "+1", "-2"})
+    void read_whenSingleNumberIsNotWhole_throwsGeometryDataException(final String line) throws Exception {
+        try (var reader = new XYZReader(write("a.xyz", "1 2 3\n" + line + "\n"))) {
+            final var ex = assertThrows(GeometryDataException.class, () -> drain(reader));
+
+            assertEquals("Line 2 has 1 columns, but 3 are required", ex.getMessage());
+        }
+    }
+
+    /**
+     * Checks that lines with UTF-8 text in ignored columns, or with white space that is not ASCII, are read.
+     *
+     * @param mapped true to use the mapped file access.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void read_whenUtf8InIgnoredColumns_readsPoints(final boolean mapped) throws Exception {
+        final var file = write("a.xyz", "1 2 3 a\n4 5 6 caf\u00e9\n\u2003# \u00f1\n\u20037 8 9 b \u00fc\n10 11 12 c\n");
+
+        try (var reader = new XYZReader()) {
+            reader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.SKIP);
+            final var chunk = read(reader, file, mapped).getFirst();
+
+            assertArrayEquals(new float[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
+                    chunk.getVerticesCoordinatesData());
+        }
+    }
+
+    /**
+     * Checks that the values of the lines that follow the first point are the ones of the JDK.
+     *
+     * @param value text of a coordinate.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"0.1", "-0.0", "+.5", "5.", "1E-3", "123456789012345678901", "1.0000000596046448",
+            "4.9e-324", "1e-40", "3.4e38", "1d", "2F", "0x1.8p1", "\u00015"})
+    void read_whenValueAfterFirstPoint_parsesAsJdk(final String value) throws Exception {
+        final var file = write("a.xyz", "0 0 0\n" + value + " 1 2\n");
+
+        try (var reader = new XYZReader()) {
+            reader.setOriginSubtracted(false);
+            final var chunk = read(reader, file, true).getFirst();
+
+            assertEquals(Float.floatToIntBits((float) Double.parseDouble(value)),
+                    Float.floatToIntBits(chunk.getVerticesCoordinatesData()[COORDS]));
+        }
+    }
+
+    /**
+     * Checks that points that are not finite after the first point are skipped.
+     *
+     * @param value text of a coordinate that is not finite.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"NaN", "-Infinity", "1e400"})
+    void read_whenLaterPointNotFinite_skipsIt(final String value) throws Exception {
+        final var file = write("a.xyz", "1 2 3\n" + value + " 1 2\n4 5 6\n");
+
+        final var chunk = read(file, true, null).getFirst();
+
+        assertArrayEquals(new float[]{1, 2, 3, 4, 5, 6}, chunk.getVerticesCoordinatesData());
+    }
+
+    /**
+     * Checks that a corrupt value after the first point reports its line and column, keeping the error of the JDK as
+     * the cause.
+     *
+     * @param value corrupt value.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "1..2", "--1", "1e", "0x10", ".", "+", "1_000", "nan", "\u00e9", "1\u00a0"})
+    void next_whenCorruptValueAfterFirstPoint_throwsGeometryDataException(final String value) throws Exception {
+        final var expected = assertThrows(NumberFormatException.class, () -> Double.parseDouble(value));
+
+        try (var reader = new XYZReader(write("a.xyz", "1 2 3\n4 " + value + " 6\n"))) {
+            reader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
+            final var ex = assertThrows(GeometryDataException.class, () -> drain(reader));
+
+            assertEquals(CORRUPT_VALUE_MESSAGE, ex.getMessage());
+            assertEquals(expected.getMessage(), ex.getCause().getMessage());
+            assertFalse(reader.isLocked());
         }
     }
 

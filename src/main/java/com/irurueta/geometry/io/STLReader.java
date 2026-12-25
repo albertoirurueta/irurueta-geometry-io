@@ -16,6 +16,8 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.DecimalParser;
+import com.irurueta.geometry.io.internal.core.TextBuffer;
 import com.irurueta.geometry.io.internal.stl.STLFormat;
 import java.io.File;
 import java.io.IOException;
@@ -566,6 +568,11 @@ public class STLReader extends GeometryReader {
         private final STLReader reader;
 
         /**
+         * Latest word read from the body of an ASCII file. It is reused so that no object is created for each word.
+         */
+        private final TextBuffer wordBuffer = new TextBuffer();
+
+        /**
          * X coordinate of the latest point that has been read.
          */
         private float coordX;
@@ -898,62 +905,34 @@ public class STLReader extends GeometryReader {
                 if (isAscii) {
 
                     // ascii format
-                    String word;
                     asciiLoop:
                     do {
                         // read facet
-                        word = readNonEmptyWord();
-                        if (word == null) {
+                        if (!readNonEmptyWordIntoBuffer()) {
                             // undefined word
                             throw new GeometryDataException();
                         }
 
-                        switch (word.toLowerCase(Locale.ROOT)) {
+                        switch (keywordInBuffer()) {
                             case ASCII_FACET -> {
                                 // ASCII facets have no colour
                                 setFacetWithoutColor();
 
                                 // read normal
-                                word = readNonEmptyWord();
-                                if (word == null) {
-                                    // undefined word
-                                    throw new GeometryDataException();
-                                }
+                                readKeyword(ASCII_NORMAL);
 
-                                if (word.equalsIgnoreCase(ASCII_NORMAL)) {
-                                    // read 3 normal values
-                                    word = readNonEmptyWord();
-                                    nX = Float.parseFloat(word);
-                                    word = readNonEmptyWord();
-                                    nY = Float.parseFloat(word);
-                                    word = readNonEmptyWord();
-                                    nZ = Float.parseFloat(word);
-                                } else {
-                                    // unexpected word
-                                    throw new GeometryDataException();
-                                }
+                                // read 3 normal values
+                                nX = readValue();
+                                nY = readValue();
+                                nZ = readValue();
                             }
-                            case ASCII_OUTER -> {
-                                // next word has to be "loop"
-                                word = readNonEmptyWord();
-                                if (word == null) {
-                                    // undefined word
-                                    throw new GeometryDataException();
-                                }
-
-                                if (!word.equalsIgnoreCase(ASCII_LOOP)) {
-                                    // unexpected word
-                                    throw new GeometryDataException();
-                                }
-                            }
+                            // next word has to be "loop"
+                            case ASCII_OUTER -> readKeyword(ASCII_LOOP);
                             case ASCII_VERTEX -> {
                                 // read vertex data
-                                word = readNonEmptyWord();
-                                coordX = Float.parseFloat(word);
-                                word = readNonEmptyWord();
-                                coordY = Float.parseFloat(word);
-                                word = readNonEmptyWord();
-                                coordZ = Float.parseFloat(word);
+                                coordX = readValue();
+                                coordY = readValue();
+                                coordZ = readValue();
 
                                 // add coordinates into chunk arrays
                                 addNewVertexDataToChunk();
@@ -1086,6 +1065,108 @@ public class STLReader extends GeometryReader {
             }
 
             return dataChunk;
+        }
+
+        /**
+         * Reads the next word skipping empty ones into {@link #wordBuffer}.
+         *
+         * @return false if the end of the file has been reached, true otherwise.
+         * @throws IOException if an I/O error occurs.
+         */
+        private boolean readNonEmptyWordIntoBuffer() throws IOException {
+            do {
+                if (!fileAccess.readWordInto(wordBuffer)) {
+                    return false;
+                }
+            } while (wordBuffer.length() == 0);
+            return true;
+        }
+
+        /**
+         * Gets the word in {@link #wordBuffer} in lower case, so that it can be compared with the keywords that
+         * can start a statement. No object is created when it is one of them.
+         *
+         * @return the keyword, an empty string for any other ASCII word, or the lower case text of a word that is
+         * not ASCII.
+         */
+        private String keywordInBuffer() {
+            if (!wordBuffer.isAscii()) {
+                return wordBuffer.toString().toLowerCase(Locale.ROOT);
+            }
+            if (isWordInBuffer(ASCII_VERTEX)) {
+                return ASCII_VERTEX;
+            }
+            if (isWordInBuffer(ASCII_FACET)) {
+                return ASCII_FACET;
+            }
+            if (isWordInBuffer(ASCII_OUTER)) {
+                return ASCII_OUTER;
+            }
+            if (isWordInBuffer(ASCII_END_LOOP)) {
+                return ASCII_END_LOOP;
+            }
+            if (isWordInBuffer(ASCII_END_FACET)) {
+                return ASCII_END_FACET;
+            }
+            return isWordInBuffer(ASCII_END) ? ASCII_END : "";
+        }
+
+        /**
+         * Determines whether the word in {@link #wordBuffer} is the provided keyword, ignoring case.
+         *
+         * @param keyword keyword made of lower case ASCII letters.
+         * @return true if the word is the keyword, false otherwise.
+         */
+        private boolean isWordInBuffer(final String keyword) {
+            if (!wordBuffer.isAscii()) {
+                return wordBuffer.toString().equalsIgnoreCase(keyword);
+            }
+
+            final var length = wordBuffer.length();
+            if (length != keyword.length()) {
+                return false;
+            }
+            final var bytes = wordBuffer.array();
+            for (var i = 0; i < length; i++) {
+                var character = (char) bytes[i];
+                if (character >= 'A' && character <= 'Z') {
+                    character += 'a' - 'A';
+                }
+                if (character != keyword.charAt(i)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Reads the next word, which must be the provided keyword, ignoring case.
+         *
+         * @param keyword expected keyword made of lower case ASCII letters.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if there are no more words or the next one is not the keyword.
+         */
+        private void readKeyword(final String keyword) throws IOException, GeometryDataException {
+            if (!readNonEmptyWordIntoBuffer() || !isWordInBuffer(keyword)) {
+                throw new GeometryDataException();
+            }
+        }
+
+        /**
+         * Reads the next word as a coordinate of a vertex or normal, with the result of
+         * {@link Float#parseFloat(String)}.
+         *
+         * @return value that has been read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws NumberFormatException if the word is not a number.
+         * @throws NullPointerException  if the end of the file has been reached.
+         */
+        private float readValue() throws IOException {
+            if (!readNonEmptyWordIntoBuffer()) {
+                // there are no more words, so this reads null and fails
+                return Float.parseFloat(readNonEmptyWord());
+            }
+            return DecimalParser.parseFloat(wordBuffer.array(), 0, wordBuffer.length());
         }
 
         /**
