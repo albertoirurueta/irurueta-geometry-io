@@ -373,7 +373,7 @@ public class ThreeMFWriter extends GeometryWriter {
         zip.setLevel(Deflater.BEST_SPEED);
         chunkWriter = new ThreeMFChunkWriter(zip);
 
-        final var iter = reader.read();
+        final var iter = readChunks();
         writeDeclaredTextures();
         while (iter.hasNext()) {
             final var chunk = iter.next();

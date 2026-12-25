@@ -160,6 +160,7 @@ A second read does not keep materials from the previous one.
 * `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter` and `USDZWriter` write the mesh chunk by chunk, so the heap they use does not grow with the mesh. Outputs over 2 GB are written with 200 MB of heap.
 * `PLYWriter` stages the mesh in a temporary binary v3 file and needs free disk space of about the size of the mesh (`setTemporaryFolder` chooses where). Binary STL written to a stream stages the facets the same way; written to a file it patches the facet count at the end and needs nothing.
 * `OBJWriter` allocates a `String` for each coordinate (the shortest text that reads back equal), the only per-value allocation of the writers.
+* The exception is a writer with a simplifier (`setSimplifier`): the whole mesh is held in the heap, so memory grows with its size. See xref:simplification.adoc#_memory[Simplification memory].
 
 Measured with JDK 21, `-Xmx200m`, 200000 vertices in a chunk, macOS and a local SSD, on generated strips of triangles with the faces in random order (PLY source is binary little endian). The ratio is the time against `BinaryWriter` on the same source:
 

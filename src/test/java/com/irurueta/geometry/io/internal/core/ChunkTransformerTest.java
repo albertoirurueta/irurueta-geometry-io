@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -48,6 +49,45 @@ class ChunkTransformerTest {
      * Square root of one half.
      */
     private static final float HALF_SQRT_2 = (float) Math.sqrt(0.5);
+
+    /**
+     * Tolerance used when comparing values computed in double precision.
+     */
+    private static final double DOUBLE_ERROR = 1e-12;
+
+    /**
+     * Projective matrix with rotation, translation and perspective.
+     */
+    private static final double[] PROJECTIVE = {0, -1, 0, 10,
+            1, 0, 0, -20,
+            0, 0, 1, 30,
+            0, 0, 0.5, 2};
+
+    /**
+     * Rotation of 90 degrees around the Z axis with a large offset.
+     */
+    private static final double[] ROTATION_AND_LARGE_OFFSET = {0, -1, 0, LARGE_OFFSET,
+            1, 0, 0, LARGE_OFFSET,
+            0, 0, 1, LARGE_OFFSET,
+            0, 0, 0, 1};
+
+    /**
+     * Matrix whose inverse has a negative last element.
+     */
+    private static final double[] NEGATIVE_INVERSE_SCALE = {1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 2,
+            0, 0, 1, 1};
+
+    /**
+     * Index of the first value of the second vertex.
+     */
+    private static final int SECOND_VERTEX = 3;
+
+    /**
+     * Index after the last value of the second vertex.
+     */
+    private static final int THIRD_VERTEX = 6;
 
     /**
      * Verifies that a translation moves the coordinates.
@@ -328,5 +368,149 @@ class ChunkTransformerTest {
                 assertEquals(before.getElementAt(r, c), after.getElementAt(r, c), 0.0);
             }
         }
+    }
+
+    /**
+     * Verifies that double coordinates get the same results as float coordinates.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void transformCoordinates_whenDoubleArray_agreesWithFloatArray() throws AlgebraException {
+        final var transformer = new ChunkTransformer(TestTransformations.transformation(PROJECTIVE));
+        final var floats = new float[]{1.0f, 2.0f, 3.0f, -4.0f, 5.0f, -6.0f};
+        final var doubles = new double[]{1.0, 2.0, 3.0, -4.0, 5.0, -6.0};
+
+        transformer.transformCoordinates(floats);
+        transformer.transformCoordinates(doubles, 0, doubles.length);
+
+        for (var i = 0; i < floats.length; i++) {
+            assertEquals(floats[i], (float) doubles[i], 0.0f);
+        }
+    }
+
+    /**
+     * Verifies that only the coordinates within the range are transformed.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void transformCoordinates_whenRange_changesOnlyRange() throws AlgebraException {
+        final var transformer = new ChunkTransformer(TestTransformations.rotationZ());
+        final var coords = new double[]{1.0, 0.0, 5.0, 1.0, 0.0, 5.0, 1.0, 0.0, 5.0};
+
+        transformer.transformCoordinates(coords, SECOND_VERTEX, THIRD_VERTEX);
+
+        assertArrayEquals(new double[]{1.0, 0.0, 5.0, 0.0, 1.0, 5.0, 1.0, 0.0, 5.0}, coords, DOUBLE_ERROR);
+    }
+
+    /**
+     * Verifies that double normals get the same results as float normals.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void transformNormals_whenDoubleArray_agreesWithFloatArray() throws AlgebraException {
+        final var transformer = new ChunkTransformer(TestTransformations.transformation(PROJECTIVE));
+        final var floats = new float[]{0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f};
+        final var doubles = new double[]{0.0, 0.0, 1.0, 1.0, 0.0, 0.0};
+        final var floatCoords = new float[]{1.0f, 2.0f, 3.0f, -4.0f, 5.0f, -6.0f};
+        final var doubleCoords = new double[]{1.0, 2.0, 3.0, -4.0, 5.0, -6.0};
+
+        transformer.transformNormals(floats, floatCoords);
+        transformer.transformNormals(doubles, doubleCoords, 0, doubles.length);
+
+        for (var i = 0; i < floats.length; i++) {
+            assertEquals(floats[i], (float) doubles[i], 0.0f);
+        }
+    }
+
+    /**
+     * Verifies that only the normals within the range are transformed, also without coordinates.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void transformNormals_whenRangeAndNoCoordinates_changesOnlyRange() throws AlgebraException {
+        final var transformer = new ChunkTransformer(TestTransformations.rotationZ());
+        final var normals = new double[]{1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+
+        transformer.transformNormals(normals, null, SECOND_VERTEX, THIRD_VERTEX);
+
+        assertArrayEquals(new double[]{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0}, normals, DOUBLE_ERROR);
+    }
+
+    /**
+     * Verifies that zero double normals stay zero instead of becoming NaN.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void transformNormals_whenZeroDoubleNormal_keepsZeroNormal() throws AlgebraException {
+        final var transformer = new ChunkTransformer(TestTransformations.rotationZ());
+        final var normals = new double[]{0.0, 0.0, 0.0};
+        final var coords = new double[]{1.0, 2.0, 3.0};
+
+        transformer.transformNormals(normals, coords, 0, normals.length);
+
+        assertArrayEquals(new double[]{0.0, 0.0, 0.0}, normals, 0.0);
+    }
+
+    /**
+     * Verifies that transforming with the transformation and then with its inverse gives back
+     * the same float values, even with a large offset.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void inverse_whenRotationAndLargeOffset_givesBackOriginalValues() throws AlgebraException {
+        final var transformer = new ChunkTransformer(
+                TestTransformations.transformation(ROTATION_AND_LARGE_OFFSET));
+        final var original = new float[]{0.5f, -2.3f, 4.7f, 123.456f, -7.25f, 1000.001f};
+        final var coords = new double[original.length];
+        for (var i = 0; i < original.length; i++) {
+            coords[i] = original[i];
+        }
+
+        transformer.transformCoordinates(coords, 0, coords.length);
+        transformer.inverse().transformCoordinates(coords, 0, coords.length);
+
+        for (var i = 0; i < original.length; i++) {
+            assertEquals(original[i], (float) coords[i], 0.0f);
+        }
+    }
+
+    /**
+     * Verifies that the inverse also works when its homogeneous scale is negative.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void inverse_whenNegativeHomogeneousScale_givesBackOriginalValues() throws AlgebraException {
+        final var transformer = new ChunkTransformer(
+                TestTransformations.transformation(NEGATIVE_INVERSE_SCALE));
+        final var coords = new double[]{1.0, 2.0, 3.0};
+
+        final var inverse = transformer.inverse();
+        transformer.transformCoordinates(coords, 0, coords.length);
+        inverse.transformCoordinates(coords, 0, coords.length);
+
+        assertArrayEquals(new double[]{1.0, 2.0, 3.0}, coords, DOUBLE_ERROR);
+        assertFalse(inverse.isDegenerate());
+    }
+
+    /**
+     * Verifies that a degenerate transformation has no inverse.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void inverse_whenDegenerate_returnsNull() throws AlgebraException {
+        final var transformer = new ChunkTransformer(TestTransformations.transformation(new double[]{1, 0, 0, 0,
+                0, 1, 0, 0,
+                0, 0, 0, 0,
+                0, 0, 0, 1}));
+
+        assertNull(transformer.inverse());
     }
 }

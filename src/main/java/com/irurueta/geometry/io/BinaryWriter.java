@@ -361,7 +361,7 @@ public class BinaryWriter extends GeometryWriter {
         try (var writer = new BinaryV3Writer(file, order, checksumEnabled)) {
             v3Writer = writer;
 
-            final var iter = reader.read();
+            final var iter = readChunks();
             writeDeclaredTextures();
 
             while (iter.hasNext()) {
@@ -398,9 +398,11 @@ public class BinaryWriter extends GeometryWriter {
             // write version
             dataStream.writeByte(VERSION_2);
 
-            final var iter = reader.read();
+            final var iter = readChunks();
             writeDeclaredTextures();
 
+            // cannot rely on ignoreTextureValidation, which is already set when chunks are simplified
+            var texturesEnded = false;
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 if (listener != null) {
@@ -584,7 +586,7 @@ public class BinaryWriter extends GeometryWriter {
                 }
 
                 // indicate that no more textures follow
-                if (!ignoreTextureValidation) {
+                if (!texturesEnded) {
                     // byte below is written only once after all textures and
                     // before all vertex data
                     dataStream.writeBoolean(false);
@@ -592,6 +594,7 @@ public class BinaryWriter extends GeometryWriter {
                     // so that no more textures are
                     // written into stream
                     ignoreTextureValidation = true;
+                    texturesEnded = true;
                 }
 
                 // write total chunk size

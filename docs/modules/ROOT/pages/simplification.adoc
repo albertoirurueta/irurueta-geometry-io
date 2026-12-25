@@ -1,0 +1,173 @@
+= Mesh simplification
+:description: How to reduce the number of triangles of a mesh with ChunkSimplifier, on a list of chunks or while converting a file with GeometryWriter.setSimplifier, with its options, what is kept and its limits of memory and face order.
+:keywords: mesh simplification, decimation, ChunkSimplifier, setSimplifier, reduce triangles, level of detail, quadric error metric, edge collapse, crease angle, UNLIMITED_VERTICES
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+`ChunkSimplifier` reduces the number of triangles of a list of `DataChunk`, collapsing edges in the order given by the
+quadric error metric (it uses the simplifier of `irurueta-geometry`, and exposes none of its types). It can be applied
+to chunks that you have read, or by any `GeometryWriter` while a file is converted.
+
+== Simplifying a list of chunks
+
+[source,java]
+----
+final var chunks = new ArrayList<DataChunk>();
+try (final var reader = GeometryReader.create(new File("model.ply"))) {
+    final var iterator = reader.read();
+    while (iterator.hasNext()) {
+        chunks.add(iterator.next());
+    }
+}
+
+final var simplifier = new ChunkSimplifier();
+simplifier.setTargetRatio(0.1);
+final var simplified = simplifier.simplify(chunks);
+----
+
+The result is a new list with the size and order of the input, which is not modified. Pass all the chunks of a surface in
+one call: they are simplified as a single mesh, so no gap appears at their borders.
+
+== Simplifying while converting
+
+Set the simplifier on a writer with `GeometryWriter.setSimplifier`. It is `null` by default, and then the source is
+written as it is read.
+
+[source,java]
+----
+final var simplifier = new ChunkSimplifier();
+simplifier.setTargetRatio(0.1);
+
+try (final var reader = GeometryReader.create(new File("model.obj"))) {
+    final var writer = new PLYWriter(reader, new File("model.ply"));
+    writer.setSimplifier(simplifier);
+    writer.write();
+}
+----
+
+* All the chunks of the source are read, and kept in the heap, before the first one is written. See <<_memory>>.
+* `GeometryWriterListener.onChunkAvailable` receives the chunks of the result, not those of the source.
+* The writers of point cloud formats (XYZ, PCD, LAS, E57, `.splat` and SPZ) write the vertices of the simplified mesh.
+* `COLMAPWriter` only writes points, so it ignores the simplifier. Points and lines are never simplified.
+* `setSimplifier` throws `IllegalArgumentException` for a simplifier without any stop condition, and `LockedException`
+  while the writer is writing. `setSimplifier(null)` removes it. The simplifier is used by reference, so do not modify it
+  while writing.
+
+== Options
+
+At least one of the four stop conditions must be set, otherwise `simplify` throws `IllegalArgumentException`. Setting
+`null` unsets an option, and an invalid value is rejected with `IllegalArgumentException` when it is set.
+
+[cols="2,1,4", options="header"]
+|===
+| Option (setter) | Default | Meaning
+
+| `setTargetRatio`
+| not set
+| Fraction of the original triangles to keep, from 0 to 1.
+
+| `setTargetTriangles`
+| not set
+| Number of triangles to keep, 0 or more.
+
+| `setMaximumError`
+| not set
+| Largest distance from any original vertex to the simplified surface, in scene coordinates.
+
+| `setMaximumRelativeError`
+| not set
+| The same, as a fraction of the diagonal of the bounding box of all the triangles to be simplified.
+
+| `setCreaseAngle`
+| 30 degrees (`ChunkSimplifier.DEFAULT_CREASE_ANGLE`)
+| Largest angle in radians (0 to π) between normals at one position for them to be averaged into one before simplifying.
+`null` compares normals exactly, and then a mesh with one normal for each face, such as an STL file, is not reduced.
+|===
+
+* With both targets, the one that keeps more triangles applies. With both errors, the smaller distance applies.
+* With a target and an error, simplification stops at whichever is reached first.
+* Targets apply to the triangles of the whole list, not to each chunk.
+
+== How it works
+
+[mermaid]
+....
+flowchart LR
+    A["Chunks"] --> B{"Triangles?"}
+    B -->|no| F["Same instance"]
+    B -->|yes| C["Join in scene coordinates,<br/>one triangle group per chunk"]
+    C --> D["Simplify the mesh"]
+    D --> E["Split by group,<br/>back to local coordinates"]
+    E --> G["Result in the input order"]
+    F --> G
+....
+
+== What is kept
+
+* The order and number of chunks. A chunk that loses all its triangles is returned with empty arrays.
+* Chunks of points or lines, chunks without triangles and chunks whose transformation is degenerate are returned as the
+  same instance.
+* The `Material` instance, name, primitive type, colour components and transformation of each chunk.
+* Each chunk has the arrays that it had, with the same types: normals, 8-bit and float colours, both sets of texture
+  coordinates and every `VertexAttribute`. A chunk with indices keeps indices (unused vertices are dropped), and a chunk
+  without them has three vertices for each triangle.
+* The bounding box is computed from the new coordinates.
+
+== Limits
+
+=== Interpolated attributes
+
+Normals, colours, texture coordinates and `VertexAttribute` values are interpolated, also the ones that hold discrete
+values. For example, a `classification` can get values that no vertex had.
+
+=== Targets that are not reached
+
+A target may not be reached: the maximum error, the shape of the surface, small parts, and seams between different
+attributes can prevent further collapses.
+
+[#_random_face_order]
+=== Faces in random order
+
+When the faces of a file are in random order, the chunks of a reader with the default `maxVerticesInChunk` (65535) are
+each spread over the whole surface, and the simplifier then removes *almost nothing*: in the measures below, 999688 of
+1 000 000 triangles were written for a ratio of 0.1. Read such a source with no limit of vertices in a chunk:
+
+[source,java]
+----
+try (final var reader = GeometryReader.create(new File("model.ply"))) {
+    reader.setMaxVerticesInChunk(GeometryReader.UNLIMITED_VERTICES);
+
+    final var writer = new PLYWriter(reader, new File("simplified.ply"));
+    writer.setSimplifier(simplifier);
+    writer.write();
+}
+----
+
+=== Different transformations
+
+Vertices of different chunks are at the same position only when they are exactly equal once transformed. This holds for
+chunks without transformation or with the same one. Chunks with different transformations that touch usually differ by
+the rounding of their coordinates, so they are simplified as separate surfaces and a gap can appear between them.
+
+=== Memory
+
+This is the exception to the bounded memory of the writers: the whole surface is held in the heap, along with working
+data of the algorithm, so memory grows with the size of the mesh. Without a simplifier nothing changes.
+
+Measured with a ratio of 0.1, from binary PLY to PLY, on a generated grid surface with a normal for each vertex, with
+JDK 21 on 10 cores and 32 GB. The smallest heap is the smallest `-Xmx` tried that works:
+
+[cols="1,2,1,1,1", options="header"]
+|===
+| Triangles | Face order and chunk limit | Time (s) | Smallest heap | Triangles written
+
+| 1M | in order, default | 5.3 | 320 MB | 99969
+| 1M | random, default | 4.9 | 896 MB | 999688 (target missed)
+| 1M | random, `UNLIMITED_VERTICES` | 6.9 | 384 MB | 99969
+| 10M | in order, default | 77 | 3.5 GB | 999938
+| 10M | random, default | 73 (with 9 GB) | 9 GB | 9999390 (target missed)
+| 10M | random, `UNLIMITED_VERTICES` | 117 | 4 GB | 999938
+|===
+
+As a rule, allow about 350 to 450 bytes of heap for each triangle when the chunks are coherent, and up to about 950
+when faces are in random order and chunks have the default limit.

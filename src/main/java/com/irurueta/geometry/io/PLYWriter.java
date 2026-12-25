@@ -594,7 +594,7 @@ public class PLYWriter extends GeometryWriter {
             NotAvailableException {
         final var summary = new Summary();
         try (var writer = new BinaryV3Writer(staged, ByteOrder.LITTLE_ENDIAN, false)) {
-            final var iter = reader.read();
+            final var iter = readChunks();
             writeDeclaredTextures();
 
             while (iter.hasNext()) {

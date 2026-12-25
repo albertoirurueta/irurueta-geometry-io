@@ -495,7 +495,7 @@ public class OBJWriter extends GeometryWriter {
         materialWriter = new OBJMaterialWriter(textureOutput::nameOf);
 
         // textures are provided while reading
-        final var iter = reader.read();
+        final var iter = readChunks();
         writeDeclaredTextures();
         checkLibraryTarget();
 

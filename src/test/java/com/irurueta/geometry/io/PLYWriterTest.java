@@ -109,6 +109,21 @@ class PLYWriterTest {
     private static final int MATRIX_SIZE = 4;
 
     /**
+     * Number of subdivisions of the sphere to be simplified.
+     */
+    private static final int SPHERE_SUBDIVISIONS = 5;
+
+    /**
+     * Number of triangles of the sphere to be simplified.
+     */
+    private static final int SPHERE_TRIANGLES = 20480;
+
+    /**
+     * Maximum number of triangles of the simplified sphere.
+     */
+    private static final int MAX_SPHERE_TRIANGLES = 2048;
+
+    /**
      * Translation along X.
      */
     private static final double TRANSLATION_X = 2.0;
@@ -1034,6 +1049,32 @@ class PLYWriterTest {
 
             assertTrue(writer.getLostFeatures().contains(GeometryFeature.MATERIALS));
         }
+    }
+
+    /**
+     * Checks that a simplifier reduces the triangles of a sphere read from OBJ.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void simplifiesWhileWriting() throws Exception {
+        final var obj = SimplifierTestData.writeObj(tempDir.resolve("sphere.obj"),
+                SimplifierTestData.icosphere(SPHERE_SUBDIVISIONS)).toFile();
+        final var full = tempDir.resolve("full.ply").toFile();
+        final var reduced = tempDir.resolve("reduced.ply").toFile();
+
+        try (var reader = new OBJReader(obj)) {
+            new PLYWriter(reader, full).write();
+        }
+        try (var reader = new OBJReader(obj)) {
+            final var writer = new PLYWriter(reader, reduced);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        assertEquals(SPHERE_TRIANGLES, SimplifierTestData.triangles(new PLYReader(full)));
+        final var triangles = SimplifierTestData.triangles(new PLYReader(reduced));
+        assertTrue(triangles > 0 && triangles <= MAX_SPHERE_TRIANGLES, String.valueOf(triangles));
     }
 
     /**

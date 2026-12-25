@@ -1175,6 +1175,24 @@ class OBJWriterTest {
     }
 
     /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSet_writesFewerTriangles() throws Exception {
+        final var file = folder.resolve("simplified.obj").toFile();
+        try (var output = Files.newOutputStream(file.toPath())) {
+            final var writer = new OBJWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), output);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var triangles = SimplifierTestData.triangles(new OBJReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
      * Gets the file where the output is written.
      *
      * @return output file in the temporary folder.

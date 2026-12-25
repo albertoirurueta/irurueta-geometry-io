@@ -473,7 +473,7 @@ public class STLWriter extends GeometryWriter {
      */
     private void writeChunks(final FacetSink sink) throws GeometryIOException, IOException, NotReadyException,
             NotAvailableException {
-        final var iter = reader.read();
+        final var iter = readChunks();
         while (iter.hasNext()) {
             final var chunk = iter.next();
             if (listener != null) {

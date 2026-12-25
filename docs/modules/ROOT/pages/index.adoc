@@ -35,7 +35,7 @@ An abstract class that pairs a `GeometryReader` with an output (an `OutputStream
 reader reads into a different format — `BinaryWriter` for the library's own binary format (v3 by default, v2 on
 request), `JsonWriter` for JSON (version 2 by default, version 1 on request), `GLTFWriter` for glTF (`.glb` by default, `.gltf` with its `.bin` files or embedded), `USDZWriter` for USDZ, USDA and USDC (a package or a plain layer), and `ThreeMFWriter` for 3MF (one assembly, units, colours, base materials and textures), `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` for point clouds (which share the abstract class `PointCloudWriter`), `COLMAPWriter` for COLMAP models, and `OBJWriter`, `PLYWriter` and `STLWriter`. When the output cannot hold some data, the
 writer goes on and reports it (`getLostFeatures()`, `GeometryWriterListener.onFeatureLost`), or throws `LostDataException` when
-`setStrict(true)`; see xref:conversion.adoc[]. Progress and
+`setStrict(true)`; see xref:conversion.adoc[]. A writer can also reduce the number of triangles while it writes (`setSimplifier`, see xref:simplification.adoc[]). Progress and
 lifecycle are reported through `GeometryWriterListener` / `GeometryReaderListener`, so long conversions can be tracked or
 cancelled by the caller.
 
@@ -449,4 +449,5 @@ N_s = \frac{2}{r^4} - 2
 * xref:format-obj.adoc[], xref:format-stl.adoc[], xref:format-ply.adoc[] and xref:format-binary.adoc[] — how to
   read and write each supported format; xref:format-json.adoc[] — how to write and read JSON (version 2 by default); xref:format-gltf.adoc[] — how to write and read glTF (`.glb`, `.gltf`); xref:format-3mf.adoc[] — how to write and read 3MF (`.3mf`); xref:format-3ds.adoc[] — how to read 3DS (`.3ds`); xref:format-off.adoc[], xref:format-vtk.adoc[], xref:format-collada.adoc[], xref:format-dxf.adoc[], xref:format-x3d.adoc[] and xref:format-splats.adoc[] — how to read OFF, VTK, COLLADA, DXF, VRML and X3D and Gaussian splats, and write OFF, VTK, `.splat` and SPZ; xref:format-usdz.adoc[] — how to write USDZ, USDA and USDC and read USDA; xref:format-xyz.adoc[], xref:format-pcd.adoc[], xref:format-las.adoc[] and xref:format-e57.adoc[] — how to read and write point clouds.
 * xref:conversion.adoc[] — what each conversion keeps and loses, and how writers report lost data.
+* xref:simplification.adoc[] — how to reduce the number of triangles of a mesh, on its own or while converting.
 * xref:reference.adoc[] — links to the reports generated for this project's build.

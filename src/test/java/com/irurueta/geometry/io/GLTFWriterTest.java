@@ -1276,6 +1276,53 @@ class GLTFWriterTest {
     }
 
     /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSet_writesFewerTriangles() throws Exception {
+        final var file = tempDir.resolve("simplified.glb").toFile();
+        try (var output = Files.newOutputStream(file.toPath())) {
+            final var writer = new GLTFWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), output);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var triangles = SimplifierTestData.triangles(new GLTFReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
+     * Checks that the texture of a simplified OBJ is written once and still used by its material.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSetForTexturedObj_keepsTextureOnce() throws Exception {
+        final var obj = SimplifierTestData.writeTexturedObj(Files.createDirectory(tempDir.resolve("grid")),
+                TestFiles.get("obj/" + SimplifierTestData.TEXTURE_NAME).toPath()).toFile();
+        final var target = Files.createDirectory(tempDir.resolve("reduced"));
+        final var file = target.resolve("grid.gltf").toFile();
+
+        try (var reader = new OBJReader(obj)) {
+            final var writer = new GLTFWriter(reader, file);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+        final var json = Files.readString(file.toPath());
+
+        parse(json.getBytes(StandardCharsets.UTF_8));
+        assertTrue(json.contains("\"images\":[{\"uri\":\"" + SimplifierTestData.TEXTURE_NAME
+                + "\",\"mimeType\":\"image/jpeg\"}]"), json);
+        assertTrue(json.contains("\"textures\":[{\"source\":0"), json);
+        assertTrue(json.contains("\"baseColorTexture\":{\"index\":0"), json);
+        assertTrue(Files.exists(target.resolve(SimplifierTestData.TEXTURE_NAME)));
+        final var triangles = SimplifierTestData.triangles(new GLTFReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
      * Creates a glTF file with a triangle whose texture is an external image, in its own folder.
      *
      * @return created file.

@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `ChunkSimplifier`: reduces the number of triangles of a list of `DataChunk` (target ratio, target number of triangles,
+  maximum error or maximum relative error, and a crease angle of 30 degrees by default) using the quadric edge collapse of
+  `irurueta-geometry`, with no gaps between chunks, keeping materials, names, transformations and attributes.
+- `GeometryWriter.setSimplifier` and `getSimplifier`: simplify the triangles while converting (null by default, so output
+  does not change). The whole mesh is held in the heap when set. `COLMAPWriter` ignores it. New page `simplification.adoc`.
 - `OFFReader`, `OFFWriter`, `VTKReader`, `VTKWriter`, `VTKStorageMode`, `COLLADAReader`, `COLLADAUpAxis`, `DXFReader`, `X3DReader`,
   `SPLATReader`, `SPLATWriter`, `SPZReader`, `SPZWriter` and `GeometryFormat.OFF`, `VTK`, `COLLADA`, `DXF`, `X3D`, `SPLAT` and `SPZ`
   (appended after `THREE_DS`): read OFF, VTK (legacy ASCII and binary, XML `.vtp` with ASCII, base64, raw and zlib data),

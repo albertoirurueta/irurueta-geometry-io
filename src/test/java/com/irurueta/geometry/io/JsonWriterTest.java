@@ -1829,6 +1829,44 @@ class JsonWriterTest {
     }
 
     /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSetForVersion2_writesFewerTriangles() throws Exception {
+        final var file = tempDir.resolve("simplified.json").toFile();
+        try (var output = Files.newOutputStream(file.toPath())) {
+            final var writer = new JsonWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), output);
+            writer.setVersion(JsonWriter.VERSION_2);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var triangles = SimplifierTestData.triangles(new JsonReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSetForVersion1_writesFewerTriangles() throws Exception {
+        final var file = tempDir.resolve("simplified1.json").toFile();
+        try (var output = Files.newOutputStream(file.toPath())) {
+            final var writer = new JsonWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), output);
+            writer.setVersion(JsonWriter.VERSION_1);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var triangles = SimplifierTestData.triangles(new JsonReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
      * Writes chunks as version 2 through a mocked reader.
      *
      * @param base64 true to write arrays as base64.

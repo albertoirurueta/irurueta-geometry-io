@@ -504,7 +504,7 @@ public class GLTFWriter extends GeometryWriter {
         mode = getStorageMode();
         try {
             open();
-            final var iter = reader.read();
+            final var iter = readChunks();
             writeDeclaredTextures();
             writeChunks(iter);
             output.align();

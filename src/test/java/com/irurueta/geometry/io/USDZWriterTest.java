@@ -1304,6 +1304,26 @@ class USDZWriterTest {
     }
 
     /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSetForTextLayer_writesFewerTriangles() throws Exception {
+        final var file = tempDir.resolve("simplified.usda").toFile();
+        try (var output = Files.newOutputStream(file.toPath())) {
+            final var writer = new USDZWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), output);
+            writer.setPackaged(false);
+            writer.setLayerEncoding(USDLayerEncoding.USDA);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var triangles = SimplifierTestData.triangles(new USDZReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
      * Writes a source in a package and checks it.
      *
      * @param source source file.

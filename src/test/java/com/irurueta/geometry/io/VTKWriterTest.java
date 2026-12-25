@@ -588,6 +588,24 @@ class VTKWriterTest {
     }
 
     /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSet_writesFewerTriangles() throws Exception {
+        final var file = folder.resolve("simplified.vtk").toFile();
+        try (var output = Files.newOutputStream(file.toPath())) {
+            final var writer = new VTKWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), output);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var triangles = SimplifierTestData.triangles(new VTKReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
      * Writes a mesh to a stream.
      *
      * @param reader reader of the mesh.

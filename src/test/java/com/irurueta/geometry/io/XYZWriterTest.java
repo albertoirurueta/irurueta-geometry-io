@@ -865,6 +865,24 @@ class XYZWriterTest {
     }
 
     /**
+     * Checks that a triangle mesh simplified and written as points has fewer points.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSet_writesFewerPoints() throws Exception {
+        final var file = new File(folder, "simplified.xyz");
+        final var writer = new XYZWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), file);
+        writer.setSimplifier(SimplifierTestData.simplifier());
+
+        writer.write();
+
+        final var points = SimplifierTestData.readAll(new XYZReader(file)).stream()
+                .mapToInt(chunk -> chunk.getVerticesCoordinatesData().length / 3).sum();
+        assertTrue(points > 0 && points < SimplifierTestData.GRID_VERTICES, String.valueOf(points));
+    }
+
+    /**
      * Gets the default layouts.
      *
      * @return arguments: intensity, colors, normals and the expected columns.
