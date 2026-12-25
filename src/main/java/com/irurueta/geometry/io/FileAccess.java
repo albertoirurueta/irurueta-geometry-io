@@ -47,6 +47,11 @@ public class FileAccess extends AbstractFileAccess {
     static final int PAGE_COUNT = 16;
 
     /**
+     * Value of {@link #writePosition} when the position of the file is not known.
+     */
+    private static final long UNKNOWN = -1;
+
+    /**
      * Underlying input file.
      */
     private final RandomAccessFile randomAccessFile;
@@ -80,6 +85,12 @@ public class FileAccess extends AbstractFileAccess {
      * Current position in the file.
      */
     private long position;
+
+    /**
+     * Position where the latest write ended if the file is still there and no page has been read since, or
+     * {@link #UNKNOWN}. A write at this position needs neither to move the file nor to discard pages.
+     */
+    private long writePosition = UNKNOWN;
 
     /**
      * Counter used to know which page was used least recently.
@@ -168,6 +179,7 @@ public class FileAccess extends AbstractFileAccess {
         }
         if (len >= PAGE_SIZE) {
             // large arrays do not benefit from pages
+            writePosition = UNKNOWN;
             randomAccessFile.seek(position);
             final var result = randomAccessFile.read(b, off, len);
             if (result > 0) {
@@ -267,7 +279,7 @@ public class FileAccess extends AbstractFileAccess {
     public void write(final int b) throws IOException {
         startWrite();
         randomAccessFile.write(b);
-        position += Byte.BYTES;
+        endWrite(Byte.BYTES);
     }
 
     /**
@@ -281,7 +293,7 @@ public class FileAccess extends AbstractFileAccess {
     public void write(final byte[] b) throws IOException {
         startWrite();
         randomAccessFile.write(b);
-        position += b.length;
+        endWrite(b.length);
     }
 
     /**
@@ -297,7 +309,7 @@ public class FileAccess extends AbstractFileAccess {
     public void write(final byte[] b, final int off, final int len) throws IOException {
         startWrite();
         randomAccessFile.write(b, off, len);
-        position += len;
+        endWrite(len);
     }
 
     /**
@@ -714,6 +726,7 @@ public class FileAccess extends AbstractFileAccess {
      * @throws IOException if an I/O error occurs.
      */
     public String readUTF() throws IOException {
+        writePosition = UNKNOWN;
         randomAccessFile.seek(position);
         try {
             return randomAccessFile.readUTF();
@@ -761,7 +774,7 @@ public class FileAccess extends AbstractFileAccess {
     public void writeBoolean(final boolean v) throws IOException {
         startWrite();
         randomAccessFile.writeBoolean(v);
-        position += Byte.BYTES;
+        endWrite(Byte.BYTES);
     }
 
     /**
@@ -775,7 +788,7 @@ public class FileAccess extends AbstractFileAccess {
     public void writeByte(final byte v) throws IOException {
         startWrite();
         randomAccessFile.writeByte(v);
-        position += Byte.BYTES;
+        endWrite(Byte.BYTES);
     }
 
     /**
@@ -790,7 +803,7 @@ public class FileAccess extends AbstractFileAccess {
         startWrite();
         final var data = (byte) v;
         randomAccessFile.writeByte(data);
-        position += Byte.BYTES;
+        endWrite(Byte.BYTES);
     }
 
     /**
@@ -804,7 +817,7 @@ public class FileAccess extends AbstractFileAccess {
     public void writeShort(final short v) throws IOException {
         startWrite();
         randomAccessFile.writeShort(v);
-        position += Short.BYTES;
+        endWrite(Short.BYTES);
     }
 
     /**
@@ -823,7 +836,7 @@ public class FileAccess extends AbstractFileAccess {
         startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeShort(value);
-        position += Short.BYTES;
+        endWrite(Short.BYTES);
     }
 
     /**
@@ -842,7 +855,7 @@ public class FileAccess extends AbstractFileAccess {
         final var value = (short) v;
 
         randomAccessFile.writeShort(value);
-        position += Short.BYTES;
+        endWrite(Short.BYTES);
     }
 
     /**
@@ -868,7 +881,7 @@ public class FileAccess extends AbstractFileAccess {
         final var value = Util.toEndianType(endianType, machineValue);
 
         randomAccessFile.writeShort(value);
-        position += Short.BYTES;
+        endWrite(Short.BYTES);
     }
 
     /**
@@ -882,7 +895,7 @@ public class FileAccess extends AbstractFileAccess {
     public void writeInt(final int v) throws IOException {
         startWrite();
         randomAccessFile.writeInt(v);
-        position += Integer.BYTES;
+        endWrite(Integer.BYTES);
     }
 
     /**
@@ -902,7 +915,7 @@ public class FileAccess extends AbstractFileAccess {
         startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeInt(value);
-        position += Integer.BYTES;
+        endWrite(Integer.BYTES);
     }
 
     /**
@@ -921,7 +934,7 @@ public class FileAccess extends AbstractFileAccess {
         final var value = (int) v;
 
         randomAccessFile.writeInt(value);
-        position += Integer.BYTES;
+        endWrite(Integer.BYTES);
     }
 
     /**
@@ -947,7 +960,7 @@ public class FileAccess extends AbstractFileAccess {
         final var value = Util.toEndianType(endianType, machineValue);
 
         randomAccessFile.writeInt(value);
-        position += Integer.BYTES;
+        endWrite(Integer.BYTES);
     }
 
     /**
@@ -961,7 +974,7 @@ public class FileAccess extends AbstractFileAccess {
     public void writeLong(final long v) throws IOException {
         startWrite();
         randomAccessFile.writeLong(v);
-        position += Long.BYTES;
+        endWrite(Long.BYTES);
     }
 
     /**
@@ -981,7 +994,7 @@ public class FileAccess extends AbstractFileAccess {
         startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeLong(value);
-        position += Long.BYTES;
+        endWrite(Long.BYTES);
     }
 
     /**
@@ -997,7 +1010,7 @@ public class FileAccess extends AbstractFileAccess {
     public void writeFloat(final float v) throws IOException {
         startWrite();
         randomAccessFile.writeFloat(v);
-        position += Float.BYTES;
+        endWrite(Float.BYTES);
     }
 
     /**
@@ -1019,7 +1032,7 @@ public class FileAccess extends AbstractFileAccess {
         startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeFloat(value);
-        position += Float.BYTES;
+        endWrite(Float.BYTES);
     }
 
     /**
@@ -1035,7 +1048,7 @@ public class FileAccess extends AbstractFileAccess {
     public void writeDouble(final double v) throws IOException {
         startWrite();
         randomAccessFile.writeDouble(v);
-        position += Double.BYTES;
+        endWrite(Double.BYTES);
     }
 
     /**
@@ -1057,7 +1070,7 @@ public class FileAccess extends AbstractFileAccess {
         startWrite();
         final var value = Util.toEndianType(endianType, v);
         randomAccessFile.writeDouble(value);
-        position += Double.BYTES;
+        endWrite(Double.BYTES);
     }
 
     /**
@@ -1072,7 +1085,7 @@ public class FileAccess extends AbstractFileAccess {
     public void writeASCII(final String s) throws IOException {
         startWrite();
         randomAccessFile.writeBytes(s);
-        position += s.length();
+        endWrite(s.length());
     }
 
     /**
@@ -1092,6 +1105,7 @@ public class FileAccess extends AbstractFileAccess {
         startWrite();
         randomAccessFile.writeUTF(str);
         position = randomAccessFile.getFilePointer();
+        writePosition = position;
     }
 
     /**
@@ -1234,6 +1248,7 @@ public class FileAccess extends AbstractFileAccess {
      */
     private void load(final Page target, final long start) throws IOException {
         target.discard();
+        writePosition = UNKNOWN;
         randomAccessFile.seek(start);
         var count = 0;
         while (count < PAGE_SIZE) {
@@ -1258,13 +1273,28 @@ public class FileAccess extends AbstractFileAccess {
     }
 
     /**
-     * Prepares a write at the current position. Pages are discarded because their contents might change.
+     * Prepares a write at the current position. Unless the previous operation was a write that ended at this
+     * position, pages are discarded, because their contents might change, and the file is moved to the position.
      *
      * @throws IOException if an I/O error occurs.
      */
     private void startWrite() throws IOException {
-        discardPages();
-        randomAccessFile.seek(position);
+        if (writePosition != position) {
+            discardPages();
+            randomAccessFile.seek(position);
+        }
+        // not known again until the write succeeds
+        writePosition = UNKNOWN;
+    }
+
+    /**
+     * Advances the current position after a successful write.
+     *
+     * @param count number of bytes written.
+     */
+    private void endWrite(final int count) {
+        position += count;
+        writePosition = position;
     }
 
     /**

@@ -102,6 +102,34 @@ class OBJCornerMapTest {
     }
 
     /**
+     * Tests that corners that differ in a single index are different entries, also when indices are missing (-1) or
+     * are the largest ones, and that they are kept when the map grows.
+     */
+    @Test
+    void get_whenCornersDifferInOneIndex_returnsValueOfEachCorner() {
+        final var map = new OBJCornerMap();
+        final int[] indices = {MISSING, 0, 1, Integer.MAX_VALUE};
+        var value = 0;
+        for (final var vertex : indices) {
+            for (final var texture : indices) {
+                for (final var normal : indices) {
+                    map.put(vertex, texture, normal, value++);
+                }
+            }
+        }
+
+        var expected = 0;
+        for (final var vertex : indices) {
+            for (final var texture : indices) {
+                for (final var normal : indices) {
+                    assertEquals(expected++, map.get(vertex, texture, normal));
+                }
+            }
+        }
+        assertEquals(expected, map.size());
+    }
+
+    /**
      * Tests that a large map shrinks when it is cleared after being used with few entries.
      */
     @Test

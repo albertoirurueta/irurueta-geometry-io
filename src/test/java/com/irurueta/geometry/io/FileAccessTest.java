@@ -1583,6 +1583,41 @@ class FileAccessTest {
     }
 
     /**
+     * Checks that consecutive writes are stored one after another, and that a write made after reading or seeking
+     * back to the position where the previous write ended is stored at that position.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void write_whenConsecutiveAndAfterReadingElsewhere_storesValuesAtCurrentPosition() throws IOException {
+        final var contents = randomContents();
+        final var f = pagedFile(contents);
+
+        try (final var fileAccess = new FileAccess(f, FileChannel.MapMode.READ_WRITE)) {
+            fileAccess.writeInt(SPARSE_INT);
+            fileAccess.writeLong(SPARSE_LONG);
+            fileAccess.writeByte(BYTE_VALUE);
+            final var end = fileAccess.getPosition();
+
+            // reading another page moves the file and loads a page, then the position of the last write is restored
+            fileAccess.seek(contents.length - 1L);
+            assertEquals(contents[contents.length - 1], fileAccess.readByte());
+            fileAccess.seek(end);
+            fileAccess.writeInt(SPARSE_INT);
+
+            // a page that holds the written position is not kept by the following write
+            fileAccess.seek(0);
+            assertEquals(SPARSE_INT, fileAccess.readInt());
+            fileAccess.seek(end + Integer.BYTES);
+            fileAccess.writeByte(BYTE_VALUE);
+        }
+
+        final var expected = ByteBuffer.wrap(contents.clone());
+        expected.putInt(SPARSE_INT).putLong(SPARSE_LONG).put(BYTE_VALUE).putInt(SPARSE_INT).put(BYTE_VALUE);
+        assertArrayEquals(expected.array(), Files.readAllBytes(f.toPath()));
+    }
+
+    /**
      * Checks that data appended by another writer is read after the end of the file had been reached.
      *
      * @throws IOException if an I/O error occurs.

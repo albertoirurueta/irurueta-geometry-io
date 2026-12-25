@@ -24,7 +24,8 @@ import java.util.Arrays;
  * It is implemented here because a {@link java.util.HashMap} creates a key, a boxed value and a node for each vertex,
  * {@code LongIntMap} cannot hold keys of three indices, and no irurueta dependency has such a map.
  * <p>
- * It uses open addressing with linear probing. Its capacity starts small and doubles when half of it is used. When
+ * It uses open addressing with linear probing. Its capacity starts small and doubles when half of it is used, up to
+ * 2^30 slots, which is enough for the 536,870,909 vertices that a chunk can hold at most. When
  * {@link #clear()} finds that less than an eighth of the capacity was used, it replaces the arrays with smaller ones.
  * <p>
  * Instances are not thread safe.
@@ -47,9 +48,14 @@ public final class OBJCornerMap {
     private static final int SHRINK_DIVISOR = 8;
 
     /**
-     * Number of indices of a corner.
+     * Largest capacity, which is the largest power of two that is a valid length of an array.
      */
-    private static final int KEY_SIZE = 3;
+    private static final int MAX_CAPACITY = 0x40000000;
+
+    /**
+     * Mask of the texture index in a packed pair.
+     */
+    private static final long TEXTURE_MASK = 0xFFFFFFFFL;
 
     /**
      * Odd multiplier (2^64 divided by the golden ratio) that spreads consecutive indices over the slots.
@@ -57,9 +63,15 @@ public final class OBJCornerMap {
     private static final long HASH_MULTIPLIER = 0x9E3779B97F4A7C15L;
 
     /**
-     * Vertex, texture and normal indices of each slot. They are only meaningful if the slot is used.
+     * Vertex index (high 32 bits) and texture index (low 32 bits) of each slot. They are only meaningful if the slot
+     * is used. Arrays have one element for each slot, so that their length never exceeds the capacity.
      */
-    private int[] keys;
+    private long[] pairs;
+
+    /**
+     * Normal index of each slot. It is only meaningful if the slot is used.
+     */
+    private int[] normals;
 
     /**
      * Value of each slot, or {@link #MISSING} if the slot is free.
@@ -157,7 +169,8 @@ public final class OBJCornerMap {
      * @param capacity number of slots, which is a power of two.
      */
     private void allocate(final int capacity) {
-        keys = new int[capacity * KEY_SIZE];
+        pairs = new long[capacity];
+        normals = new int[capacity];
         values = new int[capacity];
         Arrays.fill(values, MISSING);
     }
@@ -172,10 +185,8 @@ public final class OBJCornerMap {
      * @param value   value of the corner.
      */
     private void store(final int slot, final int vertex, final int texture, final int normal, final int value) {
-        final var pos = slot * KEY_SIZE;
-        keys[pos] = vertex;
-        keys[pos + 1] = texture;
-        keys[pos + 2] = normal;
+        pairs[slot] = pair(vertex, texture);
+        normals[slot] = normal;
         values[slot] = value;
     }
 
@@ -192,11 +203,8 @@ public final class OBJCornerMap {
         final var hash = ((vertex * HASH_MULTIPLIER + texture) * HASH_MULTIPLIER + normal) * HASH_MULTIPLIER;
         // the highest bits of the product are the best mixed ones
         var slot = (int) (hash >>> Long.numberOfLeadingZeros(mask));
-        while (values[slot] != MISSING) {
-            final var pos = slot * KEY_SIZE;
-            if (keys[pos] == vertex && keys[pos + 1] == texture && keys[pos + 2] == normal) {
-                break;
-            }
+        final var pair = pair(vertex, texture);
+        while (values[slot] != MISSING && (pairs[slot] != pair || normals[slot] != normal)) {
             slot = (slot + 1) & mask;
         }
         return slot;
@@ -204,19 +212,34 @@ public final class OBJCornerMap {
 
     /**
      * Doubles the capacity, keeping the entries.
+     *
+     * @throws IllegalStateException if the capacity cannot grow any more.
      */
     private void grow() {
-        final var oldKeys = keys;
+        final var oldPairs = pairs;
+        final var oldNormals = normals;
         final var oldValues = values;
+        if (oldValues.length >= MAX_CAPACITY) {
+            throw new IllegalStateException("too many corners");
+        }
         allocate(oldValues.length * 2);
         for (var i = 0; i < oldValues.length; i++) {
             if (oldValues[i] != MISSING) {
-                final var pos = i * KEY_SIZE;
-                final var vertex = oldKeys[pos];
-                final var texture = oldKeys[pos + 1];
-                final var normal = oldKeys[pos + 2];
-                store(slot(vertex, texture, normal), vertex, texture, normal, oldValues[i]);
+                final var vertex = (int) (oldPairs[i] >> Integer.SIZE);
+                final var texture = (int) oldPairs[i];
+                store(slot(vertex, texture, oldNormals[i]), vertex, texture, oldNormals[i], oldValues[i]);
             }
         }
+    }
+
+    /**
+     * Packs a vertex index and a texture index.
+     *
+     * @param vertex  vertex index.
+     * @param texture texture index.
+     * @return both indices in a single value.
+     */
+    private static long pair(final int vertex, final int texture) {
+        return ((long) vertex << Integer.SIZE) | (texture & TEXTURE_MASK);
     }
 }

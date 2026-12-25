@@ -51,6 +51,11 @@ public final class LongIntMap {
     private static final int SHRINK_DIVISOR = 8;
 
     /**
+     * Largest capacity, which is the largest power of two that is a valid length of an array.
+     */
+    private static final int MAX_CAPACITY = 0x40000000;
+
+    /**
      * Odd multiplier (2^64 divided by the golden ratio) that spreads consecutive keys over the slots.
      */
     private static final long HASH_MULTIPLIER = 0x9E3779B97F4A7C15L;
@@ -174,10 +179,15 @@ public final class LongIntMap {
 
     /**
      * Doubles the capacity, keeping the entries.
+     *
+     * @throws IllegalStateException if the capacity cannot grow any more.
      */
     private void grow() {
         final var oldKeys = keys;
         final var oldValues = values;
+        if (oldValues.length >= MAX_CAPACITY) {
+            throw new IllegalStateException("too many entries");
+        }
         allocate(oldValues.length * 2);
         for (var i = 0; i < oldValues.length; i++) {
             if (oldValues[i] != MISSING) {
