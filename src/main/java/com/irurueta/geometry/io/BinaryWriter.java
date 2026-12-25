@@ -421,7 +421,7 @@ public class BinaryWriter extends GeometryWriter {
                 checkFitsVersion2(chunk.getPrimitiveType(), coords, indices);
 
                 final var coordsAvailable = coords != null;
-                final var colorsAvailable = colors != null;
+                final var colorsAvailable = colors != null && colors.length > 0;
                 final var indicesAvailable = indices != null;
                 final var textureCoordsAvailable = textureCoords != null;
                 final var normalsAvailable = normals != null;

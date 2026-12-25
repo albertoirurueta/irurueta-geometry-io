@@ -2605,6 +2605,39 @@ public class BinaryWriterTest {
     }
 
     /**
+     * Checks that a version 2 file can be read back when a chunk with colours loses all its triangles.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenColoredChunkLosesAllTrianglesForVersion2_writesReadableFile() throws Exception {
+        final var collapsed = new DataChunk();
+        collapsed.setVerticesCoordinatesData(new float[]{5, 5, 5, 5, 5, 5, 5, 5, 5});
+        collapsed.setIndicesData(new int[]{0, 1, 2});
+        collapsed.setColorData(new short[]{1, 2, 3, 1, 2, 3, 1, 2, 3});
+        final var grid = SimplifierTestData.grid(0.0f);
+        final var colors = new short[grid.getVerticesCoordinatesData().length];
+        Arrays.fill(colors, (short) 1);
+        grid.setColorData(colors);
+        final var file = tempDir.resolve("collapsed2.bin").toFile();
+        final var writer = new BinaryWriter(SimplifierTestData.reader(collapsed, grid), file);
+        writer.setVersion(BinaryWriter.VERSION_2);
+        writer.setSimplifier(SimplifierTestData.simplifier());
+
+        writer.write();
+
+        final var chunks = SimplifierTestData.readAll(new BinaryReader(file));
+        assertEquals(2, chunks.size());
+        assertNull(chunks.getFirst().getIndicesData());
+        final var result = chunks.getLast();
+        assertTrue(result.getIndicesData().length > 0);
+        assertEquals(result.getVerticesCoordinatesData().length, result.getColorData().length);
+        for (final var color : result.getColorData()) {
+            assertEquals(1, color);
+        }
+    }
+
+    /**
      * Checks that version 2 keeps the texture when chunks are simplified.
      *
      * @throws Exception if writing or reading fails.
