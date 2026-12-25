@@ -1618,6 +1618,30 @@ class FileAccessTest {
     }
 
     /**
+     * Checks that a read-only instance finds the data appended by another writer after the end of the file had been
+     * reached, when checking the end of the file, reading and skipping.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void isEndOfStream_whenReadOnlyFileGrows_returnsFalseAndNewDataIsRead() throws IOException {
+        final var f = contentFile();
+
+        try (final var fileAccess = new FileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(CONTENT_LENGTH, fileAccess.skip(Long.MAX_VALUE));
+            assertTrue(fileAccess.isEndOfStream());
+            assertEquals(-1, fileAccess.read());
+
+            Files.write(f.toPath(), new byte[]{BYTE_VALUE, BYTE_VALUE}, StandardOpenOption.APPEND);
+
+            assertFalse(fileAccess.isEndOfStream());
+            assertEquals(BYTE_VALUE, fileAccess.read());
+            assertEquals(1, fileAccess.skip(Long.MAX_VALUE));
+            assertTrue(fileAccess.isEndOfStream());
+        }
+    }
+
+    /**
      * Checks that data appended by another writer is read after the end of the file had been reached.
      *
      * @throws IOException if an I/O error occurs.

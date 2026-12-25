@@ -62,9 +62,11 @@ public class FileAccess extends AbstractFileAccess {
     private final boolean readOnly;
 
     /**
-     * Length of the file when it was opened. Only used when the file is read only.
+     * Latest known length of the file. Only used when the file is read only: it is requested again to the operating
+     * system when a position at or beyond it is reached, so that data appended by others is found without a system
+     * call for each value.
      */
-    private final long openedLength;
+    private long knownLength;
 
     /**
      * Pages of the file kept in memory.
@@ -113,7 +115,7 @@ public class FileAccess extends AbstractFileAccess {
         readOnly = mode == FileChannel.MapMode.READ_ONLY;
         randomAccessFile = new RandomAccessFile(f, readOnly ? "r" : "rw");
         try {
-            openedLength = randomAccessFile.length();
+            knownLength = randomAccessFile.length();
         } catch (final IOException e) {
             // do not leak file descriptor if length cannot be obtained
             randomAccessFile.close();
@@ -260,7 +262,9 @@ public class FileAccess extends AbstractFileAccess {
 
         // long math is used to support files larger than 2 GB
         final var current = getPosition();
-        final var skipped = Math.min(n, length() - current);
+        // the addition saturates, since n can be as large as Long.MAX_VALUE
+        final var target = current > Long.MAX_VALUE - n ? Long.MAX_VALUE : current + n;
+        final var skipped = Math.min(n, length(target) - current);
         if (skipped <= 0) {
             return 0;
         }
@@ -334,7 +338,8 @@ public class FileAccess extends AbstractFileAccess {
      */
     @Override
     public boolean isEndOfStream() throws IOException {
-        return getPosition() >= length();
+        final var current = getPosition();
+        return current >= length(current);
     }
 
     /**
@@ -1263,13 +1268,18 @@ public class FileAccess extends AbstractFileAccess {
     }
 
     /**
-     * Gets the length of the file. It is only requested to the operating system when the file can be modified.
+     * Gets the length of the file. When the file is read only, it is requested to the operating system only if the
+     * known length does not exceed the position that is needed, in case the file has grown.
      *
+     * @param needed position that the caller needs to compare with the length.
      * @return length of the file.
      * @throws IOException if an I/O error occurs.
      */
-    private long length() throws IOException {
-        return readOnly ? openedLength : randomAccessFile.length();
+    private long length(final long needed) throws IOException {
+        if (!readOnly || needed >= knownLength) {
+            knownLength = randomAccessFile.length();
+        }
+        return knownLength;
     }
 
     /**
