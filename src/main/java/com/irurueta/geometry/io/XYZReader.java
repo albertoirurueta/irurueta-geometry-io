@@ -16,6 +16,8 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.DecimalParser;
+import com.irurueta.geometry.io.internal.core.TextBuffer;
 import com.irurueta.geometry.io.internal.xyz.XYZLayout;
 import java.io.File;
 import java.io.IOException;
@@ -34,7 +36,8 @@ import java.util.Arrays;
  * Chunks have {@link PrimitiveType#POINTS}, no indices and at most {@link #getMaxVerticesInChunk()} points.
  * Colours are 0 to 255 (or 0 to 1 when {@link #setUnitColors(boolean)} is set). The intensity and any other column
  * are float {@link VertexAttribute}s with one component. Lines are read in a stream, so memory does not depend on
- * the size of the file. Tokens are parsed directly, without regular expressions.
+ * the size of the file. Tokens are parsed directly, without regular expressions, and once the first point has been
+ * read, the lines that are ASCII are parsed from their bytes, without creating objects for each one.
  */
 public class XYZReader extends PointCloudReader {
 
@@ -485,6 +488,11 @@ public class XYZReader extends PointCloudReader {
         private final String[] attributeNames;
 
         /**
+         * Bytes of the line being read, reused for the whole file.
+         */
+        private final TextBuffer text = new TextBuffer();
+
+        /**
          * Values of the point read ahead, one for each column.
          */
         private final double[] pending;
@@ -755,13 +763,14 @@ public class XYZReader extends PointCloudReader {
          */
         private void advance() throws GeometryDataException, IOException {
             hasPending = false;
-            String line;
-            while ((line = reader.fileAccess.readLine()) != null) {
+            while (reader.fileAccess.readLineInto(text)) {
                 lineNumber++;
                 if (lineNumber % PROGRESS_LINES == 0) {
                     notifyProgress();
                 }
-                final var status = parse(line);
+                // lines that may hold names, or have other white space characters, are parsed as text
+                final var status = dataSeen && text.isAscii() ? parse(text.array(), text.length())
+                        : parse(text.toString());
                 if (status == LineStatus.POINT) {
                     hasPending = true;
                     return;
@@ -827,8 +836,62 @@ public class XYZReader extends PointCloudReader {
                 }
             }
 
+            return complete(tokens, tokens == 1 && isDigits(line, firstStart, firstEnd));
+        }
+
+        /**
+         * Parses the bytes of an ASCII line that follows the first point into {@link #pending}, with the same results
+         * as {@link #parse(String)}, without creating objects.
+         *
+         * @param line   array containing the line.
+         * @param length number of bytes of the line.
+         * @return what the line is.
+         * @throws GeometryDataException if the line has fewer columns than the layout or a value is not a number.
+         */
+        private LineStatus parse(final byte[] line, final int length) throws GeometryDataException {
+            var i = 0;
+            while (i < length && Character.isWhitespace(line[i])) {
+                i++;
+            }
+            if (i == length || isCommentAt(line, i, length)) {
+                return LineStatus.SKIPPED;
+            }
+
+            final var size = layout.size();
+            var tokens = 0;
+            var digitsFirst = false;
+            var start = -1;
+            for (var j = i; j <= length && tokens < size; j++) {
+                final var separator = j == length || isSeparator((char) line[j]);
+                if (separator) {
+                    if (start >= 0) {
+                        if (tokens == 0) {
+                            digitsFirst = isDigits(line, start, j);
+                        }
+                        store(line, start, j, tokens);
+                        tokens++;
+                        start = -1;
+                    }
+                } else if (start < 0) {
+                    start = j;
+                }
+            }
+
+            return complete(tokens, tokens == 1 && digitsFirst);
+        }
+
+        /**
+         * Determines what a line is once its values have been stored.
+         *
+         * @param tokens     number of values found in the line, up to the size of the layout.
+         * @param pointCount true if the line is a single whole number.
+         * @return what the line is.
+         * @throws GeometryDataException if the line has fewer columns than the layout.
+         */
+        private LineStatus complete(final int tokens, final boolean pointCount) throws GeometryDataException {
+            final var size = layout.size();
             if (tokens < size) {
-                if (tokens == 1 && isDigits(line, firstStart, firstEnd)) {
+                if (pointCount) {
                     // PTS point count
                     return LineStatus.SKIPPED;
                 }
@@ -858,8 +921,41 @@ public class XYZReader extends PointCloudReader {
             try {
                 pending[index] = Double.parseDouble(line.substring(start, end));
             } catch (final NumberFormatException e) {
-                throw new GeometryDataException(LINE + lineNumber + ", column " + (index + 1) + " is not a number", e);
+                throw notANumber(index, e);
             }
+        }
+
+        /**
+         * Stores the value of a token in {@link #pending} unless its column is skipped.
+         *
+         * @param line  array containing the line of the token.
+         * @param start start of the token.
+         * @param end   end of the token (exclusive).
+         * @param index index of the column.
+         * @throws GeometryDataException if the value is not a number.
+         */
+        private void store(final byte[] line, final int start, final int end, final int index)
+                throws GeometryDataException {
+            if (layout.column(index) == XYZColumn.SKIP) {
+                return;
+            }
+            try {
+                pending[index] = DecimalParser.parseDouble(line, start, end - start);
+            } catch (final NumberFormatException e) {
+                throw notANumber(index, e);
+            }
+        }
+
+        /**
+         * Creates the exception of a value that is not a number.
+         *
+         * @param index index of the column of the value.
+         * @param cause error of the parser.
+         * @return the exception.
+         */
+        private GeometryDataException notANumber(final int index, final NumberFormatException cause) {
+            return new GeometryDataException(LINE + lineNumber + ", column " + (index + 1) + " is not a number",
+                    cause);
         }
 
         /**
@@ -898,6 +994,19 @@ public class XYZReader extends PointCloudReader {
         }
 
         /**
+         * Indicates whether a comment starts at a position.
+         *
+         * @param line     array containing the line to be checked.
+         * @param position position of the first character that is not white space.
+         * @param length   number of bytes of the line.
+         * @return true if the line is a comment.
+         */
+        private static boolean isCommentAt(final byte[] line, final int position, final int length) {
+            return line[position] == '#'
+                    || line[position] == '/' && position + 1 < length && line[position + 1] == '/';
+        }
+
+        /**
          * Indicates whether a range of a line has only digits.
          *
          * @param line  line to be checked.
@@ -911,6 +1020,24 @@ public class XYZReader extends PointCloudReader {
             }
             for (var k = start; k < end; k++) {
                 final var c = line.charAt(k);
+                if (c < '0' || c > '9') {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Indicates whether a range of the bytes of a line has only digits.
+         *
+         * @param line  array containing the line to be checked.
+         * @param start start of the range.
+         * @param end   end of the range (exclusive), after the start.
+         * @return true if the range has only digits.
+         */
+        private static boolean isDigits(final byte[] line, final int start, final int end) {
+            for (var k = start; k < end; k++) {
+                final var c = line[k];
                 if (c < '0' || c > '9') {
                     return false;
                 }

@@ -15,13 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
-import java.io.ByteArrayOutputStream;
+import com.irurueta.geometry.io.internal.core.TextBuffer;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
 
 /**
  * This class provides methods to access file data at random positions using
@@ -70,6 +69,11 @@ public class MappedFileAccess extends AbstractFileAccess {
      * Indicates whether the file can only be read, so its length is constant.
      */
     private final boolean readOnly;
+
+    /**
+     * Buffer reused to read lines and words.
+     */
+    private final TextBuffer textBuffer = new TextBuffer();
 
     /**
      * Section containing the current read position.
@@ -638,28 +642,7 @@ public class MappedFileAccess extends AbstractFileAccess {
      */
     @Override
     public String readLine() {
-        read = true;
-        if (!current().hasRemaining()) {
-            return null;
-        }
-
-        final var bytes = new ByteArrayOutputStream();
-        while (current().hasRemaining()) {
-            final var value = current().get();
-            if (value == '\n') {
-                break;
-            }
-            if (value == '\r') {
-                // a line feed right after a carriage return belongs to the same terminator
-                if (current().hasRemaining() && buffer.get(buffer.position()) == '\n') {
-                    current().get();
-                }
-                break;
-            }
-            bytes.write(value);
-        }
-
-        return bytes.toString(StandardCharsets.UTF_8);
+        return readLineInto(textBuffer) ? textBuffer.toString() : null;
     }
 
     /**
@@ -684,18 +667,9 @@ public class MappedFileAccess extends AbstractFileAccess {
 
         read = true;
 
-        final var bytes = new ByteArrayOutputStream();
-        while (current().hasRemaining()) {
-            final var value = current().get();
-            if (value >= 0 && pattern.indexOf(value) >= 0) {
-                // ASCII stop character found
-                break;
-            }
-            // add byte to output buffer
-            bytes.write(value);
-        }
-
-        return bytes.toString(StandardCharsets.UTF_8);
+        textBuffer.clear();
+        readUntil(textBuffer, pattern);
+        return textBuffer.toString();
     }
 
     /**
@@ -1008,6 +982,40 @@ public class MappedFileAccess extends AbstractFileAccess {
     }
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    boolean readLineInto(final TextBuffer text) {
+        read = true;
+        text.clear();
+        if (!current().hasRemaining()) {
+            return false;
+        }
+
+        // a line feed right after a carriage return belongs to the same terminator, even in another section
+        if (readUntil(text, LINE_TERMINATORS) == '\r' && current().hasRemaining()
+                && buffer.get(buffer.position()) == '\n') {
+            buffer.get();
+        }
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    boolean readWordInto(final TextBuffer text) throws IOException {
+        text.clear();
+        if (isEndOfStream()) {
+            return false;
+        }
+
+        read = true;
+        readUntil(text, WORD_DELIMITERS);
+        return true;
+    }
+
+    /**
      * Gets the section where the next value must be read, which is the next one
      * when the current position has reached the overlap of the current section.
      *
@@ -1047,5 +1055,34 @@ public class MappedFileAccess extends AbstractFileAccess {
             count += length;
         }
         return count;
+    }
+
+    /**
+     * Reads bytes of text until a stop character or the end of the file is found, scanning each section of the file
+     * directly. The stop character is consumed but not stored.
+     *
+     * @param text  buffer where read bytes are appended.
+     * @param stops ASCII stop characters.
+     * @return the stop character that was found, or -1 if the end of the file was reached.
+     */
+    private int readUntil(final TextBuffer text, final String stops) {
+        final var highest = highestCharacter(stops);
+        var section = current();
+        while (section.hasRemaining()) {
+            final var end = section.limit();
+            var index = section.position();
+            while (index < end) {
+                final var value = section.get(index);
+                index++;
+                if (isStopCharacter(value, stops, highest)) {
+                    section.position(index);
+                    return value;
+                }
+                text.append(value);
+            }
+            section.position(index);
+            section = current();
+        }
+        return -1;
     }
 }

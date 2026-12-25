@@ -16,13 +16,17 @@
 
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.TextBuffer;
+
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
@@ -46,6 +50,16 @@ class AbstractFileAccessTest {
      * Word returned by the mocked file access.
      */
     private static final String WORD = "word";
+
+    /**
+     * Text with multi-byte characters returned by the mocked file access.
+     */
+    private static final String UTF8_TEXT = "ma\u00f1ana \u65e5";
+
+    /**
+     * Stop characters used to test the helpers.
+     */
+    private static final String STOPS = "\n;";
 
     /**
      * Checks that no word is returned at the end of the stream.
@@ -101,6 +115,94 @@ class AbstractFileAccessTest {
         doThrow(IOException.class).when(fileAccess).readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
 
         assertThrows(IOException.class, fileAccess::readWord);
+    }
+
+    /**
+     * Checks that the default implementation stores the bytes of the line in the buffer, replacing its contents.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void readLineInto_whenLineAvailable_storesLine() throws IOException {
+        final var fileAccess = createFileAccess();
+        doReturn(UTF8_TEXT).when(fileAccess).readLine();
+        final var text = filledBuffer();
+
+        assertTrue(fileAccess.readLineInto(text));
+        assertEquals(UTF8_TEXT, text.toString());
+        assertFalse(text.isAscii());
+    }
+
+    /**
+     * Checks that the default implementation returns false and empties the buffer at the end of the stream.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void readLineInto_whenNoLine_returnsFalse() throws IOException {
+        final var fileAccess = createFileAccess();
+        doReturn(null).when(fileAccess).readLine();
+        final var text = filledBuffer();
+
+        assertFalse(fileAccess.readLineInto(text));
+        assertEquals(0, text.length());
+    }
+
+    /**
+     * Checks that the default implementation stores the word returned by {@link AbstractFileAccess#readWord()}.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void readWordInto_whenDataAvailable_storesWord() throws IOException {
+        final var fileAccess = createFileAccess();
+        doReturn(false).when(fileAccess).isEndOfStream();
+        doReturn(WORD).when(fileAccess).readUntilAnyOfTheseCharactersIsFound(WORD_DELIMITERS);
+        final var text = filledBuffer();
+
+        assertTrue(fileAccess.readWordInto(text));
+        assertEquals(WORD, text.toString());
+    }
+
+    /**
+     * Checks that the default implementation returns false at the end of the stream.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void readWordInto_whenEndOfStream_returnsFalse() throws IOException {
+        final var fileAccess = createFileAccess();
+        doReturn(true).when(fileAccess).isEndOfStream();
+        final var text = filledBuffer();
+
+        assertFalse(fileAccess.readWordInto(text));
+        assertEquals(0, text.length());
+    }
+
+    /**
+     * Checks that only ASCII bytes contained in the stop characters are stop characters.
+     */
+    @Test
+    void isStopCharacter_whenByteGiven_detectsOnlyStopCharacters() {
+        final var highest = AbstractFileAccess.highestCharacter(STOPS);
+
+        assertEquals(';', highest);
+        assertTrue(AbstractFileAccess.isStopCharacter((byte) ';', STOPS, highest));
+        assertTrue(AbstractFileAccess.isStopCharacter((byte) '\n', STOPS, highest));
+        assertFalse(AbstractFileAccess.isStopCharacter((byte) ' ', STOPS, highest));
+        assertFalse(AbstractFileAccess.isStopCharacter((byte) 'a', STOPS, highest));
+        assertFalse(AbstractFileAccess.isStopCharacter((byte) -1, STOPS, highest));
+    }
+
+    /**
+     * Creates a buffer that already has contents.
+     *
+     * @return buffer.
+     */
+    private static TextBuffer filledBuffer() {
+        final var text = new TextBuffer();
+        text.append((byte) 'x');
+        return text;
     }
 
     /**

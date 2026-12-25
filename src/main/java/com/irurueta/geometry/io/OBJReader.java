@@ -25,12 +25,14 @@ import com.irurueta.geometry.io.internal.core.FaceTriangulator;
 import com.irurueta.geometry.io.internal.core.StreamPositionIndex;
 import com.irurueta.geometry.io.internal.core.TextLines;
 import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.obj.OBJCornerMap;
+import com.irurueta.geometry.io.internal.obj.OBJLine;
+import com.irurueta.geometry.io.internal.obj.OBJRecordCache;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
@@ -210,7 +212,7 @@ public class OBJReader extends GeometryReader {
     /**
      * Separator of vertex, texture and normal indices of a face element.
      */
-    private static final String INDEX_SEPARATOR = "/";
+    private static final char INDEX_SEPARATOR = '/';
 
     /**
      * Number of values of a vertex line ({@code x y z r g b}) that includes a color.
@@ -1043,20 +1045,6 @@ public class OBJReader extends GeometryReader {
     }
 
     /**
-     * Checks if a line starts with a keyword, followed by blanks or nothing.
-     *
-     * @param line    logical line of the file.
-     * @param keyword keyword to look for.
-     * @return true if the line is a statement of the given keyword, even
-     * without arguments.
-     */
-    private static boolean isStatement(final String line, final String keyword) {
-        final var text = line.stripLeading();
-        final var length = keyword.length();
-        return text.startsWith(keyword) && (text.length() == length || Character.isWhitespace(text.charAt(length)));
-    }
-
-    /**
      * Internal method to set maximum number of file stream positions to be
      * cached.
      * This method is reused both in the constructor and in the setter of
@@ -1075,25 +1063,42 @@ public class OBJReader extends GeometryReader {
     }
 
     /**
-     * Resolves the index of a vertex, texture coordinates or normal as found in
-     * a face of the file. Positive indices start at 1 and may refer to data
-     * declared after the face, while negative indices are relative to the
-     * declared data, so that -1 is the last one declared before the face.
+     * Resolves the index of a vertex, texture coordinates or normal of the
+     * selected corner of a face.
      *
-     * @param value         index as found in the file.
+     * @param line          line with the selected corner.
+     * @param part          part of the corner: vertex, texture or normal.
      * @param declaredCount number of items of the same kind declared before the
      *                      face.
      * @return zero-based index.
      * @throws GeometryDataException if the index is zero, cannot be parsed or refers
      *                         to data that was not declared yet.
      */
-    private static int resolveIndex(final String value, final long declaredCount) throws GeometryDataException {
+    private static int resolveIndex(final OBJLine line, final int part, final long declaredCount)
+            throws GeometryDataException {
         final long index;
         try {
-            index = Long.parseLong(value);
+            index = line.cornerIndex(part);
         } catch (final NumberFormatException e) {
             throw new GeometryDataException(e);
         }
+        return resolveIndex(index, declaredCount);
+    }
+
+    /**
+     * Resolves the index of a vertex, texture coordinates or normal as found in
+     * a face of the file. Positive indices start at 1 and may refer to data
+     * declared after the face, while negative indices are relative to the
+     * declared data, so that -1 is the last one declared before the face.
+     *
+     * @param index         index as found in the file.
+     * @param declaredCount number of items of the same kind declared before the
+     *                      face.
+     * @return zero-based index.
+     * @throws GeometryDataException if the index is zero or refers to data that
+     *                         was not declared yet.
+     */
+    private static int resolveIndex(final long index, final long declaredCount) throws GeometryDataException {
         final var resolved = index > 0 ? index - 1 : declaredCount + index;
         if (index == 0 || resolved < 0 || resolved > Integer.MAX_VALUE) {
             throw new GeometryDataException();
@@ -1333,19 +1338,47 @@ public class OBJReader extends GeometryReader {
         private final PassStart[] passStarts = new PassStart[PASS_COUNT];
 
         /**
-         * Elements of the line or point statement that is being added to
-         * chunks, or null if there is none. A statement that does not fit in a
-         * chunk continues in the next one.
+         * Line being processed by {@link #setUp()} or
+         * {@link #readNextChunk()}.
          */
-        private String[] pendingElements;
+        private final OBJLine statementLine = new OBJLine();
 
         /**
-         * Index in {@link #pendingElements} of the next vertex to be added.
+         * Line of the latest declaration (vertex, texture or normal) found by
+         * {@link #fetch}.
+         */
+        private final OBJLine declarationLine = new OBJLine();
+
+        /**
+         * Latest vertices that have been parsed.
+         */
+        private OBJRecordCache vertexCache;
+
+        /**
+         * Latest texture coordinates that have been parsed.
+         */
+        private OBJRecordCache textureCache;
+
+        /**
+         * Latest normals that have been parsed.
+         */
+        private OBJRecordCache normalCache;
+
+        /**
+         * Indicates whether the line or point statement of
+         * {@link #statementLine} is being added to chunks. A statement that does
+         * not fit in a chunk continues in the next one.
+         */
+        private boolean pendingStatement;
+
+        /**
+         * Index of the argument of {@link #statementLine} of the next vertex of
+         * the pending statement to be added.
          */
         private int pendingNext;
 
         /**
-         * Stream position after the statement of {@link #pendingElements}.
+         * Stream position after the pending statement.
          */
         private long pendingResume;
 
@@ -1480,7 +1513,7 @@ public class OBJReader extends GeometryReader {
          * file (all three must match) respect to the position of such vertex in
          * the chunk. It is only used when duplicate vertices are not allowed.
          */
-        private final HashMap<VertexKey, Integer> vertexKeysInChunk;
+        private final OBJCornerMap vertexKeysInChunk = new OBJCornerMap();
 
         /**
          * Number of vertex lines passed so far, used to resolve negative
@@ -1586,7 +1619,6 @@ public class OBJReader extends GeometryReader {
             colorsInChunkArray = null;
             indicesInChunkArray = null;
 
-            vertexKeysInChunk = new HashMap<>();
             declaredVertices = declaredTextureCoords = declaredNormals = 0;
 
             verticesStreamPositions = new StreamPositionIndex(reader.maxStreamPositions);
@@ -1657,7 +1689,7 @@ public class OBJReader extends GeometryReader {
          * @throws IOException           if an I/O error occurs.
          */
         public void fetchVertex(final long index) throws GeometryDataException, IOException {
-            fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositions, VERTEX_PREFIX);
+            fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositions, OBJLine.Kind.VERTEX);
         }
 
         /**
@@ -1670,7 +1702,7 @@ public class OBJReader extends GeometryReader {
          */
         public void fetchTexture(final long index) throws GeometryDataException, IOException {
             fetch(index, numberOfTextureCoords, firstTextureCoordStreamPosition,
-                    textureCoordsStreamPositions, TEXTURE_PREFIX);
+                    textureCoordsStreamPositions, OBJLine.Kind.TEXTURE);
         }
 
         /**
@@ -1682,7 +1714,7 @@ public class OBJReader extends GeometryReader {
          * @throws IOException           if an I/O error occurs.
          */
         public void fetchNormal(final long index) throws GeometryDataException, IOException {
-            fetch(index, numberOfNormals, firstNormalStreamPosition, normalsStreamPositions, NORMAL_PREFIX);
+            fetch(index, numberOfNormals, firstNormalStreamPosition, normalsStreamPositions, OBJLine.Kind.NORMAL);
         }
 
         /**
@@ -1726,37 +1758,33 @@ public class OBJReader extends GeometryReader {
             try {
                 while (passRead < passTotal) {
 
-                    if (pendingElements != null) {
+                    if (pendingStatement) {
                         // continue the statement that did not fit in previous chunk
                         final var completed = addPendingElements(chunkPass);
                         fileAccess.seek(pendingResume);
                         if (!completed) {
                             break;
                         }
-                        pendingElements = null;
+                        pendingStatement = false;
                         passRead++;
                         statementsDone++;
                     } else {
                         final var faceStreamPos = fileAccess.getPosition();
-                        final var line = TextLines.readLogicalLine(fileAccess);
-                        if (line == null) {
+                        if (!readLine(statementLine)) {
                             // unexpected end of file
                             throw new GeometryDataException();
                         }
 
                         // check if line corresponds to face or material, otherwise,
                         // count declared vertices, textures and normals and ignore
-                        final var materialName = TextLines.argumentsOf(line, USEMTL);
-                        final var faceArguments = chunkPass == PASS_FACES
-                                ? TextLines.argumentsOf(line, FACE_PREFIX) : null;
-                        final var elementArguments = chunkPass == PASS_FACES ? null
-                                : TextLines.argumentsOf(line, chunkPass == PASS_LINES ? LINE_PREFIX : POINT_PREFIX);
-                        if (materialName != null) {
+                        final var kind = statementLine.kind();
+                        final var hasArguments = statementLine.argumentCount() > 0;
+                        if (kind == OBJLine.Kind.USEMTL && hasArguments) {
 
                             if (indicesInChunk == 0) {
                                 // chunk has no faces yet, so they will use this
                                 // material
-                                applyMaterial(materialName);
+                                applyMaterial(TextLines.argumentsOf(statementLine.text(), USEMTL));
                             } else {
                                 // faces already read use another material, or none
                                 // if they are located before the first usemtl.
@@ -1767,7 +1795,7 @@ public class OBJReader extends GeometryReader {
                                 break;
                             }
 
-                        } else if (faceArguments != null) {
+                        } else if (chunkPass == PASS_FACES && kind == OBJLine.Kind.FACE && hasArguments) {
 
                             if (nameStartsNewChunk()) {
                                 // face has another name than those of the chunk
@@ -1775,35 +1803,36 @@ public class OBJReader extends GeometryReader {
                                 break;
                             }
 
-                            // retrieve words in data
-                            final var valuesTemp = TextLines.split(faceArguments);
-                            final var valuesSet = new ArrayList<String[]>();
+                            final var corners = statementLine.argumentCount();
+                            // corners of the triangles of a triangulated polygon
+                            List<OBJVertex> triangulated = null;
+                            var triangles = 0;
 
                             // check that each face contains three elements to define a
                             // triangle only
-                            if (valuesTemp.length == TRIPLET_SIZE) {
-                                valuesSet.add(valuesTemp);
+                            if (corners == TRIPLET_SIZE) {
+                                triangles = 1;
 
-                            } else if (valuesTemp.length > TRIPLET_SIZE && faceTriangulator == null) {
+                            } else if (corners > TRIPLET_SIZE && faceTriangulator == null) {
                                 // triangulation is disabled, so polygon is skipped
                                 // or reading fails
                                 if (!continueIfTriangulationError) {
                                     throw new GeometryDataException();
                                 }
                                 reader.skippedFaces++;
-                            } else if (valuesTemp.length > TRIPLET_SIZE) {
+                            } else if (corners > TRIPLET_SIZE) {
                                 // if instead of a triangle we have a polygon then we
-                                // to divide valuesTemp into a set of values forming
-                                // triangles. A polygon whose triangulation will
-                                // never fit in a chunk is rejected before
-                                // triangulating it
-                                if (VERTICES_PER_TRIANGLE * (valuesTemp.length - 2L)
+                                // need to divide it into a set of triangles. A
+                                // polygon whose triangulation will never fit in a
+                                // chunk is rejected before triangulating it
+                                if (VERTICES_PER_TRIANGLE * (corners - 2L)
                                         > reader.getEffectiveMaxVerticesInChunk()) {
                                     throw new GeometryDataException();
                                 }
-                                final var verticesList = getFaceValues(valuesTemp);
+                                final var verticesList = getFaceValues(statementLine);
                                 try {
-                                    valuesSet.addAll(buildTriangulatedIndices(verticesList));
+                                    triangulated = buildTriangulatedCorners(verticesList);
+                                    triangles = triangulated.size() / TRIPLET_SIZE;
                                 } catch (final TriangulatorException e) {
                                     // triangulation failed for some reason, but
                                     // file reading continues if configured like that
@@ -1819,7 +1848,7 @@ public class OBJReader extends GeometryReader {
 
 
                             // a face that never fits in a chunk cannot be read
-                            if ((long) valuesSet.size() * VERTICES_PER_TRIANGLE
+                            if ((long) triangles * VERTICES_PER_TRIANGLE
                                     > reader.getEffectiveMaxVerticesInChunk()) {
                                 throw new GeometryDataException();
                             }
@@ -1830,9 +1859,9 @@ public class OBJReader extends GeometryReader {
                             // (long arithmetic, since limit can be very large). The
                             // chunk is also closed if its indices would not fit in a
                             // Java array
-                            if (((long) verticesInChunk + (long) valuesSet.size() * TRIPLET_SIZE
+                            if (((long) verticesInChunk + (long) triangles * TRIPLET_SIZE
                                     > reader.getEffectiveMaxVerticesInChunk())
-                                    || ((long) indicesInChunk + (long) valuesSet.size() * TRIPLET_SIZE
+                                    || ((long) indicesInChunk + (long) triangles * TRIPLET_SIZE
                                     > ChunkArrays.MAX_ARRAY_LENGTH)) {
                                 // no more vertices can be added to chunk, so we reset
                                 // stream to start on current face
@@ -1843,19 +1872,24 @@ public class OBJReader extends GeometryReader {
                             // keep current stream position for next face
                             currentStreamPosition = fileAccess.getPosition();
 
-                            if (!valuesSet.isEmpty()) {
+                            if (triangles > 0) {
                                 registerName();
                             }
-                            for (final var values : valuesSet) {
-                                for (final var value : values) {
-                                    addFaceElement(value);
+                            if (triangulated == null) {
+                                for (var i = 0; i < triangles * TRIPLET_SIZE; i++) {
+                                    addFaceElement(statementLine, i);
+                                }
+                            } else {
+                                for (final var corner : triangulated) {
+                                    addFaceElement(corner);
                                 }
                             }
                             // reset face stream position
                             fileAccess.seek(currentStreamPosition);
                             passRead++;
                             statementsDone++;
-                        } else if (elementArguments != null) {
+                        } else if (chunkPass != PASS_FACES && hasArguments
+                                && kind == (chunkPass == PASS_LINES ? OBJLine.Kind.LINE : OBJLine.Kind.POINT)) {
 
                             if (nameStartsNewChunk()) {
                                 // statement has another name than those of the chunk
@@ -1863,20 +1897,19 @@ public class OBJReader extends GeometryReader {
                                 break;
                             }
 
-                            final var elements = TextLines.split(elementArguments);
-                            if (chunkPass == PASS_LINES && (elements.length < MIN_LINE_VERTICES
+                            if (chunkPass == PASS_LINES && (statementLine.argumentCount() < MIN_LINE_VERTICES
                                     || reader.getEffectiveMaxVerticesInChunk() < MIN_LINE_VERTICES)) {
                                 // a line needs two vertices to form a segment, and
                                 // a chunk must be able to hold them
                                 throw new GeometryDataException();
                             }
-                            pendingElements = elements;
+                            pendingStatement = true;
                             pendingNext = 0;
                             pendingResume = fileAccess.getPosition();
                             // added at the start of next iteration
                             continue;
                         } else {
-                            countDeclaration(line);
+                            countDeclaration(statementLine);
                         }
                     }
 
@@ -1977,19 +2010,20 @@ public class OBJReader extends GeometryReader {
         /**
          * Fetches data of a given kind (vertex, texture coordinate or normal) in
          * the file using provided index. Index refers to indices contained in
-         * OBJ file.
+         * OBJ file. The declaration that is found is left in
+         * {@link #declarationLine}.
          *
          * @param index                index of the data being fetched.
          * @param count                number of items of this kind in the file.
          * @param firstStreamPosition  stream position of the first item of this
          *                             kind.
          * @param positions            cache of stream positions for this kind.
-         * @param prefix               line prefix identifying this kind of data.
+         * @param kind                 kind of line of this data.
          * @throws GeometryDataException if data is corrupted or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         private void fetch(final long index, final long count, final long firstStreamPosition,
-                           final StreamPositionIndex positions, final String prefix)
+                           final StreamPositionIndex positions, final OBJLine.Kind kind)
                 throws GeometryDataException, IOException {
             if (index >= count) {
                 throw new GeometryDataException();
@@ -2011,38 +2045,45 @@ public class OBJReader extends GeometryReader {
                 fileAccess.seek(startStreamPos);
             }
 
-            // read from stream until start of data of desired item
-            var streamPosition = 0L;
+            // read from stream until the line of the desired item
             for (var i = startIndex; i <= index; i++) {
 
                 // when traversing stream of data until reaching desired
                 // index, we add all positions into maps
-                String str;
-                var end = false;
-                do {
-                    streamPosition = fileAccess.getPosition();
-                    str = TextLines.readLogicalLine(fileAccess);
-                    if (str == null) {
-                        end = true;
-                        break;
+                while (true) {
+                    final var streamPosition = fileAccess.getPosition();
+                    if (!readLine(declarationLine)) {
+                        // unexpected end
+                        throw new GeometryDataException();
                     }
 
-                    if (TextLines.argumentsOf(str, prefix) != null) {
+                    if (declarationLine.kind() == kind && declarationLine.argumentCount() > 0) {
                         // line contains data of this kind, so we store
                         // stream position and exit while loop
                         positions.add(i, streamPosition);
                         break;
                     }
-                } while (true);
-
-                // unexpected end
-                if (end) {
-                    throw new GeometryDataException();
                 }
             }
+        }
 
-            // seek to last streamPosition which contains the desired data
-            fileAccess.seek(streamPosition);
+        /**
+         * Reads the logical line at current stream position.
+         *
+         * @param line line where it is stored.
+         * @return false if the end of the file had been reached, true otherwise.
+         * @throws IOException if an I/O error occurs.
+         */
+        private boolean readLine(final OBJLine line) throws IOException {
+            if (!fileAccess.readLineInto(line.start())) {
+                return false;
+            }
+            var continued = line.append();
+            while (continued && fileAccess.readLineInto(line.input())) {
+                continued = line.append();
+            }
+            line.split();
+            return true;
         }
 
         /**
@@ -2052,13 +2093,13 @@ public class OBJReader extends GeometryReader {
          * polygons with more than 3 vertices contained in the file.
          *
          * @param vertices list of vertices forming a polygon to be triangulated.
-         * @return a list containing arrays of indices of vertices (in string
-         * format) corresponding to the triangles forming the polygon after the
-         * triangulation, in triangulator output order.
+         * @return the vertices of the triangles forming the polygon after the
+         * triangulation, in triangulator output order, three for each triangle.
          * @throws TriangulatorException if triangulation fails (because polygon
          *                               is degenerate or contains invalid values such as NaN or infinity).
          */
-        private List<String[]> buildTriangulatedIndices(final List<OBJVertex> vertices) throws TriangulatorException {
+        private List<OBJVertex> buildTriangulatedCorners(final List<OBJVertex> vertices)
+                throws TriangulatorException {
             final var polygonVertices = new ArrayList<Point3D>(vertices.size());
             for (final var v : vertices) {
                 if (v.getVertex() == null) {
@@ -2068,30 +2109,11 @@ public class OBJReader extends GeometryReader {
             }
             final var indices = faceTriangulator.triangulate(polygonVertices);
 
-            final var result = new ArrayList<String[]>(indices.size());
+            final var result = new ArrayList<OBJVertex>(indices.size() * Triangle3D.NUM_VERTICES);
             for (final var triangleIndices : indices) {
-                final var face = new String[Triangle3D.NUM_VERTICES];
                 for (var i = 0; i < Triangle3D.NUM_VERTICES; i++) {
-                    final var index = triangleIndices[i];
-                    final var vertex = vertices.get(index);
-                    final var builder = new StringBuilder();
-                    if (vertex.isVertexIndexAvailable()) {
-                        builder.append(vertex.getVertexIndex());
-                    }
-                    if (vertex.isTextureIndexAvailable() || vertex.isNormalIndexAvailable()) {
-                        builder.append(INDEX_SEPARATOR);
-                        if (vertex.isTextureIndexAvailable()) {
-                            builder.append(vertex.getTextureIndex());
-                        }
-                        if (vertex.isNormalIndexAvailable()) {
-                            builder.append(INDEX_SEPARATOR);
-                            builder.append(vertex.getNormalIndex());
-                        }
-                    }
-
-                    face[i] = builder.toString();
+                    result.add(vertices.get(triangleIndices[i]));
                 }
-                result.add(face);
             }
 
             return result;
@@ -2102,68 +2124,43 @@ public class OBJReader extends GeometryReader {
          * vertices and fetches those vertices coordinates and associated data
          * such as texture coordinates or normal coordinates.
          *
-         * @param values a string containing vertex indices forming a polygon.
-         *               Note that indices refer to the values contained in OBJ file, not the
-         *               indices in the chunk of data.
+         * @param line face line, whose arguments are the vertex indices forming
+         *             a polygon. Note that indices refer to the values contained
+         *             in OBJ file, not the indices in the chunk of data.
          * @return a list of vertices forming a face (i.e, polygon).
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if reading fails because data is corrupted or
          *                               cannot be interpreted.
          */
-        private List<OBJVertex> getFaceValues(final String[] values) throws IOException, GeometryDataException {
+        private List<OBJVertex> getFaceValues(final OBJLine line) throws IOException, GeometryDataException {
 
             OBJVertex tmpVertex;
             Point3D point;
-            final var vertices = new ArrayList<OBJVertex>(values.length);
+            final var corners = line.argumentCount();
+            final var vertices = new ArrayList<OBJVertex>(corners);
 
             // keep current stream position for next face
             final var tempPosition = fileAccess.getPosition();
 
-            for (final var value : values) {
+            for (var i = 0; i < corners; i++) {
                 tmpVertex = new OBJVertex();
                 point = Point3D.create();
                 tmpVertex.setVertex(point);
 
-                final var indices = value.split(INDEX_SEPARATOR);
+                line.selectCorner(i);
 
-                if (indices.length >= 1 && (!indices[0].isEmpty())) {
-                    final var index = resolveIndex(indices[0], declaredVertices);
+                if (line.hasCornerIndex(0)) {
+                    final var index = resolveIndex(line, 0, declaredVertices);
                     tmpVertex.setVertexIndex(index + 1);
                     fetchVertex(index);
 
-                    final var vertexCoordinates = readDeclaration(VERTEX_PREFIX);
-
-                    if (vertexCoordinates.length == HOMOGENEOUS_SIZE) {
-                        try {
-                            point.setHomogeneousCoordinates(
-                                    Double.parseDouble(vertexCoordinates[0]),
-                                    Double.parseDouble(vertexCoordinates[1]),
-                                    Double.parseDouble(vertexCoordinates[2]),
-                                    Double.parseDouble(vertexCoordinates[W_INDEX]));
-                        } catch (final NumberFormatException e) {
-                            // some vertex coordinate value could not be parsed
-                            throw new GeometryDataException(e);
-                        }
-                    } else if (vertexCoordinates.length >= TRIPLET_SIZE) {
-                        try {
-                            point.setInhomogeneousCoordinates(
-                                    Double.parseDouble(vertexCoordinates[0]),
-                                    Double.parseDouble(vertexCoordinates[1]),
-                                    Double.parseDouble(vertexCoordinates[2]));
-                        } catch (final NumberFormatException e) {
-                            // some vertex coordinate value could not be parsed
-                            throw new GeometryDataException(e);
-                        }
-                    } else {
-                        // unsupported length
-                        throw new GeometryDataException();
-                    }
+                    setPointCoordinates(point);
                 }
-                if (indices.length >= 2 && (!indices[1].isEmpty())) {
-                    tmpVertex.setTextureIndex(resolveIndex(indices[1], declaredTextureCoords) + 1);
+                if (line.hasCornerIndex(1)) {
+                    tmpVertex.setTextureIndex(resolveIndex(line, 1, declaredTextureCoords) + 1);
                 }
-                if (indices.length >= TRIPLET_SIZE && !indices[2].isEmpty()) {
-                    tmpVertex.setNormalIndex(resolveIndex(indices[2], declaredNormals) + 1);
+                if (line.hasCornerIndex(2)) {
+                    tmpVertex.setNormalIndex(resolveIndex(line, 2, declaredNormals) + 1);
                 }
 
                 vertices.add(tmpVertex);
@@ -2171,6 +2168,39 @@ public class OBJReader extends GeometryReader {
 
             fileAccess.seek(tempPosition);
             return vertices;
+        }
+
+        /**
+         * Sets the coordinates of a point of a polygon from the latest vertex
+         * declaration that has been fetched.
+         *
+         * @param point point to be set.
+         * @throws GeometryDataException if coordinates are corrupted or cannot
+         *                               be understood.
+         */
+        private void setPointCoordinates(final Point3D point) throws GeometryDataException {
+            final var length = declarationLine.argumentCount();
+            if (length < TRIPLET_SIZE) {
+                // unsupported length
+                throw new GeometryDataException();
+            }
+            try {
+                if (length == HOMOGENEOUS_SIZE) {
+                    point.setHomogeneousCoordinates(
+                            declarationLine.parseDouble(0),
+                            declarationLine.parseDouble(1),
+                            declarationLine.parseDouble(2),
+                            declarationLine.parseDouble(W_INDEX));
+                } else {
+                    point.setInhomogeneousCoordinates(
+                            declarationLine.parseDouble(0),
+                            declarationLine.parseDouble(1),
+                            declarationLine.parseDouble(2));
+                }
+            } catch (final NumberFormatException e) {
+                // some vertex coordinate value could not be parsed
+                throw new GeometryDataException(e);
+            }
         }
 
         /**
@@ -2200,31 +2230,67 @@ public class OBJReader extends GeometryReader {
          * are not allowed, an existing vertex of the chunk is reused only if its
          * vertex, texture and normal indices all match.
          *
-         * @param value element of a face, as found in the file or as generated
-         *              by the triangulation of a polygon.
+         * @param line     line containing the element.
+         * @param argument index of the argument of the line with the element.
          * @throws GeometryDataException if data is corrupted or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
-        private void addFaceElement(final String value) throws GeometryDataException, IOException {
-            // value can be of the form v/vt/vn, where v stands for vertex index,
-            // vt for texture index and vn for normal index, and where vt and vn
-            // are optional
-            final var indices = value.split(INDEX_SEPARATOR);
-            final var hasVertex = indices.length >= 1 && !indices[0].isEmpty();
-            final var hasTexture = indices.length >= 2 && !indices[1].isEmpty();
-            final var hasNormal = pass == PASS_FACES && indices.length >= TRIPLET_SIZE && !indices[2].isEmpty();
+        private void addFaceElement(final OBJLine line, final int argument)
+                throws GeometryDataException, IOException {
+            // the element can be of the form v/vt/vn, where v stands for vertex
+            // index, vt for texture index and vn for normal index, and where vt
+            // and vn are optional
+            line.selectCorner(argument);
+            final var hasVertex = line.hasCornerIndex(0);
+            final var hasTexture = line.hasCornerIndex(1);
+            final var hasNormal = pass == PASS_FACES && line.hasCornerIndex(2);
 
-            vertexIndex = hasVertex ? resolveIndex(indices[0], declaredVertices) : -1;
-            textureIndex = hasTexture ? resolveIndex(indices[1], declaredTextureCoords) : -1;
-            normalIndex = hasNormal ? resolveIndex(indices[2], declaredNormals) : -1;
+            vertexIndex = hasVertex ? resolveIndex(line, 0, declaredVertices) : -1;
+            textureIndex = hasTexture ? resolveIndex(line, 1, declaredTextureCoords) : -1;
+            normalIndex = hasNormal ? resolveIndex(line, 2, declaredNormals) : -1;
 
+            addVertexToChunk(hasVertex, hasTexture, hasNormal);
+        }
+
+        /**
+         * Adds to the current chunk a vertex of a triangle obtained by the
+         * triangulation of a polygon.
+         *
+         * @param corner vertex of the polygon.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void addFaceElement(final OBJVertex corner) throws GeometryDataException, IOException {
+            final var hasVertex = corner.isVertexIndexAvailable();
+            final var hasTexture = corner.isTextureIndexAvailable();
+            final var hasNormal = pass == PASS_FACES && corner.isNormalIndexAvailable();
+
+            vertexIndex = hasVertex ? resolveIndex(corner.getVertexIndex(), declaredVertices) : -1;
+            textureIndex = hasTexture ? resolveIndex(corner.getTextureIndex(), declaredTextureCoords) : -1;
+            normalIndex = hasNormal ? resolveIndex(corner.getNormalIndex(), declaredNormals) : -1;
+
+            addVertexToChunk(hasVertex, hasTexture, hasNormal);
+        }
+
+        /**
+         * Adds to the current chunk the vertex given by {@link #vertexIndex},
+         * {@link #textureIndex} and {@link #normalIndex}.
+         *
+         * @param hasVertex  true if the element has a vertex index.
+         * @param hasTexture true if the element has a texture index.
+         * @param hasNormal  true if the element has a normal index.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void addVertexToChunk(final boolean hasVertex, final boolean hasTexture, final boolean hasNormal)
+                throws GeometryDataException, IOException {
             indicesAvailable |= hasVertex;
             textureAvailable |= hasTexture;
             normalsAvailable |= hasNormal;
 
             if (!reader.allowDuplicateVerticesInChunk) {
-                final var existing = vertexKeysInChunk.get(new VertexKey(vertexIndex, textureIndex, normalIndex));
-                if (existing != null) {
+                final var existing = vertexKeysInChunk.get(vertexIndex, textureIndex, normalIndex);
+                if (existing >= 0) {
                     addExistingVertexToChunk(existing);
                     return;
                 }
@@ -2252,36 +2318,75 @@ public class OBJReader extends GeometryReader {
         }
 
         /**
-         * Reads the coordinates of the vertex whose index is {@link #vertexIndex}.
+         * Reads the coordinates of the vertex whose index is {@link #vertexIndex},
+         * from the cache or from the file.
          *
          * @throws GeometryDataException if data is corrupted or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         private void readVertex() throws GeometryDataException, IOException {
+            var pos = vertexCache.find(vertexIndex);
+            final var values = vertexCache.values();
+            if (pos >= 0) {
+                coordX = values[pos];
+                coordY = values[pos + 1];
+                coordZ = values[pos + 2];
+                if (colorsAvailable) {
+                    for (var i = 0; i < COLOR_COMPONENTS; i++) {
+                        vertexColor[i] = (short) values[pos + COLOR_INDEX + i];
+                    }
+                } else {
+                    Arrays.fill(vertexColor, MAX_COLOR);
+                }
+                return;
+            }
+
             fetchVertex(vertexIndex);
-            final var vertexCoordinates = readDeclaration(VERTEX_PREFIX);
+            parseVertex();
+
+            pos = vertexCache.put(vertexIndex);
+            values[pos] = coordX;
+            values[pos + 1] = coordY;
+            values[pos + 2] = coordZ;
+            if (colorsAvailable) {
+                for (var i = 0; i < COLOR_COMPONENTS; i++) {
+                    values[pos + COLOR_INDEX + i] = vertexColor[i];
+                }
+            }
+        }
+
+        /**
+         * Parses the coordinates and color of the vertex declaration that has
+         * been fetched.
+         *
+         * @throws GeometryDataException if the declaration has an unsupported
+         *                               length.
+         * @throws NumberFormatException if a value is not a number.
+         */
+        private void parseVertex() throws GeometryDataException {
+            final var length = declarationLine.argumentCount();
             Arrays.fill(vertexColor, MAX_COLOR);
-            if (vertexCoordinates.length >= COLORED_VERTEX_SIZE) {
+            if (length >= COLORED_VERTEX_SIZE) {
                 // coordinates x, y, z followed by color r, g, b
-                coordX = Float.parseFloat(vertexCoordinates[0]);
-                coordY = Float.parseFloat(vertexCoordinates[1]);
-                coordZ = Float.parseFloat(vertexCoordinates[2]);
+                coordX = declarationLine.parseFloat(0);
+                coordY = declarationLine.parseFloat(1);
+                coordZ = declarationLine.parseFloat(2);
                 final var scale = colorsAreBytes() ? 1 : MAX_COLOR;
                 for (var i = 0; i < COLOR_COMPONENTS; i++) {
-                    final var value = Math.round(Float.parseFloat(vertexCoordinates[COLOR_INDEX + i]) * scale);
+                    final var value = Math.round(declarationLine.parseFloat(COLOR_INDEX + i) * scale);
                     vertexColor[i] = (short) Math.clamp(value, 0, MAX_COLOR);
                 }
-            } else if (vertexCoordinates.length == HOMOGENEOUS_SIZE) {
+            } else if (length == HOMOGENEOUS_SIZE) {
                 // homogeneous coordinates x, y, z, w
-                final var w = Float.parseFloat(vertexCoordinates[W_INDEX]);
-                coordX = Float.parseFloat(vertexCoordinates[0]) / w;
-                coordY = Float.parseFloat(vertexCoordinates[1]) / w;
-                coordZ = Float.parseFloat(vertexCoordinates[2]) / w;
-            } else if (vertexCoordinates.length >= TRIPLET_SIZE) {
+                final var w = declarationLine.parseFloat(W_INDEX);
+                coordX = declarationLine.parseFloat(0) / w;
+                coordY = declarationLine.parseFloat(1) / w;
+                coordZ = declarationLine.parseFloat(2) / w;
+            } else if (length >= TRIPLET_SIZE) {
                 // inhomogeneous coordinates x, y, z
-                coordX = Float.parseFloat(vertexCoordinates[0]);
-                coordY = Float.parseFloat(vertexCoordinates[1]);
-                coordZ = Float.parseFloat(vertexCoordinates[2]);
+                coordX = declarationLine.parseFloat(0);
+                coordY = declarationLine.parseFloat(1);
+                coordZ = declarationLine.parseFloat(2);
             } else {
                 // unsupported length
                 throw new GeometryDataException();
@@ -2304,12 +2409,12 @@ public class OBJReader extends GeometryReader {
          * Updates what is known about the range of the colors of the file. Nothing else is checked once a component
          * that is not a whole number has been found.
          *
-         * @param values coordinates of a vertex followed by its color.
+         * @param line vertex line with coordinates followed by a color.
          */
-        private void updateColorScale(final String[] values) {
+        private void updateColorScale(final OBJLine line) {
             for (var i = COLOR_INDEX; i < COLORED_VERTEX_SIZE && wholeColors; i++) {
                 try {
-                    final var value = Float.parseFloat(values[i]);
+                    final var value = line.parseFloat(i);
                     wholeColors = value == Math.rint(value);
                     colorsAboveOne |= value > 1.0f;
                 } catch (final NumberFormatException e) {
@@ -2320,31 +2425,56 @@ public class OBJReader extends GeometryReader {
         }
 
         /**
-         * Reads the coordinates of the texture whose index is {@link #textureIndex}.
+         * Reads the coordinates of the texture whose index is {@link #textureIndex},
+         * from the cache or from the file.
          *
          * @throws GeometryDataException if data is corrupted or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         private void readTexture() throws GeometryDataException, IOException {
-            fetchTexture(textureIndex);
-            // texture coordinates are either u, v or u, v, w
-            final var textureCoordinates = readDeclaration(TEXTURE_PREFIX);
-            if (textureCoordinates.length == TRIPLET_SIZE) {
-                // homogeneous coordinates u, v, w
-                final var w = Float.parseFloat(textureCoordinates[2]);
+            var pos = textureCache.find(textureIndex);
+            final var values = textureCache.values();
+            if (pos >= 0) {
+                textureU = values[pos];
+                textureV = values[pos + 1];
+                return;
+            }
 
-                textureU = Float.parseFloat(textureCoordinates[0]) / w;
-                textureV = Float.parseFloat(textureCoordinates[1]) / w;
+            fetchTexture(textureIndex);
+            parseTexture();
+
+            pos = textureCache.put(textureIndex);
+            values[pos] = textureU;
+            values[pos + 1] = textureV;
+        }
+
+        /**
+         * Parses the texture coordinates of the declaration that has been
+         * fetched.
+         *
+         * @throws GeometryDataException if the declaration has an unsupported
+         *                               length.
+         * @throws NumberFormatException if a value is not a number.
+         */
+        private void parseTexture() throws GeometryDataException {
+            // texture coordinates are either u, v or u, v, w
+            final var length = declarationLine.argumentCount();
+            if (length == TRIPLET_SIZE) {
+                // homogeneous coordinates u, v, w
+                final var w = declarationLine.parseFloat(2);
+
+                textureU = declarationLine.parseFloat(0) / w;
+                textureV = declarationLine.parseFloat(1) / w;
                 if (Math.abs(w) < Float.MIN_VALUE || Float.isInfinite(textureU)
                         || Float.isNaN(textureU) || Float.isInfinite(textureV)
                         || Float.isNaN(textureV)) {
-                    textureU = Float.parseFloat(textureCoordinates[0]);
-                    textureV = Float.parseFloat(textureCoordinates[1]);
+                    textureU = declarationLine.parseFloat(0);
+                    textureV = declarationLine.parseFloat(1);
                 }
-            } else if (textureCoordinates.length >= 2) {
+            } else if (length >= 2) {
                 // inhomogeneous coordinates u, v
-                textureU = Float.parseFloat(textureCoordinates[0]);
-                textureV = Float.parseFloat(textureCoordinates[1]);
+                textureU = declarationLine.parseFloat(0);
+                textureV = declarationLine.parseFloat(1);
             } else {
                 // unsupported length
                 throw new GeometryDataException();
@@ -2352,39 +2482,35 @@ public class OBJReader extends GeometryReader {
         }
 
         /**
-         * Reads the coordinates of the normal whose index is {@link #normalIndex}.
+         * Reads the coordinates of the normal whose index is {@link #normalIndex},
+         * from the cache or from the file.
          *
          * @throws GeometryDataException if data is corrupted or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         private void readNormal() throws GeometryDataException, IOException {
+            var pos = normalCache.find(normalIndex);
+            final var values = normalCache.values();
+            if (pos >= 0) {
+                nX = values[pos];
+                nY = values[pos + 1];
+                nZ = values[pos + 2];
+                return;
+            }
+
             fetchNormal(normalIndex);
-            final var normalCoordinates = readDeclaration(NORMAL_PREFIX);
-            if (normalCoordinates.length != TRIPLET_SIZE) {
+            if (declarationLine.argumentCount() != TRIPLET_SIZE) {
                 // unsupported length
                 throw new GeometryDataException();
             }
-            nX = Float.parseFloat(normalCoordinates[0]);
-            nY = Float.parseFloat(normalCoordinates[1]);
-            nZ = Float.parseFloat(normalCoordinates[2]);
-        }
+            nX = declarationLine.parseFloat(0);
+            nY = declarationLine.parseFloat(1);
+            nZ = declarationLine.parseFloat(2);
 
-        /**
-         * Reads the logical line at current stream position, which must be a
-         * declaration of the given kind (vertex, texture or normal), and splits
-         * its words.
-         *
-         * @param keyword keyword the line must start with.
-         * @return words following the keyword, none of which is empty.
-         * @throws GeometryDataException if line is not a declaration of the given kind.
-         * @throws IOException           if an I/O error occurs.
-         */
-        private String[] readDeclaration(final String keyword) throws GeometryDataException, IOException {
-            final var arguments = TextLines.argumentsOf(TextLines.readLogicalLine(fileAccess), keyword);
-            if (arguments == null) {
-                throw new GeometryDataException();
-            }
-            return TextLines.split(arguments);
+            pos = normalCache.put(normalIndex);
+            values[pos] = nX;
+            values[pos + 1] = nY;
+            values[pos + 2] = nZ;
         }
 
         /**
@@ -2394,12 +2520,14 @@ public class OBJReader extends GeometryReader {
          *
          * @param line logical line that has just been passed.
          */
-        private void countDeclaration(final String line) {
-            if (TextLines.argumentsOf(line, VERTEX_PREFIX) != null) {
+        private void countDeclaration(final OBJLine line) {
+            final var kind = line.kind();
+            final var hasArguments = line.argumentCount() > 0;
+            if (kind == OBJLine.Kind.VERTEX && hasArguments) {
                 declaredVertices++;
-            } else if (TextLines.argumentsOf(line, TEXTURE_PREFIX) != null) {
+            } else if (kind == OBJLine.Kind.TEXTURE && hasArguments) {
                 declaredTextureCoords++;
-            } else if (TextLines.argumentsOf(line, NORMAL_PREFIX) != null) {
+            } else if (kind == OBJLine.Kind.NORMAL && hasArguments) {
                 declaredNormals++;
             } else {
                 updateName(line);
@@ -2413,12 +2541,12 @@ public class OBJReader extends GeometryReader {
          *
          * @param line logical line of the file.
          */
-        private void updateName(final String line) {
-            if (isStatement(line, OBJECT_PREFIX)) {
-                objectName = TextLines.argumentsOf(line, OBJECT_PREFIX);
+        private void updateName(final OBJLine line) {
+            if (line.kind() == OBJLine.Kind.OBJECT) {
+                objectName = TextLines.argumentsOf(line.text(), OBJECT_PREFIX);
                 currentName = objectName;
-            } else if (isStatement(line, GROUP_PREFIX)) {
-                final var groupName = TextLines.argumentsOf(line, GROUP_PREFIX);
+            } else if (line.kind() == OBJLine.Kind.GROUP) {
+                final var groupName = TextLines.argumentsOf(line.text(), GROUP_PREFIX);
                 currentName = groupName != null ? groupName : objectName;
             }
         }
@@ -2452,7 +2580,7 @@ public class OBJReader extends GeometryReader {
             objectName = start.objectName();
             currentName = start.name();
             applyMaterial(start.material());
-            pendingElements = null;
+            pendingStatement = false;
             passStarted = true;
         }
 
@@ -2505,7 +2633,8 @@ public class OBJReader extends GeometryReader {
          */
         private boolean addPendingElements(final int chunkPass) throws GeometryDataException, IOException {
             final var verticesPerPrimitive = chunkPass == PASS_LINES ? MIN_LINE_VERTICES : 1;
-            final var last = chunkPass == PASS_LINES ? pendingElements.length - 1 : pendingElements.length;
+            final var count = statementLine.argumentCount();
+            final var last = chunkPass == PASS_LINES ? count - 1 : count;
             while (pendingNext < last) {
                 if ((long) verticesInChunk + verticesPerPrimitive > reader.getEffectiveMaxVerticesInChunk()
                         || (long) indicesInChunk + verticesPerPrimitive > ChunkArrays.MAX_ARRAY_LENGTH) {
@@ -2513,12 +2642,12 @@ public class OBJReader extends GeometryReader {
                 }
                 registerName();
                 for (var i = 0; i < verticesPerPrimitive; i++) {
-                    final var element = pendingElements[pendingNext + i];
-                    if (element.startsWith(INDEX_SEPARATOR)) {
+                    final var argument = pendingNext + i;
+                    if (statementLine.argumentStartsWith(argument, INDEX_SEPARATOR)) {
                         // the vertex index is mandatory
                         throw new GeometryDataException();
                     }
-                    addFaceElement(element);
+                    addFaceElement(statementLine, argument);
                 }
                 pendingNext++;
             }
@@ -2588,7 +2717,7 @@ public class OBJReader extends GeometryReader {
             // store original indices in a map, so we can search vertices of the
             // chunk by the original indices of vertex, texture and normal
             if (!reader.allowDuplicateVerticesInChunk) {
-                vertexKeysInChunk.put(new VertexKey(vertexIndex, textureIndex, normalIndex), verticesInChunk);
+                vertexKeysInChunk.put(vertexIndex, textureIndex, normalIndex, verticesInChunk);
             }
 
             verticesInChunk++;
@@ -2711,18 +2840,20 @@ public class OBJReader extends GeometryReader {
             objectName = null;
             currentName = null;
 
-            do {
+            while (true) {
                 final var streamPosition = fileAccess.getPosition();
-                final var str = TextLines.readLogicalLine(fileAccess);
-                if (str == null) {
+                if (!readLine(statementLine)) {
                     break;
                 }
 
-                if (str.stripLeading().startsWith(COMMENT_PREFIX)) {
+                final var kind = statementLine.kind();
+                final var hasArguments = statementLine.argumentCount() > 0;
+
+                if (kind == OBJLine.Kind.COMMENT) {
                     // line is a comment, so we should add it to the list of
                     // comments
-                    reader.comments.add(str.strip().substring(COMMENT_PREFIX.length()).trim());
-                } else if (TextLines.argumentsOf(str, TEXTURE_PREFIX) != null) {
+                    reader.comments.add(statementLine.text().strip().substring(COMMENT_PREFIX.length()).trim());
+                } else if (kind == OBJLine.Kind.TEXTURE && hasArguments) {
                     // line contains texture coordinates, so we keep its stream
                     // position and indicate that chunks will contain texture
                     // coordinates
@@ -2733,7 +2864,7 @@ public class OBJReader extends GeometryReader {
                     }
                     textureCoordsStreamPositions.add(numberOfTextureCoords, streamPosition);
                     numberOfTextureCoords++;
-                } else if (TextLines.argumentsOf(str, NORMAL_PREFIX) != null) {
+                } else if (kind == OBJLine.Kind.NORMAL && hasArguments) {
                     // line contains normal, so we keep its stream position and
                     // indicate that chunks will contain normals
                     if (!firstNormalStreamPositionAvailable) {
@@ -2743,7 +2874,7 @@ public class OBJReader extends GeometryReader {
                     }
                     normalsStreamPositions.add(numberOfNormals, streamPosition);
                     numberOfNormals++;
-                } else if (TextLines.argumentsOf(str, VERTEX_PREFIX) != null) {
+                } else if (kind == OBJLine.Kind.VERTEX && hasArguments) {
                     // line contains vertex coordinates, so we keep its stream
                     // position and indicate that chunks will contain vertex
                     // coordinates
@@ -2754,12 +2885,11 @@ public class OBJReader extends GeometryReader {
                     }
                     verticesStreamPositions.add(numberOfVertices, streamPosition);
                     numberOfVertices++;
-                    final var values = TextLines.split(TextLines.argumentsOf(str, VERTEX_PREFIX));
-                    if (values.length >= COLORED_VERTEX_SIZE) {
+                    if (statementLine.argumentCount() >= COLORED_VERTEX_SIZE) {
                         colorsAvailable = true;
-                        updateColorScale(values);
+                        updateColorScale(statementLine);
                     }
-                } else if (TextLines.argumentsOf(str, FACE_PREFIX) != null) {
+                } else if (kind == OBJLine.Kind.FACE && hasArguments) {
                     // line contains face definition, so we keep its stream
                     // position and indicate that chunks will contain indices
                     if (!firstFaceStreamPositionAvailable) {
@@ -2771,9 +2901,9 @@ public class OBJReader extends GeometryReader {
 
                     numberOfFaces++;
 
-                } else if (TextLines.argumentsOf(str, MTLLIB) != null) {
+                } else if (kind == OBJLine.Kind.MTLLIB && hasArguments) {
                     // a material library is found
-                    final var path = TextLines.argumentsOf(str, MTLLIB);
+                    final var path = TextLines.argumentsOf(statementLine.text(), MTLLIB);
                     if (reader.listener instanceof final OBJReaderListener readerListener) {
                         materialReader = readerListener.onMaterialReaderRequested(reader, path);
                     } else {
@@ -2794,30 +2924,35 @@ public class OBJReader extends GeometryReader {
                         throw new GeometryDataException(e);
                     }
 
-                } else if (TextLines.argumentsOf(str, USEMTL) != null) {
+                } else if (kind == OBJLine.Kind.USEMTL && hasArguments) {
                     if (!firstMaterialStreamPositionAvailable) {
                         firstMaterialStreamPositionAvailable = true;
                         firstMaterialStreamPosition = streamPosition;
                         materialsAvailable = true;
                         materialStart = snapshotStart(streamPosition, scanMaterial);
                     }
-                    scanMaterial = TextLines.argumentsOf(str, USEMTL);
-                } else if (reader.linesAndPointsEnabled && TextLines.argumentsOf(str, LINE_PREFIX) != null) {
+                    scanMaterial = TextLines.argumentsOf(statementLine.text(), USEMTL);
+                } else if (reader.linesAndPointsEnabled && kind == OBJLine.Kind.LINE && hasArguments) {
                     if (numberOfLines == 0) {
                         passStarts[PASS_LINES] = snapshotStart(streamPosition, scanMaterial);
                     }
                     numberOfLines++;
-                } else if (reader.linesAndPointsEnabled && TextLines.argumentsOf(str, POINT_PREFIX) != null) {
+                } else if (reader.linesAndPointsEnabled && kind == OBJLine.Kind.POINT && hasArguments) {
                     if (numberOfPoints == 0) {
                         passStarts[PASS_POINTS] = snapshotStart(streamPosition, scanMaterial);
                     }
                     numberOfPoints++;
                 } else {
-                    updateName(str);
+                    updateName(statementLine);
                 }
 
                 // ignore any other line
-            } while (true);
+            }
+
+            vertexCache = new OBJRecordCache(numberOfVertices,
+                    colorsAvailable ? COLOR_INDEX + COLOR_COMPONENTS : TRIPLET_SIZE);
+            textureCache = new OBJRecordCache(numberOfTextureCoords, 2);
+            normalCache = new OBJRecordCache(numberOfNormals, TRIPLET_SIZE);
 
             // a file needs faces, or lines or points if they are enabled
             if (!firstFaceStreamPositionAvailable && numberOfLines == 0 && numberOfPoints == 0) {
@@ -2852,16 +2987,6 @@ public class OBJReader extends GeometryReader {
         private PassStart snapshotStart(final long position, final String material) {
             return new PassStart(position, numberOfVertices, numberOfTextureCoords, numberOfNormals, material,
                     objectName, currentName);
-        }
-
-        /**
-         * Identifies a vertex of a chunk by the indices it has in the file.
-         *
-         * @param vertex  zero-based vertex index, or -1 if not present.
-         * @param texture zero-based texture index, or -1 if not present.
-         * @param normal  zero-based normal index, or -1 if not present.
-         */
-        private record VertexKey(int vertex, int texture, int normal) {
         }
 
         /**

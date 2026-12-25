@@ -191,6 +191,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Faster reading with less garbage, with no change of results or public API. The OBJ, ASCII PLY, ASCII STL and XYZ
+  readers parse the text in reused buffers without creating strings; binary PLY uses a map of primitives and reuses face
+  arrays; OBJ keeps the latest parsed vertices, texture coordinates and normals (at most 65536 of each);
+  `MappedFileAccess` reads lines and words in place. On the files measured, reading is 1.9 to 5.4 times faster and
+  allocates 69% to 97% less.
+- `FileAccess` (used when a size limit is set) reads through 16 pages of 8 KB, replacing the least recently used one,
+  instead of making a system call for each byte or value. A read-only `FileAccess` now reads the length of the file
+  once, and bytes already held in a page do not reflect changes made to the file by others until the page is replaced.
 - The helper classes are moved from `com.irurueta.geometry.io` to `com.irurueta.geometry.io.internal.*` (one package for
   each format and `internal.core` for the shared ones), which is not part of the public API and can change without notice.
   The public types, their imports and their behaviour do not change. The published Javadoc (the `-javadoc.jar` and the

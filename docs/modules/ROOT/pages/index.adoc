@@ -27,7 +27,7 @@ binary format's `BinaryReader`, `JsonReader`, `GLTFReader`, `ThreeMFReader`, `Th
 larger than available memory can still be processed. The size of each chunk is limited by `maxVerticesInChunk` (65535 by default, see
 xref:reference.adoc#_chunk_size_limits[Chunk size limits]). `GeometryReader` memory-maps files of any size by default
 (`MappedFileAccess`). Files that reach the limit set with `setFileSizeLimitToKeepInMemory` are streamed
-instead (`FileAccess`), which is much slower.
+instead (`FileAccess`), which reads them in pages; mapping is still the faster option.
 
 `GeometryWriter`::
 An abstract class that pairs a `GeometryReader` with an output (an `OutputStream` for `JsonWriter`, a `File` for

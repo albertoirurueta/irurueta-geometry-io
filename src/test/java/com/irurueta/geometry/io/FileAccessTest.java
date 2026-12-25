@@ -15,19 +15,26 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.TextBuffer;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -174,6 +181,36 @@ class FileAccessTest {
      * Text with multi-byte UTF-8 characters (2, 3 and 4 bytes) separated by spaces, tabs and line feeds.
      */
     private static final String UTF8_WORDS = "ma\u00f1ana \u65e5\u672c\t\ud83d\ude00\nend";
+
+    /**
+     * Length of the file used by the tests that use several pages. It has more pages than are kept in memory.
+     */
+    private static final int PAGED_LENGTH = (FileAccess.PAGE_COUNT + 4) * FileAccess.PAGE_SIZE + 123;
+
+    /**
+     * Seed of the random contents and operations.
+     */
+    private static final long SEED = 1234L;
+
+    /**
+     * Number of random operations compared with a memory mapped access.
+     */
+    private static final int OPERATIONS = 20000;
+
+    /**
+     * Maximum length of the arrays read by random operations, larger than a page.
+     */
+    private static final int MAX_RANDOM_ARRAY = FileAccess.PAGE_SIZE + 100;
+
+    /**
+     * Characters used to create random contents. Each one is one byte of the file.
+     */
+    private static final String RANDOM_CHARACTERS = "0123456789.-abc \t\r\n\u00c3\u00b1";
+
+    /**
+     * Number of bytes before the end of a page where values are split.
+     */
+    private static final int SPLIT = 3;
 
     /**
      * Temporary folder where generated files are stored.
@@ -1301,6 +1338,361 @@ class FileAccessTest {
     }
 
     /**
+     * Checks that values of every width split between two pages are read correctly.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readValues_whenSplitBetweenPages_returnsSameValuesAsBuffer() throws IOException {
+        final var contents = randomContents();
+        final var buffer = ByteBuffer.wrap(contents);
+        final var split = FileAccess.PAGE_SIZE - SPLIT;
+
+        try (final var fileAccess = new FileAccess(pagedFile(contents), FileChannel.MapMode.READ_ONLY)) {
+            fileAccess.seek(split);
+            assertEquals(buffer.getLong(split), fileAccess.readLong());
+            fileAccess.seek(2L * FileAccess.PAGE_SIZE - 1);
+            assertEquals(buffer.getShort(2 * FileAccess.PAGE_SIZE - 1), fileAccess.readShort());
+            fileAccess.seek(3L * FileAccess.PAGE_SIZE - SPLIT);
+            assertEquals(buffer.getInt(3 * FileAccess.PAGE_SIZE - SPLIT), fileAccess.readInt());
+            fileAccess.seek(4L * FileAccess.PAGE_SIZE - SPLIT);
+            assertEquals(buffer.getDouble(4 * FileAccess.PAGE_SIZE - SPLIT), fileAccess.readDouble());
+            assertEquals(4L * FileAccess.PAGE_SIZE - SPLIT + Double.BYTES, fileAccess.getPosition());
+        }
+    }
+
+    /**
+     * Checks that lines and words crossing pages, and a CRLF split between two of them, are read correctly.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readLine_whenTextCrossesPages_returnsWholeText() throws IOException {
+        final var first = "a".repeat(FileAccess.PAGE_SIZE - 1);
+        final var second = "b".repeat(2 * FileAccess.PAGE_SIZE);
+        final var f = pagedFile((first + "\r\n" + second + " c\rd").getBytes(StandardCharsets.US_ASCII));
+
+        try (final var fileAccess = new FileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(first, fileAccess.readLine());
+            assertEquals(FileAccess.PAGE_SIZE + 1L, fileAccess.getPosition());
+            assertEquals(second, fileAccess.readWord());
+            assertEquals("c", fileAccess.readLine());
+            assertEquals("d", fileAccess.readLine());
+            assertNull(fileAccess.readLine());
+            assertNull(fileAccess.readWord());
+            assertEquals("", fileAccess.readUntilAnyOfTheseCharactersIsFound(" "));
+        }
+    }
+
+    /**
+     * Checks that lines and words read into a buffer have the same text and leave the same position as with a
+     * memory mapped access, up to the end of the file.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readWordInto_whenWholeFile_matchesMappedFileAccess() throws IOException {
+        final var f = pagedFile(randomContents());
+        final var expected = new TextBuffer();
+        final var actual = new TextBuffer();
+
+        try (final var mapped = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY);
+             final var fileAccess = new FileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            while (mapped.readWordInto(expected)) {
+                assertTrue(fileAccess.readWordInto(actual));
+                assertEquals(expected.toString(), actual.toString());
+                assertEquals(mapped.getPosition(), fileAccess.getPosition());
+            }
+            assertFalse(fileAccess.readWordInto(actual));
+            assertEquals(0, actual.length());
+        }
+    }
+
+    /**
+     * Checks that a lone carriage return at the end of the file ends the line.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readLine_whenCarriageReturnAtEnd_returnsLine() throws IOException {
+        final var f = pagedFile("a\r".getBytes(StandardCharsets.US_ASCII));
+
+        try (final var fileAccess = new FileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals("a", fileAccess.readLine());
+            assertTrue(fileAccess.isEndOfStream());
+            assertNull(fileAccess.readLine());
+        }
+    }
+
+    /**
+     * Checks that reading alternately from more distant positions than the pages kept in memory returns the right
+     * values.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void seek_whenAlternatingDistantPositions_returnsValues() throws IOException {
+        final var contents = randomContents();
+        final var buffer = ByteBuffer.wrap(contents);
+        final var pageCount = contents.length / FileAccess.PAGE_SIZE;
+
+        try (final var fileAccess = new FileAccess(pagedFile(contents), FileChannel.MapMode.READ_ONLY)) {
+            for (var i = 0; i < 3 * pageCount; i++) {
+                final var near = i % FileAccess.PAGE_SIZE;
+                final var far = (i % pageCount) * FileAccess.PAGE_SIZE + near;
+                fileAccess.seek(near);
+                assertEquals(buffer.getInt(near), fileAccess.readInt());
+                fileAccess.seek(far);
+                assertEquals(buffer.getInt(far), fileAccess.readInt());
+            }
+        }
+    }
+
+    /**
+     * Checks that arrays of at least a page, and smaller ones across pages, are read from the current position.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readFully_whenLargeAndSmallArrays_returnsContents() throws IOException {
+        final var contents = randomContents();
+        final var large = new byte[2 * FileAccess.PAGE_SIZE];
+        final var small = new byte[FileAccess.PAGE_SIZE - 1];
+
+        try (final var fileAccess = new FileAccess(pagedFile(contents), FileChannel.MapMode.READ_ONLY)) {
+            fileAccess.seek(SPLIT);
+            fileAccess.readFully(large);
+            fileAccess.readFully(small);
+
+            var position = SPLIT;
+            assertArrayEquals(Arrays.copyOfRange(contents, position, position + large.length), large);
+            position += large.length;
+            assertArrayEquals(Arrays.copyOfRange(contents, position, position + small.length), small);
+            assertEquals(position + small.length, fileAccess.getPosition());
+
+            fileAccess.seek(contents.length);
+            assertEquals(-1, fileAccess.read(large));
+            assertEquals(-1, fileAccess.read(small));
+            assertEquals(0, fileAccess.read(small, 0, 0));
+            assertThrows(EOFException.class, () -> fileAccess.readFully(small));
+            assertThrows(IndexOutOfBoundsException.class, () -> fileAccess.readFully(small, 0, -1));
+        }
+    }
+
+    /**
+     * Checks that reading a value beyond the end of the file throws an exception and leaves the position at the end.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readInt_whenNotEnoughBytes_throwsEOFExceptionAtEnd() throws IOException {
+        try (final var fileAccess = new FileAccess(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+            fileAccess.seek(CONTENT_LENGTH - 1L);
+
+            assertThrows(EOFException.class, fileAccess::readInt);
+            assertEquals(CONTENT_LENGTH, fileAccess.getPosition());
+            assertThrows(EOFException.class, fileAccess::readBoolean);
+        }
+    }
+
+    /**
+     * Checks the behaviour after seeking beyond the end of the file.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void seek_whenBeyondEnd_behavesAsEndOfFile() throws IOException {
+        try (final var fileAccess = new FileAccess(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+            final var position = 2L * FileAccess.PAGE_SIZE;
+            fileAccess.seek(position);
+
+            assertEquals(-1, fileAccess.read());
+            assertThrows(EOFException.class, fileAccess::readLong);
+            assertNull(fileAccess.readLine());
+            assertNull(fileAccess.readWord());
+            assertTrue(fileAccess.isEndOfStream());
+            assertEquals(0, fileAccess.skip(1));
+            assertEquals(position, fileAccess.getPosition());
+        }
+    }
+
+    /**
+     * Checks that a negative position is rejected.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void seek_whenNegative_throwsIOException() throws IOException {
+        try (final var fileAccess = new FileAccess(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+            assertThrows(IOException.class, () -> fileAccess.seek(-1));
+        }
+    }
+
+    /**
+     * Checks that nothing can be done once closed, even with data already in memory.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void close_whenAlreadyRead_laterOperationsThrowIOException() throws IOException {
+        final var fileAccess = new FileAccess(contentFile(), FileChannel.MapMode.READ_ONLY);
+        assertEquals(0, fileAccess.read());
+        fileAccess.close();
+
+        assertThrows(IOException.class, fileAccess::read);
+        assertThrows(IOException.class, fileAccess::readInt);
+        assertThrows(IOException.class, fileAccess::readLine);
+        assertThrows(IOException.class, fileAccess::readWord);
+        assertThrows(IOException.class, fileAccess::getPosition);
+        assertThrows(IOException.class, fileAccess::isEndOfStream);
+        assertThrows(IOException.class, () -> fileAccess.seek(0));
+        assertThrows(IOException.class, () -> fileAccess.read(new byte[0]));
+        assertThrows(IOException.class, () -> fileAccess.write(0));
+    }
+
+    /**
+     * Checks that data written after being read is read again with its new value, and the other way round.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void write_whenAlternatedWithReads_readsNewValues() throws IOException {
+        final var contents = randomContents();
+
+        try (final var fileAccess = new FileAccess(pagedFile(contents), FileChannel.MapMode.READ_WRITE)) {
+            assertEquals(ByteBuffer.wrap(contents).getInt(0), fileAccess.readInt());
+            fileAccess.seek(0);
+            fileAccess.writeInt(SPARSE_INT);
+            assertEquals(Integer.BYTES, fileAccess.getPosition());
+            assertEquals(ByteBuffer.wrap(contents).getInt(Integer.BYTES), fileAccess.readInt());
+            fileAccess.writeByte(BYTE_VALUE);
+            assertEquals(2 * Integer.BYTES + 1, fileAccess.getPosition());
+
+            fileAccess.seek(0);
+            assertEquals(SPARSE_INT, fileAccess.readInt());
+            fileAccess.seek(2L * Integer.BYTES);
+            assertEquals(BYTE_VALUE, fileAccess.readByte());
+
+            fileAccess.seek(contents.length);
+            assertTrue(fileAccess.isEndOfStream());
+            fileAccess.writeLong(SPARSE_LONG);
+            fileAccess.seek(contents.length);
+            assertFalse(fileAccess.isEndOfStream());
+            assertEquals(SPARSE_LONG, fileAccess.readLong());
+        }
+    }
+
+    /**
+     * Checks that data appended by another writer is read after the end of the file had been reached.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void read_whenFileGrows_returnsNewData() throws IOException {
+        final var f = contentFile();
+
+        try (final var fileAccess = new FileAccess(f, FileChannel.MapMode.READ_WRITE)) {
+            assertEquals(CONTENT_LENGTH, fileAccess.read(new byte[CONTENT_LENGTH]));
+            assertEquals(-1, fileAccess.read());
+
+            Files.write(f.toPath(), new byte[]{BYTE_VALUE}, StandardOpenOption.APPEND);
+
+            assertFalse(fileAccess.isEndOfStream());
+            assertEquals(BYTE_VALUE, fileAccess.read());
+        }
+    }
+
+    /**
+     * Checks that a random sequence of operations has the same results as with a memory mapped access.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void read_whenRandomOperations_matchesMappedFileAccess() throws IOException {
+        final var f = pagedFile(randomContents());
+        final var random = new Random(SEED);
+
+        try (final var expected = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY);
+             final var actual = new FileAccess(f, FileChannel.MapMode.READ_ONLY)) {
+            for (var i = 0; i < OPERATIONS; i++) {
+                final var operation = Operation.values()[random.nextInt(Operation.values().length)];
+                final var length = random.nextInt(random.nextBoolean() ? Long.BYTES : MAX_RANDOM_ARRAY);
+                final var remaining = PAGED_LENGTH - expected.getPosition();
+                if (operation == Operation.SEEK || remaining < Long.BYTES) {
+                    final var position = random.nextInt(PAGED_LENGTH);
+                    expected.seek(position);
+                    actual.seek(position);
+                } else {
+                    assertEquals(apply(expected, operation, length), apply(actual, operation, length));
+                }
+                assertEquals(expected.getPosition(), actual.getPosition());
+                assertEquals(expected.isEndOfStream(), actual.isEndOfStream());
+            }
+        }
+    }
+
+    /**
+     * Executes a reading operation on a file access. At least eight bytes must remain.
+     *
+     * @param fileAccess file access.
+     * @param operation  kind of operation.
+     * @param length     length used by the operations that need one.
+     * @return result of the operation.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static Object apply(final AbstractFileAccess fileAccess, final Operation operation,
+                                final int length)
+            throws IOException {
+        return switch (operation) {
+            case READ -> fileAccess.read();
+            case READ_ARRAY -> {
+                final var bytes = new byte[length];
+                final var count = length == 0 ? 0 : fileAccess.read(bytes);
+                yield count + Arrays.toString(bytes);
+            }
+            case SKIP -> fileAccess.skip(length);
+            case READ_BOOLEAN -> fileAccess.readBoolean();
+            case READ_BYTE -> fileAccess.readByte();
+            case READ_UNSIGNED_BYTE -> fileAccess.readUnsignedByte();
+            case READ_SHORT -> fileAccess.readShort(EndianType.LITTLE_ENDIAN_TYPE);
+            case READ_UNSIGNED_SHORT -> fileAccess.readUnsignedShort();
+            case READ_INT -> fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE);
+            case READ_UNSIGNED_INT -> fileAccess.readUnsignedInt();
+            case READ_LONG -> fileAccess.readLong(EndianType.BIG_ENDIAN_TYPE);
+            case READ_FLOAT -> Float.floatToRawIntBits(fileAccess.readFloat());
+            case READ_LINE -> fileAccess.readLine();
+            case READ_WORD -> fileAccess.readWord();
+            case READ_UNTIL -> fileAccess.readUntilAnyOfTheseCharactersIsFound(".-");
+            case SEEK -> throw new IllegalArgumentException();
+        };
+    }
+
+    /**
+     * Creates random contents made of text characters for a file of several pages.
+     *
+     * @return contents.
+     */
+    private static byte[] randomContents() {
+        final var random = new Random(SEED);
+        final var contents = new byte[PAGED_LENGTH];
+        for (var i = 0; i < contents.length; i++) {
+            contents[i] = (byte) RANDOM_CHARACTERS.charAt(random.nextInt(RANDOM_CHARACTERS.length()));
+        }
+        return contents;
+    }
+
+    /**
+     * Creates a file with the given contents.
+     *
+     * @param contents contents of the file.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File pagedFile(final byte[] contents) throws IOException {
+        return Files.write(tempDir.resolve("paged.bin"), contents).toFile();
+    }
+
+    /**
      * Gets the file used by read and write tests, checking that it does not exist yet.
      *
      * @return file inside the temporary folder.
@@ -1366,5 +1758,75 @@ class FileAccessTest {
         Assumptions.assumeTrue(f.length() == length);
         Assumptions.assumeTrue(Files.getFileStore(f.toPath()).getUsableSpace() > length);
         return f;
+    }
+
+    /**
+     * Kinds of random operations.
+     */
+    private enum Operation {
+        /**
+         * Moves to another position.
+         */
+        SEEK,
+        /**
+         * Reads a byte.
+         */
+        READ,
+        /**
+         * Reads an array.
+         */
+        READ_ARRAY,
+        /**
+         * Skips bytes.
+         */
+        SKIP,
+        /**
+         * Reads a boolean.
+         */
+        READ_BOOLEAN,
+        /**
+         * Reads a byte value.
+         */
+        READ_BYTE,
+        /**
+         * Reads an unsigned byte.
+         */
+        READ_UNSIGNED_BYTE,
+        /**
+         * Reads a short.
+         */
+        READ_SHORT,
+        /**
+         * Reads an unsigned short.
+         */
+        READ_UNSIGNED_SHORT,
+        /**
+         * Reads an int.
+         */
+        READ_INT,
+        /**
+         * Reads an unsigned int.
+         */
+        READ_UNSIGNED_INT,
+        /**
+         * Reads a long.
+         */
+        READ_LONG,
+        /**
+         * Reads a float.
+         */
+        READ_FLOAT,
+        /**
+         * Reads a line.
+         */
+        READ_LINE,
+        /**
+         * Reads a word.
+         */
+        READ_WORD,
+        /**
+         * Reads until a stop character.
+         */
+        READ_UNTIL
     }
 }

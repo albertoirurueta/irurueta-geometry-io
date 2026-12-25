@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.TextBuffer;
+
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -196,6 +198,13 @@ class MappedFileAccessTest {
      * Text with multi-byte UTF-8 characters (2, 3 and 4 bytes) separated by spaces, tabs and line feeds.
      */
     private static final String UTF8_WORDS = "ma\u00f1ana \u65e5\u672c\t\ud83d\ude00\nend";
+
+    /**
+     * Text mixing line terminators, word delimiters, multi-byte characters and malformed bytes. Each character is
+     * one byte of the file.
+     */
+    private static final String MIXED_BYTES = "ab\r\ncd ef\n\n\rgh\ti\r\r\n"
+            + "\u00c3\u00b1o \u00ff\u00c3 z\u00c3\u00b1\r\nlast";
 
     /**
      * Temporary folder where generated files are stored.
@@ -1337,6 +1346,74 @@ class MappedFileAccessTest {
             }
             assertTrue(fileAccess.isEndOfStream());
         }
+    }
+
+    /**
+     * Checks that lines read into a buffer have the same text and leave the same position as those of a
+     * {@link RandomAccessFile}, even when they cross sections.
+     *
+     * @param sectionSize size of each section.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("sectionSizes")
+    void readLineInto_whenSeveralSections_matchesRandomAccessFile(final int sectionSize) throws IOException {
+        final var f = mixedFile();
+        final var text = new TextBuffer();
+
+        try (final var raf = new RandomAccessFile(f, "r");
+             final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY, sectionSize);
+             final var other = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
+            String line;
+            while ((line = raf.readLine()) != null) {
+                final var expected = new String(line.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+                assertTrue(fileAccess.readLineInto(text));
+                assertEquals(expected, text.toString());
+                assertEquals(raf.getFilePointer(), fileAccess.getPosition());
+                assertEquals(expected, other.readLine());
+                assertEquals(raf.getFilePointer(), other.getPosition());
+            }
+            assertFalse(fileAccess.readLineInto(text));
+            assertEquals(0, text.length());
+        }
+    }
+
+    /**
+     * Checks that words read into a buffer have the same text and leave the same position as words read by
+     * {@link MappedFileAccess#readWord()}, which are delimited by single blanks and line terminators.
+     *
+     * @param sectionSize size of each section.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("sectionSizes")
+    void readWordInto_whenSeveralSections_returnsWordsAndPositions(final int sectionSize) throws IOException {
+        final var f = mixedFile();
+        final var words = MIXED_BYTES.split("[ \r\n\t]", -1);
+        final var text = new TextBuffer();
+
+        try (final var fileAccess = new MappedFileAccess(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
+            var position = 0L;
+            for (final var word : words) {
+                final var expected = new String(word.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+                assertTrue(fileAccess.readWordInto(text));
+                assertEquals(expected, text.toString());
+                position = Math.min(position + word.length() + 1, f.length());
+                assertEquals(position, fileAccess.getPosition());
+            }
+            assertFalse(fileAccess.readWordInto(text));
+            assertNull(fileAccess.readWord());
+        }
+    }
+
+    /**
+     * Creates a file with the bytes of {@link #MIXED_BYTES}.
+     *
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File mixedFile() throws IOException {
+        return Files.write(tempDir.resolve("mixed.txt"), MIXED_BYTES.getBytes(StandardCharsets.ISO_8859_1)).toFile();
     }
 
     /**

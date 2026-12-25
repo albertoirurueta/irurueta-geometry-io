@@ -19,6 +19,7 @@ import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.DecimalParser;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -88,34 +89,9 @@ public final class JsonParser {
     private static final int MIN_ELEMENT_BYTES = 2;
 
     /**
-     * Largest mantissa that is exactly represented by a {@code double}.
-     */
-    private static final long MAX_EXACT_MANTISSA = 9_007_199_254_740_992L;
-
-    /**
-     * Largest power of ten that is exactly represented by a {@code double}.
-     */
-    private static final int MAX_EXACT_EXPONENT = 22;
-
-    /**
      * Value from which the decimal exponent of a number stops being accumulated.
      */
     private static final int MAX_EXPONENT_VALUE = 100000;
-
-    /**
-     * Number of bits of a {@code double} that do not fit in the mantissa of a {@code float}.
-     */
-    private static final int DROPPED_MANTISSA_BITS = 29;
-
-    /**
-     * Mask of the bits of a {@code double} that do not fit in the mantissa of a {@code float}.
-     */
-    private static final long DROPPED_MANTISSA_MASK = (1L << DROPPED_MANTISSA_BITS) - 1;
-
-    /**
-     * Dropped bits of a {@code double} that is exactly at the midpoint of two floats.
-     */
-    private static final long MIDPOINT_BITS = 1L << (DROPPED_MANTISSA_BITS - 1);
 
     /**
      * Smallest integer accumulated so far, divided by ten, that still allows adding a digit.
@@ -471,11 +447,6 @@ public final class JsonParser {
      * Message for a trailing comma.
      */
     private static final String TRAILING_COMMA = "Trailing comma";
-
-    /**
-     * Exact powers of ten that fit in a {@code double}.
-     */
-    private static final double[] POW10 = buildPowersOfTen();
 
     /**
      * Value of each ASCII character in the base64 alphabet, or -1.
@@ -1122,20 +1093,6 @@ public final class JsonParser {
     }
 
     /**
-     * Builds the table of powers of ten.
-     *
-     * @return exact powers of ten from 10^0 to 10^22.
-     */
-    private static double[] buildPowersOfTen() {
-        final var powers = new double[MAX_EXACT_EXPONENT + 1];
-        powers[0] = 1.0;
-        for (var i = 1; i < powers.length; i++) {
-            powers[i] = powers[i - 1] * TEN;
-        }
-        return powers;
-    }
-
-    /**
      * Builds the table of base64 values.
      *
      * @return value of each ASCII character, or -1.
@@ -1762,7 +1719,7 @@ public final class JsonParser {
     private void addMantissaDigit(final int digit) {
         if (!inexact) {
             final var next = mantissa * TEN + digit;
-            if (next > MAX_EXACT_MANTISSA) {
+            if (next > DecimalParser.MAX_EXACT_MANTISSA) {
                 inexact = true;
             } else {
                 mantissa = next;
@@ -1781,11 +1738,9 @@ public final class JsonParser {
             if (mantissa == 0) {
                 return negative ? NEGATIVE_ZERO_FLOAT : 0.0f;
             }
-            if (exponent >= -MAX_EXACT_EXPONENT && exponent <= MAX_EXACT_EXPONENT) {
-                final var d = exactDouble();
-                final var dropped = Double.doubleToRawLongBits(d) & DROPPED_MANTISSA_MASK;
-                if (d >= Float.MIN_NORMAL && d <= Float.MAX_VALUE
-                        && (dropped < MIDPOINT_BITS - 1 || dropped > MIDPOINT_BITS + 1)) {
+            if (exponent >= -DecimalParser.MAX_EXACT_EXPONENT && exponent <= DecimalParser.MAX_EXACT_EXPONENT) {
+                final var d = DecimalParser.exactDouble(mantissa, exponent);
+                if (DecimalParser.roundsToFloatOnce(d)) {
                     return negative ? -(float) d : (float) d;
                 }
             }
@@ -1808,8 +1763,9 @@ public final class JsonParser {
             if (mantissa == 0) {
                 return negative ? NEGATIVE_ZERO_DOUBLE : 0.0;
             }
-            if (exponent >= -MAX_EXACT_EXPONENT && exponent <= MAX_EXACT_EXPONENT) {
-                return negative ? -exactDouble() : exactDouble();
+            if (exponent >= -DecimalParser.MAX_EXACT_EXPONENT && exponent <= DecimalParser.MAX_EXACT_EXPONENT) {
+                final var d = DecimalParser.exactDouble(mantissa, exponent);
+                return negative ? -d : d;
             }
         }
         final var result = Double.parseDouble(new String(number, 0, numberLength, StandardCharsets.ISO_8859_1));
@@ -1817,17 +1773,6 @@ public final class JsonParser {
             throw errorAt(numberStart, "Number out of the range of a double");
         }
         return result;
-    }
-
-    /**
-     * Computes the absolute value of the number, which is exact because the mantissa and the power of ten are
-     * exactly represented, so the only rounding is the one of the operation.
-     *
-     * @return absolute value of the number.
-     */
-    private double exactDouble() {
-        final var d = (double) mantissa;
-        return exponent < 0 ? d / POW10[-exponent] : d * POW10[exponent];
     }
 
     /**

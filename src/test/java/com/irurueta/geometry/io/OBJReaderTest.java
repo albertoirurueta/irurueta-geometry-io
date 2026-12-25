@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.irurueta.geometry.TriangulatorMethod;
+import com.irurueta.geometry.io.internal.obj.OBJRecordCache;
 
 import java.io.File;
 import java.io.IOException;
@@ -35,6 +36,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.Stream;
@@ -62,6 +64,48 @@ import static org.mockito.Mockito.verify;
  * Tests {@link OBJReader}.
  */
 class OBJReaderTest {
+
+    /**
+     * Number of vertices of the generated files read with ordered and shuffled
+     * faces.
+     */
+    private static final int GENERATED_VERTICES = 3000;
+
+    /**
+     * Number of values of an inhomogeneous vertex.
+     */
+    private static final int INHOMOGENEOUS_VALUES = 3;
+
+    /**
+     * Number of values of a homogeneous vertex.
+     */
+    private static final int HOMOGENEOUS_VALUES = 4;
+
+    /**
+     * Number of values of a colored vertex.
+     */
+    private static final int COLORED_VALUES = 6;
+
+    /**
+     * Number of vertices of a generated file that do not fit in the cache of
+     * parsed vertices.
+     */
+    private static final int MORE_VERTICES_THAN_CACHE = OBJRecordCache.MAX_ENTRIES + 500;
+
+    /**
+     * Coordinates of the generated vertices are multiples of this value.
+     */
+    private static final float COORDINATE_STEP = 0.125f;
+
+    /**
+     * Homogeneous coordinate of the generated homogeneous vertices.
+     */
+    private static final float GENERATED_W = 2.0f;
+
+    /**
+     * Number of different values of the generated color components.
+     */
+    private static final int COLOR_VALUES = 256;
 
     /**
      * Seed of the random generator used to create binary garbage.
@@ -3245,6 +3289,136 @@ class OBJReaderTest {
         assertEquals(NAME_B, split.get(1).getName());
         assertEquals(1, joined.size());
         assertNull(joined.getFirst().getName());
+    }
+
+    /**
+     * Tests that faces in order and in random order return the data of their
+     * vertices, textures and normals.
+     *
+     * @param values  number of values of each vertex: inhomogeneous,
+     *                homogeneous or colored.
+     * @param tempDir temporary folder.
+     * @throws Exception if the file cannot be written or read.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {INHOMOGENEOUS_VALUES, HOMOGENEOUS_VALUES, COLORED_VALUES})
+    void read_whenFacesAreOrderedOrShuffled_returnsDataOfTheirVertices(
+            final int values, @TempDir final Path tempDir) throws Exception {
+        final var ordered = faces(GENERATED_VERTICES);
+        final var shuffled = new ArrayList<>(ordered);
+        Collections.shuffle(shuffled, new Random(SEED));
+
+        for (final var faces : List.of(ordered, shuffled)) {
+            for (final var allowDuplicates : new boolean[]{true, false}) {
+                assertGeneratedFile(tempDir, values, GENERATED_VERTICES, faces, allowDuplicates);
+            }
+        }
+    }
+
+    /**
+     * Tests that a file with more vertices than the cache of parsed vertices
+     * holds returns the data of the vertices used by its faces, even when they
+     * replace each other in the cache.
+     *
+     * @param tempDir temporary folder.
+     * @throws Exception if the file cannot be written or read.
+     */
+    @Test
+    void read_whenMoreVerticesThanCacheHolds_returnsDataOfTheirVertices(@TempDir final Path tempDir)
+            throws Exception {
+        final var faces = new ArrayList<int[]>();
+        // vertices whose indices differ in the size of the cache share an entry
+        for (var i = 0; i < MORE_VERTICES_THAN_CACHE - OBJRecordCache.MAX_ENTRIES; i++) {
+            faces.add(new int[]{i, i + OBJRecordCache.MAX_ENTRIES, i});
+        }
+
+        assertGeneratedFile(tempDir, COLORED_VALUES, MORE_VERTICES_THAN_CACHE, faces, true);
+    }
+
+    /**
+     * Creates faces that use consecutive vertices.
+     *
+     * @param vertices number of vertices.
+     * @return zero-based vertex indices of each face.
+     */
+    private static List<int[]> faces(final int vertices) {
+        final var result = new ArrayList<int[]>();
+        for (var i = 0; i + 2 < vertices; i++) {
+            result.add(new int[]{i, i + 1, i + 2});
+        }
+        return result;
+    }
+
+    /**
+     * Writes a file whose data can be computed from the index of each vertex,
+     * reads it and checks the data of all the corners of its faces.
+     *
+     * @param tempDir         temporary folder.
+     * @param values          number of values of each vertex.
+     * @param vertices        number of vertices, textures and normals.
+     * @param faces           zero-based indices of each face.
+     * @param allowDuplicates whether repeated vertices are allowed in a chunk.
+     * @throws Exception if the file cannot be written or read.
+     */
+    private static void assertGeneratedFile(
+            final Path tempDir, final int values, final int vertices, final List<int[]> faces,
+            final boolean allowDuplicates) throws Exception {
+        final var w = values == HOMOGENEOUS_VALUES ? GENERATED_W : 1.0f;
+        final var text = new StringBuilder();
+        for (var i = 0; i < vertices; i++) {
+            final var coordinate = i * COORDINATE_STEP;
+            text.append("v ").append(coordinate).append(' ').append(-coordinate).append(' ').append(coordinate);
+            if (values == HOMOGENEOUS_VALUES) {
+                text.append(' ').append(w);
+            } else if (values == COLORED_VALUES) {
+                text.append(' ').append(i % COLOR_VALUES).append(' ').append((i + 1) % COLOR_VALUES)
+                        .append(' ').append((i + 2) % COLOR_VALUES);
+            }
+            text.append("\nvt ").append(coordinate).append(' ').append(-coordinate)
+                    .append("\nvn ").append(-coordinate).append(' ').append(coordinate).append(" 1\n");
+        }
+        for (final var face : faces) {
+            text.append('f');
+            for (final var index : face) {
+                final var number = index + 1;
+                text.append(' ').append(number).append('/').append(number).append('/').append(number);
+            }
+            text.append('\n');
+        }
+        final var file = tempDir.resolve("generated.obj");
+        Files.writeString(file, text);
+
+        var corner = 0;
+        try (final var reader = new OBJReader(file.toFile(), MAX_VERTICES, allowDuplicates)) {
+            final var iterator = reader.read();
+            while (iterator.hasNext()) {
+                final var chunk = iterator.next();
+                final var coordinates = chunk.getVerticesCoordinatesData();
+                final var textures = chunk.getTextureCoordinatesData();
+                final var normals = chunk.getNormalsData();
+                final var colors = chunk.getColorData();
+                for (final var position : chunk.getIndicesData()) {
+                    final var index = faces.get(corner / TRIANGLE_INDICES)[corner % TRIANGLE_INDICES];
+                    final var coordinate = index * COORDINATE_STEP;
+                    assertEquals(coordinate / w, coordinates[3 * position]);
+                    assertEquals(-coordinate / w, coordinates[3 * position + 1]);
+                    assertEquals(coordinate / w, coordinates[3 * position + 2]);
+                    assertEquals(coordinate, textures[2 * position]);
+                    assertEquals(-coordinate, textures[2 * position + 1]);
+                    assertEquals(-coordinate, normals[3 * position]);
+                    assertEquals(coordinate, normals[3 * position + 1]);
+                    if (values == COLORED_VALUES) {
+                        for (var i = 0; i < COLORS_PER_VERTEX; i++) {
+                            assertEquals((index + i) % COLOR_VALUES, colors[COLORS_PER_VERTEX * position + i]);
+                        }
+                    } else {
+                        assertNull(colors);
+                    }
+                    corner++;
+                }
+            }
+        }
+        assertEquals(faces.size() * TRIANGLE_INDICES, corner);
     }
 
     /**

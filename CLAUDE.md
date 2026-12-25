@@ -65,7 +65,7 @@ with `private`, because test classes are package-private).
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 9525, line coverage 98.67%, branch coverage 94.32%.
+Keep them at 0. Tests: 10047, line coverage 98.68%, branch coverage 94.59%.
 
 ## Relaxed rules
 
@@ -185,8 +185,8 @@ they are slightly slower, but with the best performance that can be achieved. Ta
   from the start.
 - **Files over 2 GB**: positions, lengths and counts are `long`; check any cast to `int`.
 - **In-memory file access**: files of any size are read with `MappedFileAccess`, which maps them in sections out of
-  the heap. `FileAccess` makes a system call for each value, so it is only used when the user sets a limit. Avoid
-  system calls (e.g. the length of the file) in methods called for each value.
+  the heap. `FileAccess` reads through 16 pages of 8 KB (least recently used replacement) and is only used when the
+  user sets a limit. Avoid system calls (e.g. the length of the file) in methods called for each value.
 - **Measure**: when a file access class, a reader or a writer changes, compare times and memory with `develop` using
   generated files (over 2 GB for reading), with a small heap (e.g. `-Xmx200m`) and also with faces in random order.
 
