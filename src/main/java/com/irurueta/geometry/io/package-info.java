@@ -30,6 +30,9 @@
  * Writer implementations allow reading a 3D file using a GeometryReader and write it to provided output stream using
  * the format implemented by the specific GeometryWriter being used (i.e. JSON, binary, etc.)
  * <p>
+ * The chunks of a mesh can be simplified with {@link com.irurueta.geometry.io.ChunkSimplifier}, which reduces the number
+ * of triangles.
+ * <p>
  * The public types of this package are the API of the library. The helpers they use are in the
  * {@code com.irurueta.geometry.io.internal} packages, one for each format and {@code internal.core} for those shared by
  * several formats, which are not part of the public API.

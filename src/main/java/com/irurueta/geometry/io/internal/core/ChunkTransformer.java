@@ -19,6 +19,7 @@ import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.Utils;
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import java.util.Arrays;
 
 /**
  * Applies a projective transformation to the primitive arrays of a data chunk.
@@ -98,7 +99,7 @@ public final class ChunkTransformer {
     /**
      * Matrix values in row-major order.
      */
-    private final double[] m = new double[SIZE * SIZE];
+    private final double[] m;
 
     /**
      * Values of the inverse matrix in row-major order, or null if the
@@ -123,19 +124,33 @@ public final class ChunkTransformer {
      * @param transformation transformation to be applied. It is not modified.
      */
     public ChunkTransformer(final ProjectiveTransformation3D transformation) {
-        final var matrix = transformation.asMatrix();
-        if (matrix.getElementAt(W, W) < 0.0) {
-            matrix.multiplyByScalar(-1.0);
-        }
-        for (var r = 0; r < SIZE; r++) {
-            for (var c = 0; c < SIZE; c++) {
-                m[r * SIZE + c] = matrix.getElementAt(r, c);
-            }
-        }
+        this(positiveScale(transformation.asMatrix()));
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param matrix matrix of the transformation, whose last element is not
+     *               negative.
+     */
+    private ChunkTransformer(final Matrix matrix) {
+        this(values(matrix), invert(matrix));
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param values        matrix values in row-major order, whose last element
+     *                      is not negative.
+     * @param inverseValues values of the inverse matrix in row-major order, or
+     *                      null if the transformation is degenerate.
+     */
+    private ChunkTransformer(final double[] values, final double[] inverseValues) {
+        m = values;
+        inverse = inverseValues;
         determinant3 = at(m, 0, 0) * (at(m, 1, 1) * at(m, 2, 2) - at(m, 1, 2) * at(m, 2, 1))
                 - at(m, 0, 1) * (at(m, 1, 0) * at(m, 2, 2) - at(m, 1, 2) * at(m, 2, 0))
                 + at(m, 0, 2) * (at(m, 1, 0) * at(m, 2, 1) - at(m, 1, 1) * at(m, 2, 0));
-        inverse = invert(matrix);
     }
 
     /**
@@ -157,6 +172,21 @@ public final class ChunkTransformer {
     }
 
     /**
+     * Gets the transformer of the inverse transformation.
+     *
+     * @return transformer of the inverse matrix, or null if the transformation
+     * is degenerate.
+     */
+    public ChunkTransformer inverse() {
+        if (inverse == null) {
+            return null;
+        }
+        // as in the public constructor, the last element must not be negative
+        final var sign = at(inverse, W, W) < 0.0 ? -1.0 : 1.0;
+        return new ChunkTransformer(scaled(inverse, sign), scaled(m, sign));
+    }
+
+    /**
      * Transforms in place consecutive x, y, z coordinates, dividing by the
      * homogeneous coordinate.
      *
@@ -175,6 +205,26 @@ public final class ChunkTransformer {
     }
 
     /**
+     * Transforms in place a range of consecutive x, y, z coordinates, dividing
+     * by the homogeneous coordinate.
+     *
+     * @param coords coordinates to be transformed.
+     * @param from   index of the first value to be transformed (inclusive).
+     * @param to     index of the last value to be transformed (exclusive).
+     */
+    public void transformCoordinates(final double[] coords, final int from, final int to) {
+        for (var i = from; i + 2 < to; i += VERTEX_SIZE) {
+            final var x = coords[i];
+            final var y = coords[i + 1];
+            final var z = coords[i + 2];
+            final var w = row(W, x, y, z);
+            coords[i] = row(0, x, y, z) / w;
+            coords[i + 1] = row(1, x, y, z) / w;
+            coords[i + 2] = row(2, x, y, z) / w;
+        }
+    }
+
+    /**
      * Transforms in place consecutive x, y, z normals. Each normal is
      * considered as the plane (n, -n·p) through its vertex, which is
      * multiplied by the inverse transpose of the matrix, and then normalized.
@@ -188,25 +238,42 @@ public final class ChunkTransformer {
      */
     public void transformNormals(final float[] normals, final float[] coords) {
         final var useCoords = coords != null && coords.length >= normals.length;
+        final var result = new double[VERTEX_SIZE];
         for (var i = 0; i + 2 < normals.length; i += VERTEX_SIZE) {
             final double nx = normals[i];
             final double ny = normals[i + 1];
             final double nz = normals[i + 2];
             final var d = useCoords ? -(nx * coords[i] + ny * coords[i + 1] + nz * coords[i + 2]) : 0.0;
-            final var tx = column(0, nx, ny, nz, d);
-            final var ty = column(1, nx, ny, nz, d);
-            final var tz = column(2, nx, ny, nz, d);
-            final var length = Math.sqrt(tx * tx + ty * ty + tz * tz);
-            if (!(length > 0.0) || Double.isInfinite(length)) {
-                // a zero normal has no direction to transform
-                normals[i] = 0.0f;
-                normals[i + 1] = 0.0f;
-                normals[i + 2] = 0.0f;
-                continue;
-            }
-            normals[i] = (float) (tx / length);
-            normals[i + 1] = (float) (ty / length);
-            normals[i + 2] = (float) (tz / length);
+            transformNormal(nx, ny, nz, d, result);
+            normals[i] = (float) result[0];
+            normals[i + 1] = (float) result[1];
+            normals[i + 2] = (float) result[2];
+        }
+    }
+
+    /**
+     * Transforms in place a range of consecutive x, y, z normals, in the same
+     * way as {@link #transformNormals(float[], float[])}. Positions must be the
+     * ones before they are transformed.
+     *
+     * @param normals normals to be transformed. The transformation must not be
+     *                degenerate.
+     * @param coords  coordinates of the vertices before being transformed,
+     *                using the same indices as the normals, or null to consider
+     *                that all vertices are at the origin.
+     * @param from    index of the first value to be transformed (inclusive).
+     * @param to      index of the last value to be transformed (exclusive).
+     */
+    public void transformNormals(final double[] normals, final double[] coords, final int from, final int to) {
+        final var useCoords = coords != null && coords.length >= to;
+        final var result = new double[VERTEX_SIZE];
+        for (var i = from; i + 2 < to; i += VERTEX_SIZE) {
+            final var nx = normals[i];
+            final var ny = normals[i + 1];
+            final var nz = normals[i + 2];
+            final var d = useCoords ? -(nx * coords[i] + ny * coords[i + 1] + nz * coords[i + 2]) : 0.0;
+            transformNormal(nx, ny, nz, d, result);
+            System.arraycopy(result, 0, normals, i, VERTEX_SIZE);
         }
     }
 
@@ -257,6 +324,34 @@ public final class ChunkTransformer {
     }
 
     /**
+     * Transforms the normal of the plane (nx, ny, nz, d) and normalizes it.
+     *
+     * @param nx     x component of the normal.
+     * @param ny     y component of the normal.
+     * @param nz     z component of the normal.
+     * @param d      fourth plane parameter.
+     * @param result where the transformed unit normal is stored, or zeros if it
+     *               has no direction.
+     */
+    private void transformNormal(final double nx, final double ny, final double nz, final double d,
+                                 final double[] result) {
+        final var tx = column(0, nx, ny, nz, d);
+        final var ty = column(1, nx, ny, nz, d);
+        final var tz = column(2, nx, ny, nz, d);
+        final var length = Math.sqrt(tx * tx + ty * ty + tz * tz);
+        if (!(length > 0.0) || Double.isInfinite(length)) {
+            // a zero normal has no direction to transform
+            result[0] = 0.0;
+            result[1] = 0.0;
+            result[2] = 0.0;
+            return;
+        }
+        result[0] = tx / length;
+        result[1] = ty / length;
+        result[2] = tz / length;
+    }
+
+    /**
      * Multiplies a column of the inverse matrix by a plane (a, b, c, d), which
      * is the same as multiplying the inverse transpose by the plane.
      *
@@ -281,6 +376,46 @@ public final class ChunkTransformer {
      */
     private static double at(final double[] values, final int r, final int c) {
         return values[r * SIZE + c];
+    }
+
+    /**
+     * Negates a matrix whose last element is negative.
+     *
+     * @param matrix matrix, which is modified.
+     * @return the provided matrix.
+     */
+    private static Matrix positiveScale(final Matrix matrix) {
+        if (matrix.getElementAt(W, W) < 0.0) {
+            matrix.multiplyByScalar(-1.0);
+        }
+        return matrix;
+    }
+
+    /**
+     * Gets the values of a 4x4 matrix.
+     *
+     * @param matrix matrix.
+     * @return values in row-major order.
+     */
+    private static double[] values(final Matrix matrix) {
+        final var result = new double[SIZE * SIZE];
+        for (var r = 0; r < SIZE; r++) {
+            for (var c = 0; c < SIZE; c++) {
+                result[r * SIZE + c] = matrix.getElementAt(r, c);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Multiplies values by a factor.
+     *
+     * @param values values to be multiplied. They are not modified.
+     * @param factor factor.
+     * @return new array containing the multiplied values.
+     */
+    private static double[] scaled(final double[] values, final double factor) {
+        return Arrays.stream(values).map(value -> value * factor).toArray();
     }
 
     /**

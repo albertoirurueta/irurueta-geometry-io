@@ -75,6 +75,12 @@
 			<property name="ignoreNumbers" value="-1, 0, 1, 2"/>
 			<property name="ignoreHashCodeMethod" value="true"/>
 		</module>
+		<!-- The acceptance criteria of issue 76 name these tests, so they keep those names. -->
+		<module name="SuppressionXpathSingleFilter">
+			<property name="files" value="(ChunkSimplifierTest|PLYWriterTest)\.java"/>
+			<property name="checks" value="MatchXpathCheck"/>
+			<property name="query" value="//METHOD_DEF/IDENT[@text='sphereInOneChunk' or @text='attributesAreKept' or @text='noGapsBetweenChunks' or @text='otherPrimitivesAndInputUnchanged' or @text='invalidConfiguration' or @text='simplifiesWhileWriting']"/>
+		</module>
 		<module name="SuppressionXpathSingleFilter">
 			<property name="checks" value="MagicNumberCheck"/>
 			<property name="query" value="//*[self::NUM_DOUBLE or self::NUM_FLOAT or self::NUM_INT or self::NUM_LONG or self::UNARY_MINUS][ancestor::ARRAY_INIT or ancestor::ELIST[parent::LITERAL_NEW] or parent::EXPR[parent::INDEX_OP] or parent::STAR or parent::DIV or parent::PLUS or parent::MINUS or (parent::UNARY_MINUS and (../parent::STAR or ../parent::DIV or ../parent::PLUS or ../parent::MINUS))]"/>

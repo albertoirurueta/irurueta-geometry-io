@@ -2567,6 +2567,105 @@ public class BinaryWriterTest {
     }
 
     /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSetForVersion3_writesFewerTriangles() throws Exception {
+        final var file = tempDir.resolve("simplified.bin").toFile();
+        final var writer = new BinaryWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), file);
+        writer.setSimplifier(SimplifierTestData.simplifier());
+
+        writer.write();
+
+        final var triangles = SimplifierTestData.triangles(new BinaryReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
+     * Checks that version 2 writes the end of textures only once when chunks are simplified, so it can be read back.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSetForVersion2_writesReadableFile() throws Exception {
+        final var file = tempDir.resolve("simplified2.bin").toFile();
+        final var writer = new BinaryWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f),
+                SimplifierTestData.grid(2.0f)), file);
+        writer.setVersion(BinaryWriter.VERSION_2);
+        writer.setSimplifier(SimplifierTestData.simplifier());
+
+        writer.write();
+
+        final var chunks = SimplifierTestData.readAll(new BinaryReader(file));
+        assertEquals(2, chunks.size());
+        final var triangles = SimplifierTestData.triangles(new BinaryReader(file));
+        assertTrue(triangles > 0 && triangles < 2 * SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
+     * Checks that a version 2 file can be read back when a chunk with colours loses all its triangles.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenColoredChunkLosesAllTrianglesForVersion2_writesReadableFile() throws Exception {
+        final var collapsed = new DataChunk();
+        collapsed.setVerticesCoordinatesData(new float[]{5, 5, 5, 5, 5, 5, 5, 5, 5});
+        collapsed.setIndicesData(new int[]{0, 1, 2});
+        collapsed.setColorData(new short[]{1, 2, 3, 1, 2, 3, 1, 2, 3});
+        final var grid = SimplifierTestData.grid(0.0f);
+        final var colors = new short[grid.getVerticesCoordinatesData().length];
+        Arrays.fill(colors, (short) 1);
+        grid.setColorData(colors);
+        final var file = tempDir.resolve("collapsed2.bin").toFile();
+        final var writer = new BinaryWriter(SimplifierTestData.reader(collapsed, grid), file);
+        writer.setVersion(BinaryWriter.VERSION_2);
+        writer.setSimplifier(SimplifierTestData.simplifier());
+
+        writer.write();
+
+        final var chunks = SimplifierTestData.readAll(new BinaryReader(file));
+        assertEquals(2, chunks.size());
+        assertNull(chunks.getFirst().getIndicesData());
+        final var result = chunks.getLast();
+        assertTrue(result.getIndicesData().length > 0);
+        assertEquals(result.getVerticesCoordinatesData().length, result.getColorData().length);
+        for (final var color : result.getColorData()) {
+            assertEquals(1, color);
+        }
+    }
+
+    /**
+     * Checks that version 2 keeps the texture when chunks are simplified.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSetForTexturedVersion2_writesTextureAndFewerTriangles() throws Exception {
+        final var obj = SimplifierTestData.writeTexturedObj(tempDir,
+                TestFiles.get("obj/" + SimplifierTestData.TEXTURE_NAME).toPath()).toFile();
+        final var file = tempDir.resolve("textured2.bin").toFile();
+        try (var source = new OBJReader(obj)) {
+            final var writer = new BinaryWriter(source, file, createListener(tempDir));
+            writer.setVersion(BinaryWriter.VERSION_2);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var received = tempDir.resolve("received.jpg").toFile();
+        final var listener = mock(BinaryReaderListener.class);
+        when(listener.onTextureReceived(any(), anyInt(), anyInt(), anyInt())).thenReturn(received);
+        when(listener.onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt())).thenReturn(true);
+        final var triangles = SimplifierTestData.triangles(new BinaryReader(file, listener));
+
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+        assertArrayEquals(Files.readAllBytes(tempDir.resolve(SimplifierTestData.TEXTURE_NAME)),
+                Files.readAllBytes(received.toPath()));
+    }
+
+    /**
      * Creates the reader matching the extension of a mesh file.
      *
      * @param file mesh file.

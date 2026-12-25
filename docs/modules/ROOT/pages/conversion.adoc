@@ -1168,6 +1168,24 @@ Every SfM source holds the same kinds of data, so the row is the same for all of
 Written to COLMAP (text or binary), COLMAP, Bundler and Meshroom sources lose nothing (an E57 source only when its cameras are pinhole), and an NVM source (or any source with an inverse distortion) reports `LENS_DISTORTION`. In strict mode, `write()` throws
 `LostDataException` for those features as for the others.
 
+== Simplifying while converting
+
+Every writer of triangles can reduce their number while it converts a file, with `GeometryWriter.setSimplifier`. It is
+`null` by default. With a simplifier the whole mesh is held in the heap, and the features that a writer reports as lost
+are those of the simplified chunks. See xref:simplification.adoc[] for the options and limits.
+
+[source,java]
+----
+final var simplifier = new ChunkSimplifier();
+simplifier.setTargetRatio(0.1);
+
+try (final var reader = GeometryReader.create(new File("model.obj"))) {
+    final var writer = new PLYWriter(reader, new File("model.ply"));
+    writer.setSimplifier(simplifier);
+    writer.write();
+}
+----
+
 == What readers do not return
 
 The report only covers what reaches the writer. A conversion also loses data that the reader does not return:

@@ -1723,6 +1723,77 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that there is no simplifier by default.
+     */
+    @Test
+    void getSimplifier_whenDefault_returnsNull() {
+        assertNull(writer.getSimplifier());
+    }
+
+    /**
+     * Checks that a simplifier can be set and removed.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void setSimplifier_whenNullAfterSimplifier_removesIt() throws LockedException {
+        final var simplifier = SimplifierTestData.simplifier();
+
+        writer.setSimplifier(simplifier);
+        assertSame(simplifier, writer.getSimplifier());
+
+        writer.setSimplifier(null);
+        assertNull(writer.getSimplifier());
+    }
+
+    /**
+     * Checks that a simplifier without stop condition is rejected.
+     */
+    @Test
+    void setSimplifier_whenNoStopCondition_throwsIllegalArgumentException() {
+        final var simplifier = new ChunkSimplifier();
+
+        assertThrows(IllegalArgumentException.class, () -> writer.setSimplifier(simplifier));
+        assertNull(writer.getSimplifier());
+    }
+
+    /**
+     * Checks that the simplifier cannot be changed while writing.
+     */
+    @Test
+    void setSimplifier_whenLocked_throwsLockedException() {
+        writer.locked = true;
+
+        assertThrows(LockedException.class, () -> writer.setSimplifier(SimplifierTestData.simplifier()));
+        assertNull(writer.getSimplifier());
+    }
+
+    /**
+     * Checks that without a simplifier the iterator of the reader is returned as it is.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void readChunks_whenNoSimplifier_returnsIteratorOfReader() throws Exception {
+        final var iterator = mock(DataChunkIterator.class);
+        when(reader.read()).thenReturn(iterator);
+
+        assertSame(iterator, writer.readChunks());
+    }
+
+    /**
+     * Checks that with a simplifier the chunks of the reader are simplified.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void readChunks_whenSimplifier_returnsSimplifyingIterator() throws Exception {
+        writer.setSimplifier(SimplifierTestData.simplifier());
+
+        assertInstanceOf(SimplifyingChunkIterator.class, writer.readChunks());
+    }
+
+    /**
      * Creates a material with a diffuse texture.
      *
      * @return new material.

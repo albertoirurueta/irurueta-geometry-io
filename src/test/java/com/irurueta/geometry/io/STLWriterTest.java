@@ -862,6 +862,24 @@ class STLWriterTest {
     }
 
     /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSet_writesFewerTriangles() throws Exception {
+        final var file = folder.resolve("simplified.stl").toFile();
+        try (var output = Files.newOutputStream(file.toPath())) {
+            final var writer = new STLWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), output);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var triangles = SimplifierTestData.triangles(new STLReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
      * Creates a chunk with one triangle and no indices.
      *
      * @param name name of the chunk, or null.

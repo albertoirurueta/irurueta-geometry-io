@@ -450,7 +450,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
         final var summary = new Summary();
         var first = true;
         try (var writer = new BinaryV3Writer(staged, ByteOrder.LITTLE_ENDIAN, false)) {
-            final var iter = reader.read();
+            final var iter = readChunks();
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 if (listener != null) {

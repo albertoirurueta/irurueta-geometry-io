@@ -619,7 +619,7 @@ public class USDZWriter extends GeometryWriter {
         encoding = getLayerEncoding();
         packagedOutput = isPackaged();
         open();
-        final var iter = reader.read();
+        final var iter = readChunks();
         writeDeclaredTextures();
         writeChunks(iter);
         finishLayer();

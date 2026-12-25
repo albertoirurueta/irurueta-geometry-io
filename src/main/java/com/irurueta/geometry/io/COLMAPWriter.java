@@ -64,6 +64,9 @@ import java.util.Map;
  * <p>
  * Numbers of text files are written with {@link Double#toString(double)}, so they are read back exactly. Colours are
  * written in the range 0 to 255. A point without known error ({@code NaN}) gets the error -1 of COLMAP.
+ * <p>
+ * Only the points of the source are written, so the simplifier set with {@link #setSimplifier(ChunkSimplifier)} has no
+ * effect.
  */
 public class COLMAPWriter extends GeometryWriter {
 

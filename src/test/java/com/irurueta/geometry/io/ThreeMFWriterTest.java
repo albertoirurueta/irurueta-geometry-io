@@ -895,6 +895,24 @@ class ThreeMFWriterTest {
     }
 
     /**
+     * Checks that a simplifier reduces the triangles written.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierIsSet_writesFewerTriangles() throws Exception {
+        final var file = tempDir.resolve("simplified.3mf").toFile();
+        try (var output = Files.newOutputStream(file.toPath())) {
+            final var writer = new ThreeMFWriter(SimplifierTestData.reader(SimplifierTestData.grid(0.0f)), output);
+            writer.setSimplifier(SimplifierTestData.simplifier());
+            writer.write();
+        }
+
+        final var triangles = SimplifierTestData.triangles(new ThreeMFReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+    }
+
+    /**
      * Reads the entries of a ZIP package, in order.
      *
      * @param data bytes of the package.

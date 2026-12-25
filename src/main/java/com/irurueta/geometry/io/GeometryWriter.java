@@ -79,6 +79,11 @@ public abstract class GeometryWriter {
     private boolean strict = DEFAULT_STRICT;
 
     /**
+     * Simplifier of the triangles read from the source, or null to write them as they are.
+     */
+    private ChunkSimplifier simplifier;
+
+    /**
      * Failure found by a reader callback (which cannot throw) that must be thrown as soon as possible.
      */
     private LostDataException pendingLoss;
@@ -196,6 +201,39 @@ public abstract class GeometryWriter {
             throw new LockedException();
         }
         this.strict = strict;
+    }
+
+    /**
+     * Gets the simplifier of the triangles of the source.
+     *
+     * @return simplifier, or null (default) if triangles are written as they are read.
+     */
+    public ChunkSimplifier getSimplifier() {
+        return simplifier;
+    }
+
+    /**
+     * Sets a simplifier to reduce the number of triangles of the source while it is written.
+     * <p>
+     * With a simplifier all the chunks of the source are read before the first one is written, and they are kept in
+     * the heap, so memory grows with the size of the mesh (see {@link ChunkSimplifier}). The listener is notified of
+     * the chunks of the result. Points and lines are not affected, so writers which only write the points of the
+     * source, such as {@link COLMAPWriter}, ignore the simplifier.
+     * <p>
+     * The simplifier is used by reference: it must not be modified while writing.
+     *
+     * @param simplifier simplifier with at least one stop condition, or null to remove it.
+     * @throws LockedException          if this instance is locked because this mesh writer is already processing a file.
+     * @throws IllegalArgumentException if the simplifier has no stop condition.
+     */
+    public void setSimplifier(final ChunkSimplifier simplifier) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (simplifier != null && !simplifier.isStopConditionSet()) {
+            throw new IllegalArgumentException("At least one stop condition of the simplifier must be set");
+        }
+        this.simplifier = simplifier;
     }
 
     /**
@@ -346,6 +384,22 @@ public abstract class GeometryWriter {
             pendingLoss = null;
             throw failure;
         }
+    }
+
+    /**
+     * Starts reading the source, simplifying its triangles if a simplifier is set. Writers that write the triangles of
+     * the source must get its chunks with this method.
+     *
+     * @return the iterator of the reader when there is no simplifier, otherwise an iterator of the simplified chunks.
+     * @throws LockedException       if the reader is locked.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if 3D file reading fails.
+     */
+    final DataChunkIterator readChunks()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+        final var iter = reader.read();
+        return simplifier == null ? iter : new SimplifyingChunkIterator(this, iter, simplifier);
     }
 
     /**
