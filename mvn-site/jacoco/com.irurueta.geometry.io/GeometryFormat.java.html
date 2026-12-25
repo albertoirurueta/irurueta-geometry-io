@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GeometryFormat.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">GeometryFormat.java</span></div><h1>GeometryFormat.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Enumerator defining supported file formats.
+ */
+<span class="fc" id="L21">public enum GeometryFormat {</span>
+    /**
+     * Ply format.
+     */
+<span class="fc" id="L25">    PLY,</span>
+
+    /**
+     * OBJ format.
+     */
+<span class="fc" id="L30">    OBJ,</span>
+
+    /**
+     * STL format.
+     */
+<span class="fc" id="L35">    STL,</span>
+
+    /**
+     * Binary v2 format.
+     */
+<span class="fc" id="L40">    BINARY2,</span>
+
+    /**
+     * Binary v3 format.
+     */
+<span class="fc" id="L45">    BINARY3,</span>
+
+    /**
+     * JSON format, in any of its versions.
+     */
+<span class="fc" id="L50">    JSON,</span>
+
+    /**
+     * glTF 2.0 format, either a {@code .gltf} file or a binary {@code .glb} container.
+     */
+<span class="fc" id="L55">    GLTF,</span>
+
+    /**
+     * 3MF format, a ZIP package with an XML model.
+     */
+<span class="fc" id="L60">    THREE_MF,</span>
+
+    /**
+     * USD format: a layer in text (USDA) or binary (USDC) encoding, plain or inside a USDZ package.
+     */
+<span class="fc" id="L65">    USDZ,</span>
+
+    /**
+     * XYZ format: text with one point per line (also PTS, ASC and TXT files).
+     */
+<span class="fc" id="L70">    XYZ,</span>
+
+    /**
+     * PCD format of the Point Cloud Library (ASCII, binary and binary compressed).
+     */
+<span class="fc" id="L75">    PCD,</span>
+
+    /**
+     * E57 format (ASTM E2807) of 3D imaging data.
+     */
+<span class="fc" id="L80">    E57,</span>
+
+    /**
+     * LAS format (ASPRS) of lidar point clouds.
+     */
+<span class="fc" id="L85">    LAS,</span>
+
+    /**
+     * COLMAP sparse model (cameras, images and points3D, text or binary).
+     */
+<span class="fc" id="L90">    COLMAP,</span>
+
+    /**
+     * VisualSfM NVM file.
+     */
+<span class="fc" id="L95">    NVM,</span>
+
+    /**
+     * Bundler bundle.out file.
+     */
+<span class="fc" id="L100">    BUNDLER,</span>
+
+    /**
+     * Meshroom / AliceVision SfM file (.sfm or .json).
+     */
+<span class="fc" id="L105">    MESHROOM,</span>
+
+    /**
+     * 3DS format of Autodesk 3D Studio (meshes and materials, read only).
+     */
+<span class="fc" id="L110">    THREE_DS,</span>
+
+    /**
+     * OFF format (Object File Format) of meshes, in text and binary encodings.
+     */
+<span class="fc" id="L115">    OFF,</span>
+
+    /**
+     * VTK format of the Visualization Toolkit (legacy and XML polygonal data).
+     */
+<span class="fc" id="L120">    VTK,</span>
+
+    /**
+     * COLLADA format (.dae), an XML interchange format of 3D scenes.
+     */
+<span class="fc" id="L125">    COLLADA,</span>
+
+    /**
+     * DXF format of AutoCAD drawing exchange (text and binary encodings).
+     */
+<span class="fc" id="L130">    DXF,</span>
+
+    /**
+     * VRML and X3D formats of 3D scenes, plain or gzipped.
+     */
+<span class="fc" id="L135">    X3D,</span>
+
+    /**
+     * Gaussian splat format {@code .splat}.
+     */
+<span class="fc" id="L140">    SPLAT,</span>
+
+    /**
+     * Gaussian splat format SPZ (gzipped, compact encoding).
+     */
+<span class="fc" id="L145">    SPZ</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

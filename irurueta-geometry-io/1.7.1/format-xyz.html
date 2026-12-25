@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>XYZ Format (XYZ, PTS, ASC and TXT) :: Irurueta Geometry I/O</title>
+    <meta name="description" content="XYZ, PTS, ASC and TXT point cloud text files in Java with XYZReader and XYZWriter: columns and their detection, separators, normals, colours and intensity, large coordinates and the origin, and what is not supported.">
+    <meta name="keywords" content="XYZ format, PTS format, ASC, TXT, point cloud text file, XYZReader, XYZWriter, XYZColumn, survey data, laser scan, origin, UTM, intensity, Java point cloud reader">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-xyz.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">XYZ Format (XYZ, PTS, ASC and TXT)</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>XYZ is the plain text point cloud format of surveying and laser scanning tools: one point for each line, with the columns
+<code>x y z</code> and, optionally, an intensity, a colour and a normal. PTS (Leica) is the same table with the number of points in
+the first line, and <code>.asc</code> and <code>.txt</code> files are used for the same tables too. <code>XYZReader</code> reads them and <code>XYZWriter</code> writes
+them. Both work in chunks, so memory does not depend on the number of points (see <a href="#_sizes_and_limits">Sizes and limits</a>). Only the JDK is
+used. What each conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_an_xyz_file"><a class="anchor" href="#_reading_an_xyz_file"></a>Reading an XYZ file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new XYZReader(new File("scan.xyz"));
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] points = chunk.getVerticesCoordinatesData();
+    final short[] colors = chunk.getColorData();           // null if the file has no colours
+    final float[] normals = chunk.getNormalsData();        // null if the file has no normals
+    final var intensity = chunk.getVertexAttribute("intensity");   // null if the file has none
+    // chunk.getPrimitiveType() is PrimitiveType.POINTS and chunk.getIndicesData() is null
+}
+final double[] origin = reader.getOrigin();   // add it back to get the coordinates of the file</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>XYZReader(File)</code> constructor throws <code>IOException</code>; <code>read()</code> throws <code>LockedException</code>, <code>NotReadyException</code>,
+<code>IOException</code> and <code>GeometryDataException</code>; <code>DataChunkIterator.next()</code> throws <code>NotAvailableException</code>, <code>GeometryDataException</code>
+and <code>IOException</code> (omitted above for brevity). <code>GeometryReader.create(File)</code> returns an <code>XYZReader</code> for a point table (see
+<a href="#_detection">Detection</a>).</p>
+</div>
+<div class="paragraph">
+<p>Every chunk has <code>PrimitiveType.POINTS</code> and no indices. Lines that start with <code>#</code> or <code>//</code> are comments and empty lines are
+skipped. A line with a single whole number is the point count of a PTS file and is skipped too. Numbers accept exponents
+and a leading <code>+</code>. A point whose coordinates are not finite is skipped. A line with fewer columns than the layout, or a
+value that is not a number, fails the read with a <code>GeometryDataException</code> that gives the line number.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_columns"><a class="anchor" href="#_columns"></a>Columns</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>When the columns are not set, <code>XYZReader</code> detects them from the number of columns of the first 64 data lines. "Whole"
+means that the three values are whole numbers from 0 to 255 in all those lines.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 75%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Columns</th>
+<th class="tableblock halign-left valign-top">Layout</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x y z</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x y z intensity</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x y z r g b</code> when whole, otherwise <code>x y z nx ny nz</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x y z intensity r g b</code> (PTS)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x y z r g b nx ny nz</code> when columns 4 to 6 are whole, otherwise <code>x y z nx ny nz r g b</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x y z intensity r g b nx ny nz</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">other (at least 3)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x y z</code>, and each other column is the attribute <code>scalar_&lt;n&gt;</code> (n from 0)</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A first line of names (<code>X,Y,Z,R,G,B</code>, also after <code>//</code> or <code>#</code>) sets the columns instead: <code>x y z</code>, <code>r</code>/<code>red</code>, <code>g</code>/<code>green</code>,
+<code>b</code>/<code>blue</code>, <code>nx</code>/<code>normal_x</code> (and <code>y</code>, <code>z</code>), <code>i</code>/<code>intensity</code>, ignoring case. Any other name is an attribute with that name.</p>
+</div>
+<div class="paragraph">
+<p>To set them by hand, give the <code>XYZColumn</code> of each column of the file (<code>X</code>, <code>Y</code>, <code>Z</code>, <code>NORMAL_X</code>, <code>NORMAL_Y</code>, <code>NORMAL_Z</code>,
+<code>RED</code>, <code>GREEN</code>, <code>BLUE</code>, <code>INTENSITY</code> and <code>SKIP</code> for a column to ignore). The columns must include <code>X</code>, <code>Y</code> and <code>Z</code>, cannot
+repeat a column, and cannot have only part of the normals or of the colours.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new XYZReader(new File("scan.txt"));
+reader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.SKIP, XYZColumn.INTENSITY);
+reader.setSeparators(";");        // null (default) accepts any run of spaces, tabs, commas and semicolons
+reader.setUnitColors(true);       // colours from 0 to 1 instead of 0 to 255</code></pre>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_origin_and_precision"><a class="anchor" href="#_origin_and_precision"></a>Origin and precision</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>DataChunk</code> holds <code>float</code> coordinates, which resolve about 0.5 m at 4 500 000 m, the northing of a UTM coordinate. So
+<code>XYZReader</code> reads each coordinate as a <code>double</code>, subtracts an origin and only then converts it to <code>float</code>. The origin is
+given by <code>getOrigin()</code> (a copy of the three values; add it back to get the coordinates of the file in <code>double</code>).</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Automatic</strong> (default): for each axis, 0 when the coordinate of the first point is below 10 000 in magnitude
+(<code>PointCloudReader.ORIGIN_THRESHOLD</code>; a <code>float</code> still resolves about 1 mm there), otherwise that coordinate rounded down
+to a whole number. Small local clouds keep the coordinates of the file, and georeferenced clouds are shifted by whole
+numbers. The same file always gives the same origin.</p>
+</li>
+<li>
+<p><code>setOrigin(x, y, z)</code> fixes it, and <code>clearOrigin()</code> goes back to automatic (<code>isOriginFixed()</code>).</p>
+</li>
+<li>
+<p><code>setOriginSubtracted(false)</code> turns it off: the coordinates are cast to <code>float</code> as they are.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The origin is known when the first chunk is returned, and these settings, as all of them, can only be changed while the
+reader is not reading (<code>LockedException</code> otherwise).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Data</th>
+<th class="tableblock halign-left valign-top">Status</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x</code>, <code>y</code>, <code>z</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Coordinates, in <code>double</code> before the origin is subtracted.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normals</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Columns <code>NORMAL_X</code>, <code>NORMAL_Y</code>, <code>NORMAL_Z</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colours</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Columns <code>RED</code>, <code>GREEN</code>, <code>BLUE</code> as 0 to 255 values (0 to 1 with <code>setUnitColors(true)</code>). There is no alpha.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Intensity</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The attribute <code>intensity</code> (<code>PointCloudReader.ATTRIBUTE_INTENSITY</code>), as read.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Other columns</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Attributes named in the line of names, or <code>scalar_&lt;n&gt;</code>, unless <code>setExtraAttributesEnabled(false)</code> (default <code>true</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Names of chunks</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not available</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A text file has no names.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Decimal comma</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not supported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>1,5</code> is two columns. Separators can be set, but <code>,</code> is not read as a decimal mark.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>GeometryReader.create(File)</code> detects XYZ by content (the first 64 data lines are numbers with the same number of columns,
+at least 3), after every other format has been checked, so <code>.asc</code>, <code>.txt</code> and <code>.csv</code> files are detected only when they are
+a table of numbers (these extensions are generic: an ESRI ASCII grid or a text of words is not an XYZ file). The extensions
+<code>.xyz</code>, <code>.pts</code>, <code>.xyzrgb</code> and <code>.xyzn</code> identify XYZ when the content is not recognised. <code>reader.isValidFile()</code> applies the
+same content rule.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_an_xyz_file"><a class="anchor" href="#_writing_an_xyz_file"></a>Writing an XYZ file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>XYZWriter</code> writes the points as text to a <code>File</code> or an <code>OutputStream</code>.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new XYZWriter(GeometryReader.create(new File("scan.las")), new File("scan.xyz"));
+writer.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>By default it writes the layout of the table above that suits the data found: <code>x y z</code>, plus <code>intensity</code>, colours and
+normals when any chunk has them (a column that a chunk lacks is written as 0, or 255 for colours). Normals and attributes
+always have a decimal point, so that the file is detected again with the same columns.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 42.8571%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Setter</th>
+<th class="tableblock halign-left valign-top">Effect</th>
+<th class="tableblock halign-left valign-top">Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setColumns(XYZColumn&#8230;&#8203;)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Columns to write.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code>: those of the data</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setSeparator(char)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASCII, not a digit, a sign, a point or a letter.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">a space</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setPointCountHeader(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Writes the number of points in the first line (PTS).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setDecimals(int)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Decimals of the values (up to 15).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-1: the shortest text that reads back to the same value</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setLineSeparator(String)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">End of line.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>\n</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setOrigin(x, y, z)</code>, <code>clearOrigin()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Origin added to the coordinates.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">that of the source reader, see below</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setTemporaryFolder(File)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Folder of the staging file.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">folder of the output file, or of the system for a stream</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Coordinates are written as <code>(double) value + origin</code>. When the source is a <code>PointCloudReader</code> (LAS, E57, PCD or XYZ), the
+writer adds the origin of that reader, so converting a LAS file to XYZ keeps the global coordinates; <code>setOrigin</code> overrides it.
+The source is read once and staged in a temporary binary v3 file as <code>PLYWriter</code> does: <strong>the temporary file needs free disk space of about the size
+of the point cloud</strong> and is deleted when the writing ends, also after a failure.</p>
+</div>
+<div class="paragraph">
+<p><code>XYZWriter</code> holds the attribute <code>intensity</code> and reports the other attributes as lost (<code>EXTRA_ATTRIBUTES</code>), together with
+the alpha of the colours, names, materials and textures. A chunk of triangles or lines is written as its vertices and
+<code>TRIANGLES</code> (or <code>LINES</code>) is reported as lost; in strict mode <code>write()</code> throws <code>LostDataException</code> instead. When
+<code>setColumns</code> leaves out colours, normals or <code>intensity</code> that the points have, they are reported as lost too
+(<code>VERTEX_COLORS</code>, <code>NORMALS</code> and <code>EXTRA_ATTRIBUTES</code>). A coordinate that is not finite is written as <code>Infinity</code>, <code>-Infinity</code>
+or <code>NaN</code>, also with <code>setDecimals</code>. See
+<a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Text is read as UTF-8 (the rest of the library does the same), lines can end in LF, CRLF or CR, and files are read in a
+stream a line at a time: memory does not depend on the size of the file, which can be over 2 GB.</p>
+</li>
+<li>
+<p>A text file is the slowest of the point cloud formats because each number is parsed. With <code>-Xmx200m</code> and 100 million points
+with colours and intensity (7.25 GB), reading took 66 s (110 MB/s) with a heap peak of 124 MB. See
+<a href="reference.html#_point_clouds_memory_and_speed" class="xref page">Point clouds: memory and speed</a>.</p>
+</li>
+<li>
+<p>Attributes are <code>float</code> values: a <code>double</code> value above 2^24 as whole number loses precision.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>XYZReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/XYZReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/XYZReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>XYZWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/XYZWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/XYZWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>XYZColumn</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/XYZColumn.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/XYZColumn.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PointCloudReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PointCloudWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

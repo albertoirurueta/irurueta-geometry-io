@@ -1,0 +1,402 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFScene.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threemf</a> &gt; <span class="el_source">ThreeMFScene.java</span></div><h1>ThreeMFScene.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threemf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.Component;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.Item;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.MeshData;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.ObjectKey;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Flattens the objects of a 3MF file: it returns the meshes that the build items place, each one with its global
+ * transform and its name.
+ * &lt;p&gt;
+ * It only works on the structure of the file ({@link ThreeMFModel} records), never on the data of the meshes. Nested
+ * components can describe an exponential number of instances (an object with two components that refer to the same
+ * object, repeated for 40 levels, has 2&lt;sup&gt;40&lt;/sup&gt; instances), so instances are never kept in a list: the
+ * {@link #iterator()} walks the assemblies depth first with an explicit stack, creating each instance when it is asked
+ * for, and without recursion, so very deep chains do not overflow the stack. Matrices of irurueta-algebra multiply the
+ * transforms, through the product shared with {@link GLTFScene}.
+ */
+public final class ThreeMFScene implements Iterable&lt;ThreeMFScene.Instance&gt; {
+
+    /**
+     * Start of the messages about an object.
+     */
+    private static final String OBJECT = &quot;Object &quot;;
+
+    /**
+     * Message of the exception of an object that does not exist.
+     */
+    private static final String DOES_NOT_EXIST = &quot; does not exist&quot;;
+
+    /**
+     * Meshes by object.
+     */
+    private final Map&lt;ObjectKey, MeshData&gt; meshes;
+
+    /**
+     * Components of the assemblies by object.
+     */
+    private final Map&lt;ObjectKey, List&lt;Component&gt;&gt; assemblies;
+
+    /**
+     * Names of the assemblies (an assembly without name is not in the map).
+     */
+    private final Map&lt;ObjectKey, String&gt; assemblyNames;
+
+    /**
+     * Instances of the roots: the build items, or each object that no other refers to with the identity transform.
+     */
+    private final List&lt;Item&gt; roots;
+
+    /**
+     * Total of triangles of each object, with its components counted as many times as they are used.
+     */
+<span class="fc" id="L81">    private final Map&lt;ObjectKey, Double&gt; triangles = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Total of triangles of the scene.
+     */
+    private final double totalTriangles;
+
+    /**
+     * Constructor.
+     * &lt;p&gt;
+     * All the objects are checked, also those that no item reaches.
+     *
+     * @param meshes        meshes by object.
+     * @param assemblies    components of the assemblies by object.
+     * @param assemblyNames names of the assemblies; one without name does not need an entry.
+     * @param items         build items. If empty, the objects that no other refers to are used once with the identity.
+     * @throws NullPointerException     if any argument is {@code null}.
+     * @throws IllegalArgumentException if an object is both a mesh and an assembly.
+     * @throws GeometryDataException    if a component or an item refers to an object that does not exist, or the
+     *                                  components contain a cycle.
+     */
+    ThreeMFScene(final Map&lt;ObjectKey, MeshData&gt; meshes, final Map&lt;ObjectKey, List&lt;Component&gt;&gt; assemblies,
+<span class="fc" id="L103">                 final Map&lt;ObjectKey, String&gt; assemblyNames, final List&lt;Item&gt; items) throws GeometryDataException {</span>
+<span class="fc" id="L104">        this.meshes = Objects.requireNonNull(meshes, &quot;meshes is required&quot;);</span>
+<span class="fc" id="L105">        this.assemblies = Objects.requireNonNull(assemblies, &quot;assemblies is required&quot;);</span>
+<span class="fc" id="L106">        this.assemblyNames = Objects.requireNonNull(assemblyNames, &quot;assemblyNames is required&quot;);</span>
+<span class="fc" id="L107">        Objects.requireNonNull(items, &quot;items is required&quot;);</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">        for (final var key : meshes.keySet()) {</span>
+<span class="fc bfc" id="L109" title="All 2 branches covered.">            if (assemblies.containsKey(key)) {</span>
+<span class="fc" id="L110">                throw new IllegalArgumentException(&quot;object &quot; + key + &quot; is a mesh and an assembly&quot;);</span>
+            }
+<span class="fc" id="L112">        }</span>
+
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        for (final var key : meshes.keySet()) {</span>
+<span class="fc" id="L115">            computeTriangles(key);</span>
+<span class="fc" id="L116">        }</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        for (final var key : assemblies.keySet()) {</span>
+<span class="fc" id="L118">            computeTriangles(key);</span>
+<span class="fc" id="L119">        }</span>
+
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (items.isEmpty()) {</span>
+<span class="fc" id="L122">            this.roots = unreferencedObjects();</span>
+        } else {
+<span class="fc" id="L124">            this.roots = List.copyOf(items);</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">            for (final var item : items) {</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">                if (!exists(item.object())) {</span>
+<span class="fc" id="L127">                    throw new GeometryDataException(&quot;Build item refers to &quot; + item.object() + DOES_NOT_EXIST);</span>
+                }
+<span class="fc" id="L129">            }</span>
+        }
+
+<span class="fc" id="L132">        var total = 0.0;</span>
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        for (final var root : roots) {</span>
+<span class="fc" id="L134">            total += triangles.get(root.object());</span>
+<span class="fc" id="L135">        }</span>
+<span class="fc" id="L136">        totalTriangles = total;</span>
+<span class="fc" id="L137">    }</span>
+
+    /**
+     * Gets a new lazy iterator over the instances of the meshes, depth first, in the order of the items and components.
+     *
+     * @return the iterator; it does not support removal.
+     */
+    @Override
+    public Iterator&lt;Instance&gt; iterator() {
+<span class="fc" id="L146">        return new InstanceIterator();</span>
+    }
+
+    /**
+     * Gets the total number of triangles of all the instances, to report progress. Each object is computed once, no
+     * matter how many times it is used.
+     *
+     * @return total of triangles (a {@code double}, because the count of nested instances can exceed a {@code long}).
+     */
+    public double getTotalTriangles() {
+<span class="fc" id="L156">        return totalTriangles;</span>
+    }
+
+    /**
+     * Checks whether an object exists.
+     *
+     * @param key object to look for.
+     * @return {@code true} if it is a mesh or an assembly.
+     */
+    private boolean exists(final ObjectKey key) {
+<span class="fc bfc" id="L166" title="All 4 branches covered.">        return meshes.containsKey(key) || assemblies.containsKey(key);</span>
+    }
+
+    /**
+     * Gets the objects that no component refers to, with the identity transform.
+     *
+     * @return the objects, meshes first and in the order of the maps.
+     */
+    private List&lt;Item&gt; unreferencedObjects() {
+<span class="fc" id="L175">        final Set&lt;ObjectKey&gt; referred = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">        for (final var components : assemblies.values()) {</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">            for (final var component : components) {</span>
+<span class="fc" id="L178">                referred.add(component.object());</span>
+<span class="fc" id="L179">            }</span>
+<span class="fc" id="L180">        }</span>
+<span class="fc" id="L181">        final var result = new ArrayList&lt;Item&gt;();</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">        for (final var key : meshes.keySet()) {</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">            if (!referred.contains(key)) {</span>
+<span class="fc" id="L184">                result.add(new Item(key, ThreeMFModel.identity()));</span>
+            }
+<span class="fc" id="L186">        }</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        for (final var key : assemblies.keySet()) {</span>
+<span class="pc bpc" id="L188" title="1 of 2 branches missed.">            if (!referred.contains(key)) {</span>
+<span class="fc" id="L189">                result.add(new Item(key, ThreeMFModel.identity()));</span>
+            }
+<span class="fc" id="L191">        }</span>
+<span class="fc" id="L192">        return result;</span>
+    }
+
+    /**
+     * Computes the triangles of an object and of all the objects that it reaches, once each one, without recursion.
+     *
+     * @param start object to compute.
+     * @throws GeometryDataException if an object that does not exist is referred to, or there is a cycle.
+     */
+    private void computeTriangles(final ObjectKey start) throws GeometryDataException {
+<span class="fc bfc" id="L202" title="All 2 branches covered.">        if (triangles.containsKey(start)) {</span>
+<span class="fc" id="L203">            return;</span>
+        }
+<span class="fc" id="L205">        final var path = new ArrayDeque&lt;ObjectKey&gt;();</span>
+<span class="fc" id="L206">        final var positions = new ArrayDeque&lt;Integer&gt;();</span>
+<span class="fc" id="L207">        final Set&lt;ObjectKey&gt; onPath = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L208">        path.push(start);</span>
+<span class="fc" id="L209">        positions.push(0);</span>
+<span class="fc" id="L210">        onPath.add(start);</span>
+
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        while (!path.isEmpty()) {</span>
+<span class="fc" id="L213">            final var key = path.peek();</span>
+<span class="fc" id="L214">            final var mesh = meshes.get(key);</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">            if (mesh != null) {</span>
+<span class="fc" id="L216">                triangles.put(key, (double) mesh.triangleCount());</span>
+<span class="fc" id="L217">                path.pop();</span>
+<span class="fc" id="L218">                positions.pop();</span>
+<span class="fc" id="L219">                onPath.remove(key);</span>
+<span class="fc" id="L220">                continue;</span>
+            }
+<span class="fc" id="L222">            final var components = assemblies.get(key);</span>
+<span class="fc" id="L223">            final int index = positions.pop();</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">            if (index &lt; components.size()) {</span>
+<span class="fc" id="L225">                final var child = components.get(index).object();</span>
+<span class="fc" id="L226">                positions.push(index + 1);</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">                if (!exists(child)) {</span>
+<span class="fc" id="L228">                    throw new GeometryDataException(OBJECT + key + &quot; refers to &quot; + child + DOES_NOT_EXIST);</span>
+                }
+<span class="fc bfc" id="L230" title="All 2 branches covered.">                if (onPath.contains(child)) {</span>
+<span class="fc" id="L231">                    throw new GeometryDataException(OBJECT + child + &quot; contains itself&quot;);</span>
+                }
+<span class="fc bfc" id="L233" title="All 2 branches covered.">                if (!triangles.containsKey(child)) {</span>
+<span class="fc" id="L234">                    path.push(child);</span>
+<span class="fc" id="L235">                    positions.push(0);</span>
+<span class="fc" id="L236">                    onPath.add(child);</span>
+                }
+<span class="fc" id="L238">            } else {</span>
+<span class="fc" id="L239">                var sum = 0.0;</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">                for (final var component : components) {</span>
+<span class="fc" id="L241">                    sum += triangles.get(component.object());</span>
+<span class="fc" id="L242">                }</span>
+<span class="fc" id="L243">                triangles.put(key, sum);</span>
+<span class="fc" id="L244">                path.pop();</span>
+<span class="fc" id="L245">                onPath.remove(key);</span>
+            }
+<span class="fc" id="L247">        }</span>
+<span class="fc" id="L248">    }</span>
+
+    /**
+     * Instance of a mesh in the scene.
+     *
+     * @param object    object that holds the mesh.
+     * @param mesh      mesh of the object.
+     * @param transform global column-major transform of 16 values; it is a new array that is not shared.
+     * @param name      name of the object, or that of the closest parent with one, or {@code null}.
+     */
+<span class="fc" id="L258">    public record Instance(ObjectKey object, MeshData mesh, double[] transform, String name) {</span>
+    }
+
+    /**
+     * Position of an object in the walk of the assemblies.
+     */
+    private static final class Frame {
+
+        /**
+         * Object.
+         */
+        private final ObjectKey key;
+
+        /**
+         * Global transform of this occurrence of the object.
+         */
+        private final double[] transform;
+
+        /**
+         * Name of the object or that inherited from its closest parent.
+         */
+        private final String name;
+
+        /**
+         * Components of the object, or {@code null} for a mesh.
+         */
+        private final List&lt;Component&gt; children;
+
+        /**
+         * Index of the next component to visit.
+         */
+        private int index;
+
+        /**
+         * Constructor.
+         *
+         * @param key       object.
+         * @param transform global transform of this occurrence of the object.
+         * @param name      name of the object or that inherited from its closest parent.
+         * @param children  components of the object, or {@code null} for a mesh.
+         */
+        private Frame(final ObjectKey key, final double[] transform, final String name,
+<span class="fc" id="L300">                      final List&lt;Component&gt; children) {</span>
+<span class="fc" id="L301">            this.key = key;</span>
+<span class="fc" id="L302">            this.transform = transform;</span>
+<span class="fc" id="L303">            this.name = name;</span>
+<span class="fc" id="L304">            this.children = children;</span>
+<span class="fc" id="L305">        }</span>
+    }
+
+    /**
+     * Lazy depth-first iterator over the instances.
+     */
+<span class="fc" id="L311">    private final class InstanceIterator implements Iterator&lt;Instance&gt; {</span>
+
+        /**
+         * Occurrences of objects that are being walked, from the root to the current one.
+         */
+<span class="fc" id="L316">        private final ArrayDeque&lt;Frame&gt; stack = new ArrayDeque&lt;&gt;();</span>
+
+        /**
+         * Index of the next root to enter.
+         */
+        private int nextRoot;
+
+        /**
+         * Instance prepared for {@link #next()}, or {@code null} when it has not been computed or there are no more.
+         */
+        private Instance pending;
+
+        /**
+         * Checks whether there are more instances.
+         *
+         * @return {@code true} if there is another instance.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L335" title="All 2 branches covered.">            if (pending == null) {</span>
+<span class="fc" id="L336">                pending = advance();</span>
+            }
+<span class="fc bfc" id="L338" title="All 2 branches covered.">            return pending != null;</span>
+        }
+
+        /**
+         * Gets the next instance.
+         *
+         * @return next instance.
+         * @throws NoSuchElementException if there are no more instances.
+         */
+        @Override
+        public Instance next() {
+<span class="fc bfc" id="L349" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L350">                throw new NoSuchElementException();</span>
+            }
+<span class="fc" id="L352">            final var result = pending;</span>
+<span class="fc" id="L353">            pending = null;</span>
+<span class="fc" id="L354">            return result;</span>
+        }
+
+        /**
+         * Walks until the next mesh.
+         *
+         * @return the next instance, or {@code null} if the walk ended.
+         */
+        private Instance advance() {
+            while (true) {
+<span class="fc" id="L364">                final var frame = stack.peek();</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">                if (frame == null) {</span>
+<span class="fc bfc" id="L366" title="All 2 branches covered.">                    if (nextRoot &gt;= roots.size()) {</span>
+<span class="fc" id="L367">                        return null;</span>
+                    }
+<span class="fc" id="L369">                    final var root = roots.get(nextRoot++);</span>
+<span class="fc" id="L370">                    stack.push(enter(root.object(), root.transform(), null));</span>
+<span class="fc bfc" id="L371" title="All 2 branches covered.">                } else if (frame.children == null) {</span>
+<span class="fc" id="L372">                    stack.pop();</span>
+<span class="fc" id="L373">                    return new Instance(frame.key, meshes.get(frame.key), frame.transform, frame.name);</span>
+<span class="fc bfc" id="L374" title="All 2 branches covered.">                } else if (frame.index &lt; frame.children.size()) {</span>
+<span class="fc" id="L375">                    final var component = frame.children.get(frame.index++);</span>
+<span class="fc" id="L376">                    final var transform = GLTFScene.multiply(frame.transform, component.transform());</span>
+<span class="fc" id="L377">                    stack.push(enter(component.object(), transform, frame.name));</span>
+<span class="fc" id="L378">                } else {</span>
+<span class="fc" id="L379">                    stack.pop();</span>
+                }
+<span class="fc" id="L381">            }</span>
+        }
+
+        /**
+         * Creates the frame of an occurrence of an object.
+         *
+         * @param key        object.
+         * @param transform  global transform.
+         * @param parentName name of the closest parent with one, or {@code null}.
+         * @return the frame.
+         */
+        private Frame enter(final ObjectKey key, final double[] transform, final String parentName) {
+<span class="fc" id="L393">            final var mesh = meshes.get(key);</span>
+<span class="fc bfc" id="L394" title="All 2 branches covered.">            if (mesh != null) {</span>
+<span class="fc bfc" id="L395" title="All 2 branches covered.">                return new Frame(key, transform, mesh.name() != null ? mesh.name() : parentName, null);</span>
+            }
+<span class="fc" id="L397">            final var name = assemblyNames.get(key);</span>
+<span class="fc bfc" id="L398" title="All 2 branches covered.">            return new Frame(key, transform, name != null ? name : parentName, assemblies.get(key));</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

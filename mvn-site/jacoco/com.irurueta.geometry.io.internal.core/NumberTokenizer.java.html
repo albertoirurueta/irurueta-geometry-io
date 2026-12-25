@@ -1,0 +1,364 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>NumberTokenizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">NumberTokenizer.java</span></div><h1>NumberTokenizer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.GeometryDataException;
+
+/**
+ * Splits text, received in pieces of any size, into numbers that are given to a {@link Sink}.
+ * &lt;p&gt;
+ * A number cut between two pieces is joined. Numbers are separated by white space (any character up to the space)
+ * and, if requested, by commas (VRML). A token with only digits and an optional sign that fits in a {@code long}
+ * is given as {@code long} (so {@code -0} is the {@code long} 0); any other valid token is given as {@code double}:
+ * decimals, exponents, {@code nan}, {@code inf} and {@code infinity} (any case, optional sign, as VTK writes them).
+ * &lt;p&gt;
+ * No {@link String} is created for integers and for decimals that can be converted exactly with a single floating
+ * point operation (at most 15 to 18 significant digits and a decimal exponent from -22 to 22); other decimals fall
+ * back on {@link Double#parseDouble(String)}, so results always equal it.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ */
+public final class NumberTokenizer {
+
+    /**
+     * Maximum number of characters of a number.
+     */
+    static final int MAX_TOKEN_LENGTH = 512;
+
+    /**
+     * Maximum number of significant digits accumulated in a {@code long} mantissa.
+     */
+    private static final int MAX_MANTISSA_DIGITS = 18;
+
+    /**
+     * Value from which the decimal exponent is no longer accumulated, to avoid overflow.
+     */
+    private static final int EXPONENT_CAP = 100_000;
+
+    /**
+     * Number of decimal digits per base.
+     */
+    private static final int RADIX = 10;
+
+    /**
+     * Maximum number of characters of a malformed number included in the message of the exception.
+     */
+    private static final int MAX_MESSAGE_TOKEN = 100;
+
+    /**
+     * Length of the text {@code nan}.
+     */
+    private static final int NAN_LENGTH = 3;
+
+    /**
+     * Long spelling of infinity, in lower case.
+     */
+    private static final String INFINITY = &quot;infinity&quot;;
+
+    /**
+     * Receiver of the numbers.
+     */
+    private final Sink sink;
+
+    /**
+     * Indicates whether a comma is a separator.
+     */
+    private final boolean commaSeparator;
+
+    /**
+     * Characters of the number being read.
+     */
+<span class="fc" id="L84">    private final char[] token = new char[MAX_TOKEN_LENGTH];</span>
+
+    /**
+     * Number of characters in {@link #token}.
+     */
+    private int length;
+
+    /**
+     * Constructor.
+     *
+     * @param sink           receiver of the numbers.
+     * @param commaSeparator true if a comma separates numbers like white space does, false if it is an error.
+     */
+<span class="fc" id="L97">    public NumberTokenizer(final Sink sink, final boolean commaSeparator) {</span>
+<span class="fc" id="L98">        this.sink = sink;</span>
+<span class="fc" id="L99">        this.commaSeparator = commaSeparator;</span>
+<span class="fc" id="L100">    }</span>
+
+    /**
+     * Consumes a piece of text.
+     *
+     * @param chars  array containing the text.
+     * @param offset index of the first character.
+     * @param count  number of characters.
+     * @throws GeometryDataException if a number is malformed or longer than {@link #MAX_TOKEN_LENGTH}, or the sink
+     *                         fails.
+     */
+    public void accept(final char[] chars, final int offset, final int count) throws GeometryDataException {
+<span class="fc" id="L112">        final var end = offset + count;</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        for (var i = offset; i &lt; end; i++) {</span>
+<span class="fc" id="L114">            final var c = chars[i];</span>
+<span class="fc bfc" id="L115" title="All 6 branches covered.">            if (c &lt;= ' ' || (commaSeparator &amp;&amp; c == ',')) {</span>
+<span class="fc" id="L116">                flush();</span>
+            } else {
+<span class="fc bfc" id="L118" title="All 2 branches covered.">                if (length == MAX_TOKEN_LENGTH) {</span>
+<span class="fc" id="L119">                    length = 0;</span>
+<span class="fc" id="L120">                    throw new GeometryDataException(&quot;Number is longer than &quot; + MAX_TOKEN_LENGTH + &quot; characters&quot;);</span>
+                }
+<span class="fc" id="L122">                token[length++] = c;</span>
+            }
+        }
+<span class="fc" id="L125">    }</span>
+
+    /**
+     * Ends the text, giving the pending number, if any.
+     *
+     * @throws GeometryDataException if the pending number is malformed or the sink fails.
+     */
+    public void end() throws GeometryDataException {
+<span class="fc" id="L133">        flush();</span>
+<span class="fc" id="L134">    }</span>
+
+    /**
+     * Gives the pending token to the sink.
+     *
+     * @throws GeometryDataException if the token is malformed or the sink fails.
+     */
+    private void flush() throws GeometryDataException {
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        if (length == 0) {</span>
+<span class="fc" id="L143">            return;</span>
+        }
+<span class="fc" id="L145">        final var n = length;</span>
+<span class="fc" id="L146">        length = 0;</span>
+<span class="fc" id="L147">        parse(n);</span>
+<span class="fc" id="L148">    }</span>
+
+    /**
+     * Parses the first characters of the token buffer.
+     *
+     * @param n number of characters.
+     * @throws GeometryDataException if the token is malformed or the sink fails.
+     */
+    private void parse(final int n) throws GeometryDataException {
+<span class="fc" id="L157">        var pos = 0;</span>
+<span class="fc" id="L158">        var negative = false;</span>
+<span class="fc bfc" id="L159" title="All 4 branches covered.">        if (token[0] == '-' || token[0] == '+') {</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">            negative = token[0] == '-';</span>
+<span class="fc" id="L161">            pos = 1;</span>
+        }
+<span class="fc bfc" id="L163" title="All 2 branches covered.">        if (pos == n) {</span>
+<span class="fc" id="L164">            throw malformed(n);</span>
+        }
+<span class="fc bfc" id="L166" title="All 2 branches covered.">        if (isLetter(token[pos])) {</span>
+<span class="fc" id="L167">            parseSpecial(pos, n, negative);</span>
+<span class="fc" id="L168">            return;</span>
+        }
+
+<span class="fc" id="L171">        var mantissa = 0L;</span>
+<span class="fc" id="L172">        var significant = 0;</span>
+<span class="fc" id="L173">        var inexact = false;</span>
+<span class="fc" id="L174">        var integerDigits = 0;</span>
+<span class="fc" id="L175">        var fractionDigits = 0;</span>
+<span class="fc" id="L176">        var longValue = 0L;</span>
+<span class="fc" id="L177">        var longOverflow = false;</span>
+
+<span class="fc bfc" id="L179" title="All 4 branches covered.">        while (pos &lt; n &amp;&amp; isDigit(token[pos])) {</span>
+<span class="fc" id="L180">            final var d = token[pos] - '0';</span>
+            // negative accumulation gives room for Long.MIN_VALUE
+<span class="fc bfc" id="L182" title="All 2 branches covered.">            if (longValue &lt; (Long.MIN_VALUE + d) / RADIX) {</span>
+<span class="fc" id="L183">                longOverflow = true;</span>
+            } else {
+<span class="fc" id="L185">                longValue = longValue * RADIX - d;</span>
+            }
+<span class="fc bfc" id="L187" title="All 4 branches covered.">            if (significant &gt; 0 || d != 0) {</span>
+<span class="fc bfc" id="L188" title="All 2 branches covered.">                if (significant &lt; MAX_MANTISSA_DIGITS) {</span>
+<span class="fc" id="L189">                    mantissa = mantissa * RADIX + d;</span>
+                } else {
+<span class="fc" id="L191">                    inexact = true;</span>
+                }
+<span class="fc" id="L193">                significant++;</span>
+            }
+<span class="fc" id="L195">            integerDigits++;</span>
+<span class="fc" id="L196">            pos++;</span>
+<span class="fc" id="L197">        }</span>
+
+<span class="fc bfc" id="L199" title="All 2 branches covered.">        if (pos == n) {</span>
+<span class="pc bpc" id="L200" title="1 of 2 branches missed.">            if (integerDigits == 0) {</span>
+<span class="nc" id="L201">                throw malformed(n);</span>
+            }
+<span class="fc bfc" id="L203" title="All 2 branches covered.">            if (!longOverflow) {</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">                if (negative) {</span>
+<span class="fc" id="L205">                    sink.onLong(longValue);</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">                } else if (longValue == Long.MIN_VALUE) {</span>
+<span class="fc" id="L207">                    sink.onDouble(-(double) Long.MIN_VALUE);</span>
+                } else {
+<span class="fc" id="L209">                    sink.onLong(-longValue);</span>
+                }
+<span class="fc" id="L211">                return;</span>
+            }
+        } else {
+<span class="fc bfc" id="L214" title="All 2 branches covered.">            if (token[pos] == '.') {</span>
+<span class="fc" id="L215">                pos++;</span>
+<span class="fc bfc" id="L216" title="All 4 branches covered.">                while (pos &lt; n &amp;&amp; isDigit(token[pos])) {</span>
+<span class="fc" id="L217">                    final var d = token[pos] - '0';</span>
+<span class="fc bfc" id="L218" title="All 4 branches covered.">                    if (significant &gt; 0 || d != 0) {</span>
+<span class="pc bpc" id="L219" title="1 of 2 branches missed.">                        if (significant &lt; MAX_MANTISSA_DIGITS) {</span>
+<span class="fc" id="L220">                            mantissa = mantissa * RADIX + d;</span>
+                        } else {
+<span class="nc" id="L222">                            inexact = true;</span>
+                        }
+<span class="fc" id="L224">                        significant++;</span>
+                    }
+<span class="fc" id="L226">                    fractionDigits++;</span>
+<span class="fc" id="L227">                    pos++;</span>
+<span class="fc" id="L228">                }</span>
+            }
+<span class="fc bfc" id="L230" title="All 2 branches covered.">            if (integerDigits + fractionDigits == 0) {</span>
+<span class="fc" id="L231">                throw malformed(n);</span>
+            }
+        }
+
+<span class="fc" id="L235">        var exponent = 0;</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        if (pos &lt; n) {</span>
+<span class="fc bfc" id="L237" title="All 4 branches covered.">            if (token[pos] != 'e' &amp;&amp; token[pos] != 'E') {</span>
+<span class="fc" id="L238">                throw malformed(n);</span>
+            }
+<span class="fc" id="L240">            pos++;</span>
+<span class="fc" id="L241">            var negativeExponent = false;</span>
+<span class="fc bfc" id="L242" title="All 6 branches covered.">            if (pos &lt; n &amp;&amp; (token[pos] == '-' || token[pos] == '+')) {</span>
+<span class="fc bfc" id="L243" title="All 2 branches covered.">                negativeExponent = token[pos] == '-';</span>
+<span class="fc" id="L244">                pos++;</span>
+            }
+<span class="fc bfc" id="L246" title="All 2 branches covered.">            if (pos == n) {</span>
+<span class="fc" id="L247">                throw malformed(n);</span>
+            }
+<span class="fc bfc" id="L249" title="All 2 branches covered.">            while (pos &lt; n) {</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">                if (!isDigit(token[pos])) {</span>
+<span class="fc" id="L251">                    throw malformed(n);</span>
+                }
+<span class="pc bpc" id="L253" title="1 of 2 branches missed.">                if (exponent &lt; EXPONENT_CAP) {</span>
+<span class="fc" id="L254">                    exponent = exponent * RADIX + token[pos] - '0';</span>
+                }
+<span class="fc" id="L256">                pos++;</span>
+            }
+<span class="fc bfc" id="L258" title="All 2 branches covered.">            if (negativeExponent) {</span>
+<span class="fc" id="L259">                exponent = -exponent;</span>
+            }
+        }
+
+<span class="fc" id="L263">        final var scale = exponent - fractionDigits;</span>
+        final double value;
+<span class="fc bfc" id="L265" title="All 4 branches covered.">        if (!inexact &amp;&amp; mantissa &lt;= DecimalParser.MAX_EXACT_MANTISSA</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">                &amp;&amp; Math.abs(scale) &lt;= DecimalParser.MAX_EXACT_EXPONENT) {</span>
+<span class="fc" id="L267">            value = DecimalParser.exactDouble(mantissa, scale);</span>
+        } else {
+<span class="fc" id="L269">            value = Double.parseDouble(new String(token, 0, n));</span>
+<span class="fc" id="L270">            sink.onDouble(value);</span>
+<span class="fc" id="L271">            return;</span>
+        }
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        sink.onDouble(negative ? -value : value);</span>
+<span class="fc" id="L274">    }</span>
+
+    /**
+     * Parses {@code nan}, {@code inf} or {@code infinity}.
+     *
+     * @param start    index of the first letter.
+     * @param n        number of characters.
+     * @param negative true if there was a minus sign.
+     * @throws GeometryDataException if the text is not one of them or the sink fails.
+     */
+    private void parseSpecial(final int start, final int n, final boolean negative) throws GeometryDataException {
+<span class="fc" id="L285">        final var count = n - start;</span>
+<span class="fc bfc" id="L286" title="All 4 branches covered.">        if (count == NAN_LENGTH &amp;&amp; matches(start, &quot;nan&quot;)) {</span>
+<span class="fc" id="L287">            sink.onDouble(Double.NaN);</span>
+<span class="fc bfc" id="L288" title="All 4 branches covered.">        } else if ((count == NAN_LENGTH &amp;&amp; matches(start, &quot;inf&quot;))</span>
+<span class="pc bpc" id="L289" title="1 of 4 branches missed.">                || (count == INFINITY.length() &amp;&amp; matches(start, INFINITY))) {</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">            sink.onDouble(negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY);</span>
+        } else {
+<span class="fc" id="L292">            throw malformed(n);</span>
+        }
+<span class="fc" id="L294">    }</span>
+
+    /**
+     * Checks whether the token, from an index, equals a lower case word ignoring case.
+     *
+     * @param start index of the first character.
+     * @param word  word in lower case.
+     * @return true if it matches.
+     */
+    private boolean matches(final int start, final String word) {
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        for (var i = 0; i &lt; word.length(); i++) {</span>
+<span class="fc bfc" id="L305" title="All 2 branches covered.">            if (Character.toLowerCase(token[start + i]) != word.charAt(i)) {</span>
+<span class="fc" id="L306">                return false;</span>
+            }
+        }
+<span class="fc" id="L309">        return true;</span>
+    }
+
+    /**
+     * Builds the exception of a malformed number.
+     *
+     * @param n number of characters of the token.
+     * @return exception.
+     */
+    private GeometryDataException malformed(final int n) {
+<span class="fc" id="L319">        return new GeometryDataException(&quot;Malformed number: &quot; + new String(token, 0, Math.min(n, MAX_MESSAGE_TOKEN)));</span>
+    }
+
+    /**
+     * Checks whether a character is an ASCII digit.
+     *
+     * @param c character.
+     * @return true if it is a digit.
+     */
+    private static boolean isDigit(final char c) {
+<span class="fc bfc" id="L329" title="All 4 branches covered.">        return c &gt;= '0' &amp;&amp; c &lt;= '9';</span>
+    }
+
+    /**
+     * Checks whether a character is an ASCII letter.
+     *
+     * @param c character.
+     * @return true if it is a letter.
+     */
+    private static boolean isLetter(final char c) {
+<span class="fc bfc" id="L339" title="All 8 branches covered.">        return (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z');</span>
+    }
+
+    /**
+     * Receives the numbers found by a {@link NumberTokenizer}.
+     */
+    public interface Sink {
+
+        /**
+         * Receives an integer that fits in a {@code long}.
+         *
+         * @param value value.
+         * @throws GeometryDataException if the value is not acceptable.
+         */
+        void onLong(long value) throws GeometryDataException;
+
+        /**
+         * Receives a number that is not an integer or does not fit in a {@code long}.
+         *
+         * @param value value (may be NaN or infinite).
+         * @throws GeometryDataException if the value is not acceptable.
+         */
+        void onDouble(double value) throws GeometryDataException;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

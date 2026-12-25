@@ -1,0 +1,470 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFBuffers.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFBuffers.java</span></div><h1>GLTFBuffers.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryReader;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import java.io.Closeable;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import javax.imageio.stream.ImageInputStreamImpl;
+
+/**
+ * Gives access to the bytes of the buffers and images of a glTF file, wherever they are stored, as ranges of file
+ * accesses: the BIN chunk of a {@code .glb} and the external files are read in place (with the file accesses created by
+ * the reader, which are mapped out of the heap unless the user sets a limit), and a {@code data:} URI is decoded by
+ * blocks to a temporary file that is then read in the same way. Memory does not depend on the size of the data.
+ * &lt;p&gt;
+ * External URIs are percent-decoded and must stay inside the folder of the glTF file (the same check as
+ * {@link TextureOutput#findImage(GeometryReader, File, Texture)}, which is shared). A remote URI, a missing file or a
+ * path outside the folder is an error for a buffer, and makes an image unavailable.
+ * &lt;p&gt;
+ * Temporary files are deleted by {@link #close()}, and the ones of images by {@link #releaseImages()}. The main
+ * file access to the glTF file is not closed. Instances are not thread safe.
+ */
+public final class GLTFBuffers implements Closeable {
+
+    /**
+     * Prefix of the temporary files.
+     */
+    private static final String PREFIX = &quot;irurueta-gltf-&quot;;
+
+    /**
+     * Suffix of the temporary files.
+     */
+    private static final String SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Start of the messages about a buffer.
+     */
+    private static final String BUFFER = &quot;The buffer &quot;;
+
+    /**
+     * Matches the URIs that start with a scheme, which are not relative paths.
+     */
+<span class="fc" id="L73">    private static final Pattern SCHEME = Pattern.compile(&quot;^[A-Za-z][A-Za-z0-9+.\\-]*:.*&quot;, Pattern.DOTALL);</span>
+
+    /**
+     * Document that describes the buffers.
+     */
+    private final GLTFDocument document;
+
+    /**
+     * File of the document, which confines the external files.
+     */
+    private final File file;
+
+    /**
+     * Creator of file accesses.
+     */
+    private final ReaderFactory factory;
+
+    /**
+     * Sources of the buffers already resolved, by index.
+     */
+<span class="fc" id="L93">    private final Map&lt;Integer, Source&gt; buffers = new HashMap&lt;&gt;();</span>
+
+    /**
+     * File accesses of external files and temporary files that serve buffers, by path.
+     */
+<span class="fc" id="L98">    private final Map&lt;Path, AbstractFileAccess&gt; fileAccesses = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Temporary files of buffers.
+     */
+<span class="fc" id="L103">    private final List&lt;Path&gt; temporaryFiles = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * File accesses to the temporary files of images.
+     */
+<span class="fc" id="L108">    private final List&lt;AbstractFileAccess&gt; imageFileAccesses = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Temporary files of images.
+     */
+<span class="fc" id="L113">    private final List&lt;Path&gt; imageFiles = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param document document that describes the buffers.
+     * @param file     file of the document.
+     * @param factory  creator of file accesses to files.
+     */
+<span class="fc" id="L122">    public GLTFBuffers(final GLTFDocument document, final File file, final ReaderFactory factory) {</span>
+<span class="fc" id="L123">        this.document = document;</span>
+<span class="fc" id="L124">        this.file = file;</span>
+<span class="fc" id="L125">        this.factory = factory;</span>
+<span class="fc" id="L126">    }</span>
+
+    /**
+     * Closes the file accesses that have been created and deletes the temporary files.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L133">        releaseImages();</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">        for (final var fileAccess : fileAccesses.values()) {</span>
+<span class="fc" id="L135">            closeQuietly(fileAccess);</span>
+<span class="fc" id="L136">        }</span>
+<span class="fc" id="L137">        fileAccesses.clear();</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        for (final var path : temporaryFiles) {</span>
+<span class="fc" id="L139">            deleteQuietly(path);</span>
+<span class="fc" id="L140">        }</span>
+<span class="fc" id="L141">        temporaryFiles.clear();</span>
+<span class="fc" id="L142">        buffers.clear();</span>
+<span class="fc" id="L143">    }</span>
+
+    /**
+     * Gets the files that hold the data of the external buffers, whether they exist or not.
+     *
+     * @param document document that describes the buffers.
+     * @param file     file of the document.
+     * @return external files that can be resolved, inside the folder of the document.
+     * @throws GeometryDataException if a URI is badly encoded.
+     */
+    public static List&lt;File&gt; externalBufferFiles(final GLTFDocument document, final File file)
+            throws GeometryDataException {
+<span class="fc" id="L155">        final var result = new ArrayList&lt;File&gt;();</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        for (final var buffer : document.getBuffers()) {</span>
+<span class="fc bfc" id="L157" title="All 4 branches covered.">            if (buffer.uri() != null &amp;&amp; !isRemote(buffer.uri())) {</span>
+<span class="fc" id="L158">                final var resolved = TextureOutput.resolveInside(file, GLTFMaterialDecoder.decode(buffer.uri()));</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">                if (resolved != null) {</span>
+<span class="fc" id="L160">                    result.add(resolved);</span>
+                }
+            }
+<span class="fc" id="L163">        }</span>
+<span class="fc" id="L164">        return result;</span>
+    }
+
+    /**
+     * Gets the range that holds an image.
+     *
+     * @param image image of the document.
+     * @return source of the image, or null if its data is not in the file: it is remote, or it is a file that does
+     * not exist or is not inside the folder.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a buffer view is not valid or a URI cannot be decoded.
+     */
+    public Source image(final GLTFDocument.Image image) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L177" title="All 2 branches covered.">        if (image.bufferView() &gt;= 0) {</span>
+<span class="fc" id="L178">            final var view = document.getBufferViews().get(image.bufferView());</span>
+<span class="fc" id="L179">            final var buffer = buffer(view.buffer());</span>
+<span class="pc bpc" id="L180" title="3 of 6 branches missed.">            if (view.byteOffset() &lt; 0 || view.byteLength() &lt; 0 || view.byteOffset() &gt; buffer.length()</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">                    || view.byteLength() &gt; buffer.length() - view.byteOffset()) {</span>
+<span class="fc" id="L182">                throw new GeometryDataException(&quot;The buffer view of an image is out of its buffer&quot;);</span>
+            }
+<span class="fc" id="L184">            return new Source(buffer.fileAccess(), buffer.start() + view.byteOffset(), view.byteLength());</span>
+        }
+<span class="fc bfc" id="L186" title="All 2 branches covered.">        if (image.isDataUri()) {</span>
+<span class="fc" id="L187">            final var decoded = decodeDataUri(image.dataUriPosition(), imageFiles, imageFileAccesses);</span>
+<span class="fc" id="L188">            return new Source(decoded.fileAccess(), 0, decoded.length());</span>
+        }
+<span class="pc bpc" id="L190" title="1 of 4 branches missed.">        if (image.uri() == null || isRemote(image.uri())) {</span>
+<span class="fc" id="L191">            return null;</span>
+        }
+<span class="fc" id="L193">        final var resolved = TextureOutput.resolveInside(file, GLTFMaterialDecoder.decode(image.uri()));</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        return resolved == null ? null : new Source(fileAccessOf(resolved), 0, resolved.length());</span>
+    }
+
+    /**
+     * Closes and deletes the temporary files of the images that have been resolved.
+     */
+    public void releaseImages() {
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        for (final var fileAccess : imageFileAccesses) {</span>
+<span class="fc" id="L202">            closeQuietly(fileAccess);</span>
+<span class="fc" id="L203">        }</span>
+<span class="fc" id="L204">        imageFileAccesses.clear();</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">        for (final var path : imageFiles) {</span>
+<span class="fc" id="L206">            deleteQuietly(path);</span>
+<span class="fc" id="L207">        }</span>
+<span class="fc" id="L208">        imageFiles.clear();</span>
+<span class="fc" id="L209">    }</span>
+
+    /**
+     * Gets the temporary files that exist.
+     *
+     * @return paths of the temporary files of buffers and images.
+     */
+    public List&lt;Path&gt; getTemporaryPaths() {
+<span class="fc" id="L217">        final var result = new ArrayList&lt;&gt;(temporaryFiles);</span>
+<span class="fc" id="L218">        result.addAll(imageFiles);</span>
+<span class="fc" id="L219">        return result;</span>
+    }
+
+    /**
+     * Indicates whether a URI is not a relative path (it has a scheme such as {@code http:}).
+     *
+     * @param uri URI to be checked.
+     * @return true if it is remote.
+     */
+    static boolean isRemote(final String uri) {
+<span class="fc" id="L229">        return SCHEME.matcher(uri).matches();</span>
+    }
+
+    /**
+     * Gets the range that holds a buffer.
+     *
+     * @param index index of the buffer.
+     * @return source of the buffer, whose length is the declared one.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not available: it is remote, it is not a file inside the folder, it
+     *                               is shorter than declared, or the buffer has no data.
+     */
+    Source buffer(final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L242">        final var cached = buffers.get(index);</span>
+<span class="fc bfc" id="L243" title="All 2 branches covered.">        if (cached != null) {</span>
+<span class="fc" id="L244">            return cached;</span>
+        }
+<span class="fc" id="L246">        final var buffer = document.getBuffers().get(index);</span>
+        final Source source;
+<span class="fc bfc" id="L248" title="All 2 branches covered.">        if (buffer.isDataUri()) {</span>
+<span class="fc" id="L249">            final var decoded = decodeDataUri(buffer.dataUriPosition(), temporaryFiles, null);</span>
+<span class="fc" id="L250">            checkLength(index, buffer.byteLength(), decoded.length());</span>
+<span class="fc" id="L251">            source = new Source(decoded.fileAccess(), 0, buffer.byteLength());</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        } else if (buffer.uri() != null) {</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">            if (isRemote(buffer.uri())) {</span>
+<span class="fc" id="L254">                throw new GeometryDataException(BUFFER + index + &quot; is remote, which is not supported&quot;);</span>
+            }
+<span class="fc" id="L256">            final var resolved = TextureOutput.resolveInside(file, GLTFMaterialDecoder.decode(buffer.uri()));</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">            if (resolved == null) {</span>
+<span class="fc" id="L258">                throw new GeometryDataException(&quot;The file of the buffer &quot; + index</span>
+                        + &quot; does not exist or is not inside the folder of the file&quot;);
+            }
+<span class="fc" id="L261">            checkLength(index, buffer.byteLength(), resolved.length());</span>
+<span class="fc" id="L262">            source = new Source(fileAccessOf(resolved), 0, buffer.byteLength());</span>
+<span class="pc bpc" id="L263" title="1 of 4 branches missed.">        } else if (index == 0 &amp;&amp; document.getBinaryChunkStart() &gt;= 0) {</span>
+<span class="fc" id="L264">            checkLength(index, buffer.byteLength(), document.getBinaryChunkLength());</span>
+<span class="fc" id="L265">            source = new Source(document.getFileAccess(), document.getBinaryChunkStart(), buffer.byteLength());</span>
+        } else {
+<span class="fc" id="L267">            throw new GeometryDataException(BUFFER + index + &quot; has no data&quot;);</span>
+        }
+<span class="fc" id="L269">        buffers.put(index, source);</span>
+<span class="fc" id="L270">        return source;</span>
+    }
+
+    /**
+     * Decodes a {@code data:} URI by blocks to a new temporary file.
+     *
+     * @param position position of the URI in the document.
+     * @param files    list where the path of the temporary file is recorded.
+     * @param images   list where the file access to the temporary file is recorded, or null to keep it by path.
+     * @return file access to the decoded data, and its length.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the URI is not valid.
+     */
+    private Decoded decodeDataUri(final long position, final List&lt;Path&gt; files,
+                                  final List&lt;AbstractFileAccess&gt; images)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L286">        final var path = Files.createTempFile(PREFIX, SUFFIX);</span>
+<span class="fc" id="L287">        files.add(path);</span>
+<span class="fc" id="L288">        var length = 0L;</span>
+<span class="fc" id="L289">        try (var out = Files.newOutputStream(path)) {</span>
+<span class="fc" id="L290">            final var counter = new long[1];</span>
+<span class="fc" id="L291">            document.dataUriParser(position).nextDataUri((block, blockLength) -&gt; {</span>
+<span class="fc" id="L292">                out.write(block, 0, blockLength);</span>
+<span class="fc" id="L293">                counter[0] += blockLength;</span>
+<span class="fc" id="L294">            });</span>
+<span class="fc" id="L295">            length = counter[0];</span>
+        }
+<span class="fc" id="L297">        final var fileAccess = factory.create(path.toFile());</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        if (images == null) {</span>
+<span class="fc" id="L299">            fileAccesses.put(path, fileAccess);</span>
+        } else {
+<span class="fc" id="L301">            images.add(fileAccess);</span>
+        }
+<span class="fc" id="L303">        return new Decoded(fileAccess, length);</span>
+    }
+
+    /**
+     * Gets the file access of an external file, which is shared by the buffers that use it.
+     *
+     * @param resolved file.
+     * @return file access.
+     * @throws IOException if the file access cannot be created.
+     */
+    private AbstractFileAccess fileAccessOf(final File resolved) throws IOException {
+<span class="fc" id="L314">        final var key = resolved.toPath().toRealPath();</span>
+<span class="fc" id="L315">        final var existing = fileAccesses.get(key);</span>
+<span class="pc bpc" id="L316" title="1 of 2 branches missed.">        if (existing != null) {</span>
+<span class="nc" id="L317">            return existing;</span>
+        }
+<span class="fc" id="L319">        final var created = factory.create(resolved);</span>
+<span class="fc" id="L320">        fileAccesses.put(key, created);</span>
+<span class="fc" id="L321">        return created;</span>
+    }
+
+    /**
+     * Checks that the data of a buffer is not shorter than declared.
+     *
+     * @param index    index of the buffer.
+     * @param declared declared length.
+     * @param actual   length of the data.
+     * @throws GeometryDataException if it is shorter.
+     */
+    private static void checkLength(final int index, final long declared, final long actual)
+            throws GeometryDataException {
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        if (actual &lt; declared) {</span>
+<span class="fc" id="L335">            throw new GeometryDataException(&quot;The data of the buffer &quot; + index + &quot; has &quot; + actual</span>
+                    + &quot; bytes but it declares &quot; + declared);
+        }
+<span class="fc" id="L338">    }</span>
+
+    /**
+     * Closes a file access ignoring failures.
+     *
+     * @param fileAccess file access to be closed.
+     */
+    private static void closeQuietly(final AbstractFileAccess fileAccess) {
+        try {
+<span class="fc" id="L347">            fileAccess.close();</span>
+<span class="nc" id="L348">        } catch (final IOException ignored) {</span>
+            // best effort: the file is deleted afterwards
+<span class="fc" id="L350">        }</span>
+<span class="fc" id="L351">    }</span>
+
+    /**
+     * Deletes a file ignoring failures.
+     *
+     * @param path file to be deleted.
+     */
+    private static void deleteQuietly(final Path path) {
+        try {
+<span class="fc" id="L360">            Files.deleteIfExists(path);</span>
+<span class="nc" id="L361">        } catch (final IOException ignored) {</span>
+            // best effort
+<span class="fc" id="L363">        }</span>
+<span class="fc" id="L364">    }</span>
+
+    /**
+     * Creator of file accesses to files.
+     */
+    @FunctionalInterface
+    public interface ReaderFactory {
+
+        /**
+         * Creates a file access.
+         *
+         * @param f file to be read.
+         * @return file access.
+         * @throws IOException if the file access cannot be created.
+         */
+        AbstractFileAccess create(File f) throws IOException;
+    }
+
+    /**
+     * Range of bytes of a file access.
+     *
+     * @param fileAccess file access that holds the bytes.
+     * @param start      position of the first byte.
+     * @param length     number of bytes.
+     */
+<span class="fc" id="L389">    public record Source(AbstractFileAccess fileAccess, long start, long length) {</span>
+    }
+
+    /**
+     * Stream over a range of a file access.
+     */
+    public static final class RangeInputStream extends ImageInputStreamImpl {
+
+        /**
+         * Range to be read.
+         */
+        private final Source source;
+
+        /**
+         * Constructor.
+         *
+         * @param source range to be read.
+         */
+<span class="fc" id="L407">        public RangeInputStream(final Source source) {</span>
+<span class="fc" id="L408">            this.source = source;</span>
+<span class="fc" id="L409">        }</span>
+
+        /**
+         * Reads a byte.
+         *
+         * @return the byte, or -1 at the end of the range.
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public int read() throws IOException {
+<span class="fc" id="L419">            final var one = new byte[1];</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">            return read(one, 0, 1) &lt; 0 ? -1 : one[0] &amp; BYTE_MASK;</span>
+        }
+
+        /**
+         * Reads bytes.
+         *
+         * @param b   destination.
+         * @param off first position of the destination.
+         * @param len maximum number of bytes.
+         * @return number of bytes read, or -1 at the end of the range.
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public int read(final byte[] b, final int off, final int len) throws IOException {
+<span class="pc bpc" id="L434" title="1 of 2 branches missed.">            if (len == 0) {</span>
+<span class="nc" id="L435">                return 0;</span>
+            }
+<span class="fc" id="L437">            final var remaining = source.length() - streamPos;</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">            if (remaining &lt;= 0) {</span>
+<span class="fc" id="L439">                return -1;</span>
+            }
+<span class="fc" id="L441">            source.fileAccess().seek(source.start() + streamPos);</span>
+<span class="fc" id="L442">            final var n = source.fileAccess().read(b, off, (int) Math.min(len, remaining));</span>
+<span class="pc bpc" id="L443" title="1 of 2 branches missed.">            if (n &gt; 0) {</span>
+<span class="fc" id="L444">                streamPos += n;</span>
+<span class="fc" id="L445">                bitOffset = 0;</span>
+            }
+<span class="fc" id="L447">            return n;</span>
+        }
+
+        /**
+         * Gets the length of the range.
+         *
+         * @return number of bytes.
+         */
+        @Override
+        public long length() {
+<span class="nc" id="L457">            return source.length();</span>
+        }
+    }
+
+    /**
+     * Data decoded to a temporary file.
+     *
+     * @param fileAccess file access to the file.
+     * @param length number of bytes.
+     */
+<span class="fc" id="L467">    private record Decoded(AbstractFileAccess fileAccess, long length) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

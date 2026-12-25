@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VertexAttribute.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">VertexAttribute.java</span></div><h1>VertexAttribute.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Named per-vertex attribute of a {@link DataChunk}, made of consecutive
+ * values of {@code components} floats per vertex (e.g. PLY confidence,
+ * intensity or Gaussian splat values).
+ * This is a local type because no irurueta dependency provides named
+ * {@code float} arrays. Values are always {@code float}: integers above 2^24
+ * and {@code double} values lose precision. The array is kept by reference.
+ */
+public final class VertexAttribute {
+
+    /**
+     * Name of the attribute.
+     */
+    private final String name;
+
+    /**
+     * Number of values per vertex.
+     */
+    private final int components;
+
+    /**
+     * Values stored consecutively, {@code components} per vertex.
+     */
+    private final float[] values;
+
+    /**
+     * Constructor.
+     *
+     * @param name       name of the attribute.
+     * @param components number of values per vertex.
+     * @param values     values, kept by reference.
+     * @throws IllegalArgumentException if the name is null or empty, components
+     *                                  is less than 1, values is null or its
+     *                                  length is not a multiple of components.
+     */
+<span class="fc" id="L53">    public VertexAttribute(final String name, final int components, final float[] values) {</span>
+<span class="fc bfc" id="L54" title="All 4 branches covered.">        if (name == null || name.isEmpty()) {</span>
+<span class="fc" id="L55">            throw new IllegalArgumentException(&quot;name is required&quot;);</span>
+        }
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        if (components &lt; 1) {</span>
+<span class="fc" id="L58">            throw new IllegalArgumentException(&quot;components must be at least 1&quot;);</span>
+        }
+<span class="fc bfc" id="L60" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L61">            throw new IllegalArgumentException(&quot;values are required&quot;);</span>
+        }
+<span class="fc bfc" id="L63" title="All 2 branches covered.">        if (values.length % components != 0) {</span>
+<span class="fc" id="L64">            throw new IllegalArgumentException(&quot;values length must be a multiple of components&quot;);</span>
+        }
+<span class="fc" id="L66">        this.name = name;</span>
+<span class="fc" id="L67">        this.components = components;</span>
+<span class="fc" id="L68">        this.values = values;</span>
+<span class="fc" id="L69">    }</span>
+
+    /**
+     * Returns the name of the attribute.
+     *
+     * @return name of the attribute.
+     */
+    public String getName() {
+<span class="fc" id="L77">        return name;</span>
+    }
+
+    /**
+     * Returns the number of values per vertex.
+     *
+     * @return number of values per vertex.
+     */
+    public int getComponents() {
+<span class="fc" id="L86">        return components;</span>
+    }
+
+    /**
+     * Returns the values, stored consecutively, without copying them.
+     *
+     * @return values of the attribute.
+     */
+    public float[] getValues() {
+<span class="fc" id="L95">        return values;</span>
+    }
+
+    /**
+     * Returns the number of vertices covered by the values.
+     *
+     * @return number of vertices.
+     */
+    public int getVertexCount() {
+<span class="fc" id="L104">        return values.length / components;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

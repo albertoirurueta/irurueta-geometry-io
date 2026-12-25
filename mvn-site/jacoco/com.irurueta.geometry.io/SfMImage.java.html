@@ -1,0 +1,331 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SfMImage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SfMImage.java</span></div><h1>SfMImage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Quaternion;
+
+/**
+ * Image of a structure-from-motion reconstruction: its pose, the camera that took it and its 2D observations.
+ * &lt;p&gt;
+ * This class exists because {@code irurueta-geometry} has no record of an image that holds a name, the identifier of
+ * its camera and a list of keypoints together with the pose.
+ * &lt;p&gt;
+ * Pose convention (the one of COLMAP, used by every reader): the rotation is the world-to-camera rotation, the
+ * center is the position of the camera in world coordinates, and the camera looks along +z, with x pointing right
+ * and y pointing down. A world point {@code X} is in camera coordinates {@code R (X - C)}. Readers of formats that
+ * use another convention convert to this one.
+ * &lt;p&gt;
+ * Pixel convention: the origin is the top-left corner of the image and y points down. When the size of the image of
+ * a format that stores centred observations is unknown, observations stay centred (with y down).
+ * &lt;p&gt;
+ * Observations are two parallel arrays, and {@link #getObservationPointIds()} holds the id of the 3D point of each
+ * one, or -1 when there is none. Arrays are kept by reference.
+ */
+public final class SfMImage {
+
+    /**
+     * Identifier of the image, as found in the file.
+     */
+    private final long id;
+
+    /**
+     * Name of the image (usually its file name).
+     */
+    private final String name;
+
+    /**
+     * Identifier of the camera.
+     */
+    private final long cameraId;
+
+    /**
+     * World-to-camera rotation.
+     */
+    private final Quaternion rotation;
+
+    /**
+     * Camera center in world coordinates.
+     */
+    private final InhomogeneousPoint3D center;
+
+    /**
+     * Horizontal coordinates of the observations.
+     */
+    private final double[] observationX;
+
+    /**
+     * Vertical coordinates of the observations.
+     */
+    private final double[] observationY;
+
+    /**
+     * Identifiers of the 3D points of the observations, -1 when none.
+     */
+    private final long[] observationPointIds;
+
+    /**
+     * Constructor.
+     *
+     * @param builder builder with the values.
+     */
+<span class="fc" id="L88">    private SfMImage(final Builder builder) {</span>
+<span class="fc" id="L89">        this.id = builder.id;</span>
+<span class="fc" id="L90">        this.name = builder.name;</span>
+<span class="fc" id="L91">        this.cameraId = builder.cameraId;</span>
+<span class="fc" id="L92">        this.rotation = builder.rotation;</span>
+<span class="fc" id="L93">        this.center = builder.center;</span>
+<span class="fc" id="L94">        this.observationX = builder.observationX;</span>
+<span class="fc" id="L95">        this.observationY = builder.observationY;</span>
+<span class="fc" id="L96">        this.observationPointIds = builder.observationPointIds;</span>
+<span class="fc" id="L97">    }</span>
+
+    /**
+     * Gets the identifier of the image.
+     *
+     * @return identifier.
+     */
+    public long getId() {
+<span class="fc" id="L105">        return id;</span>
+    }
+
+    /**
+     * Gets the name of the image.
+     *
+     * @return name.
+     */
+    public String getName() {
+<span class="fc" id="L114">        return name;</span>
+    }
+
+    /**
+     * Gets the identifier of the camera.
+     *
+     * @return camera identifier.
+     */
+    public long getCameraId() {
+<span class="fc" id="L123">        return cameraId;</span>
+    }
+
+    /**
+     * Gets the world-to-camera rotation.
+     *
+     * @return rotation.
+     */
+    public Quaternion getRotation() {
+<span class="fc" id="L132">        return rotation;</span>
+    }
+
+    /**
+     * Gets the camera center in world coordinates.
+     *
+     * @return center.
+     */
+    public InhomogeneousPoint3D getCenter() {
+<span class="fc" id="L141">        return center;</span>
+    }
+
+    /**
+     * Gets the number of observations.
+     *
+     * @return number of observations.
+     */
+    public int getObservationCount() {
+<span class="fc" id="L150">        return observationX.length;</span>
+    }
+
+    /**
+     * Gets the horizontal coordinates of the observations, in pixels.
+     *
+     * @return horizontal coordinates, kept by reference.
+     */
+    public double[] getObservationX() {
+<span class="fc" id="L159">        return observationX;</span>
+    }
+
+    /**
+     * Gets the vertical coordinates of the observations, in pixels.
+     *
+     * @return vertical coordinates, kept by reference.
+     */
+    public double[] getObservationY() {
+<span class="fc" id="L168">        return observationY;</span>
+    }
+
+    /**
+     * Gets the identifiers of the 3D points of the observations.
+     *
+     * @return identifiers, -1 where an observation has no 3D point. Kept by reference.
+     */
+    public long[] getObservationPointIds() {
+<span class="fc" id="L177">        return observationPointIds;</span>
+    }
+
+    /**
+     * Gets an observation.
+     *
+     * @param index index of the observation.
+     * @return new point with the pixel coordinates of the observation.
+     * @throws IndexOutOfBoundsException if the index is out of range.
+     */
+    public Point2D getObservation(final int index) {
+<span class="fc" id="L188">        return new InhomogeneousPoint2D(observationX[index], observationY[index]);</span>
+    }
+
+    /**
+     * Builds the pinhole camera of this image. Lens distortion is not applied by the returned camera: use
+     * {@link SfMCamera#getDistortion()} on normalised coordinates when needed.
+     *
+     * @param camera camera of this image.
+     * @return camera that projects world points to pixels.
+     * @throws IllegalArgumentException if the camera is null or not representable.
+     */
+    public PinholeCamera toPinholeCamera(final SfMCamera camera) {
+<span class="fc bfc" id="L200" title="All 4 branches covered.">        if (camera == null || !camera.isRepresentable()) {</span>
+<span class="fc" id="L201">            throw new IllegalArgumentException(&quot;camera must be representable&quot;);</span>
+        }
+<span class="fc" id="L203">        return new PinholeCamera(camera.getIntrinsics(), rotation, center);</span>
+    }
+
+    /**
+     * Builder of images.
+     */
+<span class="fc" id="L209">    public static final class Builder {</span>
+
+        /**
+         * Identifier of the image.
+         */
+        private long id;
+
+        /**
+         * Name of the image.
+         */
+        private String name;
+
+        /**
+         * Identifier of the camera.
+         */
+        private long cameraId;
+
+        /**
+         * World-to-camera rotation.
+         */
+        private Quaternion rotation;
+
+        /**
+         * Camera center.
+         */
+        private InhomogeneousPoint3D center;
+
+        /**
+         * Horizontal coordinates of the observations.
+         */
+<span class="fc" id="L239">        private double[] observationX = new double[0];</span>
+
+        /**
+         * Vertical coordinates of the observations.
+         */
+<span class="fc" id="L244">        private double[] observationY = new double[0];</span>
+
+        /**
+         * Identifiers of the 3D points of the observations.
+         */
+<span class="fc" id="L249">        private long[] observationPointIds = new long[0];</span>
+
+        /**
+         * Sets the identifier of the image.
+         *
+         * @param newId identifier.
+         * @return this builder.
+         */
+        public Builder id(final long newId) {
+<span class="fc" id="L258">            this.id = newId;</span>
+<span class="fc" id="L259">            return this;</span>
+        }
+
+        /**
+         * Sets the name of the image. It is required.
+         *
+         * @param newName name.
+         * @return this builder.
+         */
+        public Builder name(final String newName) {
+<span class="fc" id="L269">            this.name = newName;</span>
+<span class="fc" id="L270">            return this;</span>
+        }
+
+        /**
+         * Sets the identifier of the camera.
+         *
+         * @param newCameraId camera identifier.
+         * @return this builder.
+         */
+        public Builder cameraId(final long newCameraId) {
+<span class="fc" id="L280">            this.cameraId = newCameraId;</span>
+<span class="fc" id="L281">            return this;</span>
+        }
+
+        /**
+         * Sets the pose of the image. It is required.
+         *
+         * @param newRotation world-to-camera rotation.
+         * @param newCenter   camera center in world coordinates.
+         * @return this builder.
+         */
+        public Builder pose(final Quaternion newRotation, final InhomogeneousPoint3D newCenter) {
+<span class="fc" id="L292">            this.rotation = newRotation;</span>
+<span class="fc" id="L293">            this.center = newCenter;</span>
+<span class="fc" id="L294">            return this;</span>
+        }
+
+        /**
+         * Sets the observations. Arrays are kept by reference. By default there are none.
+         *
+         * @param x        horizontal coordinates in pixels.
+         * @param y        vertical coordinates in pixels.
+         * @param pointIds identifiers of the 3D points, -1 when none.
+         * @return this builder.
+         */
+        public Builder observations(final double[] x, final double[] y, final long[] pointIds) {
+<span class="fc" id="L306">            this.observationX = x;</span>
+<span class="fc" id="L307">            this.observationY = y;</span>
+<span class="fc" id="L308">            this.observationPointIds = pointIds;</span>
+<span class="fc" id="L309">            return this;</span>
+        }
+
+        /**
+         * Builds the image.
+         *
+         * @return image.
+         * @throws IllegalArgumentException if the name, the rotation, the center or an array is null, or the
+         *                                  arrays of observations have different lengths.
+         */
+        public SfMImage build() {
+<span class="pc bpc" id="L320" title="1 of 12 branches missed.">            if (name == null || rotation == null || center == null || observationX == null</span>
+                    || observationY == null || observationPointIds == null) {
+<span class="fc" id="L322">                throw new IllegalArgumentException(&quot;name, pose and observations must not be null&quot;);</span>
+            }
+<span class="fc bfc" id="L324" title="All 4 branches covered.">            if (observationX.length != observationY.length || observationX.length != observationPointIds.length) {</span>
+<span class="fc" id="L325">                throw new IllegalArgumentException(&quot;observation arrays must have the same length&quot;);</span>
+            }
+<span class="fc" id="L327">            return new SfMImage(this);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

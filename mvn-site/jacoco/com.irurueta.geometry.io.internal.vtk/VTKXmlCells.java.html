@@ -1,0 +1,643 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VTKXmlCells.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.vtk</a> &gt; <span class="el_source">VTKXmlCells.java</span></div><h1>VTKXmlCells.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.vtk;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import java.io.IOException;
+import java.util.Arrays;
+
+/**
+ * Cells of one section of a VTK XML {@code PolyData} piece ({@code Verts}, {@code Lines}, {@code Strips} or
+ * {@code Polys}). A section has two arrays: the connectivity (the indices of the points of all the cells) and the
+ * offsets (the end of each cell in the connectivity). The array that comes first is staged in a temporary file, and
+ * when the second one arrives, its values are combined with the first as they are received, so memory does not
+ * depend on the number of cells. Offsets are 64-bit, since they may exceed {@link Integer#MAX_VALUE} when there are
+ * many cells, while the indices of the points are 32-bit. Each cell is given to a {@link MeshStager}: points, segments
+ * of poly-lines, polygons and triangles of strips (with alternating winding).
+ */
+final class VTKXmlCells implements AutoCloseable {
+
+    /**
+     * Shift that gives the maximum number of corners of a cell.
+     */
+    private static final int CELL_SHIFT = 22;
+
+    /**
+     * Name of the offsets in messages.
+     */
+    private static final String OFFSETS_LABEL = &quot;offsets&quot;;
+
+    /**
+     * End of the messages about the cells.
+     */
+    private static final String OF_THE_CELLS = &quot; of the cells&quot;;
+
+    /**
+     * Maximum number of corners of a cell.
+     */
+    static final int MAX_CELL_CORNERS = 1 &lt;&lt; CELL_SHIFT;
+
+    /**
+     * Size in bytes of an index.
+     */
+    private static final int INDEX_BYTES = Integer.BYTES;
+
+    /**
+     * Number of indices read at once from a staged array.
+     */
+    private static final int WINDOW = 8192;
+
+    /**
+     * Initial size of the array of the corners of a cell.
+     */
+    private static final int INITIAL_CELL = 16;
+
+    /**
+     * Key of the group of primitives.
+     */
+<span class="fc" id="L73">    private static final Integer KEY = 0;</span>
+
+    /**
+     * Number of corners of a line.
+     */
+    private static final int LINE_CORNERS = 2;
+
+    /**
+     * Number of corners of a triangle.
+     */
+    private static final int TRIANGLE_CORNERS = 3;
+
+    /**
+     * Kind of the cells of the section.
+     */
+    private final Kind kind;
+
+    /**
+     * Receiver of the primitives.
+     */
+    private final MeshStager&lt;Integer&gt; stager;
+
+    /**
+     * Corners of the triangle of a strip.
+     */
+<span class="fc" id="L98">    private final int[] triangle = new int[TRIANGLE_CORNERS];</span>
+
+    /**
+     * Corners of a line.
+     */
+<span class="fc" id="L103">    private final int[] line = new int[LINE_CORNERS];</span>
+
+    /**
+     * Corners of a point.
+     */
+<span class="fc" id="L108">    private final int[] point = new int[1];</span>
+
+    /**
+     * Staging of the array that came first.
+     */
+    private ChunkStaging held;
+
+    /**
+     * Which array is staged, or null if none arrived.
+     */
+    private Part heldPart;
+
+    /**
+     * Number of values of the staged array.
+     */
+    private long heldCount;
+
+    /**
+     * Corners of the cell being built.
+     */
+<span class="fc" id="L128">    private int[] cell = new int[INITIAL_CELL];</span>
+
+    /**
+     * Number of cells with corners given to the stager.
+     */
+    private long cells;
+
+    /**
+     * True if the second array was completely read.
+     */
+    private boolean combined;
+
+    /**
+     * Constructor.
+     *
+     * @param kind   kind of the cells.
+     * @param stager stager of the mesh.
+     */
+<span class="fc" id="L146">    VTKXmlCells(final Kind kind, final MeshStager&lt;Integer&gt; stager) {</span>
+<span class="fc" id="L147">        this.kind = kind;</span>
+<span class="fc" id="L148">        this.stager = stager;</span>
+<span class="fc" id="L149">    }</span>
+
+    /**
+     * Deletes the temporary file.
+     */
+    @Override
+    public void close() {
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (held != null) {</span>
+<span class="fc" id="L157">            held.close();</span>
+<span class="fc" id="L158">            held = null;</span>
+        }
+<span class="fc" id="L160">    }</span>
+
+    /**
+     * Gets the number of cells that had corners.
+     *
+     * @return number of cells.
+     */
+    long getCells() {
+<span class="fc" id="L168">        return cells;</span>
+    }
+
+    /**
+     * Gets the sink of the connectivity array.
+     *
+     * @return sink.
+     * @throws IOException           if a temporary file cannot be created.
+     * @throws GeometryDataException if the connectivity was already given, or the offsets are not valid.
+     */
+    VTKXmlDecoder.Sink connectivity() throws IOException, GeometryDataException {
+<span class="fc" id="L179">        return sinkOf(Part.CONNECTIVITY);</span>
+    }
+
+    /**
+     * Gets the sink of the offsets array.
+     *
+     * @return sink.
+     * @throws IOException           if a temporary file cannot be created.
+     * @throws GeometryDataException if the offsets were already given, or the connectivity is not valid.
+     */
+    VTKXmlDecoder.Sink offsets() throws IOException, GeometryDataException {
+<span class="fc" id="L190">        return sinkOf(Part.OFFSETS);</span>
+    }
+
+    /**
+     * Finishes the section.
+     *
+     * @throws GeometryDataException if one array was given without the other, unless it is empty.
+     */
+    void finish() throws GeometryDataException {
+<span class="pc bpc" id="L199" title="2 of 6 branches missed.">        if (heldPart != null &amp;&amp; !combined &amp;&amp; heldCount &gt; 0) {</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">            throw new GeometryDataException(&quot;the cells have &quot; + (heldPart == Part.CONNECTIVITY ? &quot;connectivity but no &quot;</span>
+<span class="fc" id="L201">                    + OFFSETS_LABEL : OFFSETS_LABEL + &quot; but no connectivity&quot;));</span>
+        }
+<span class="fc" id="L203">        close();</span>
+<span class="fc" id="L204">    }</span>
+
+    /**
+     * Creates the sink of an array.
+     *
+     * @param part array.
+     * @return sink.
+     * @throws IOException           if a temporary file cannot be created.
+     * @throws GeometryDataException if the array was already given, or the staged array is not valid.
+     */
+    private VTKXmlDecoder.Sink sinkOf(final Part part) throws IOException, GeometryDataException {
+<span class="pc bpc" id="L215" title="1 of 4 branches missed.">        if (heldPart == part || combined) {</span>
+<span class="fc" id="L216">            throw new GeometryDataException(&quot;duplicated &quot; + part.label + OF_THE_CELLS);</span>
+        }
+<span class="fc bfc" id="L218" title="All 2 branches covered.">        if (heldPart == null) {</span>
+<span class="fc" id="L219">            held = new ChunkStaging();</span>
+<span class="fc" id="L220">            held.begin();</span>
+<span class="fc" id="L221">            return new Staging(part);</span>
+        }
+<span class="fc" id="L223">        held.openFileAccess();</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">        return part == Part.OFFSETS ? new LiveOffsets() : new LiveConnectivity();</span>
+    }
+
+    /**
+     * Converts a value to an offset.
+     *
+     * @param value value.
+     * @return the offset.
+     * @throws GeometryDataException if the value is not an integer from 0 to the maximum of a {@code long}.
+     */
+    private static long toOffset(final double value) throws GeometryDataException {
+<span class="fc bfc" id="L235" title="All 6 branches covered.">        if (!(value &gt;= 0 &amp;&amp; value &lt; Long.MAX_VALUE) || value != Math.rint(value)) {</span>
+<span class="fc" id="L236">            throw new GeometryDataException(&quot;invalid offset of a cell: &quot; + value);</span>
+        }
+<span class="fc" id="L238">        return (long) value;</span>
+    }
+
+    /**
+     * Converts a value to an index.
+     *
+     * @param value value.
+     * @return the index.
+     * @throws GeometryDataException if the value is not an integer from 0 to the maximum of an {@code int}.
+     */
+    private static int toIndex(final double value) throws GeometryDataException {
+<span class="fc bfc" id="L249" title="All 6 branches covered.">        if (!(value &gt;= 0 &amp;&amp; value &lt;= Integer.MAX_VALUE) || value != Math.rint(value)) {</span>
+<span class="fc" id="L250">            throw new GeometryDataException(&quot;invalid index of a cell: &quot; + value);</span>
+        }
+<span class="fc" id="L252">        return (int) value;</span>
+    }
+
+    /**
+     * Gives the cell that was built to the stager.
+     *
+     * @param n number of corners in {@link #cell}.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void emit(final int n) throws IOException {
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        if (n == 0) {</span>
+<span class="fc" id="L263">            return;</span>
+        }
+<span class="fc" id="L265">        cells++;</span>
+<span class="fc bfc" id="L266" title="All 4 branches covered.">        switch (kind) {</span>
+            case VERTS -&gt; {
+<span class="fc bfc" id="L268" title="All 2 branches covered.">                for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L269">                    point[0] = cell[i];</span>
+<span class="fc" id="L270">                    stager.addPoint(KEY, point);</span>
+                }
+<span class="fc" id="L272">            }</span>
+            case LINES -&gt; {
+<span class="fc bfc" id="L274" title="All 2 branches covered.">                for (var i = 0; i + 1 &lt; n; i++) {</span>
+<span class="fc" id="L275">                    line[0] = cell[i];</span>
+<span class="fc" id="L276">                    line[1] = cell[i + 1];</span>
+<span class="fc" id="L277">                    stager.addLine(KEY, line);</span>
+                }
+<span class="fc" id="L279">            }</span>
+            case STRIPS -&gt; {
+<span class="fc bfc" id="L281" title="All 2 branches covered.">                for (var i = 0; i + 2 &lt; n; i++) {</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">                    final var odd = (i &amp; 1) == 1;</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">                    triangle[0] = cell[odd ? i + 1 : i];</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">                    triangle[1] = cell[odd ? i : i + 1];</span>
+<span class="fc" id="L285">                    triangle[2] = cell[i + 2];</span>
+<span class="fc" id="L286">                    stager.addPolygon(KEY, triangle, TRIANGLE_CORNERS);</span>
+                }
+<span class="fc" id="L288">            }</span>
+            default -&gt; {
+<span class="fc bfc" id="L290" title="All 2 branches covered.">                if (n == 1) {</span>
+<span class="fc" id="L291">                    point[0] = cell[0];</span>
+<span class="fc" id="L292">                    stager.addPoint(KEY, point);</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">                } else if (n == LINE_CORNERS) {</span>
+<span class="fc" id="L294">                    line[0] = cell[0];</span>
+<span class="fc" id="L295">                    line[1] = cell[1];</span>
+<span class="fc" id="L296">                    stager.addLine(KEY, line);</span>
+                } else {
+<span class="fc" id="L298">                    stager.addPolygon(KEY, cell, n);</span>
+                }
+            }
+        }
+<span class="fc" id="L302">    }</span>
+
+    /**
+     * Creates the exception of a cell that is too large.
+     *
+     * @return the exception.
+     */
+    private static GeometryDataException tooLarge() {
+<span class="fc" id="L310">        return new GeometryDataException(&quot;a cell has more than &quot; + MAX_CELL_CORNERS + &quot; corners&quot;);</span>
+    }
+
+    /**
+     * Makes room for one more corner of the cell being built.
+     *
+     * @param n number of corners already in the cell.
+     * @throws GeometryDataException if the cell would be too large.
+     */
+    private void reserveCorner(final int n) throws GeometryDataException {
+<span class="fc bfc" id="L320" title="All 2 branches covered.">        if (n &gt;= MAX_CELL_CORNERS) {</span>
+<span class="fc" id="L321">            throw tooLarge();</span>
+        }
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        if (n == cell.length) {</span>
+<span class="fc" id="L324">            cell = Arrays.copyOf(cell, (int) Math.min(MAX_CELL_CORNERS, 2L * cell.length));</span>
+        }
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Kinds of cells.
+     */
+<span class="fc" id="L331">    enum Kind {</span>
+        /**
+         * Each corner is a point.
+         */
+<span class="fc" id="L335">        VERTS,</span>
+        /**
+         * Poly-lines.
+         */
+<span class="fc" id="L339">        LINES,</span>
+        /**
+         * Triangle strips.
+         */
+<span class="fc" id="L343">        STRIPS,</span>
+        /**
+         * Polygons (one corner is a point and two a line).
+         */
+<span class="fc" id="L347">        POLYS</span>
+    }
+
+    /**
+     * Arrays of a section.
+     */
+<span class="fc" id="L353">    private enum Part {</span>
+        /**
+         * Indices of the points.
+         */
+<span class="fc" id="L357">        CONNECTIVITY(&quot;connectivity&quot;),</span>
+        /**
+         * End of each cell.
+         */
+<span class="fc" id="L361">        OFFSETS(OFFSETS_LABEL);</span>
+
+        /**
+         * Name for messages.
+         */
+        private final String label;
+
+        /**
+         * Constructor.
+         *
+         * @param label name for messages.
+         */
+<span class="fc" id="L373">        Part(final String label) {</span>
+<span class="fc" id="L374">            this.label = label;</span>
+<span class="fc" id="L375">        }</span>
+    }
+
+    /**
+     * Sink of the array that comes first.
+     */
+    private final class Staging implements VTKXmlDecoder.Sink {
+
+        /**
+         * Array being staged.
+         */
+        private final Part part;
+
+        /**
+         * Constructor.
+         *
+         * @param part array being staged.
+         */
+<span class="fc" id="L393">        Staging(final Part part) {</span>
+<span class="fc" id="L394">            this.part = part;</span>
+<span class="fc" id="L395">        }</span>
+
+        @Override
+        public void value(final double value) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L399" title="All 2 branches covered.">            if (part == Part.OFFSETS) {</span>
+<span class="fc" id="L400">                VTKLegacyParser.putOffset(held, toOffset(value));</span>
+            } else {
+<span class="fc" id="L402">                held.putInt(toIndex(value));</span>
+            }
+<span class="fc" id="L404">            heldCount++;</span>
+<span class="fc" id="L405">        }</span>
+
+        @Override
+        public void end() throws IOException {
+<span class="fc" id="L409">            held.end();</span>
+<span class="fc" id="L410">            heldPart = part;</span>
+<span class="fc" id="L411">        }</span>
+    }
+
+    /**
+     * Reads the staged connectivity in windows.
+     */
+<span class="fc" id="L417">    private final class Cursor {</span>
+
+        /**
+         * Number of values read from the file.
+         */
+        private long fetched;
+
+        /**
+         * Current window.
+         */
+<span class="fc" id="L427">        private int[] window = new int[0];</span>
+
+        /**
+         * Position in the window.
+         */
+        private int position;
+
+        /**
+         * Gets the next value.
+         *
+         * @return value.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends early.
+         */
+        int next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L442" title="All 2 branches covered.">            if (position == window.length) {</span>
+<span class="fc" id="L443">                final var n = (int) Math.min(WINDOW, heldCount - fetched);</span>
+<span class="fc" id="L444">                window = held.readInts(fetched * INDEX_BYTES, INDEX_BYTES, n);</span>
+<span class="fc" id="L445">                fetched += n;</span>
+<span class="fc" id="L446">                position = 0;</span>
+            }
+<span class="fc" id="L448">            return window[position++];</span>
+        }
+    }
+
+    /**
+     * Reads the staged offsets in windows.
+     */
+<span class="fc" id="L455">    private final class OffsetCursor {</span>
+
+        /**
+         * Number of values read from the file.
+         */
+        private long fetched;
+
+        /**
+         * Current window.
+         */
+<span class="fc" id="L465">        private long[] window = new long[0];</span>
+
+        /**
+         * Position in the window.
+         */
+        private int position;
+
+        /**
+         * Indicates whether there are more values.
+         *
+         * @return true if there are more values.
+         */
+        boolean hasNext() {
+<span class="fc bfc" id="L478" title="All 4 branches covered.">            return position &lt; window.length || fetched &lt; heldCount;</span>
+        }
+
+        /**
+         * Gets the next value.
+         *
+         * @return value.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends early.
+         */
+        long next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L489" title="All 2 branches covered.">            if (position == window.length) {</span>
+<span class="fc" id="L490">                final var n = (int) Math.min(WINDOW, heldCount - fetched);</span>
+<span class="fc" id="L491">                window = VTKLegacyParser.readOffsets(held, fetched, n);</span>
+<span class="fc" id="L492">                fetched += n;</span>
+<span class="fc" id="L493">                position = 0;</span>
+            }
+<span class="fc" id="L495">            return window[position++];</span>
+        }
+    }
+
+    /**
+     * Offsets that arrive after the connectivity, which is read from its staging.
+     */
+<span class="fc" id="L502">    private final class LiveOffsets implements VTKXmlDecoder.Sink {</span>
+
+        /**
+         * Reader of the connectivity.
+         */
+<span class="fc" id="L507">        private final Cursor cursor = new Cursor();</span>
+
+        /**
+         * Previous offset.
+         */
+        private long previous;
+
+        @Override
+        public void value(final double value) throws IOException, GeometryDataException {
+<span class="fc" id="L516">            final var offset = toOffset(value);</span>
+<span class="fc bfc" id="L517" title="All 4 branches covered.">            if (offset &lt; previous || offset &gt; heldCount) {</span>
+<span class="fc" id="L518">                throw new GeometryDataException(&quot;invalid offset &quot; + offset + OF_THE_CELLS);</span>
+            }
+<span class="fc bfc" id="L520" title="All 2 branches covered.">            if (offset - previous &gt; MAX_CELL_CORNERS) {</span>
+<span class="fc" id="L521">                throw tooLarge();</span>
+            }
+<span class="fc" id="L523">            final var n = (int) (offset - previous);</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">            if (n &gt; cell.length) {</span>
+<span class="fc" id="L525">                cell = new int[n];</span>
+            }
+<span class="fc bfc" id="L527" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L528">                cell[i] = cursor.next();</span>
+            }
+<span class="fc" id="L530">            previous = offset;</span>
+<span class="fc" id="L531">            emit(n);</span>
+<span class="fc" id="L532">        }</span>
+
+        @Override
+        public void end() throws GeometryDataException {
+<span class="fc bfc" id="L536" title="All 2 branches covered.">            if (previous != heldCount) {</span>
+<span class="fc" id="L537">                throw new GeometryDataException(&quot;the offsets of the cells end at &quot; + previous</span>
+                        + &quot; but the connectivity has &quot;
+                        + heldCount + &quot; indices&quot;);
+            }
+<span class="fc" id="L541">            combined = true;</span>
+<span class="fc" id="L542">        }</span>
+    }
+
+    /**
+     * Connectivity that arrives after the offsets, which are read from their staging.
+     */
+    private final class LiveConnectivity implements VTKXmlDecoder.Sink {
+
+        /**
+         * Reader of the offsets.
+         */
+<span class="fc" id="L553">        private final OffsetCursor cursor = new OffsetCursor();</span>
+
+        /**
+         * Number of indices received.
+         */
+        private long fed;
+
+        /**
+         * Number of corners of the cell being built.
+         */
+        private int length;
+
+        /**
+         * End of the cell being built.
+         */
+        private long nextOffset;
+
+        /**
+         * Previous offset.
+         */
+        private long previous;
+
+        /**
+         * True if there are no more offsets.
+         */
+        private boolean exhausted;
+
+        /**
+         * Constructor.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the offsets are not valid.
+         */
+<span class="fc" id="L586">        LiveConnectivity() throws IOException, GeometryDataException {</span>
+<span class="fc" id="L587">            advance();</span>
+<span class="fc" id="L588">            drain();</span>
+<span class="fc" id="L589">        }</span>
+
+        @Override
+        public void value(final double value) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L593" title="All 2 branches covered.">            if (exhausted) {</span>
+<span class="fc" id="L594">                throw new GeometryDataException(&quot;the connectivity of the cells is longer than their offsets&quot;);</span>
+            }
+<span class="fc" id="L596">            reserveCorner(length);</span>
+<span class="fc" id="L597">            cell[length++] = toIndex(value);</span>
+<span class="fc" id="L598">            fed++;</span>
+<span class="fc" id="L599">            drain();</span>
+<span class="fc" id="L600">        }</span>
+
+        @Override
+        public void end() throws GeometryDataException {
+<span class="fc bfc" id="L604" title="All 2 branches covered.">            if (!exhausted) {</span>
+<span class="fc" id="L605">                throw new GeometryDataException(&quot;the offsets of the cells are beyond their connectivity&quot;);</span>
+            }
+<span class="fc" id="L607">            combined = true;</span>
+<span class="fc" id="L608">        }</span>
+
+        /**
+         * Reads the next offset.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if offsets decrease.
+         */
+        private void advance() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L617" title="All 2 branches covered.">            if (cursor.hasNext()) {</span>
+<span class="fc" id="L618">                nextOffset = cursor.next();</span>
+<span class="fc bfc" id="L619" title="All 2 branches covered.">                if (nextOffset &lt; previous) {</span>
+<span class="fc" id="L620">                    throw new GeometryDataException(&quot;the offsets of the cells decrease&quot;);</span>
+                }
+<span class="fc" id="L622">                previous = nextOffset;</span>
+            } else {
+<span class="fc" id="L624">                exhausted = true;</span>
+            }
+<span class="fc" id="L626">        }</span>
+
+        /**
+         * Emits the cells that end at the indices received.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if offsets decrease.
+         */
+        private void drain() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L635" title="All 4 branches covered.">            while (!exhausted &amp;&amp; nextOffset == fed) {</span>
+<span class="fc" id="L636">                emit(length);</span>
+<span class="fc" id="L637">                length = 0;</span>
+<span class="fc" id="L638">                advance();</span>
+            }
+<span class="fc" id="L640">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

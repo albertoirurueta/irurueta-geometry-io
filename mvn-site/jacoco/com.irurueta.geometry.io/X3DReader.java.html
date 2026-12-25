@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>X3DReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">X3DReader.java</span></div><h1>X3DReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.GzipFiles;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.x3d.X3DClassicParser;
+import com.irurueta.geometry.io.internal.x3d.X3DFormat;
+import com.irurueta.geometry.io.internal.x3d.X3DSceneReader;
+import com.irurueta.geometry.io.internal.x3d.X3DXmlParser;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Arrays;
+
+/**
+ * Reads 3D meshes, lines and point sets stored in VRML 2.0 (VRML97) and X3D files, in their three encodings: the
+ * classic text encoding ({@code #VRML V2.0 utf8}, {@code .wrl}, and {@code #X3D V3.3 utf8}, {@code .x3dv}) and the
+ * XML encoding ({@code .x3d}). Files compressed with gzip ({@code .wrz}, or a gzipped {@code .wrl} or
+ * {@code .x3d}) are decompressed to a temporary file, which is deleted afterwards, so memory does not depend on the
+ * size of the file. Data is read in chunks containing a limited number of vertices.
+ * &lt;p&gt;
+ * The nodes that are read and how they are mapped are those of {@link X3DSceneReader}: shapes with
+ * {@code IndexedFaceSet}, {@code IndexedLineSet}, {@code PointSet} and the like, with the transforms of the scene
+ * applied, colours, normals, texture coordinates and the materials, including textures declared by file name.
+ * &lt;p&gt;
+ * VRML 1.0 ({@code #VRML V1.0 ascii}) and the binary encoding of X3D ({@code .x3db}) are recognised but not
+ * supported: reading them throws a {@link GeometryDataException} that says so.
+ */
+public class X3DReader extends AbstractStagedReader {
+
+    /**
+     * Number of bits to shift to get the maximum number of integers kept in memory by the stager.
+     */
+    private static final int BUFFER_SHIFT = 22;
+
+    /**
+     * Maximum number of integers kept in memory by the stager.
+     */
+    private static final long MAX_BUFFERED_INTS = 1L &lt;&lt; BUFFER_SHIFT;
+
+    /**
+     * Constructor.
+     */
+    public X3DReader() {
+<span class="fc" id="L62">        super();</span>
+<span class="fc" id="L63">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public X3DReader(final int maxVerticesInChunk) {
+<span class="fc" id="L75">        super();</span>
+<span class="fc" id="L76">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L77">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public X3DReader(final File f) throws IOException {
+<span class="fc" id="L86">        super(f);</span>
+<span class="fc" id="L87">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public X3DReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L101">        super(f);</span>
+<span class="fc" id="L102">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L103">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     */
+    public X3DReader(final GeometryReaderListener listener) {
+<span class="fc" id="L112">        super(listener);</span>
+<span class="fc" id="L113">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public X3DReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L127">        super(listener);</span>
+<span class="fc" id="L128">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L129">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     * @throws IOException if an I/O error occurs.
+     */
+    public X3DReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L140">        super(f, listener);</span>
+<span class="fc" id="L141">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public X3DReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L158">        super(f, listener);</span>
+<span class="fc" id="L159">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L160">    }</span>
+
+    /**
+     * Returns mesh format supported by this class, which is {@link GeometryFormat#X3D}.
+     *
+     * @return mesh format supported by this class.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L169">        return GeometryFormat.X3D;</span>
+    }
+
+    /**
+     * Determines if provided file is a valid file that can be read by this reader.
+     * A file is valid if, after being decompressed when it is gzip, it starts with the header of the classic
+     * encoding ({@code #VRML V2.0 utf8} or {@code #X3D Vx.y utf8}) or its XML root element is {@code X3D}. VRML 1.0
+     * and the binary encoding are recognised too, so that reading them gives a clear error. The file access is left at
+     * the start of the file, so the file can be validated several times and read afterwards.
+     *
+     * @return true if file is valid, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L185">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L187">            final var head = new byte[X3DFormat.HEAD_SIZE];</span>
+<span class="fc" id="L188">            fileAccess.seek(0);</span>
+<span class="fc" id="L189">            final var length = Math.max(fileAccess.read(head, 0, X3DFormat.HEAD_SIZE), 0);</span>
+<span class="fc" id="L190">            var bytes = Arrays.copyOf(head, length);</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">            if (GzipFiles.isGzip(bytes)) {</span>
+<span class="fc" id="L192">                bytes = GzipFiles.readHead(file, X3DFormat.HEAD_SIZE);</span>
+            }
+<span class="fc bfc" id="L194" title="All 2 branches covered.">            return X3DFormat.kindOf(bytes, file.getName()) != X3DFormat.Encoding.UNKNOWN;</span>
+        } finally {
+<span class="fc" id="L196">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Reads the file and stages its meshes.
+     *
+     * @param progress object to notify the progress of reading.
+     * @return scene with the staged meshes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted, cannot be interpreted or has an encoding that is not
+     *                               supported.
+     */
+    @Override
+    StagedScene stage(final Progress progress) throws IOException, GeometryDataException {
+<span class="fc" id="L211">        File decompressed = null;</span>
+        try {
+<span class="fc" id="L213">            var source = file;</span>
+<span class="fc" id="L214">            var head = readHead(source);</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">            if (GzipFiles.isGzip(head)) {</span>
+<span class="fc" id="L216">                decompressed = GzipFiles.decompress(file, Long.MAX_VALUE);</span>
+<span class="fc" id="L217">                source = decompressed;</span>
+<span class="fc" id="L218">                head = readHead(source);</span>
+            }
+<span class="fc" id="L220">            final var encoding = X3DFormat.kindOf(head, file.getName());</span>
+<span class="fc bfc" id="L221" title="All 4 branches covered.">            return switch (encoding) {</span>
+<span class="fc" id="L222">                case VRML_1 -&gt; throw new GeometryDataException(&quot;VRML 1.0 is not supported, only VRML 2.0 and X3D&quot;);</span>
+<span class="fc" id="L223">                case BINARY -&gt; throw new GeometryDataException(&quot;The binary encoding of X3D (.x3db) is not supported&quot;);</span>
+<span class="fc" id="L224">                case UNKNOWN -&gt; throw new GeometryDataException(&quot;Not a VRML 2.0 or X3D file&quot;);</span>
+<span class="fc" id="L225">                default -&gt; parse(source, encoding, progress);</span>
+            };
+        } finally {
+<span class="fc bfc" id="L228" title="All 2 branches covered.">            if (decompressed != null) {</span>
+<span class="fc" id="L229">                Files.deleteIfExists(decompressed.toPath());</span>
+            }
+        }
+    }
+
+    /**
+     * Parses a file of the classic or the XML encoding.
+     *
+     * @param source   file with the text.
+     * @param encoding encoding of the file.
+     * @param progress object to notify the progress of reading.
+     * @return scene with the staged meshes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
+     */
+    private static StagedScene parse(final File source, final X3DFormat.Encoding encoding, final Progress progress)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L246">        try (var stager = new MeshStager&lt;Integer&gt;(MAX_BUFFERED_INTS)) {</span>
+<span class="fc" id="L247">            final var sceneReader = new X3DSceneReader(stager);</span>
+<span class="fc" id="L248">            try (var in = progress.wrap(new BufferedInputStream(new FileInputStream(source)), source.length())) {</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">                if (encoding == X3DFormat.Encoding.XML) {</span>
+<span class="fc" id="L250">                    new X3DXmlParser(in, sceneReader).parse();</span>
+                } else {
+<span class="fc" id="L252">                    new X3DClassicParser(in, sceneReader).parse();</span>
+                }
+<span class="fc" id="L254">                return sceneReader.getScene();</span>
+            } finally {
+                // deletes everything if the document did not end, and keeps the scene otherwise
+<span class="fc" id="L257">                sceneReader.close();</span>
+            }
+        }
+    }
+
+    /**
+     * Reads the first bytes of a file.
+     *
+     * @param f file to be read.
+     * @return the first bytes, up to {@link X3DFormat#HEAD_SIZE}.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static byte[] readHead(final File f) throws IOException {
+<span class="fc" id="L270">        try (var in = new FileInputStream(f)) {</span>
+<span class="fc" id="L271">            return in.readNBytes(X3DFormat.HEAD_SIZE);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MaterialReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">MaterialReader.java</span></div><h1>MaterialReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.Set;
+
+/**
+ * Abstract class defining the interface for classes in charge of reading
+ * materials.
+ */
+public abstract class MaterialReader extends AbstractFileReader {
+
+    /**
+     * Maximum allowed file size to keep cached in memory. Files exceeding this
+     * size will just be streamed. By default, all files are mapped.
+     */
+    public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = DEFAULT_FILE_SIZE_LIMIT;
+
+    /**
+     * Constant defining whether textures must be validated by default.
+     */
+    public static final boolean DEFAULT_TEXTURE_VALIDATION_ENABLED = true;
+
+    /**
+     * Listener in charge of notifying when the decoding starts, ends or
+     * progress events.
+     */
+    protected MaterialReaderListener listener;
+
+    /**
+     * Indicates if texture images must be validated to ensure that they are
+     * valid image files.
+     */
+    protected volatile boolean textureValidationEnabled;
+
+    /**
+     * Default Constructor.
+     */
+<span class="fc" id="L54">    protected MaterialReader() {</span>
+<span class="fc" id="L55">        listener = null;</span>
+<span class="fc" id="L56">        textureValidationEnabled = DEFAULT_TEXTURE_VALIDATION_ENABLED;</span>
+<span class="fc" id="L57">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f material file to be read.
+     * @throws IOException raised if provided file does not exist or an I/O
+     *                     exception occurs.
+     */
+    protected MaterialReader(final File f) throws IOException {
+<span class="fc" id="L67">        super(f);</span>
+<span class="fc" id="L68">        listener = null;</span>
+<span class="fc" id="L69">        textureValidationEnabled = DEFAULT_TEXTURE_VALIDATION_ENABLED;</span>
+<span class="fc" id="L70">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener material listener to notify start, end and progress
+     *                 events.
+     */
+<span class="fc" id="L78">    protected MaterialReader(final MaterialReaderListener listener) {</span>
+<span class="fc" id="L79">        this.listener = listener;</span>
+<span class="fc" id="L80">        textureValidationEnabled = DEFAULT_TEXTURE_VALIDATION_ENABLED;</span>
+<span class="fc" id="L81">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        material file to be read.
+     * @param listener material listener to notify start, end and progress
+     *                 events.
+     * @throws IOException raised if provided file does not exist or an I/O
+     *                     exception occurs.
+     */
+    protected MaterialReader(final File f, final MaterialReaderListener listener) throws IOException {
+<span class="fc" id="L93">        super(f);</span>
+<span class="fc" id="L94">        this.listener = listener;</span>
+<span class="fc" id="L95">        textureValidationEnabled = DEFAULT_TEXTURE_VALIDATION_ENABLED;</span>
+<span class="fc" id="L96">    }</span>
+
+    /**
+     * Indicates if textures must be validated to ensure that image files are
+     * valid files.
+     *
+     * @return true if textures must be validated, false otherwise.
+     */
+    public boolean isTextureValidationEnabled() {
+<span class="fc" id="L105">        return textureValidationEnabled;</span>
+    }
+
+    /**
+     * Specifies whether textures must be validated to ensure that image files
+     * are valid files.
+     *
+     * @param textureValidationEnabled true if textures must be validated, false
+     *                                 otherwise.
+     */
+    public void setTextureValidationEnabled(final boolean textureValidationEnabled) {
+<span class="fc" id="L116">        this.textureValidationEnabled = textureValidationEnabled;</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Returns material listener of this instance.
+     * A material listener notifies of start, end and progress change events.
+     *
+     * @return material listener of this instance.
+     */
+    public MaterialReaderListener getListener() {
+<span class="fc" id="L126">        return listener;</span>
+    }
+
+    /**
+     * Sets material listener of this instance.
+     * A material listener notifies of start, end and progress change events.
+     *
+     * @param listener material listener of this instance.
+     * @throws LockedException Raised if this instance is already locked.
+     */
+    public void setListener(final MaterialReaderListener listener) throws LockedException {
+<span class="fc bfc" id="L137" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L138">            throw new LockedException();</span>
+        }
+<span class="fc" id="L140">        this.listener = listener;</span>
+<span class="fc" id="L141">    }</span>
+
+    /**
+     * Determines whether enough parameters have been set so that the reading
+     * process can start.
+     *
+     * @return True if this instance is ready to start reading a file, false
+     * otherwise.
+     */
+    public abstract boolean isReady();
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a set containing all the materials that have been
+     * read.
+     *
+     * @return a set containing all the materials that have been read.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    public abstract Set&lt;Material&gt; read() throws LockedException, NotReadyException, IOException, GeometryDataException;
+
+    /**
+     * Runs a step of the reading process (started while this reader is
+     * locked) and releases the lock if the step fails, so that this reader
+     * can be reused after a corrupted or unreadable file.
+     *
+     * @param operation reading step to be executed.
+     * @param &lt;T&gt;       type of result returned by the reading step.
+     * @return result of the reading step.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    protected &lt;T&gt; T readReleasingLockOnFailure(
+            final GeometryReader.ReadOperation&lt;T&gt; operation)
+            throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L180">            return operation.run();</span>
+<span class="fc" id="L181">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L182">            setLocked(false);</span>
+<span class="fc" id="L183">            throw e;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

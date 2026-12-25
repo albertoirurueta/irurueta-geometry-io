@@ -1,0 +1,444 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkStaging.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">ChunkStaging.java</span></div><h1>ChunkStaging.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+/**
+ * Temporary file where the arrays of a chunk of a JSON document are copied, in little-endian, when the chunk has more
+ * vertices than the limit of the reader. The arrays are copied by blocks of {@link BinaryV3Decoder#BUFFER_SIZE} bytes
+ * from the parser, so the chunk is never held in the heap, and the file can then be read by a {@link ChunkSplitter}
+ * (or, when the chunk turns out to fit in the limit, read back by this class).
+ * &lt;p&gt;
+ * The same file is reused by every chunk, it is created when first needed and it is deleted by {@link #close()}.
+ * The block used to write grows from {@link #INITIAL_BUFFER_SIZE} bytes and it is released by {@link #end()},
+ * {@link #releaseBuffer()} and {@link #close()}, and reading uses temporary blocks, so finished stagings do not
+ * retain memory. Instances are not thread safe.
+ */
+<span class="fc" id="L42">public final class ChunkStaging {</span>
+
+    /**
+     * Number of bytes of the block used to write when it is allocated.
+     */
+    static final int INITIAL_BUFFER_SIZE = 256;
+
+    /**
+     * Prefix of the name of the temporary file.
+     */
+    private static final String PREFIX = &quot;irurueta-json-&quot;;
+
+    /**
+     * Suffix of the name of the temporary file.
+     */
+    private static final String SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Mask to get an unsigned short.
+     */
+    private static final int SHORT_MASK = 0xFFFF;
+
+    /**
+     * Block of a staging that has nothing buffered.
+     */
+<span class="fc" id="L72">    private static final byte[] EMPTY = new byte[0];</span>
+
+    /**
+     * Block used to write the file, empty if nothing is buffered.
+     */
+<span class="fc" id="L77">    private byte[] buffer = EMPTY;</span>
+
+    /**
+     * Little-endian view of the block.
+     */
+<span class="fc" id="L82">    private ByteBuffer view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);</span>
+
+    /**
+     * Temporary file, or null if it has not been needed yet.
+     */
+    private Path path;
+
+    /**
+     * Stream used to write the file, or null if it is not being written.
+     */
+    private OutputStream out;
+
+    /**
+     * File access to the file, or null if it is not open.
+     */
+    private FileAccess fileAccess;
+
+    /**
+     * Number of valid bytes of the block while writing.
+     */
+    private int length;
+
+    /**
+     * Number of bytes written to the file, including the ones of the block.
+     */
+    private long position;
+
+    /**
+     * Starts writing the file from its start, creating it if needed. A file access that was open is closed.
+     *
+     * @throws IOException if the file cannot be created or opened.
+     */
+    public void begin() throws IOException {
+<span class="fc" id="L115">        closeFileAccess();</span>
+<span class="fc" id="L116">        closeOutput();</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        if (path == null) {</span>
+<span class="fc" id="L118">            path = Files.createTempFile(PREFIX, SUFFIX);</span>
+        }
+<span class="fc" id="L120">        out = Files.newOutputStream(path);</span>
+<span class="fc" id="L121">        length = 0;</span>
+<span class="fc" id="L122">        position = 0;</span>
+<span class="fc" id="L123">    }</span>
+
+    /**
+     * Gets the number of bytes written since {@link #begin()}.
+     *
+     * @return position where the next byte is written.
+     */
+    public long position() {
+<span class="fc" id="L131">        return position;</span>
+    }
+
+    /**
+     * Writes a float.
+     *
+     * @param value value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void putFloat(final float value) throws IOException {
+<span class="fc" id="L141">        reserve(Float.BYTES);</span>
+<span class="fc" id="L142">        view.putFloat(length, value);</span>
+<span class="fc" id="L143">        advance(Float.BYTES);</span>
+<span class="fc" id="L144">    }</span>
+
+    /**
+     * Writes an integer of 4 bytes.
+     *
+     * @param value value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void putInt(final int value) throws IOException {
+<span class="fc" id="L153">        reserve(Integer.BYTES);</span>
+<span class="fc" id="L154">        view.putInt(length, value);</span>
+<span class="fc" id="L155">        advance(Integer.BYTES);</span>
+<span class="fc" id="L156">    }</span>
+
+    /**
+     * Writes a byte.
+     *
+     * @param value value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void putByte(final int value) throws IOException {
+<span class="fc" id="L165">        reserve(1);</span>
+<span class="fc" id="L166">        buffer[length] = (byte) value;</span>
+<span class="fc" id="L167">        advance(1);</span>
+<span class="fc" id="L168">    }</span>
+
+    /**
+     * Writes a block of bytes.
+     *
+     * @param block       block with the bytes.
+     * @param blockLength number of valid bytes of the block.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void write(final byte[] block, final int blockLength) throws IOException {
+<span class="fc" id="L178">        flushBlock();</span>
+<span class="fc" id="L179">        out.write(block, 0, blockLength);</span>
+<span class="fc" id="L180">        position += blockLength;</span>
+<span class="fc" id="L181">    }</span>
+
+    /**
+     * Finishes writing the file, so that it can be read.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    public void end() throws IOException {
+<span class="fc bfc" id="L189" title="All 2 branches covered.">        if (out == null) {</span>
+<span class="fc" id="L190">            return;</span>
+        }
+        try {
+<span class="fc" id="L193">            releaseBuffer();</span>
+        } finally {
+<span class="fc" id="L195">            closeOutput();</span>
+        }
+<span class="fc" id="L197">    }</span>
+
+    /**
+     * Opens a file access over the file, which must have been written. The file access is closed by
+     * {@link #closeFileAccess()}, {@link #begin()} and {@link #close()}.
+     *
+     * @return file access to the file.
+     * @throws IOException if the file cannot be opened.
+     */
+    public AbstractFileAccess openFileAccess() throws IOException {
+<span class="fc" id="L207">        closeFileAccess();</span>
+<span class="fc" id="L208">        fileAccess = new FileAccess(path.toFile(), FileChannel.MapMode.READ_ONLY);</span>
+<span class="fc" id="L209">        return fileAccess;</span>
+    }
+
+    /**
+     * Reads floats that were written, using the file access opened by {@link #openFileAccess()}.
+     *
+     * @param offset position of the first float.
+     * @param count  number of floats.
+     * @return the floats.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before the values.
+     */
+    public float[] readFloats(final long offset, final int count) throws IOException, GeometryDataException {
+<span class="fc" id="L222">        final var result = new float[count];</span>
+<span class="fc" id="L223">        final var perBlock = BinaryV3Decoder.BUFFER_SIZE / Float.BYTES;</span>
+<span class="fc" id="L224">        final var block = new byte[Math.min(perBlock, count) * Float.BYTES];</span>
+<span class="fc" id="L225">        final var values = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L226">        var done = 0;</span>
+<span class="fc" id="L227">        fileAccess.seek(offset);</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L229">            final var n = Math.min(perBlock, count - done);</span>
+<span class="fc" id="L230">            readBlock(block, n * Float.BYTES);</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L232">                result[done + i] = values.getFloat(i * Float.BYTES);</span>
+            }
+<span class="fc" id="L234">            done += n;</span>
+<span class="fc" id="L235">        }</span>
+<span class="fc" id="L236">        return result;</span>
+    }
+
+    /**
+     * Reads unsigned integers of 1, 2 or 4 bytes that were written, using the file access opened by
+     * {@link #openFileAccess()}.
+     *
+     * @param offset position of the first value.
+     * @param size   size of each value in bytes.
+     * @param count  number of values.
+     * @return the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before the values.
+     */
+    public int[] readInts(final long offset, final int size, final int count)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L252">        final var result = new int[count];</span>
+<span class="fc" id="L253">        final var perBlock = BinaryV3Decoder.BUFFER_SIZE / size;</span>
+<span class="fc" id="L254">        final var block = new byte[Math.min(perBlock, count) * size];</span>
+<span class="fc" id="L255">        final var values = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L256">        var done = 0;</span>
+<span class="fc" id="L257">        fileAccess.seek(offset);</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L259">            final var n = Math.min(perBlock, count - done);</span>
+<span class="fc" id="L260">            readBlock(block, n * size);</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc bfc" id="L262" title="All 3 branches covered.">                result[done + i] = switch (size) {</span>
+<span class="fc" id="L263">                    case Byte.BYTES -&gt; block[i] &amp; BYTE_MASK;</span>
+<span class="fc" id="L264">                    case Short.BYTES -&gt; values.getShort(i * Short.BYTES) &amp; SHORT_MASK;</span>
+<span class="fc" id="L265">                    default -&gt; values.getInt(i * Integer.BYTES);</span>
+                };
+            }
+<span class="fc" id="L268">            done += n;</span>
+<span class="fc" id="L269">        }</span>
+<span class="fc" id="L270">        return result;</span>
+    }
+
+    /**
+     * Reads unsigned bytes that were written, using the file access opened by {@link #openFileAccess()}.
+     *
+     * @param offset position of the first value.
+     * @param count  number of values.
+     * @return the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before the values.
+     */
+    public short[] readBytes(final long offset, final int count) throws IOException, GeometryDataException {
+<span class="fc" id="L283">        final var result = new short[count];</span>
+<span class="fc" id="L284">        final var block = new byte[Math.min(BinaryV3Decoder.BUFFER_SIZE, count)];</span>
+<span class="fc" id="L285">        var done = 0;</span>
+<span class="fc" id="L286">        fileAccess.seek(offset);</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L288">            final var n = Math.min(block.length, count - done);</span>
+<span class="fc" id="L289">            readBlock(block, n);</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L291">                result[done + i] = (short) (block[i] &amp; BYTE_MASK);</span>
+            }
+<span class="fc" id="L293">            done += n;</span>
+<span class="fc" id="L294">        }</span>
+<span class="fc" id="L295">        return result;</span>
+    }
+
+    /**
+     * Closes the file access, if it is open.
+     */
+    public void closeFileAccess() {
+<span class="fc bfc" id="L302" title="All 2 branches covered.">        if (fileAccess != null) {</span>
+            try {
+<span class="fc" id="L304">                fileAccess.close();</span>
+<span class="nc" id="L305">            } catch (final IOException ignored) {</span>
+                // best effort: the file is deleted afterwards anyway
+<span class="fc" id="L307">            }</span>
+<span class="fc" id="L308">            fileAccess = null;</span>
+        }
+<span class="fc" id="L310">    }</span>
+
+    /**
+     * Gets the temporary file.
+     *
+     * @return path of the file, or null if it has not been created or it has been deleted.
+     */
+    public Path getPath() {
+<span class="fc" id="L318">        return path;</span>
+    }
+
+    /**
+     * Closes the file access and the stream, and deletes the temporary file. It can be called any number of times, and
+     * the staging can be used again afterwards.
+     */
+    public void close() {
+<span class="fc" id="L326">        closeFileAccess();</span>
+<span class="fc" id="L327">        closeOutput();</span>
+<span class="fc" id="L328">        buffer = EMPTY;</span>
+<span class="fc" id="L329">        view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L330">        length = 0;</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">        if (path != null) {</span>
+            try {
+<span class="fc" id="L333">                Files.deleteIfExists(path);</span>
+<span class="nc" id="L334">            } catch (final IOException ignored) {</span>
+                // best effort: nothing else can be done with the file
+<span class="fc" id="L336">            }</span>
+<span class="fc" id="L337">            path = null;</span>
+        }
+<span class="fc" id="L339">    }</span>
+
+    /**
+     * Gets the memory used by the block that holds bytes not yet written to the file.
+     *
+     * @return size of the block in bytes, 0 if there is none.
+     */
+    int bufferLength() {
+<span class="fc" id="L347">        return buffer.length;</span>
+    }
+
+    /**
+     * Writes the buffered bytes to the file and releases the block, which is allocated again by the next value. The
+     * file can still be written afterwards.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void releaseBuffer() throws IOException {
+<span class="fc" id="L357">        flushBlock();</span>
+<span class="fc" id="L358">        buffer = EMPTY;</span>
+<span class="fc" id="L359">        view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L360">    }</span>
+
+    /**
+     * Makes room in the block.
+     *
+     * @param bytes number of bytes that are going to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void reserve(final int bytes) throws IOException {
+<span class="fc bfc" id="L369" title="All 2 branches covered.">        if (length + bytes &gt; buffer.length) {</span>
+<span class="fc" id="L370">            grow();</span>
+        }
+<span class="fc" id="L372">    }</span>
+
+    /**
+     * Allocates the block, doubles it up to {@link BinaryV3Decoder#BUFFER_SIZE} bytes, or writes it when it cannot
+     * grow.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void grow() throws IOException {
+<span class="fc bfc" id="L381" title="All 2 branches covered.">        if (buffer.length &gt;= BinaryV3Decoder.BUFFER_SIZE) {</span>
+<span class="fc" id="L382">            flushBlock();</span>
+<span class="fc" id="L383">            return;</span>
+        }
+<span class="fc" id="L385">        buffer = Arrays.copyOf(buffer, Math.max(INITIAL_BUFFER_SIZE, buffer.length * 2));</span>
+<span class="fc" id="L386">        view = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L387">    }</span>
+
+    /**
+     * Accounts for bytes that have been put in the block.
+     *
+     * @param bytes number of bytes.
+     */
+    private void advance(final int bytes) {
+<span class="fc" id="L395">        length += bytes;</span>
+<span class="fc" id="L396">        position += bytes;</span>
+<span class="fc" id="L397">    }</span>
+
+    /**
+     * Writes the block to the stream.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void flushBlock() throws IOException {
+<span class="fc bfc" id="L405" title="All 2 branches covered.">        if (length &gt; 0) {</span>
+<span class="fc" id="L406">            out.write(buffer, 0, length);</span>
+<span class="fc" id="L407">            length = 0;</span>
+        }
+<span class="fc" id="L409">    }</span>
+
+    /**
+     * Reads bytes from the file access into a block.
+     *
+     * @param block block that receives the bytes.
+     * @param bytes number of bytes to be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
+     */
+    private void readBlock(final byte[] block, final int bytes) throws IOException, GeometryDataException {
+<span class="fc" id="L420">        var read = 0;</span>
+<span class="fc bfc" id="L421" title="All 2 branches covered.">        while (read &lt; bytes) {</span>
+<span class="fc" id="L422">            final var n = fileAccess.read(block, read, bytes - read);</span>
+<span class="fc bfc" id="L423" title="All 2 branches covered.">            if (n &lt;= 0) {</span>
+<span class="fc" id="L424">                throw new GeometryDataException(&quot;Unexpected end of the temporary file&quot;);</span>
+            }
+<span class="fc" id="L426">            read += n;</span>
+<span class="fc" id="L427">        }</span>
+<span class="fc" id="L428">    }</span>
+
+    /**
+     * Closes the stream, if it is open.
+     */
+    private void closeOutput() {
+<span class="fc bfc" id="L434" title="All 2 branches covered.">        if (out != null) {</span>
+            try {
+<span class="fc" id="L436">                out.close();</span>
+<span class="nc" id="L437">            } catch (final IOException ignored) {</span>
+                // best effort: the file is deleted afterwards anyway
+<span class="fc" id="L439">            }</span>
+<span class="fc" id="L440">            out = null;</span>
+        }
+<span class="fc" id="L442">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

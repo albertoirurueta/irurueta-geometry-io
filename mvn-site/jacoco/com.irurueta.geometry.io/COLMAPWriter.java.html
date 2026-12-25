@@ -1,0 +1,1570 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLMAPWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">COLMAPWriter.java</span></div><h1>COLMAPWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.sfm.COLMAPCameraModel;
+import java.io.BufferedInputStream;
+import java.io.BufferedWriter;
+import java.io.Closeable;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Writes the structure-from-motion data of any {@link SfMReader} (COLMAP, NVM, Bundler, Meshroom or E57) as a COLMAP
+ * sparse model: the files {@code cameras}, {@code images} and {@code points3D}, in text or binary form
+ * ({@link COLMAPStorageMode}), inside a directory.
+ * &lt;p&gt;
+ * Ids are kept when they fit the types of COLMAP (camera ids are positive 32-bit integers, image ids are positive
+ * unsigned 32-bit values and point ids are non-negative) and are renumbered otherwise: cameras and images from 1 in
+ * the order of the source and points from 1 in the order of their tracks.
+ * &lt;p&gt;
+ * COLMAP stores the observations of each image, while NVM, Bundler and Meshroom store them for each point. When the
+ * source has no per-image observations ({@link SfMReader#hasImageObservations()} is false) the observations are
+ * sorted on disk with a counting sort: a first pass over the tracks counts the observations of each image, a second
+ * one writes the points and puts each observation in its slot of a temporary file, and a third one writes the images
+ * reading the slots in order. The time is linear and the memory is proportional to the number of images only.
+ * &lt;p&gt;
+ * A source without tracks (e.g. E57) writes its points with empty tracks, with the origin of the reader added back.
+ * A source whose tracks do not hold the coordinates of the points (e.g. {@link COLMAPReader}) gets them from the
+ * points chunks of the reader, which keep the precision of a {@code float} relative to the origin of the reader.
+ * &lt;p&gt;
+ * Camera models of the source that COLMAP cannot hold are converted to the closest COLMAP model, and
+ * {@link GeometryFeature#LENS_DISTORTION} is reported as lost. Cameras whose size is unknown in the source (0) get
+ * the size set with {@link #setDefaultImageSize(int, int)}; without it, writing fails with a
+ * {@link GeometryDataException}. The features that COLMAP cannot hold (normals, triangles, names, extra attributes
+ * other than {@code error} and {@code track_length}, alpha, ...) of the points chunks of a source without tracks are
+ * reported as lost. Rigs and frames are not written.
+ * &lt;p&gt;
+ * Numbers of text files are written with {@link Double#toString(double)}, so they are read back exactly. Colours are
+ * written in the range 0 to 255. A point without known error ({@code NaN}) gets the error -1 of COLMAP.
+ * &lt;p&gt;
+ * Only the points of the source are written, so the simplifier set with {@link #setSimplifier(ChunkSimplifier)} has no
+ * effect.
+ */
+public class COLMAPWriter extends GeometryWriter {
+
+    /**
+     * Default storage mode.
+     */
+<span class="fc" id="L76">    public static final COLMAPStorageMode DEFAULT_STORAGE_MODE = COLMAPStorageMode.BINARY;</span>
+
+    /**
+     * Text used in error messages to introduce a camera model.
+     */
+    private static final String OF_MODEL = &quot; of model &quot;;
+
+    /**
+     * Base name of the file of cameras.
+     */
+    private static final String CAMERAS = &quot;cameras&quot;;
+
+    /**
+     * Base name of the file of images.
+     */
+    private static final String IMAGES = &quot;images&quot;;
+
+    /**
+     * Base name of the file of points.
+     */
+    private static final String POINTS = &quot;points3D&quot;;
+
+    /**
+     * Prefix of the temporary files.
+     */
+    private static final String TEMPORARY_PREFIX = &quot;colmap-writer-&quot;;
+
+    /**
+     * Suffix of the temporary files.
+     */
+    private static final String TEMPORARY_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Number of coordinates and colour components of a point.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Beginning of the messages about a camera.
+     */
+    private static final String CAMERA = &quot;Camera &quot;;
+
+    /**
+     * End of the messages about a camera that cannot be written.
+     */
+    private static final String CANNOT_BE_WRITTEN = &quot; cannot be written as a COLMAP camera&quot;;
+
+    /**
+     * Maximum value of a colour component.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Error of a point whose error is unknown, as COLMAP stores it.
+     */
+    private static final double UNKNOWN_ERROR = -1.0;
+
+    /**
+     * Size in bytes of an observation in the temporary file: x, y and point id.
+     */
+    private static final int OBSERVATION_BYTES = 24;
+
+    /**
+     * Size in bytes of the buffers of the binary files.
+     */
+    private static final int BUFFER_SIZE = 65536;
+
+    /**
+     * Maximum id of a camera.
+     */
+    private static final long MAX_CAMERA_ID = Integer.MAX_VALUE;
+
+    /**
+     * Maximum id of an image (the maximum unsigned 32-bit value is reserved by COLMAP as invalid).
+     */
+    private static final long MAX_IMAGE_ID = 0xFFFFFFFEL;
+
+    /**
+     * Minimum change of progress that is notified.
+     */
+    private static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Initial capacity of the array of image ids.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Reader of the source to be written.
+     */
+    private final SfMReader source;
+
+    /**
+     * Directory where the model is written.
+     */
+    private final File directory;
+
+    /**
+     * Storage mode.
+     */
+<span class="fc" id="L176">    private COLMAPStorageMode storageMode = DEFAULT_STORAGE_MODE;</span>
+
+    /**
+     * Width given to the cameras whose size is unknown.
+     */
+    private int defaultImageWidth;
+
+    /**
+     * Height given to the cameras whose size is unknown.
+     */
+    private int defaultImageHeight;
+
+    /**
+     * Constructor.
+     *
+     * @param source    reader of the source to be written.
+     * @param directory directory where the model is written. It is created if it does not exist.
+     */
+    public COLMAPWriter(final SfMReader source, final File directory) {
+<span class="fc" id="L195">        super(source, null);</span>
+<span class="fc" id="L196">        this.source = source;</span>
+<span class="fc" id="L197">        this.directory = directory;</span>
+<span class="fc" id="L198">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param source    reader of the source to be written.
+     * @param directory directory where the model is written. It is created if it does not exist.
+     * @param listener  listener to be notified of progress changes and lost features.
+     */
+    public COLMAPWriter(final SfMReader source, final File directory, final GeometryWriterListener listener) {
+<span class="fc" id="L208">        super(source, null, listener);</span>
+<span class="fc" id="L209">        this.source = source;</span>
+<span class="fc" id="L210">        this.directory = directory;</span>
+<span class="fc" id="L211">    }</span>
+
+    /**
+     * Gets the directory where the model is written.
+     *
+     * @return directory.
+     */
+    public File getDirectory() {
+<span class="fc" id="L219">        return directory;</span>
+    }
+
+    /**
+     * Gets the storage mode.
+     *
+     * @return storage mode ({@link #DEFAULT_STORAGE_MODE} by default).
+     */
+    public COLMAPStorageMode getStorageMode() {
+<span class="fc" id="L228">        return storageMode;</span>
+    }
+
+    /**
+     * Sets the storage mode.
+     *
+     * @param storageMode storage mode.
+     * @throws LockedException          if this writer is locked.
+     * @throws IllegalArgumentException if the mode is null.
+     */
+    public void setStorageMode(final COLMAPStorageMode storageMode) throws LockedException {
+<span class="fc bfc" id="L239" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L240">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (storageMode == null) {</span>
+<span class="fc" id="L243">            throw new IllegalArgumentException(&quot;storageMode must not be null&quot;);</span>
+        }
+<span class="fc" id="L245">        this.storageMode = storageMode;</span>
+<span class="fc" id="L246">    }</span>
+
+    /**
+     * Gets the width given to the cameras whose size is unknown.
+     *
+     * @return width in pixels, 0 (default) if there is none.
+     */
+    public int getDefaultImageWidth() {
+<span class="fc" id="L254">        return defaultImageWidth;</span>
+    }
+
+    /**
+     * Gets the height given to the cameras whose size is unknown.
+     *
+     * @return height in pixels, 0 (default) if there is none.
+     */
+    public int getDefaultImageHeight() {
+<span class="fc" id="L263">        return defaultImageHeight;</span>
+    }
+
+    /**
+     * Sets the size given to the cameras whose size is unknown, which COLMAP needs.
+     *
+     * @param width  width in pixels, 0 for none.
+     * @param height height in pixels, 0 for none.
+     * @throws LockedException          if this writer is locked.
+     * @throws IllegalArgumentException if a size is negative.
+     */
+    public void setDefaultImageSize(final int width, final int height) throws LockedException {
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L276">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L278" title="All 4 branches covered.">        if (width &lt; 0 || height &lt; 0) {</span>
+<span class="fc" id="L279">            throw new IllegalArgumentException(&quot;width and height must not be negative&quot;);</span>
+        }
+<span class="fc" id="L281">        defaultImageWidth = width;</span>
+<span class="fc" id="L282">        defaultImageHeight = height;</span>
+<span class="fc" id="L283">    }</span>
+
+    /**
+     * Indicates if this writer is ready because a reader and a directory have been provided.
+     *
+     * @return true if ready.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L292" title="All 4 branches covered.">        return source != null &amp;&amp; directory != null;</span>
+    }
+
+    /**
+     * Writes the model of the source in the directory.
+     *
+     * @throws GeometryDataException if the source cannot be read or written, a camera has no size, or a feature is
+     *                               lost and this writer is strict ({@link LostDataException}).
+     * @throws IOException           if an I/O error occurs, or an output file is the file read by the reader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L306">        checkCanWrite();</span>
+<span class="fc" id="L307">        runWriting(() -&gt; new Job().run());</span>
+<span class="fc" id="L308">    }</span>
+
+    /**
+     * Cameras are always written, so this writer holds them.
+     *
+     * @return true.
+     */
+    @Override
+    protected boolean holdsCameras() {
+<span class="fc" id="L317">        return true;</span>
+    }
+
+    /**
+     * Textures are not part of the model, so there is nothing to process.
+     *
+     * @param texture     reference to texture.
+     * @param textureFile file where texture is temporarily copied.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) {
+        // no action: textures are lost
+<span class="nc" id="L329">    }</span>
+
+    /**
+     * Gets the file of the model for the current storage mode.
+     *
+     * @param baseName base name of the file.
+     * @return file.
+     */
+    private File modelFile(final String baseName) {
+<span class="fc" id="L338">        return new File(directory, baseName + storageMode.getExtension());</span>
+    }
+
+    /**
+     * Computes the pose of an image as COLMAP stores it.
+     *
+     * @param image image.
+     * @return quaternion (w, x, y, z) of the rotation and translation, with {@code X_cam = R X + t}.
+     */
+    private static double[] poseOf(final SfMImage image) {
+<span class="fc" id="L348">        final var q = image.getRotation();</span>
+<span class="fc" id="L349">        final var norm = Math.sqrt(q.getA() * q.getA() + q.getB() * q.getB() + q.getC() * q.getC()</span>
+<span class="fc" id="L350">                + q.getD() * q.getD());</span>
+<span class="fc" id="L351">        final var w = q.getA() / norm;</span>
+<span class="fc" id="L352">        final var x = q.getB() / norm;</span>
+<span class="fc" id="L353">        final var y = q.getC() / norm;</span>
+<span class="fc" id="L354">        final var z = q.getD() / norm;</span>
+<span class="fc" id="L355">        final var cx = image.getCenter().getInhomX();</span>
+<span class="fc" id="L356">        final var cy = image.getCenter().getInhomY();</span>
+<span class="fc" id="L357">        final var cz = image.getCenter().getInhomZ();</span>
+<span class="fc" id="L358">        final var r00 = 1.0 - 2.0 * (y * y + z * z);</span>
+<span class="fc" id="L359">        final var r01 = 2.0 * (x * y - z * w);</span>
+<span class="fc" id="L360">        final var r02 = 2.0 * (x * z + y * w);</span>
+<span class="fc" id="L361">        final var r10 = 2.0 * (x * y + z * w);</span>
+<span class="fc" id="L362">        final var r11 = 1.0 - 2.0 * (x * x + z * z);</span>
+<span class="fc" id="L363">        final var r12 = 2.0 * (y * z - x * w);</span>
+<span class="fc" id="L364">        final var r20 = 2.0 * (x * z - y * w);</span>
+<span class="fc" id="L365">        final var r21 = 2.0 * (y * z + x * w);</span>
+<span class="fc" id="L366">        final var r22 = 1.0 - 2.0 * (x * x + y * y);</span>
+<span class="fc" id="L367">        final var tx = -(r00 * cx + r01 * cy + r02 * cz);</span>
+<span class="fc" id="L368">        final var ty = -(r10 * cx + r11 * cy + r12 * cz);</span>
+<span class="fc" id="L369">        final var tz = -(r20 * cx + r21 * cy + r22 * cz);</span>
+<span class="fc" id="L370">        return new double[]{w, x, y, z, tx, ty, tz};</span>
+    }
+
+    /**
+     * Camera as it is written.
+     *
+     * @param id         id written.
+     * @param modelName  model name of text files.
+     * @param modelId    model id of binary files.
+     * @param width      width in pixels.
+     * @param height     height in pixels.
+     * @param parameters parameters of the model.
+     */
+<span class="fc" id="L383">    private record CameraEntry(long id, String modelName, int modelId, int width, int height, double[] parameters) {</span>
+    }
+
+    /**
+     * State of one writing.
+     */
+<span class="fc" id="L389">    private final class Job {</span>
+
+        /**
+         * Indicates if the files are binary.
+         */
+<span class="fc bfc" id="L394" title="All 2 branches covered.">        private final boolean binary = storageMode == COLMAPStorageMode.BINARY;</span>
+
+        /**
+         * Ids of the cameras of the source mapped to the ids written.
+         */
+<span class="fc" id="L399">        private final Map&lt;Long, Long&gt; cameraIds = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Cameras to be written.
+         */
+<span class="fc" id="L404">        private final List&lt;CameraEntry&gt; cameraEntries = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Index of the images in the order of the source, by id.
+         */
+<span class="fc" id="L409">        private final Map&lt;Long, Integer&gt; imageIndex = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Files created, deleted when writing fails.
+         */
+<span class="fc" id="L414">        private final List&lt;File&gt; outputs = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Ids of the images of the source in order.
+         */
+<span class="fc" id="L419">        private long[] imageIds = new long[INITIAL_CAPACITY];</span>
+
+        /**
+         * Number of images.
+         */
+        private int imageCount;
+
+        /**
+         * True to write the ids of the images as they are.
+         */
+        private boolean keepImageIds;
+
+        /**
+         * True when the observations are sorted on disk.
+         */
+        private boolean sorting;
+
+        /**
+         * True when the ids of the points are replaced by a sequence.
+         */
+        private boolean renumberPoints;
+
+        /**
+         * Number of observations of each image (sorting only).
+         */
+        private int[] counts;
+
+        /**
+         * Position of the first observation of each image in the temporary file (sorting only).
+         */
+        private long[] starts;
+
+        /**
+         * Number of observations stored for each image (sorting only).
+         */
+        private int[] cursors;
+
+        /**
+         * Temporary file of the observations (sorting only).
+         */
+        private File observationFile;
+
+        /**
+         * Temporary file with the coordinates of the points, when the tracks do not hold them.
+         */
+        private File coordinatesFile;
+
+        /**
+         * Units of work done.
+         */
+        private long done;
+
+        /**
+         * Units of work in total.
+         */
+        private long total;
+
+        /**
+         * Last progress notified.
+         */
+        private float lastProgress;
+
+        /**
+         * Writes the model.
+         *
+         * @throws GeometryIOException   if reading or writing fails.
+         * @throws IOException           if an I/O error occurs.
+         * @throws NotReadyException     if the reader is not ready.
+         * @throws NotAvailableException if a chunk is not available.
+         */
+        void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc bfc" id="L490" title="All 2 branches covered.">            for (final var name : new String[]{CAMERAS, IMAGES, POINTS}) {</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">                if (isReaderFile(modelFile(name))) {</span>
+<span class="fc" id="L492">                    throw new IOException(&quot;The output file is the file read by the reader&quot;);</span>
+                }
+            }
+<span class="fc" id="L495">            Files.createDirectories(directory.toPath());</span>
+
+<span class="fc" id="L497">            var finished = false;</span>
+            try {
+<span class="fc" id="L499">                prepareCameras();</span>
+<span class="fc" id="L500">                scanImages();</span>
+<span class="fc bfc" id="L501" title="All 4 branches covered.">                sorting = source.hasTracks() &amp;&amp; !source.hasImageObservations();</span>
+<span class="fc" id="L502">                final var pointCount = source.getPointCount();</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">                total = imageCount + pointCount * (sorting ? 2 : 1);</span>
+<span class="fc bfc" id="L504" title="All 4 branches covered.">                if (source.hasTracks() &amp;&amp; tracksNeedCoordinates()) {</span>
+<span class="fc" id="L505">                    stageCoordinates();</span>
+                }
+
+<span class="fc" id="L508">                writeCameras();</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">                if (sorting) {</span>
+<span class="fc" id="L510">                    countObservations();</span>
+<span class="fc" id="L511">                    writePoints();</span>
+<span class="fc" id="L512">                    writeImages();</span>
+                } else {
+<span class="fc" id="L514">                    writeImages();</span>
+<span class="fc" id="L515">                    writePoints();</span>
+                }
+<span class="fc" id="L517">                finished = true;</span>
+            } finally {
+<span class="fc" id="L519">                deleteTemporary(observationFile);</span>
+<span class="fc" id="L520">                deleteTemporary(coordinatesFile);</span>
+<span class="fc bfc" id="L521" title="All 2 branches covered.">                if (!finished) {</span>
+<span class="fc bfc" id="L522" title="All 2 branches covered.">                    for (final var output : outputs) {</span>
+<span class="fc" id="L523">                        Files.deleteIfExists(output.toPath());</span>
+<span class="fc" id="L524">                    }</span>
+                }
+            }
+<span class="fc" id="L527">        }</span>
+
+        /**
+         * Converts the cameras of the source to the ones to be written.
+         *
+         * @throws GeometryIOException   if a camera cannot be written.
+         * @throws IOException           if an I/O error occurs.
+         * @throws NotReadyException     if the reader is not ready.
+         */
+        private void prepareCameras() throws GeometryIOException, IOException, NotReadyException {
+<span class="fc" id="L537">            final var cameras = source.getCameras();</span>
+<span class="fc" id="L538">            var keep = true;</span>
+<span class="fc bfc" id="L539" title="All 2 branches covered.">            for (final var camera : cameras) {</span>
+<span class="fc bfc" id="L540" title="All 4 branches covered.">                if (camera.getId() &lt; 1 || camera.getId() &gt; MAX_CAMERA_ID) {</span>
+<span class="fc" id="L541">                    keep = false;</span>
+                }
+<span class="fc" id="L543">            }</span>
+<span class="fc" id="L544">            var next = 1L;</span>
+<span class="fc bfc" id="L545" title="All 2 branches covered.">            for (final var camera : cameras) {</span>
+<span class="fc bfc" id="L546" title="All 2 branches covered.">                final var id = keep ? camera.getId() : next++;</span>
+<span class="fc" id="L547">                cameraIds.put(camera.getId(), id);</span>
+<span class="fc" id="L548">                cameraEntries.add(toEntry(camera, id));</span>
+<span class="fc" id="L549">            }</span>
+<span class="fc" id="L550">        }</span>
+
+        /**
+         * Converts a camera to the model that COLMAP holds.
+         *
+         * @param camera camera of the source.
+         * @param id     id to be written.
+         * @return camera to be written.
+         * @throws GeometryDataException if the camera has no size, or cannot be held by COLMAP.
+         */
+        private CameraEntry toEntry(final SfMCamera camera, final long id) throws GeometryDataException {
+<span class="fc bfc" id="L561" title="All 2 branches covered.">            final var width = camera.getWidth() &gt; 0 ? camera.getWidth() : defaultImageWidth;</span>
+<span class="fc bfc" id="L562" title="All 2 branches covered.">            final var height = camera.getHeight() &gt; 0 ? camera.getHeight() : defaultImageHeight;</span>
+<span class="pc bpc" id="L563" title="1 of 4 branches missed.">            if (width &lt;= 0 || height &lt;= 0) {</span>
+<span class="fc" id="L564">                throw new GeometryDataException(CAMERA + camera.getId()</span>
+                        + &quot; has no image size: set a default one with setDefaultImageSize&quot;);
+            }
+<span class="fc bfc" id="L567" title="All 2 branches covered.">            if (!camera.isRepresentable()) {</span>
+<span class="fc" id="L568">                return rawEntry(camera, id, width, height);</span>
+            }
+
+<span class="fc" id="L571">            final var sized = new SfMCamera(camera.getId(), camera.getModelName(), width, height,</span>
+<span class="fc" id="L572">                    camera.getIntrinsics(), camera.getDistortion(), camera.getRawParameters());</span>
+            try {
+<span class="fc" id="L574">                final var model = COLMAPCameraModel.closestTo(sized);</span>
+<span class="fc bfc" id="L575" title="All 2 branches covered.">                if (COLMAPCameraModel.isApproximated(sized)) {</span>
+<span class="fc" id="L576">                    reportLost(GeometryFeature.LENS_DISTORTION);</span>
+                }
+<span class="fc" id="L578">                return new CameraEntry(id, model.name(), model.getId(), width, height, model.toParameters(sized));</span>
+<span class="nc" id="L579">            } catch (final IllegalArgumentException e) {</span>
+<span class="nc" id="L580">                throw new GeometryDataException(CAMERA + camera.getId() + CANNOT_BE_WRITTEN, e);</span>
+            }
+        }
+
+        /**
+         * Gets the entry of a camera that is not representable, whose raw parameters are kept.
+         *
+         * @param camera camera of the source.
+         * @param id     id to be written.
+         * @param width  width to be written.
+         * @param height height to be written.
+         * @return camera to be written.
+         * @throws GeometryDataException if the camera is not of a model of COLMAP.
+         */
+        private CameraEntry rawEntry(final SfMCamera camera, final long id, final int width, final int height)
+                throws GeometryDataException {
+<span class="fc" id="L596">            final var raw = camera.getRawParameters().clone();</span>
+<span class="fc" id="L597">            final var name = camera.getModelName();</span>
+<span class="fc" id="L598">            final var model = COLMAPCameraModel.fromName(name);</span>
+<span class="pc bpc" id="L599" title="1 of 4 branches missed.">            if (model != null &amp;&amp; raw.length == model.getParameterCount()) {</span>
+<span class="fc" id="L600">                return new CameraEntry(id, name, model.getId(), width, height, raw);</span>
+            }
+            try {
+<span class="fc bfc" id="L603" title="All 2 branches covered.">                if (name.startsWith(COLMAPCameraModel.UNKNOWN_PREFIX)) {</span>
+<span class="fc" id="L604">                    final var modelId = Integer.parseInt(name.substring(COLMAPCameraModel.UNKNOWN_PREFIX.length()));</span>
+<span class="fc" id="L605">                    return new CameraEntry(id, name, modelId, width, height, raw);</span>
+                }
+<span class="nc" id="L607">            } catch (final NumberFormatException e) {</span>
+<span class="nc" id="L608">                throw new GeometryDataException(CAMERA + camera.getId() + OF_MODEL + name + CANNOT_BE_WRITTEN, e);</span>
+<span class="fc" id="L609">            }</span>
+<span class="fc" id="L610">            throw new GeometryDataException(CAMERA + camera.getId() + OF_MODEL + name + CANNOT_BE_WRITTEN);</span>
+        }
+
+        /**
+         * Reads the ids of the images of the source.
+         *
+         * @throws GeometryIOException if the images cannot be read.
+         * @throws IOException         if an I/O error occurs.
+         * @throws NotReadyException   if the reader is not ready.
+         */
+        private void scanImages() throws GeometryIOException, IOException, NotReadyException {
+<span class="fc" id="L621">            try (var images = source.images()) {</span>
+<span class="fc bfc" id="L622" title="All 2 branches covered.">                while (images.hasNext()) {</span>
+<span class="fc" id="L623">                    final var id = images.next().getId();</span>
+<span class="fc bfc" id="L624" title="All 2 branches covered.">                    if (imageCount == imageIds.length) {</span>
+<span class="fc" id="L625">                        imageIds = Arrays.copyOf(imageIds, imageCount * 2);</span>
+                    }
+<span class="fc" id="L627">                    imageIds[imageCount] = id;</span>
+<span class="fc" id="L628">                    imageIndex.put(id, imageCount);</span>
+<span class="fc" id="L629">                    imageCount++;</span>
+<span class="fc" id="L630">                }</span>
+            }
+<span class="fc" id="L632">            keepImageIds = true;</span>
+<span class="fc bfc" id="L633" title="All 2 branches covered.">            for (var i = 0; i &lt; imageCount; i++) {</span>
+<span class="pc bpc" id="L634" title="1 of 4 branches missed.">                if (imageIds[i] &lt; 1 || imageIds[i] &gt; MAX_IMAGE_ID) {</span>
+<span class="fc" id="L635">                    keepImageIds = false;</span>
+                }
+            }
+<span class="fc" id="L638">        }</span>
+
+        /**
+         * Finds the index of an image.
+         *
+         * @param id id of the image in the source.
+         * @return index in the order of the source.
+         * @throws GeometryDataException if there is no such image.
+         */
+        private int indexOf(final long id) throws GeometryDataException {
+<span class="fc" id="L648">            final var index = imageIndex.get(id);</span>
+<span class="fc bfc" id="L649" title="All 2 branches covered.">            if (index == null) {</span>
+<span class="fc" id="L650">                throw new GeometryDataException(&quot;A track refers to the unknown image &quot; + id);</span>
+            }
+<span class="fc" id="L652">            return index;</span>
+        }
+
+        /**
+         * Gets the id to be written of an image.
+         *
+         * @param index index in the order of the source.
+         * @return id.
+         */
+        private long imageId(final int index) {
+<span class="fc bfc" id="L662" title="All 2 branches covered.">            return keepImageIds ? imageIds[index] : index + 1L;</span>
+        }
+
+        /**
+         * Indicates whether the tracks of the source lack the coordinates of their points.
+         *
+         * @return true if the coordinates must be taken from the points chunks.
+         * @throws GeometryIOException if the tracks cannot be read.
+         * @throws IOException         if an I/O error occurs.
+         * @throws NotReadyException   if the reader is not ready.
+         */
+        private boolean tracksNeedCoordinates() throws GeometryIOException, IOException, NotReadyException {
+<span class="fc" id="L674">            try (var tracks = source.tracks()) {</span>
+<span class="fc bfc" id="L675" title="All 4 branches covered.">                return tracks.hasNext() &amp;&amp; !tracks.next().hasCoordinates();</span>
+            }
+        }
+
+        /**
+         * Stores the coordinates of the points from the chunks of the reader, with the origin added back.
+         *
+         * @throws GeometryIOException   if the points cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws NotReadyException     if the reader is not ready.
+         * @throws NotAvailableException if a chunk is not available.
+         */
+        private void stageCoordinates() throws GeometryIOException, IOException, NotReadyException,
+                NotAvailableException {
+<span class="fc" id="L689">            coordinatesFile = File.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX, directory);</span>
+<span class="fc" id="L690">            try (var out = new BinaryOutput(coordinatesFile)) {</span>
+<span class="fc" id="L691">                final var iterator = source.read();</span>
+<span class="fc bfc" id="L692" title="All 2 branches covered.">                while (iterator.hasNext()) {</span>
+<span class="fc" id="L693">                    final var chunk = iterator.next();</span>
+<span class="fc" id="L694">                    final var origin = source.getOrigin();</span>
+<span class="fc" id="L695">                    final var coordinates = chunk.getVerticesCoordinatesData();</span>
+<span class="fc bfc" id="L696" title="All 2 branches covered.">                    for (var i = 0; i + AXES &lt;= coordinates.length; i += AXES) {</span>
+<span class="fc" id="L697">                        out.putDouble(coordinates[i] + origin[0]);</span>
+<span class="fc" id="L698">                        out.putDouble(coordinates[i + 1] + origin[1]);</span>
+<span class="fc" id="L699">                        out.putDouble(coordinates[i + 2] + origin[2]);</span>
+                    }
+<span class="fc" id="L701">                }</span>
+            }
+<span class="fc" id="L703">        }</span>
+
+        /**
+         * Counts the observations of each image and prepares the slots of the temporary file.
+         *
+         * @throws GeometryIOException if the tracks cannot be read.
+         * @throws IOException         if an I/O error occurs.
+         * @throws NotReadyException   if the reader is not ready.
+         */
+        private void countObservations() throws GeometryIOException, IOException, NotReadyException {
+<span class="fc" id="L713">            counts = new int[imageCount];</span>
+<span class="fc" id="L714">            try (var tracks = source.tracks()) {</span>
+<span class="fc bfc" id="L715" title="All 2 branches covered.">                while (tracks.hasNext()) {</span>
+<span class="fc" id="L716">                    final var track = tracks.next();</span>
+<span class="pc bpc" id="L717" title="1 of 2 branches missed.">                    if (track.getPointId() &lt; 0) {</span>
+<span class="nc" id="L718">                        renumberPoints = true;</span>
+                    }
+<span class="fc bfc" id="L720" title="All 2 branches covered.">                    for (final var imageId : track.getImageIds()) {</span>
+<span class="fc" id="L721">                        counts[indexOf(imageId)]++;</span>
+                    }
+<span class="fc" id="L723">                    advance(1);</span>
+<span class="fc" id="L724">                }</span>
+            }
+<span class="fc" id="L726">            starts = new long[imageCount];</span>
+<span class="fc" id="L727">            var position = 0L;</span>
+<span class="fc bfc" id="L728" title="All 2 branches covered.">            for (var i = 0; i &lt; imageCount; i++) {</span>
+<span class="fc" id="L729">                starts[i] = position;</span>
+<span class="fc" id="L730">                position += counts[i];</span>
+            }
+<span class="fc" id="L732">            cursors = new int[imageCount];</span>
+<span class="fc" id="L733">        }</span>
+
+        /**
+         * Writes the file of cameras.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void writeCameras() throws IOException {
+<span class="fc" id="L741">            final var file = modelFile(CAMERAS);</span>
+<span class="fc" id="L742">            outputs.add(file);</span>
+<span class="fc bfc" id="L743" title="All 2 branches covered.">            if (binary) {</span>
+<span class="fc" id="L744">                try (var out = new BinaryOutput(file)) {</span>
+<span class="fc" id="L745">                    out.putLong(cameraEntries.size());</span>
+<span class="fc bfc" id="L746" title="All 2 branches covered.">                    for (final var camera : cameraEntries) {</span>
+<span class="fc" id="L747">                        out.putInt((int) camera.id());</span>
+<span class="fc" id="L748">                        out.putInt(camera.modelId());</span>
+<span class="fc" id="L749">                        out.putLong(camera.width());</span>
+<span class="fc" id="L750">                        out.putLong(camera.height());</span>
+<span class="fc bfc" id="L751" title="All 2 branches covered.">                        for (final var parameter : camera.parameters()) {</span>
+<span class="fc" id="L752">                            out.putDouble(parameter);</span>
+                        }
+<span class="fc" id="L754">                    }</span>
+                }
+<span class="fc" id="L756">                return;</span>
+            }
+<span class="fc" id="L758">            try (var out = newTextWriter(file)) {</span>
+<span class="fc" id="L759">                out.write(&quot;# Camera list with one line of data per camera:\n&quot;);</span>
+<span class="fc" id="L760">                out.write(&quot;#   CAMERA_ID, MODEL, WIDTH, HEIGHT, PARAMS[]\n&quot;);</span>
+<span class="fc" id="L761">                out.write(&quot;# Number of cameras: &quot; + cameraEntries.size() + &quot;\n&quot;);</span>
+<span class="fc bfc" id="L762" title="All 2 branches covered.">                for (final var camera : cameraEntries) {</span>
+<span class="fc" id="L763">                    final var line = new StringBuilder();</span>
+<span class="fc" id="L764">                    line.append(camera.id()).append(' ').append(camera.modelName()).append(' ')</span>
+<span class="fc" id="L765">                            .append(camera.width()).append(' ').append(camera.height());</span>
+<span class="fc bfc" id="L766" title="All 2 branches covered.">                    for (final var parameter : camera.parameters()) {</span>
+<span class="fc" id="L767">                        line.append(' ').append(parameter);</span>
+                    }
+<span class="fc" id="L769">                    out.write(line.append('\n').toString());</span>
+<span class="fc" id="L770">                }</span>
+            }
+<span class="fc" id="L772">        }</span>
+
+        /**
+         * Writes the file of images.
+         *
+         * @throws GeometryIOException if the images cannot be read.
+         * @throws IOException         if an I/O error occurs.
+         * @throws NotReadyException   if the reader is not ready.
+         */
+        private void writeImages() throws GeometryIOException, IOException, NotReadyException {
+<span class="fc" id="L782">            final var file = modelFile(IMAGES);</span>
+<span class="fc" id="L783">            outputs.add(file);</span>
+<span class="fc" id="L784">            try (var images = source.images();</span>
+<span class="fc bfc" id="L785" title="All 2 branches covered.">                 var observations = sorting ? new ObservationInput(observationFile) : null;</span>
+<span class="fc" id="L786">                 var out = new ImageOutput(file)) {</span>
+<span class="fc" id="L787">                var index = 0;</span>
+<span class="fc bfc" id="L788" title="All 2 branches covered.">                while (images.hasNext()) {</span>
+<span class="fc" id="L789">                    final var image = images.next();</span>
+<span class="pc bpc" id="L790" title="2 of 4 branches missed.">                    if (index &gt;= imageCount || image.getId() != imageIds[index]) {</span>
+<span class="nc" id="L791">                        throw new GeometryDataException(&quot;The images of the source changed while writing&quot;);</span>
+                    }
+<span class="fc" id="L793">                    final var cameraId = cameraIds.get(image.getCameraId());</span>
+<span class="fc bfc" id="L794" title="All 2 branches covered.">                    if (cameraId == null) {</span>
+<span class="fc" id="L795">                        throw new GeometryDataException(&quot;Image &quot; + image.getId() + &quot; refers to the unknown camera &quot;</span>
+<span class="fc" id="L796">                                + image.getCameraId());</span>
+                    }
+<span class="fc bfc" id="L798" title="All 2 branches covered.">                    final var count = sorting ? counts[index] : image.getObservationCount();</span>
+<span class="fc" id="L799">                    out.begin(imageId(index), image, cameraId, count);</span>
+<span class="fc bfc" id="L800" title="All 2 branches covered.">                    for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L801" title="All 2 branches covered.">                        if (sorting) {</span>
+<span class="fc" id="L802">                            out.observation(observations.readDouble(), observations.readDouble(),</span>
+<span class="fc" id="L803">                                    observations.readLong());</span>
+                        } else {
+<span class="fc" id="L805">                            out.observation(image.getObservationX()[i], image.getObservationY()[i],</span>
+<span class="fc" id="L806">                                    image.getObservationPointIds()[i]);</span>
+                        }
+                    }
+<span class="fc" id="L809">                    out.end();</span>
+<span class="fc" id="L810">                    index++;</span>
+<span class="fc" id="L811">                    advance(1);</span>
+<span class="fc" id="L812">                }</span>
+<span class="fc" id="L813">                out.finish(imageCount);</span>
+            }
+<span class="fc" id="L815">        }</span>
+
+        /**
+         * Writes the file of points.
+         *
+         * @throws GeometryIOException   if the points cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws NotReadyException     if the reader is not ready.
+         * @throws NotAvailableException if a chunk is not available.
+         */
+        private void writePoints() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L826">            final var file = modelFile(POINTS);</span>
+<span class="fc" id="L827">            outputs.add(file);</span>
+<span class="fc bfc" id="L828" title="All 2 branches covered.">            if (sorting) {</span>
+<span class="fc" id="L829">                observationFile = File.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX, directory);</span>
+            }
+<span class="fc" id="L831">            try (var out = new PointOutput(file);</span>
+<span class="fc bfc" id="L832" title="All 2 branches covered.">                 var channel = sorting ? FileChannel.open(observationFile.toPath(), StandardOpenOption.WRITE) : null;</span>
+<span class="fc bfc" id="L833" title="All 2 branches covered.">                 var staged = coordinatesFile != null ? new ObservationInput(coordinatesFile) : null) {</span>
+<span class="fc bfc" id="L834" title="All 2 branches covered.">                if (source.hasTracks()) {</span>
+<span class="fc" id="L835">                    writeTracks(out, channel, staged);</span>
+                } else {
+<span class="fc" id="L837">                    writeChunks(out);</span>
+                }
+<span class="fc" id="L839">                out.finish();</span>
+            }
+<span class="fc" id="L841">        }</span>
+
+        /**
+         * Writes the points of the tracks.
+         *
+         * @param out     output.
+         * @param channel channel of the temporary file of observations, null if they are not sorted.
+         * @param staged  coordinates stored apart, null if the tracks hold them.
+         * @throws GeometryIOException if the tracks cannot be read.
+         * @throws IOException         if an I/O error occurs.
+         * @throws NotReadyException   if the reader is not ready.
+         */
+        private void writeTracks(final PointOutput out, final FileChannel channel, final ObservationInput staged)
+                throws GeometryIOException, IOException, NotReadyException {
+<span class="fc" id="L855">            final var slot = ByteBuffer.allocate(OBSERVATION_BYTES).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L856">            var sequence = 0L;</span>
+<span class="fc" id="L857">            try (var tracks = source.tracks()) {</span>
+<span class="fc bfc" id="L858" title="All 2 branches covered.">                while (tracks.hasNext()) {</span>
+<span class="fc" id="L859">                    final var track = tracks.next();</span>
+<span class="fc" id="L860">                    sequence++;</span>
+<span class="pc bpc" id="L861" title="1 of 2 branches missed.">                    final var pointId = renumberPoints ? sequence : track.getPointId();</span>
+<span class="fc" id="L862">                    final var length = track.getLength();</span>
+<span class="fc" id="L863">                    final var rgb = new int[]{track.getRed(), track.getGreen(), track.getBlue()};</span>
+<span class="fc bfc" id="L864" title="All 2 branches covered.">                    if (track.hasCoordinates()) {</span>
+<span class="fc" id="L865">                        out.begin(pointId, track.getX(), track.getY(), track.getZ(), rgb, track.getError(), length);</span>
+                    } else {
+<span class="fc" id="L867">                        out.begin(pointId, staged.readDouble(), staged.readDouble(), staged.readDouble(), rgb,</span>
+<span class="fc" id="L868">                                track.getError(), length);</span>
+                    }
+<span class="fc" id="L870">                    final var trackImages = track.getImageIds();</span>
+<span class="fc bfc" id="L871" title="All 2 branches covered.">                    for (var k = 0; k &lt; length; k++) {</span>
+<span class="fc" id="L872">                        final var index = indexOf(trackImages[k]);</span>
+<span class="fc bfc" id="L873" title="All 2 branches covered.">                        if (sorting) {</span>
+<span class="fc" id="L874">                            final var local = cursors[index]++;</span>
+<span class="fc" id="L875">                            slot.clear();</span>
+<span class="fc" id="L876">                            slot.putDouble(track.getObservationX()[k]).putDouble(track.getObservationY()[k])</span>
+<span class="fc" id="L877">                                    .putLong(pointId).flip();</span>
+<span class="fc" id="L878">                            channel.write(slot, (starts[index] + local) * OBSERVATION_BYTES);</span>
+<span class="fc" id="L879">                            out.entry(imageId(index), local);</span>
+<span class="fc" id="L880">                        } else {</span>
+<span class="fc" id="L881">                            out.entry(imageId(index), track.getPoint2DIndices()[k]);</span>
+                        }
+                    }
+<span class="fc" id="L884">                    out.end();</span>
+<span class="fc" id="L885">                    advance(1);</span>
+<span class="fc" id="L886">                }</span>
+            }
+<span class="fc" id="L888">        }</span>
+
+        /**
+         * Writes the points of the chunks of a source without tracks, with empty tracks.
+         *
+         * @param out output.
+         * @throws GeometryIOException   if the points cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws NotReadyException     if the reader is not ready.
+         * @throws NotAvailableException if a chunk is not available.
+         */
+        private void writeChunks(final PointOutput out) throws GeometryIOException, IOException, NotReadyException,
+                NotAvailableException {
+<span class="fc" id="L901">            final var iterator = source.read();</span>
+<span class="fc" id="L902">            var sequence = 0L;</span>
+<span class="fc bfc" id="L903" title="All 2 branches covered.">            while (iterator.hasNext()) {</span>
+<span class="fc" id="L904">                final var chunk = iterator.next();</span>
+<span class="pc bpc" id="L905" title="1 of 2 branches missed.">                if (listener != null) {</span>
+<span class="nc" id="L906">                    listener.onChunkAvailable(COLMAPWriter.this, chunk);</span>
+                }
+<span class="fc" id="L908">                throwPendingLoss();</span>
+<span class="fc" id="L909">                reportLostFeatures(chunk);</span>
+<span class="pc bpc" id="L910" title="1 of 2 branches missed.">                if (!chunk.isVerticesCoordinatesDataAvailable()) {</span>
+<span class="nc" id="L911">                    continue;</span>
+                }
+<span class="fc" id="L913">                final var applied = chunk.withTransformApplied();</span>
+<span class="fc" id="L914">                final var origin = source.getOrigin();</span>
+<span class="fc" id="L915">                final var coordinates = applied.getVerticesCoordinatesData();</span>
+<span class="fc" id="L916">                final var colors = colorsOf(applied);</span>
+<span class="fc" id="L917">                final var errors = errorsOf(applied);</span>
+<span class="fc" id="L918">                final var count = coordinates.length / AXES;</span>
+<span class="fc bfc" id="L919" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L920">                    sequence++;</span>
+<span class="fc" id="L921">                    final var base = i * AXES;</span>
+<span class="fc" id="L922">                    out.begin(sequence, coordinates[base] + origin[0], coordinates[base + 1] + origin[1],</span>
+<span class="fc" id="L923">                            coordinates[base + 2] + origin[2], colorAt(colors, i),</span>
+<span class="pc bpc" id="L924" title="1 of 2 branches missed.">                            errors != null ? errors[i] : Double.NaN, 0);</span>
+<span class="fc" id="L925">                    out.end();</span>
+<span class="fc" id="L926">                    advance(1);</span>
+                }
+<span class="fc" id="L928">            }</span>
+<span class="fc" id="L929">        }</span>
+
+        /**
+         * Reports the features of a chunk that COLMAP cannot hold.
+         *
+         * @param chunk chunk.
+         * @throws LostDataException if a feature is lost and this writer is strict.
+         */
+        private void reportLostFeatures(final DataChunk chunk) throws LostDataException {
+<span class="fc bfc" id="L938" title="All 2 branches covered.">            for (final var feature : GeometryFeatures.of(chunk)) {</span>
+<span class="fc bfc" id="L939" title="All 3 branches covered.">                switch (feature) {</span>
+                    case POINTS, VERTEX_COLORS, FLOAT_COLORS, TRANSFORMS -&gt; {
+                        // held
+<span class="fc" id="L942">                    }</span>
+                    case EXTRA_ATTRIBUTES -&gt; {
+<span class="fc bfc" id="L944" title="All 2 branches covered.">                        for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="pc bpc" id="L945" title="1 of 2 branches missed.">                            if (!SfMReader.ERROR_ATTRIBUTE.equals(attribute.getName())</span>
+<span class="pc bpc" id="L946" title="1 of 2 branches missed.">                                    &amp;&amp; !SfMReader.TRACK_LENGTH_ATTRIBUTE.equals(attribute.getName())) {</span>
+<span class="fc" id="L947">                                reportLost(feature);</span>
+                            }
+<span class="fc" id="L949">                        }</span>
+<span class="fc" id="L950">                    }</span>
+<span class="fc" id="L951">                    default -&gt; reportLost(feature);</span>
+                }
+<span class="fc" id="L953">            }</span>
+<span class="fc" id="L954">        }</span>
+
+        /**
+         * Gets the colours of a chunk as levels from 0 to 255 with three components.
+         *
+         * @param chunk chunk.
+         * @return colours, or null if the chunk has none.
+         */
+        private short[] colorsOf(final DataChunk chunk) {
+<span class="fc" id="L963">            final var components = chunk.getColorComponents();</span>
+            final short[] levels;
+<span class="fc bfc" id="L965" title="All 2 branches covered.">            if (chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L966">                levels = chunk.getColorData();</span>
+<span class="pc bpc" id="L967" title="1 of 2 branches missed.">            } else if (chunk.isFloatColorDataAvailable()) {</span>
+<span class="nc" id="L968">                final var floats = chunk.getFloatColorData();</span>
+<span class="nc" id="L969">                levels = new short[floats.length];</span>
+<span class="nc bnc" id="L970" title="All 2 branches missed.">                for (var i = 0; i &lt; floats.length; i++) {</span>
+<span class="nc" id="L971">                    levels[i] = SRGBColors.toSrgb(floats[i]);</span>
+                }
+<span class="nc" id="L973">            } else {</span>
+<span class="fc" id="L974">                return null;</span>
+            }
+<span class="pc bpc" id="L976" title="1 of 2 branches missed.">            if (components == AXES) {</span>
+<span class="fc" id="L977">                return levels;</span>
+            }
+<span class="nc" id="L979">            final var count = levels.length / components;</span>
+<span class="nc" id="L980">            final var result = new short[count * AXES];</span>
+<span class="nc bnc" id="L981" title="All 2 branches missed.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="nc bnc" id="L982" title="All 2 branches missed.">                for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="nc bnc" id="L983" title="All 2 branches missed.">                    result[i * AXES + c] = levels[i * components + (components &gt;= AXES ? c : 0)];</span>
+                }
+            }
+<span class="nc" id="L986">            return result;</span>
+        }
+
+        /**
+         * Gets the colour of a point.
+         *
+         * @param colors colours with three components, null if there are none.
+         * @param index  index of the point.
+         * @return colour, black if there are no colours.
+         */
+        private int[] colorAt(final short[] colors, final int index) {
+<span class="fc" id="L997">            final var rgb = new int[AXES];</span>
+<span class="fc bfc" id="L998" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc bfc" id="L999" title="All 2 branches covered.">                for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="fc" id="L1000">                    rgb[c] = colors[index * AXES + c];</span>
+                }
+            }
+<span class="fc" id="L1003">            return rgb;</span>
+        }
+
+        /**
+         * Gets the errors of the points of a chunk.
+         *
+         * @param chunk chunk.
+         * @return errors, or null if the chunk has none.
+         */
+        private double[] errorsOf(final DataChunk chunk) {
+<span class="fc bfc" id="L1013" title="All 2 branches covered.">            if (!chunk.areVertexAttributesAvailable()) {</span>
+<span class="fc" id="L1014">                return null;</span>
+            }
+<span class="fc bfc" id="L1016" title="All 2 branches covered.">            for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="pc bpc" id="L1017" title="3 of 4 branches missed.">                if (SfMReader.ERROR_ATTRIBUTE.equals(attribute.getName()) &amp;&amp; attribute.getComponents() == 1) {</span>
+<span class="nc" id="L1018">                    final var values = attribute.getValues();</span>
+<span class="nc" id="L1019">                    final var result = new double[values.length];</span>
+<span class="nc bnc" id="L1020" title="All 2 branches missed.">                    for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="nc" id="L1021">                        result[i] = values[i];</span>
+                    }
+<span class="nc" id="L1023">                    return result;</span>
+                }
+<span class="fc" id="L1025">            }</span>
+<span class="fc" id="L1026">            return null;</span>
+        }
+
+        /**
+         * Notifies the progress.
+         *
+         * @param units units of work done since the last call.
+         */
+        private void advance(final long units) {
+<span class="fc" id="L1035">            done += units;</span>
+<span class="pc bpc" id="L1036" title="1 of 4 branches missed.">            if (listener != null &amp;&amp; total &gt; 0) {</span>
+<span class="fc" id="L1037">                final var progress = Math.min(1.0f, (float) done / total);</span>
+<span class="pc bpc" id="L1038" title="1 of 2 branches missed.">                if (progress - lastProgress &gt;= PROGRESS_DELTA) {</span>
+<span class="fc" id="L1039">                    lastProgress = progress;</span>
+<span class="fc" id="L1040">                    listener.onWriteProgressChange(COLMAPWriter.this, progress);</span>
+                }
+            }
+<span class="fc" id="L1043">        }</span>
+
+        /**
+         * Deletes a temporary file.
+         *
+         * @param file file, which may be null.
+         * @throws IOException if the file cannot be deleted.
+         */
+        private void deleteTemporary(final File file) throws IOException {
+<span class="fc bfc" id="L1052" title="All 2 branches covered.">            if (file != null) {</span>
+<span class="fc" id="L1053">                Files.deleteIfExists(file.toPath());</span>
+            }
+<span class="fc" id="L1055">        }</span>
+
+        /**
+         * Opens a text file.
+         *
+         * @param file file.
+         * @return writer.
+         * @throws IOException if an I/O error occurs.
+         */
+        private BufferedWriter newTextWriter(final File file) throws IOException {
+<span class="fc" id="L1065">            return Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8);</span>
+        }
+
+        /**
+         * Output of the images.
+         */
+        private final class ImageOutput implements Closeable {
+
+            /**
+             * Binary output, null for text.
+             */
+            private final BinaryOutput bin;
+
+            /**
+             * Text output, null for binary.
+             */
+            private final BufferedWriter text;
+
+            /**
+             * File written.
+             */
+            private final File file;
+
+            /**
+             * Line of observations of the image being written (text).
+             */
+<span class="fc" id="L1091">            private final StringBuilder observations = new StringBuilder();</span>
+
+            /**
+             * Constructor.
+             *
+             * @param file file to be written.
+             * @throws IOException if the file cannot be opened.
+             */
+<span class="fc" id="L1099">            ImageOutput(final File file) throws IOException {</span>
+<span class="fc" id="L1100">                this.file = file;</span>
+<span class="fc bfc" id="L1101" title="All 2 branches covered.">                if (binary) {</span>
+<span class="fc" id="L1102">                    bin = new BinaryOutput(file);</span>
+<span class="fc" id="L1103">                    text = null;</span>
+<span class="fc" id="L1104">                    bin.putLong(0L);</span>
+                } else {
+<span class="fc" id="L1106">                    bin = null;</span>
+<span class="fc" id="L1107">                    text = newTextWriter(file);</span>
+<span class="fc" id="L1108">                    text.write(&quot;# Image list with two lines of data per image:\n&quot;);</span>
+<span class="fc" id="L1109">                    text.write(&quot;#   IMAGE_ID, QW, QX, QY, QZ, TX, TY, TZ, CAMERA_ID, NAME\n&quot;);</span>
+<span class="fc" id="L1110">                    text.write(&quot;#   POINTS2D[] as (X, Y, POINT3D_ID)\n&quot;);</span>
+                }
+<span class="fc" id="L1112">            }</span>
+
+            /**
+             * Closes the file.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            @Override
+            public void close() throws IOException {
+<span class="fc bfc" id="L1121" title="All 2 branches covered.">                if (bin != null) {</span>
+<span class="fc" id="L1122">                    bin.close();</span>
+                } else {
+<span class="fc" id="L1124">                    text.close();</span>
+                }
+<span class="fc" id="L1126">            }</span>
+
+            /**
+             * Starts an image.
+             *
+             * @param id       id to be written.
+             * @param image    image.
+             * @param cameraId id of the camera to be written.
+             * @param count    number of observations.
+             * @throws IOException if an I/O error occurs.
+             */
+            void begin(final long id, final SfMImage image, final long cameraId, final int count)
+                    throws IOException {
+<span class="fc" id="L1139">                final var pose = poseOf(image);</span>
+<span class="fc bfc" id="L1140" title="All 2 branches covered.">                if (bin != null) {</span>
+<span class="fc" id="L1141">                    bin.putInt((int) id);</span>
+<span class="fc bfc" id="L1142" title="All 2 branches covered.">                    for (final var value : pose) {</span>
+<span class="fc" id="L1143">                        bin.putDouble(value);</span>
+                    }
+<span class="fc" id="L1145">                    bin.putInt((int) cameraId);</span>
+<span class="fc" id="L1146">                    bin.putName(image.getName());</span>
+<span class="fc" id="L1147">                    bin.putLong(count);</span>
+                } else {
+<span class="fc" id="L1149">                    final var line = new StringBuilder();</span>
+<span class="fc" id="L1150">                    line.append(id);</span>
+<span class="fc bfc" id="L1151" title="All 2 branches covered.">                    for (final var value : pose) {</span>
+<span class="fc" id="L1152">                        line.append(' ').append(value);</span>
+                    }
+<span class="fc" id="L1154">                    line.append(' ').append(cameraId).append(' ').append(image.getName()).append('\n');</span>
+<span class="fc" id="L1155">                    text.write(line.toString());</span>
+<span class="fc" id="L1156">                    observations.setLength(0);</span>
+                }
+<span class="fc" id="L1158">            }</span>
+
+            /**
+             * Writes an observation.
+             *
+             * @param x       horizontal pixel coordinate.
+             * @param y       vertical pixel coordinate.
+             * @param pointId id of the point, -1 if none.
+             * @throws IOException if an I/O error occurs.
+             */
+            void observation(final double x, final double y, final long pointId) throws IOException {
+<span class="fc bfc" id="L1169" title="All 2 branches covered.">                if (bin != null) {</span>
+<span class="fc" id="L1170">                    bin.putDouble(x);</span>
+<span class="fc" id="L1171">                    bin.putDouble(y);</span>
+<span class="fc" id="L1172">                    bin.putLong(pointId);</span>
+                } else {
+<span class="fc bfc" id="L1174" title="All 2 branches covered.">                    if (observations.length() &gt; 0) {</span>
+<span class="fc" id="L1175">                        observations.append(' ');</span>
+                    }
+<span class="fc" id="L1177">                    observations.append(x).append(' ').append(y).append(' ').append(pointId);</span>
+                }
+<span class="fc" id="L1179">            }</span>
+
+            /**
+             * Ends an image.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            void end() throws IOException {
+<span class="fc bfc" id="L1187" title="All 2 branches covered.">                if (text != null) {</span>
+<span class="fc" id="L1188">                    text.write(observations.append('\n').toString());</span>
+                }
+<span class="fc" id="L1190">            }</span>
+
+            /**
+             * Completes the file.
+             *
+             * @param count number of images written.
+             * @throws IOException if an I/O error occurs.
+             */
+            void finish(final long count) throws IOException {
+<span class="fc bfc" id="L1199" title="All 2 branches covered.">                if (bin != null) {</span>
+<span class="fc" id="L1200">                    bin.close();</span>
+<span class="fc" id="L1201">                    BinaryOutput.patchCount(file, count);</span>
+                }
+<span class="fc" id="L1203">            }</span>
+        }
+
+        /**
+         * Output of the points.
+         */
+        private final class PointOutput implements Closeable {
+
+            /**
+             * Binary output, null for text.
+             */
+            private final BinaryOutput bin;
+
+            /**
+             * Text output, null for binary.
+             */
+            private final BufferedWriter text;
+
+            /**
+             * File written.
+             */
+            private final File file;
+
+            /**
+             * Line being written (text).
+             */
+<span class="fc" id="L1229">            private final StringBuilder line = new StringBuilder();</span>
+
+            /**
+             * Number of points written.
+             */
+            private long count;
+
+            /**
+             * Constructor.
+             *
+             * @param file file to be written.
+             * @throws IOException if the file cannot be opened.
+             */
+<span class="fc" id="L1242">            PointOutput(final File file) throws IOException {</span>
+<span class="fc" id="L1243">                this.file = file;</span>
+<span class="fc bfc" id="L1244" title="All 2 branches covered.">                if (binary) {</span>
+<span class="fc" id="L1245">                    bin = new BinaryOutput(file);</span>
+<span class="fc" id="L1246">                    text = null;</span>
+<span class="fc" id="L1247">                    bin.putLong(0L);</span>
+                } else {
+<span class="fc" id="L1249">                    bin = null;</span>
+<span class="fc" id="L1250">                    text = newTextWriter(file);</span>
+<span class="fc" id="L1251">                    text.write(&quot;# 3D point list with one line of data per point:\n&quot;);</span>
+<span class="fc" id="L1252">                    text.write(&quot;#   POINT3D_ID, X, Y, Z, R, G, B, ERROR, TRACK[] as (IMAGE_ID, POINT2D_IDX)\n&quot;);</span>
+                }
+<span class="fc" id="L1254">            }</span>
+
+            /**
+             * Closes the file.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            @Override
+            public void close() throws IOException {
+<span class="fc bfc" id="L1263" title="All 2 branches covered.">                if (bin != null) {</span>
+<span class="fc" id="L1264">                    bin.close();</span>
+                } else {
+<span class="fc" id="L1266">                    text.close();</span>
+                }
+<span class="fc" id="L1268">            }</span>
+
+            /**
+             * Starts a point.
+             *
+             * @param id     id to be written.
+             * @param x      X coordinate.
+             * @param y      Y coordinate.
+             * @param z      Z coordinate.
+             * @param rgb    colour with components from 0 to 255 (they are limited to the range).
+             * @param error  error of the point, NaN if unknown.
+             * @param length number of entries of the track.
+             * @throws IOException if an I/O error occurs.
+             */
+            void begin(final long id, final double x, final double y, final double z, final int[] rgb,
+                       final double error, final int length) throws IOException {
+<span class="fc" id="L1284">                final var red = clamp(rgb[0]);</span>
+<span class="fc" id="L1285">                final var green = clamp(rgb[1]);</span>
+<span class="fc" id="L1286">                final var blue = clamp(rgb[2]);</span>
+<span class="fc bfc" id="L1287" title="All 2 branches covered.">                final var value = Double.isNaN(error) ? UNKNOWN_ERROR : error;</span>
+<span class="fc bfc" id="L1288" title="All 2 branches covered.">                if (bin != null) {</span>
+<span class="fc" id="L1289">                    bin.putLong(id);</span>
+<span class="fc" id="L1290">                    bin.putDouble(x);</span>
+<span class="fc" id="L1291">                    bin.putDouble(y);</span>
+<span class="fc" id="L1292">                    bin.putDouble(z);</span>
+<span class="fc" id="L1293">                    bin.putByte(red);</span>
+<span class="fc" id="L1294">                    bin.putByte(green);</span>
+<span class="fc" id="L1295">                    bin.putByte(blue);</span>
+<span class="fc" id="L1296">                    bin.putDouble(value);</span>
+<span class="fc" id="L1297">                    bin.putLong(length);</span>
+                } else {
+<span class="fc" id="L1299">                    line.setLength(0);</span>
+<span class="fc" id="L1300">                    line.append(id).append(' ').append(x).append(' ').append(y).append(' ').append(z).append(' ')</span>
+<span class="fc" id="L1301">                            .append(red).append(' ').append(green).append(' ').append(blue).append(' ')</span>
+<span class="fc" id="L1302">                            .append(value);</span>
+                }
+<span class="fc" id="L1304">            }</span>
+
+            /**
+             * Writes an entry of the track of the current point.
+             *
+             * @param imageId id of the image to be written.
+             * @param index   index of the observation in the image.
+             * @throws IOException if an I/O error occurs.
+             */
+            void entry(final long imageId, final int index) throws IOException {
+<span class="fc bfc" id="L1314" title="All 2 branches covered.">                if (bin != null) {</span>
+<span class="fc" id="L1315">                    bin.putInt((int) imageId);</span>
+<span class="fc" id="L1316">                    bin.putInt(index);</span>
+                } else {
+<span class="fc" id="L1318">                    line.append(' ').append(imageId).append(' ').append(index);</span>
+                }
+<span class="fc" id="L1320">            }</span>
+
+            /**
+             * Ends the current point.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            void end() throws IOException {
+<span class="fc bfc" id="L1328" title="All 2 branches covered.">                if (text != null) {</span>
+<span class="fc" id="L1329">                    text.write(line.append('\n').toString());</span>
+                }
+<span class="fc" id="L1331">                count++;</span>
+<span class="fc" id="L1332">            }</span>
+
+            /**
+             * Completes the file.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            void finish() throws IOException {
+<span class="fc bfc" id="L1340" title="All 2 branches covered.">                if (bin != null) {</span>
+<span class="fc" id="L1341">                    bin.close();</span>
+<span class="fc" id="L1342">                    BinaryOutput.patchCount(file, count);</span>
+                }
+<span class="fc" id="L1344">            }</span>
+
+            /**
+             * Limits a colour component to the range 0 to 255.
+             *
+             * @param component component.
+             * @return limited component.
+             */
+            private int clamp(final int component) {
+<span class="fc" id="L1353">                return Math.min(Math.max(component, 0), MAX_COLOR);</span>
+            }
+        }
+    }
+
+    /**
+     * Buffered little endian output of a binary file.
+     */
+    private static final class BinaryOutput implements Closeable {
+
+        /**
+         * Channel of the file.
+         */
+        private final FileChannel channel;
+
+        /**
+         * Buffer.
+         */
+<span class="fc" id="L1371">        private final ByteBuffer buffer = ByteBuffer.allocate(BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);</span>
+
+        /**
+         * Indicates if the file has been closed.
+         */
+        private boolean closed;
+
+        /**
+         * Constructor.
+         *
+         * @param file file to be created or truncated.
+         * @throws IOException if the file cannot be opened.
+         */
+<span class="fc" id="L1384">        BinaryOutput(final File file) throws IOException {</span>
+<span class="fc" id="L1385">            channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,</span>
+                    StandardOpenOption.WRITE);
+<span class="fc" id="L1387">        }</span>
+
+        /**
+         * Writes the buffer and closes the file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc bfc" id="L1396" title="All 2 branches covered.">            if (closed) {</span>
+<span class="fc" id="L1397">                return;</span>
+            }
+<span class="fc" id="L1399">            closed = true;</span>
+            try {
+<span class="fc" id="L1401">                flush();</span>
+            } finally {
+<span class="fc" id="L1403">                channel.close();</span>
+            }
+<span class="fc" id="L1405">        }</span>
+
+        /**
+         * Replaces the first 8 bytes of a file, which hold a count.
+         *
+         * @param file  file.
+         * @param count count.
+         * @throws IOException if an I/O error occurs.
+         */
+        static void patchCount(final File file, final long count) throws IOException {
+<span class="fc" id="L1415">            try (var patch = FileChannel.open(file.toPath(), StandardOpenOption.WRITE)) {</span>
+<span class="fc" id="L1416">                patch.write(ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(count).flip(), 0L);</span>
+            }
+<span class="fc" id="L1418">        }</span>
+
+        /**
+         * Writes a byte.
+         *
+         * @param value value from 0 to 255.
+         * @throws IOException if an I/O error occurs.
+         */
+        void putByte(final int value) throws IOException {
+<span class="fc" id="L1427">            ensure(1);</span>
+<span class="fc" id="L1428">            buffer.put((byte) value);</span>
+<span class="fc" id="L1429">        }</span>
+
+        /**
+         * Writes a 32-bit integer.
+         *
+         * @param value value.
+         * @throws IOException if an I/O error occurs.
+         */
+        void putInt(final int value) throws IOException {
+<span class="fc" id="L1438">            ensure(Integer.BYTES);</span>
+<span class="fc" id="L1439">            buffer.putInt(value);</span>
+<span class="fc" id="L1440">        }</span>
+
+        /**
+         * Writes a 64-bit integer.
+         *
+         * @param value value.
+         * @throws IOException if an I/O error occurs.
+         */
+        void putLong(final long value) throws IOException {
+<span class="fc" id="L1449">            ensure(Long.BYTES);</span>
+<span class="fc" id="L1450">            buffer.putLong(value);</span>
+<span class="fc" id="L1451">        }</span>
+
+        /**
+         * Writes a double.
+         *
+         * @param value value.
+         * @throws IOException if an I/O error occurs.
+         */
+        void putDouble(final double value) throws IOException {
+<span class="fc" id="L1460">            ensure(Double.BYTES);</span>
+<span class="fc" id="L1461">            buffer.putDouble(value);</span>
+<span class="fc" id="L1462">        }</span>
+
+        /**
+         * Writes a NUL-terminated UTF-8 string.
+         *
+         * @param value string.
+         * @throws IOException if an I/O error occurs.
+         */
+        void putName(final String value) throws IOException {
+<span class="fc" id="L1471">            final var bytes = value.getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc bfc" id="L1472" title="All 2 branches covered.">            if (bytes.length &gt;= BUFFER_SIZE) {</span>
+<span class="fc" id="L1473">                flush();</span>
+<span class="fc" id="L1474">                final var wrapped = ByteBuffer.wrap(bytes);</span>
+<span class="fc bfc" id="L1475" title="All 2 branches covered.">                while (wrapped.hasRemaining()) {</span>
+<span class="fc" id="L1476">                    channel.write(wrapped);</span>
+                }
+<span class="fc" id="L1478">            } else {</span>
+<span class="fc" id="L1479">                ensure(bytes.length);</span>
+<span class="fc" id="L1480">                buffer.put(bytes);</span>
+            }
+<span class="fc" id="L1482">            putByte(0);</span>
+<span class="fc" id="L1483">        }</span>
+
+        /**
+         * Makes room in the buffer.
+         *
+         * @param bytes bytes needed.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void ensure(final int bytes) throws IOException {
+<span class="pc bpc" id="L1492" title="1 of 2 branches missed.">            if (buffer.remaining() &lt; bytes) {</span>
+<span class="nc" id="L1493">                flush();</span>
+            }
+<span class="fc" id="L1495">        }</span>
+
+        /**
+         * Writes the content of the buffer.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void flush() throws IOException {
+<span class="fc" id="L1503">            buffer.flip();</span>
+<span class="fc bfc" id="L1504" title="All 2 branches covered.">            while (buffer.hasRemaining()) {</span>
+<span class="fc" id="L1505">                channel.write(buffer);</span>
+            }
+<span class="fc" id="L1507">            buffer.clear();</span>
+<span class="fc" id="L1508">        }</span>
+    }
+
+    /**
+     * Sequential little endian input of a temporary file.
+     */
+    private static final class ObservationInput implements Closeable {
+
+        /**
+         * Stream of the file.
+         */
+        private final InputStream stream;
+
+        /**
+         * Bytes of a value.
+         */
+<span class="fc" id="L1524">        private final byte[] bytes = new byte[Long.BYTES];</span>
+
+        /**
+         * Constructor.
+         *
+         * @param file file to be read.
+         * @throws IOException if the file cannot be opened.
+         */
+<span class="fc" id="L1532">        ObservationInput(final File file) throws IOException {</span>
+<span class="fc" id="L1533">            stream = new BufferedInputStream(Files.newInputStream(file.toPath()), BUFFER_SIZE);</span>
+<span class="fc" id="L1534">        }</span>
+
+        /**
+         * Closes the file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1543">            stream.close();</span>
+<span class="fc" id="L1544">        }</span>
+
+        /**
+         * Reads a double.
+         *
+         * @return value.
+         * @throws IOException if the file ends or an I/O error occurs.
+         */
+        double readDouble() throws IOException {
+<span class="fc" id="L1553">            return Double.longBitsToDouble(readLong());</span>
+        }
+
+        /**
+         * Reads a 64-bit integer.
+         *
+         * @return value.
+         * @throws IOException if the file ends or an I/O error occurs.
+         */
+        long readLong() throws IOException {
+<span class="pc bpc" id="L1563" title="1 of 2 branches missed.">            if (stream.readNBytes(bytes, 0, Long.BYTES) != Long.BYTES) {</span>
+<span class="nc" id="L1564">                throw new IOException(&quot;Unexpected end of the temporary file&quot;);</span>
+            }
+<span class="fc" id="L1566">            return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getLong();</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

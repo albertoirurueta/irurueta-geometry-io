@@ -1,0 +1,462 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAMaterialBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAMaterialBuilder.java</span></div><h1>USDAMaterialBuilder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * Builds a {@link Material} from the shader network of a {@code Material} prim, with the inverse of the mapping of
+ * {@link USDMaterialWriter}: it follows {@code outputs:surface} to a {@code UsdPreviewSurface} and from each of its
+ * inputs to the {@code UsdUVTexture} that it reads (fed by a {@code UsdPrimvarReader_float2}, through a
+ * {@code UsdTransform2d} when the texture has scale or offset).
+ * &lt;p&gt;
+ * The factor of a texture is what the writer put in the {@code scale} of its shader: the base color for the base color
+ * map, the green channel for roughness, the blue channel for metallic and the color for the emissive map. A factor that
+ * is the default (1) is not set, so a material that had none reads back without it.
+ * &lt;p&gt;
+ * A material whose only input is a {@code diffuseColor} that reads the {@code displayColor} primvar is the one that
+ * the writer creates for chunks with vertex colors and no material: it is not a material, and the result is
+ * {@code null}.
+ * &lt;p&gt;
+ * The images are numbered in the order they are found: the identifier of the {@link Texture} of an image is its
+ * position in {@link #getImages()}. Instances are not thread safe.
+ */
+<span class="fc" id="L47">final class USDAMaterialBuilder {</span>
+
+    /**
+     * Number of values of a scale of 2D texture coordinates.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of values of a color.
+     */
+    private static final int RGB = 3;
+
+    /**
+     * Number of values of a color with alpha.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Position of the green component.
+     */
+    private static final int GREEN = 1;
+
+    /**
+     * Position of the blue component.
+     */
+    private static final int BLUE = 2;
+
+    /**
+     * Position of the alpha component.
+     */
+    private static final int ALPHA = 3;
+
+    /**
+     * Separator between a prim and an attribute in a path.
+     */
+    private static final char ATTRIBUTE_SEPARATOR = '.';
+
+    /**
+     * Description of the material prim in messages.
+     */
+    private static final String MATERIAL_PREFIX = &quot;Material &quot;;
+
+    /**
+     * Image numbers by asset path, in the order they are found.
+     */
+<span class="fc" id="L92">    private final Map&lt;String, Integer&gt; imageIds = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Gets the asset paths of the images found so far.
+     *
+     * @return asset paths, each one once, in the order they were found.
+     */
+    List&lt;String&gt; getImages() {
+<span class="fc" id="L100">        return new ArrayList&lt;&gt;(imageIds.keySet());</span>
+    }
+
+    /**
+     * Builds the material of a network.
+     *
+     * @param network network of a {@code Material} prim.
+     * @return the material, or null if it is the one of the chunks with vertex colors and no material.
+     * @throws GeometryDataException if a texture reads a set of texture coordinates that is not supported.
+     */
+    Material build(final USDAModel.Network network) throws GeometryDataException {
+<span class="fc" id="L111">        final var material = new Material();</span>
+<span class="fc" id="L112">        final var surface = surfaceOf(network);</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        if (surface == null) {</span>
+<span class="fc" id="L114">            return material;</span>
+        }
+<span class="fc" id="L116">        final var scope = new Scope(network);</span>
+<span class="fc" id="L117">        readBaseColor(surface, scope, material);</span>
+<span class="fc" id="L118">        readMetallicAndRoughness(surface, scope, material);</span>
+<span class="fc" id="L119">        readTextureOnly(surface, USDFormat.INPUT_NORMAL, scope, material::setNormalTextureMap);</span>
+<span class="fc" id="L120">        readTextureOnly(surface, USDFormat.INPUT_OCCLUSION, scope, material::setOcclusionTextureMap);</span>
+<span class="fc" id="L121">        readEmissive(surface, scope, material);</span>
+<span class="fc bfc" id="L122" title="All 4 branches covered.">        if (scope.readsColors &amp;&amp; !material.isPbrAvailable()) {</span>
+<span class="fc" id="L123">            return null;</span>
+        }
+<span class="pc bpc" id="L125" title="1 of 4 branches missed.">        if (scope.readsOpacity &amp;&amp; !material.isAlphaModeAvailable()) {</span>
+<span class="fc" id="L126">            material.setAlphaMode(AlphaMode.BLEND);</span>
+        }
+<span class="fc" id="L128">        return material;</span>
+    }
+
+    /**
+     * Finds the shader of the surface.
+     *
+     * @param network network of the material.
+     * @return the {@code UsdPreviewSurface} that {@code outputs:surface} reads (or the first one of the material), or
+     * null if there is none.
+     */
+    private static USDAModel.Shader surfaceOf(final USDAModel.Network network) {
+<span class="fc bfc" id="L139" title="All 2 branches covered.">        final var connected = network.surface() != null ? network.shaders().get(network.surface()) : null;</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">        if (connected != null) {</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            return USDFormat.SHADER_PREVIEW_SURFACE.equals(connected.id()) ? connected : null;</span>
+        }
+<span class="fc" id="L143">        return network.shaders().values().stream()</span>
+<span class="fc" id="L144">                .filter(shader -&gt; USDFormat.SHADER_PREVIEW_SURFACE.equals(shader.id()))</span>
+<span class="fc" id="L145">                .min(Comparator.comparing(USDAModel.Shader::path))</span>
+<span class="fc" id="L146">                .orElse(null);</span>
+    }
+
+    /**
+     * Reads the base color, the opacity and the alpha mode.
+     *
+     * @param surface surface shader.
+     * @param scope   scope of the material.
+     * @param target  material that is filled.
+     * @throws GeometryDataException if a texture is not supported.
+     */
+    private void readBaseColor(final USDAModel.Shader surface, final Scope scope, final Material target)
+            throws GeometryDataException {
+<span class="fc" id="L159">        final var source = scope.shaderRead(surface, USDFormat.INPUT_DIFFUSE_COLOR);</span>
+<span class="fc bfc" id="L160" title="All 4 branches covered.">        if (source != null &amp;&amp; USDFormat.SHADER_UV_TEXTURE.equals(source.id())) {</span>
+<span class="fc" id="L161">            target.setBaseColorTextureMap(textureOf(source, scope));</span>
+<span class="fc" id="L162">            final var factor = floats(source.values().get(USDFormat.INPUT_SCALE), RGBA);</span>
+<span class="fc bfc" id="L163" title="All 4 branches covered.">            if (factor != null &amp;&amp; !isAll(factor, 1.0f, RGBA)) {</span>
+<span class="fc" id="L164">                target.setBaseColor(factor[0], factor[GREEN], factor[BLUE], factor[ALPHA]);</span>
+            }
+<span class="pc bpc" id="L166" title="1 of 4 branches missed.">        } else if (source != null &amp;&amp; USDFormat.SHADER_PRIMVAR_READER_FLOAT3.equals(source.id())) {</span>
+<span class="fc" id="L167">            scope.readsColors = true;</span>
+<span class="pc bpc" id="L168" title="1 of 2 branches missed.">        } else if (source == null) {</span>
+<span class="fc" id="L169">            final var color = floats(surface.values().get(USDFormat.INPUT_DIFFUSE_COLOR), RGB);</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">            if (color != null) {</span>
+<span class="fc" id="L171">                target.setBaseColorRed(color[0]);</span>
+<span class="fc" id="L172">                target.setBaseColorGreen(color[GREEN]);</span>
+<span class="fc" id="L173">                target.setBaseColorBlue(color[BLUE]);</span>
+            }
+        }
+
+<span class="fc" id="L177">        final var opacitySource = scope.shaderRead(surface, USDFormat.INPUT_OPACITY);</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">        scope.readsOpacity = opacitySource != null</span>
+<span class="fc bfc" id="L179" title="All 2 branches covered.">                &amp;&amp; USDFormat.SHADER_PRIMVAR_READER_FLOAT.equals(opacitySource.id());</span>
+<span class="fc" id="L180">        final var opacity = floats(surface.values().get(USDFormat.INPUT_OPACITY), 1);</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        if (opacity != null) {</span>
+<span class="fc" id="L182">            target.setBaseColorAlpha(opacity[0]);</span>
+        }
+<span class="fc" id="L184">        final var threshold = floats(surface.values().get(USDFormat.INPUT_OPACITY_THRESHOLD), 1);</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (threshold != null) {</span>
+<span class="fc" id="L186">            target.setAlphaMode(AlphaMode.MASK);</span>
+<span class="fc" id="L187">            target.setAlphaCutoff(threshold[0]);</span>
+<span class="fc bfc" id="L188" title="All 4 branches covered.">        } else if (opacity != null</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">                || !scope.readsOpacity &amp;&amp; surface.connections().containsKey(USDFormat.INPUT_OPACITY)) {</span>
+<span class="fc" id="L190">            target.setAlphaMode(AlphaMode.BLEND);</span>
+        }
+<span class="fc" id="L192">    }</span>
+
+    /**
+     * Reads metallic and roughness, as values and as channels of textures.
+     *
+     * @param surface surface shader.
+     * @param scope   scope of the material.
+     * @param target  material that is filled.
+     * @throws GeometryDataException if a texture is not supported.
+     */
+    private void readMetallicAndRoughness(final USDAModel.Shader surface, final Scope scope, final Material target)
+            throws GeometryDataException {
+<span class="fc" id="L204">        final var metallic = scope.shaderRead(surface, USDFormat.INPUT_METALLIC);</span>
+<span class="fc bfc" id="L205" title="All 4 branches covered.">        if (metallic != null &amp;&amp; USDFormat.SHADER_UV_TEXTURE.equals(metallic.id())) {</span>
+<span class="fc" id="L206">            target.setMetallicTextureMap(textureOf(metallic, scope));</span>
+<span class="fc" id="L207">            final var factor = floats(metallic.values().get(USDFormat.INPUT_SCALE), RGBA);</span>
+<span class="pc bpc" id="L208" title="1 of 4 branches missed.">            if (factor != null &amp;&amp; factor[BLUE] != 1.0f) {</span>
+<span class="fc" id="L209">                target.setMetallicFactor(factor[BLUE]);</span>
+            }
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        } else if (metallic == null) {</span>
+<span class="fc" id="L212">            final var value = floats(surface.values().get(USDFormat.INPUT_METALLIC), 1);</span>
+<span class="fc bfc" id="L213" title="All 2 branches covered.">            if (value != null) {</span>
+<span class="fc" id="L214">                target.setMetallicFactor(value[0]);</span>
+            }
+        }
+
+<span class="fc" id="L218">        final var roughness = scope.shaderRead(surface, USDFormat.INPUT_ROUGHNESS);</span>
+<span class="pc bpc" id="L219" title="1 of 4 branches missed.">        if (roughness != null &amp;&amp; USDFormat.SHADER_UV_TEXTURE.equals(roughness.id())) {</span>
+<span class="fc" id="L220">            target.setRoughnessTextureMap(textureOf(roughness, scope));</span>
+<span class="fc" id="L221">            final var factor = floats(roughness.values().get(USDFormat.INPUT_SCALE), RGBA);</span>
+<span class="pc bpc" id="L222" title="1 of 4 branches missed.">            if (factor != null &amp;&amp; factor[GREEN] != 1.0f) {</span>
+<span class="fc" id="L223">                target.setRoughnessFactor(factor[GREEN]);</span>
+            }
+<span class="pc bpc" id="L225" title="1 of 2 branches missed.">        } else if (roughness == null) {</span>
+<span class="fc" id="L226">            final var value = floats(surface.values().get(USDFormat.INPUT_ROUGHNESS), 1);</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">            if (value != null) {</span>
+<span class="fc" id="L228">                target.setRoughnessFactor(value[0]);</span>
+            }
+        }
+<span class="fc" id="L231">    }</span>
+
+    /**
+     * Reads an input that only holds a texture (normal and occlusion maps).
+     *
+     * @param surface surface shader.
+     * @param input   name of the input.
+     * @param scope   scope of the material.
+     * @param setter  receives the texture, if there is one.
+     * @throws GeometryDataException if the texture is not supported.
+     */
+    private void readTextureOnly(final USDAModel.Shader surface, final String input, final Scope scope,
+                                 final Consumer&lt;Texture&gt; setter) throws GeometryDataException {
+<span class="fc" id="L244">        final var source = scope.shaderRead(surface, input);</span>
+<span class="pc bpc" id="L245" title="1 of 4 branches missed.">        if (source != null &amp;&amp; USDFormat.SHADER_UV_TEXTURE.equals(source.id())) {</span>
+<span class="fc" id="L246">            final var texture = textureOf(source, scope);</span>
+<span class="pc bpc" id="L247" title="1 of 2 branches missed.">            if (texture != null) {</span>
+<span class="fc" id="L248">                setter.accept(texture);</span>
+            }
+        }
+<span class="fc" id="L251">    }</span>
+
+    /**
+     * Reads the emissive color, as a value or as the factor of a texture.
+     *
+     * @param surface surface shader.
+     * @param scope   scope of the material.
+     * @param target  material that is filled.
+     * @throws GeometryDataException if a texture is not supported.
+     */
+    private void readEmissive(final USDAModel.Shader surface, final Scope scope, final Material target)
+            throws GeometryDataException {
+<span class="fc" id="L263">        final var source = scope.shaderRead(surface, USDFormat.INPUT_EMISSIVE_COLOR);</span>
+<span class="pc bpc" id="L264" title="1 of 4 branches missed.">        if (source != null &amp;&amp; USDFormat.SHADER_UV_TEXTURE.equals(source.id())) {</span>
+<span class="fc" id="L265">            target.setEmissiveTextureMap(textureOf(source, scope));</span>
+<span class="fc" id="L266">            final var factor = floats(source.values().get(USDFormat.INPUT_SCALE), RGB);</span>
+<span class="pc bpc" id="L267" title="1 of 4 branches missed.">            if (factor != null &amp;&amp; !isAll(factor, 1.0f, RGB)) {</span>
+<span class="fc" id="L268">                target.setEmissiveColor(factor[0], factor[GREEN], factor[BLUE]);</span>
+            }
+<span class="pc bpc" id="L270" title="1 of 2 branches missed.">        } else if (source == null) {</span>
+<span class="fc" id="L271">            final var color = floats(surface.values().get(USDFormat.INPUT_EMISSIVE_COLOR), RGB);</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">            if (color != null) {</span>
+<span class="fc" id="L273">                target.setEmissiveColor(color[0], color[GREEN], color[BLUE]);</span>
+            }
+        }
+<span class="fc" id="L276">    }</span>
+
+    /**
+     * Builds the texture of a {@code UsdUVTexture} shader.
+     *
+     * @param shader texture shader.
+     * @param scope  scope of the material.
+     * @return the texture, or null if the shader has no image.
+     * @throws GeometryDataException if it reads a set of texture coordinates that is not {@code st} or {@code st1}.
+     */
+    private Texture textureOf(final USDAModel.Shader shader, final Scope scope) throws GeometryDataException {
+<span class="fc" id="L287">        final var file = assetOf(shader.values().get(USDFormat.INPUT_FILE));</span>
+<span class="fc bfc" id="L288" title="All 2 branches covered.">        if (file == null) {</span>
+<span class="fc" id="L289">            return null;</span>
+        }
+<span class="fc" id="L291">        final var id = imageIds.computeIfAbsent(file, key -&gt; imageIds.size());</span>
+<span class="fc" id="L292">        final var texture = new Texture(file, id);</span>
+<span class="fc" id="L293">        texture.setWrapModeU(wrapOf(shader.values().get(USDFormat.INPUT_WRAP_S)));</span>
+<span class="fc" id="L294">        texture.setWrapModeV(wrapOf(shader.values().get(USDFormat.INPUT_WRAP_T)));</span>
+
+<span class="fc" id="L296">        var coordinates = scope.shaderRead(shader, USDFormat.INPUT_ST);</span>
+<span class="fc bfc" id="L297" title="All 4 branches covered.">        if (coordinates != null &amp;&amp; USDFormat.SHADER_TRANSFORM_2D.equals(coordinates.id())) {</span>
+<span class="fc" id="L298">            final var scale = floats(coordinates.values().get(USDFormat.INPUT_SCALE), UV);</span>
+<span class="pc bpc" id="L299" title="1 of 2 branches missed.">            if (scale != null) {</span>
+<span class="fc" id="L300">                texture.setScaleU(scale[0]);</span>
+<span class="fc" id="L301">                texture.setScaleV(scale[1]);</span>
+            }
+<span class="fc" id="L303">            final var translation = floats(coordinates.values().get(USDFormat.INPUT_TRANSLATION), UV);</span>
+<span class="pc bpc" id="L304" title="1 of 2 branches missed.">            if (translation != null) {</span>
+<span class="fc" id="L305">                texture.setOffsetU(translation[0]);</span>
+<span class="fc" id="L306">                texture.setOffsetV(translation[1]);</span>
+            }
+<span class="fc" id="L308">            coordinates = scope.shaderRead(coordinates, USDFormat.INPUT_IN);</span>
+        }
+<span class="pc bpc" id="L310" title="1 of 4 branches missed.">        if (coordinates != null &amp;&amp; USDFormat.SHADER_PRIMVAR_READER_FLOAT2.equals(coordinates.id())) {</span>
+<span class="fc" id="L311">            texture.setTextureCoordinatesSet(setOf(coordinates, scope));</span>
+        }
+<span class="fc" id="L313">        return texture;</span>
+    }
+
+    /**
+     * Gets the number of the set of texture coordinates that a reader reads.
+     *
+     * @param reader {@code UsdPrimvarReader_float2} shader.
+     * @param scope  scope of the material.
+     * @return 0 for {@code st} (or when the name is not known because it is connected) and 1 for {@code st1}.
+     * @throws GeometryDataException if it reads any other primvar.
+     */
+    private static int setOf(final USDAModel.Shader reader, final Scope scope) throws GeometryDataException {
+<span class="fc" id="L325">        final var name = reader.values().get(USDFormat.INPUT_VARNAME);</span>
+<span class="pc bpc" id="L326" title="1 of 4 branches missed.">        if (name == null || USDFormat.ST.equals(name)) {</span>
+<span class="fc" id="L327">            return 0;</span>
+        }
+<span class="fc bfc" id="L329" title="All 2 branches covered.">        if (USDFormat.ST1.equals(name)) {</span>
+<span class="fc" id="L330">            return 1;</span>
+        }
+<span class="fc" id="L332">        throw new GeometryDataException(MATERIAL_PREFIX + scope.network.path()</span>
+                + &quot; reads texture coordinates from the primvar '&quot; + name + &quot;', and only '&quot; + USDFormat.ST + &quot;' and '&quot;
+                + USDFormat.ST1 + &quot;' are supported&quot;);
+    }
+
+    /**
+     * Gets the wrap mode of a token.
+     *
+     * @param value token of {@code wrapS} or {@code wrapT}.
+     * @return the mode; repeat for the tokens that have no equivalent.
+     */
+    private static TextureWrapMode wrapOf(final Object value) {
+<span class="fc bfc" id="L344" title="All 2 branches covered.">        if (USDFormat.WRAP_CLAMP.equals(value)) {</span>
+<span class="fc" id="L345">            return TextureWrapMode.CLAMP_TO_EDGE;</span>
+        }
+<span class="fc bfc" id="L347" title="All 2 branches covered.">        if (USDFormat.WRAP_MIRROR.equals(value)) {</span>
+<span class="fc" id="L348">            return TextureWrapMode.MIRRORED_REPEAT;</span>
+        }
+<span class="fc" id="L350">        return TextureWrapMode.REPEAT;</span>
+    }
+
+    /**
+     * Gets the text of an asset path.
+     *
+     * @param value value of an input of type asset.
+     * @return the path, or null if it is not one or is empty.
+     */
+    private static String assetOf(final Object value) {
+<span class="pc bpc" id="L360" title="1 of 3 branches missed.">        final var text = switch (value) {</span>
+<span class="fc" id="L361">            case USDAParser.AssetPath asset -&gt; asset.path();</span>
+<span class="nc" id="L362">            case String string -&gt; string;</span>
+<span class="fc" id="L363">            case null, default -&gt; null;</span>
+        };
+<span class="pc bpc" id="L365" title="1 of 4 branches missed.">        return text == null || text.isEmpty() ? null : text;</span>
+    }
+
+    /**
+     * Converts a tuple to floats.
+     *
+     * @param value tuple or number, as given by the parser.
+     * @param count minimum number of values.
+     * @return the first {@code count} values, or null if it is not a tuple of numbers of that size or more (a number
+     * is a tuple of one).
+     */
+    private static float[] floats(final Object value, final int count) {
+<span class="fc bfc" id="L377" title="All 4 branches covered.">        final var numbers = value instanceof List&lt;?&gt; list ? list : value instanceof Number ? List.of(value) : null;</span>
+<span class="pc bpc" id="L378" title="1 of 4 branches missed.">        if (numbers == null || numbers.size() &lt; count) {</span>
+<span class="fc" id="L379">            return null;</span>
+        }
+<span class="fc" id="L381">        final var result = new float[count];</span>
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="pc bpc" id="L383" title="1 of 2 branches missed.">            if (!(numbers.get(i) instanceof Number number)) {</span>
+<span class="nc" id="L384">                return null;</span>
+            }
+<span class="fc" id="L386">            result[i] = number.floatValue();</span>
+        }
+<span class="fc" id="L388">        return result;</span>
+    }
+
+    /**
+     * Checks whether the first values of an array are all equal to one.
+     *
+     * @param values values.
+     * @param value  expected value.
+     * @param count  number of values to check.
+     * @return true if they are.
+     */
+    private static boolean isAll(final float[] values, final float value, final int count) {
+<span class="fc bfc" id="L400" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">            if (values[i] != value) {</span>
+<span class="fc" id="L402">                return false;</span>
+            }
+        }
+<span class="fc" id="L405">        return true;</span>
+    }
+
+    /**
+     * Gets the path of the prim that an output path refers to.
+     *
+     * @param output path of an output, such as {@code /Root/Mat/Tex.outputs:rgb}.
+     * @return the path of the prim.
+     */
+    private static String primOf(final String output) {
+<span class="fc" id="L415">        final var dot = output.lastIndexOf(ATTRIBUTE_SEPARATOR);</span>
+<span class="pc bpc" id="L416" title="1 of 2 branches missed.">        return dot &lt; 0 ? output : output.substring(0, dot);</span>
+    }
+
+    /**
+     * State of the material that is being built.
+     */
+    private static final class Scope {
+
+        /**
+         * Network of the material.
+         */
+        private final USDAModel.Network network;
+
+        /**
+         * True if the base color reads the vertex colors.
+         */
+        private boolean readsColors;
+
+        /**
+         * True if the opacity of the surface is the one of the vertices.
+         */
+        private boolean readsOpacity;
+
+        /**
+         * Constructor.
+         *
+         * @param network network of the material.
+         */
+<span class="fc" id="L444">        Scope(final USDAModel.Network network) {</span>
+<span class="fc" id="L445">            this.network = network;</span>
+<span class="fc" id="L446">        }</span>
+
+        /**
+         * Gets the shader that an input reads.
+         *
+         * @param shader shader that has the input.
+         * @param input  name of the input without namespace.
+         * @return the shader that the input is connected to, or null if it is not connected or the shader is not in
+         * the material.
+         */
+        USDAModel.Shader shaderRead(final USDAModel.Shader shader, final String input) {
+<span class="fc" id="L457">            final var target = shader.connections().get(input);</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">            return target == null ? null : network.shaders().get(primOf(target));</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

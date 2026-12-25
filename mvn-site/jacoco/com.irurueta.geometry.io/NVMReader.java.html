@@ -1,0 +1,1521 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>NVMReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">NVMReader.java</span></div><h1>NVMReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.distortion.BrownConradyDistortion;
+import com.irurueta.geometry.distortion.InverseDistortion;
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.core.TextLines;
+import com.irurueta.geometry.io.internal.sfm.SfMFormat;
+import java.io.Closeable;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Reads the VisualSfM {@code .nvm} files (version {@code NVM_V3}, text).
+ * &lt;p&gt;
+ * Layout of the file: the line {@code NVM_V3}, optionally followed by {@code FixedK fx cx fy cy}; then one or more
+ * models, each with its number of cameras, one line per camera ({@code name f qw qx qy qz cx cy cz r 0}: file name,
+ * focal length, world-to-camera quaternion, camera center and radial distortion), its number of points and one line
+ * per point ({@code x y z r g b m} followed by {@code m} measurements {@code image_index feature_index x y}). A
+ * model with 0 cameras and anything after it end the models. By default the first model is read; use
+ * {@link #getModelCount()} and {@link #setModelIndex(int)} to read another one. A file without any model is a
+ * {@link GeometryDataException}.
+ * &lt;p&gt;
+ * NVM has no image identifiers: each camera is also the image of the same index, so the camera identifier, the
+ * image identifier and the index of the image in the file are the same number, starting at 0. Points are numbered
+ * from 0 in file order. The camera is the {@code irurueta-geometry} model {@code NVM}: focal length, a principal
+ * point and, when {@code r} is not 0, an {@link InverseDistortion} of a {@link BrownConradyDistortion} with
+ * {@code k1 = r}, because NVM stores the radial term that corrects the measurements (undistorted = distorted
+ * {@code * (1 + r * |distorted|^2)}, on normalised coordinates). With {@code FixedK} every camera has the focal
+ * lengths and the principal point of that line.
+ * &lt;p&gt;
+ * Measurements are relative to the center of the image, with y pointing down. When the file of the image is found
+ * next to the model (the name as stored, or its last segment, in the directory of the {@code .nvm} file) and
+ * {@link #isImageSizeRead()} is true, the size is read from the header of the image with {@code javax.imageio}:
+ * cameras get that size and a principal point at the center of the image (unless {@code FixedK}), and the
+ * observations of the tracks are converted to pixels with the origin at the top-left corner. When the size is not
+ * known the width and height of the camera are 0, the principal point is (0, 0) (or the one of {@code FixedK},
+ * which is not shifted) and the observations stay centred.
+ * &lt;p&gt;
+ * NVM files exported by COLMAP (checked with {@code pycolmap}) store absolute pixels instead of values relative to the
+ * center. They are detected from the first 100 measurements of the points, when none is negative and either one is
+ * beyond half the size of its image or there are at least 8 of them (a centred file has negative values), and then
+ * the measurements are returned as they are.
+ * &lt;p&gt;
+ * {@link #read()} returns the sparse points as points chunks with colours and the attribute
+ * {@link #TRACK_LENGTH_ATTRIBUTE} (NVM has no reprojection error, so {@link #ERROR_ATTRIBUTE} is not set). Only the
+ * first seven values of each point are parsed by {@link #read()}; their measurements are parsed by
+ * {@link #tracks()}, which returns tracks with coordinates, in file order. NVM stores observations per point only,
+ * so {@link #images()} returns images with a pose and without observations ({@link #hasImageObservations()} is
+ * false). Like for other point clouds, a far origin is subtracted from the coordinates of {@link #read()}.
+ * &lt;p&gt;
+ * This class is needed because neither {@code irurueta-geometry} nor the JDK read NVM files. Memory does not depend
+ * on the number of points or measurements, only on the number of cameras, which are kept in a list.
+ */
+public class NVMReader extends SfMReader {
+
+    /**
+     * Default value of whether the size of the images is read.
+     */
+    public static final boolean DEFAULT_IMAGE_SIZE_READ = true;
+
+    /**
+     * Fraction of the file read between two notifications of progress.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Name of the camera model of the cameras of this format.
+     */
+    public static final String MODEL_NAME = &quot;NVM&quot;;
+
+    /**
+     * Second word of the header of a file with fixed intrinsic parameters.
+     */
+    private static final String FIXED_K = &quot;FixedK&quot;;
+
+    /**
+     * Number of coordinates and colour components of a point.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Number of words that follow the name of a camera.
+     */
+    private static final int CAMERA_VALUES = 10;
+
+    /**
+     * Separator of the words of a line.
+     */
+    private static final String SEPARATOR = &quot; &quot;;
+
+    /**
+     * Maximum value of a colour component.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Number of parameters of the Brown-Conrady distortion.
+     */
+    private static final int BROWN_CONRADY_PARAMETERS = 5;
+
+    /**
+     * Number of words of the header of a file with fixed intrinsic parameters.
+     */
+    private static final int FIXED_K_WORDS = 6;
+
+    /**
+     * Number of measurements inspected to tell centred measurements from absolute pixels.
+     */
+    private static final int DETECTION_MEASUREMENTS = 100;
+
+    /**
+     * Minimum number of non-negative measurements needed to take them as absolute pixels when none is beyond half the
+     * size of its image.
+     */
+    private static final int MIN_DETECTION_MEASUREMENTS = 8;
+
+    /**
+     * Minimum number of characters of a measurement, with its separator.
+     */
+    private static final int MEASUREMENT_MIN_CHARS = 7;
+
+    /**
+     * Minimum number of bytes of the line of a camera.
+     */
+    private static final long CAMERA_MIN_BYTES = 21L;
+
+    /**
+     * Minimum number of bytes of the line of a point.
+     */
+    private static final long POINT_MIN_BYTES = 13L;
+
+    /**
+     * Number of points read between two checks of the progress.
+     */
+    private static final int PROGRESS_CHECK_POINTS = 8192;
+
+    /**
+     * Indicates whether the size of the images is read.
+     */
+<span class="fc" id="L161">    private boolean imageSizeRead = DEFAULT_IMAGE_SIZE_READ;</span>
+
+    /**
+     * Index of the model to read.
+     */
+    private int modelIndex;
+
+    /**
+     * Fixed intrinsic parameters (fx, fy, cx, cy) of the header, null when there are none.
+     */
+    private double[] fixedK;
+
+    /**
+     * True once the header has been read.
+     */
+    private boolean headerRead;
+
+    /**
+     * Position of the end of the header.
+     */
+    private long headerEnd;
+
+    /**
+     * Positions where each model known so far starts.
+     */
+<span class="fc" id="L186">    private final List&lt;Long&gt; modelStarts = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * True when the start of every model is known.
+     */
+    private boolean modelsComplete;
+
+    /**
+     * Cameras of the selected model, null until read.
+     */
+    private List&lt;SfMCamera&gt; modelCameras;
+
+    /**
+     * Number of cameras of the selected model, negative until counted.
+     */
+<span class="fc" id="L201">    private long imageCount = -1;</span>
+
+    /**
+     * Number of points of the selected model, negative until counted.
+     */
+<span class="fc" id="L206">    private long pointCount = -1;</span>
+
+    /**
+     * Default constructor.
+     */
+    public NVMReader() {
+<span class="fc" id="L212">        super();</span>
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public NVMReader(final int maxVerticesInChunk) {
+<span class="fc" id="L222">        super();</span>
+<span class="fc" id="L223">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L224">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException raised if the file does not exist or an I/O exception occurs.
+     */
+    public NVMReader(final File f) throws IOException {
+<span class="fc" id="L233">        super(f);</span>
+<span class="fc" id="L234">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IOException              raised if the file does not exist or an I/O exception occurs.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public NVMReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L245">        super(f);</span>
+<span class="fc" id="L246">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L247">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to notify start, end and progress events.
+     */
+    public NVMReader(final GeometryReaderListener listener) {
+<span class="fc" id="L255">        super(listener);</span>
+<span class="fc" id="L256">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to notify start, end and progress events.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public NVMReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L266">        super(listener);</span>
+<span class="fc" id="L267">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L268">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to notify start, end and progress events.
+     * @throws IOException raised if the file does not exist or an I/O exception occurs.
+     */
+    public NVMReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L278">        super(f, listener);</span>
+<span class="fc" id="L279">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to notify start, end and progress events.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IOException              raised if the file does not exist or an I/O exception occurs.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public NVMReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L292">        super(f, listener);</span>
+<span class="fc" id="L293">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L294">    }</span>
+
+    /**
+     * Sets the file to be read and discards what was read from the previous one. The selected model index is kept.
+     *
+     * @param f file to be read.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     raised if the file does not exist or an I/O exception occurs.
+     */
+    @Override
+    public synchronized void setFile(final File f) throws LockedException, IOException {
+<span class="fc" id="L305">        super.setFile(f);</span>
+<span class="fc" id="L306">        resetStructure();</span>
+<span class="fc" id="L307">    }</span>
+
+    /**
+     * Indicates whether the size of the images is read from the image files found next to the model.
+     *
+     * @return true if the size is read (default).
+     */
+    public synchronized boolean isImageSizeRead() {
+<span class="fc" id="L315">        return imageSizeRead;</span>
+    }
+
+    /**
+     * Sets whether the size of the images is read from the image files found next to the model. When it is not,
+     * cameras have no size and observations stay centred.
+     *
+     * @param read true to read the size of the images.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    public synchronized void setImageSizeRead(final boolean read) throws LockedException, IOException {
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L328">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L330" title="All 2 branches covered.">        if (read == imageSizeRead) {</span>
+<span class="fc" id="L331">            return;</span>
+        }
+<span class="fc" id="L333">        imageSizeRead = read;</span>
+<span class="fc" id="L334">        discardCameras();</span>
+<span class="fc" id="L335">    }</span>
+
+    /**
+     * Gets the index of the model that is read.
+     *
+     * @return index of the model, 0 by default.
+     */
+    public synchronized int getModelIndex() {
+<span class="fc" id="L343">        return modelIndex;</span>
+    }
+
+    /**
+     * Selects the model to read, for files with several of them. The index is checked when the file is read, and a
+     * {@link GeometryDataException} is raised if the file has no such model.
+     *
+     * @param index index of the model, starting at 0.
+     * @throws LockedException          raised if this instance is locked.
+     * @throws IOException              if an I/O error occurs.
+     * @throws IllegalArgumentException if the index is negative.
+     */
+    public synchronized void setModelIndex(final int index) throws LockedException, IOException {
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L357">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L359" title="All 2 branches covered.">        if (index &lt; 0) {</span>
+<span class="fc" id="L360">            throw new IllegalArgumentException(&quot;index must not be negative&quot;);</span>
+        }
+<span class="fc bfc" id="L362" title="All 2 branches covered.">        if (index == modelIndex) {</span>
+<span class="fc" id="L363">            return;</span>
+        }
+<span class="fc" id="L365">        modelIndex = index;</span>
+<span class="fc" id="L366">        discardCameras();</span>
+<span class="fc" id="L367">    }</span>
+
+    /**
+     * Gets the number of models of the file. The file is read once to find them.
+     *
+     * @return number of models.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    public synchronized int getModelCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L380">        checkIdle();</span>
+<span class="fc" id="L381">        scanModels(Integer.MAX_VALUE);</span>
+<span class="fc" id="L382">        return modelStarts.size();</span>
+    }
+
+    /**
+     * Gets the fixed intrinsic parameters of the header ({@code FixedK fx cx fy cy}).
+     *
+     * @return array with fx, fy, cx and cy, or null if the header has none.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is malformed.
+     */
+    public synchronized double[] getFixedIntrinsics()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L396">        checkIdle();</span>
+<span class="fc" id="L397">        readHeader();</span>
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        return fixedK != null ? fixedK.clone() : null;</span>
+    }
+
+    /**
+     * Indicates whether this instance has a file to read.
+     *
+     * @return true if a file has been set.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L408">        return hasFile();</span>
+    }
+
+    /**
+     * Gets the format of the files read by this reader.
+     *
+     * @return {@link GeometryFormat#NVM}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L418">        return GeometryFormat.NVM;</span>
+    }
+
+    /**
+     * Checks that the file starts with {@code NVM_V3} (and a valid {@code FixedK} when present) and that its first
+     * model has a number of cameras.
+     *
+     * @return true if the file is valid.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     raised if no file has been set or an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L431">        checkCanValidateFile();</span>
+<span class="fc" id="L432">        try (var lines = openLines()) {</span>
+<span class="fc" id="L433">            parseHeader(lines.requireLine());</span>
+<span class="fc" id="L434">            final var line = lines.nextLine();</span>
+<span class="fc bfc" id="L435" title="All 2 branches covered.">            if (line != null) {</span>
+<span class="fc" id="L436">                lines.parseCount(line, CAMERA_MIN_BYTES);</span>
+            }
+<span class="fc" id="L438">            return true;</span>
+<span class="fc" id="L439">        } catch (final IOException | GeometryDataException e) {</span>
+<span class="fc" id="L440">            return false;</span>
+        }
+    }
+
+    /**
+     * Gets the number of images (cameras) of the selected model.
+     *
+     * @return number of images.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public synchronized long getImageCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L456">        checkIdle();</span>
+<span class="fc bfc" id="L457" title="All 2 branches covered.">        if (imageCount &lt; 0) {</span>
+<span class="fc" id="L458">            try (var lines = openModel()) {</span>
+<span class="fc" id="L459">                imageCount = lines.readCount(CAMERA_MIN_BYTES);</span>
+            }
+        }
+<span class="fc" id="L462">        return imageCount;</span>
+    }
+
+    /**
+     * Gets the number of sparse points of the selected model.
+     *
+     * @return number of points.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public synchronized long getPointCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L477">        checkIdle();</span>
+<span class="fc bfc" id="L478" title="All 2 branches covered.">        if (pointCount &lt; 0) {</span>
+<span class="fc" id="L479">            try (var lines = openModel()) {</span>
+<span class="fc" id="L480">                lines.skip(lines.readCount(CAMERA_MIN_BYTES));</span>
+<span class="fc" id="L481">                pointCount = lines.readCount(POINT_MIN_BYTES);</span>
+            }
+        }
+<span class="fc" id="L484">        return pointCount;</span>
+    }
+
+    /**
+     * Indicates that images have no observations, because NVM stores them per point.
+     *
+     * @return false.
+     */
+    @Override
+    public boolean hasImageObservations() {
+<span class="fc" id="L494">        return false;</span>
+    }
+
+    /**
+     * Indicates that points have tracks.
+     *
+     * @return true.
+     */
+    @Override
+    public boolean hasTracks() {
+<span class="fc" id="L504">        return true;</span>
+    }
+
+    /**
+     * Starts reading the sparse points of the selected model.
+     *
+     * @return iterator over chunks of points, with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L518">        prepareReading();</span>
+
+<span class="fc" id="L520">        final var iterator = readReleasingLockOnFailure(NVMReaderIterator::new);</span>
+<span class="fc" id="L521">        final var restarting = createRestartingIteratorListener();</span>
+<span class="fc" id="L522">        iterator.setListener(restarting);</span>
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a model without points never calls next
+<span class="fc" id="L525">            iterator.release();</span>
+<span class="fc" id="L526">            restarting.onIteratorFinished(iterator);</span>
+        }
+<span class="fc" id="L528">        return iterator;</span>
+    }
+
+    /**
+     * Reads the cameras of the selected model.
+     *
+     * @return cameras.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected List&lt;SfMCamera&gt; readCameras() throws IOException, GeometryDataException {
+<span class="fc" id="L540">        return cameras();</span>
+    }
+
+    /**
+     * Opens an iterator over the images of the selected model.
+     *
+     * @return iterator.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
+<span class="fc" id="L552">        final var lines = openModel();</span>
+        try {
+<span class="fc" id="L554">            return new ImageIterator(lines, lines.readCount(CAMERA_MIN_BYTES));</span>
+<span class="nc" id="L555">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="nc" id="L556">            lines.close();</span>
+<span class="nc" id="L557">            throw e;</span>
+        }
+    }
+
+    /**
+     * Opens an iterator over the tracks of the selected model.
+     *
+     * @return iterator.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected SfMTrackIterator openTracks() throws IOException, GeometryDataException {
+<span class="fc" id="L570">        final var sizes = cameras();</span>
+<span class="fc" id="L571">        final var lines = openModel();</span>
+        try {
+<span class="fc" id="L573">            lines.skip(lines.readCount(CAMERA_MIN_BYTES));</span>
+<span class="fc" id="L574">            final var count = lines.readCount(POINT_MIN_BYTES);</span>
+<span class="fc" id="L575">            return new TrackIterator(lines, count, sizes, measurementsAreAbsolute(sizes));</span>
+<span class="fc" id="L576">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L577">            lines.close();</span>
+<span class="fc" id="L578">            throw e;</span>
+        }
+    }
+
+    /**
+     * Detects whether the measurements of the points are pixels with the origin at the top-left corner of the image
+     * instead of being relative to its center. VisualSfM stores them relative to the center, but the NVM files
+     * exported by COLMAP (verified with {@code pycolmap}) store the pixels as they are. Up to
+     * {@link #DETECTION_MEASUREMENTS} measurements are inspected:
+     * &lt;ul&gt;
+     *     &lt;li&gt;a negative value can only be relative to the center, so the file is centred if there is one;&lt;/li&gt;
+     *     &lt;li&gt;otherwise, a value beyond half the size of its image can only be an absolute pixel;&lt;/li&gt;
+     *     &lt;li&gt;otherwise, centred measurements are negative half of the time on each axis, so a file with at least
+     *     {@link #MIN_DETECTION_MEASUREMENTS} measurements that are all non-negative is taken as absolute (small
+     *     files exported by COLMAP are detected this way).&lt;/li&gt;
+     * &lt;/ul&gt;
+     * Nothing is detected when the size of the images is unknown: the principal point is then unknown too, and the
+     * measurements are returned as they are stored.
+     *
+     * @param sizes cameras of the model.
+     * @return true if the measurements are absolute pixels.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    private boolean measurementsAreAbsolute(final List&lt;SfMCamera&gt; sizes) throws IOException, GeometryDataException {
+<span class="pc bpc" id="L603" title="1 of 4 branches missed.">        if (sizes.isEmpty() || sizes.get(0).getWidth() &lt;= 0) {</span>
+<span class="fc" id="L604">            return false;</span>
+        }
+<span class="fc" id="L606">        try (var probe = openModel()) {</span>
+<span class="fc" id="L607">            probe.skip(probe.readCount(CAMERA_MIN_BYTES));</span>
+<span class="fc" id="L608">            var points = probe.readCount(POINT_MIN_BYTES);</span>
+<span class="fc" id="L609">            var scanned = 0;</span>
+<span class="fc" id="L610">            var beyond = false;</span>
+<span class="fc" id="L611">            final var row = new Row();</span>
+<span class="fc bfc" id="L612" title="All 4 branches covered.">            while (points-- &gt; 0 &amp;&amp; scanned &lt; DETECTION_MEASUREMENTS) {</span>
+<span class="fc" id="L613">                final var cursor = new Cursor(probe.requireLine());</span>
+<span class="fc" id="L614">                row.parse(cursor);</span>
+<span class="fc" id="L615">                final var count = (int) Math.min(row.length, DETECTION_MEASUREMENTS);</span>
+<span class="fc bfc" id="L616" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L617">                    final var image = cursor.nextLong();</span>
+<span class="fc" id="L618">                    cursor.nextLong();</span>
+<span class="fc" id="L619">                    final var x = cursor.nextDouble();</span>
+<span class="fc" id="L620">                    final var y = cursor.nextDouble();</span>
+<span class="fc bfc" id="L621" title="All 4 branches covered.">                    if (x &lt; 0.0 || y &lt; 0.0) {</span>
+<span class="fc" id="L622">                        return false;</span>
+                    }
+<span class="pc bpc" id="L624" title="2 of 6 branches missed.">                    if (image &gt;= 0 &amp;&amp; image &lt; sizes.size() &amp;&amp; isBeyondCenter(sizes.get((int) image), x, y)) {</span>
+<span class="fc" id="L625">                        beyond = true;</span>
+                    }
+<span class="fc" id="L627">                    scanned++;</span>
+                }
+<span class="fc" id="L629">            }</span>
+<span class="fc bfc" id="L630" title="All 4 branches covered.">            return beyond || scanned &gt;= MIN_DETECTION_MEASUREMENTS;</span>
+<span class="pc bpc" id="L631" title="1 of 2 branches missed.">        }</span>
+    }
+
+    /**
+     * Indicates whether a measurement is beyond half the size of its image, which a measurement relative to the
+     * center of the image cannot be.
+     *
+     * @param camera camera of the image, with its size.
+     * @param x      horizontal measurement.
+     * @param y      vertical measurement.
+     * @return true if the measurement can only be an absolute pixel.
+     */
+    private static boolean isBeyondCenter(final SfMCamera camera, final double x, final double y) {
+<span class="pc bpc" id="L644" title="2 of 4 branches missed.">        return camera.getWidth() &gt; 0 &amp;&amp; camera.getHeight() &gt; 0</span>
+<span class="fc bfc" id="L645" title="All 4 branches covered.">                &amp;&amp; (x &gt; camera.getWidth() / 2.0 || y &gt; camera.getHeight() / 2.0);</span>
+    }
+
+    /**
+     * Discards what was read from the file, so that it is read again.
+     */
+    private void resetStructure() {
+<span class="fc" id="L652">        fixedK = null;</span>
+<span class="fc" id="L653">        headerRead = false;</span>
+<span class="fc" id="L654">        headerEnd = 0L;</span>
+<span class="fc" id="L655">        modelStarts.clear();</span>
+<span class="fc" id="L656">        modelsComplete = false;</span>
+<span class="fc" id="L657">        modelCameras = null;</span>
+<span class="fc" id="L658">        imageCount = -1;</span>
+<span class="fc" id="L659">        pointCount = -1;</span>
+<span class="fc" id="L660">    }</span>
+
+    /**
+     * Discards the cameras and counts of the selected model, which includes those kept by {@link SfMReader}.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void discardCameras() throws IOException {
+<span class="fc" id="L668">        modelCameras = null;</span>
+<span class="fc" id="L669">        imageCount = -1;</span>
+<span class="fc" id="L670">        pointCount = -1;</span>
+<span class="fc bfc" id="L671" title="All 2 branches covered.">        if (hasFile()) {</span>
+            try {
+<span class="fc" id="L673">                super.setFile(file);</span>
+<span class="nc" id="L674">            } catch (final LockedException e) {</span>
+                // cannot happen: this instance was checked to be unlocked
+<span class="nc" id="L676">                throw new IllegalStateException(e);</span>
+<span class="fc" id="L677">            }</span>
+        }
+<span class="fc" id="L679">    }</span>
+
+    /**
+     * Checks that this instance has a file and is not locked.
+     *
+     * @throws LockedException   if this instance is locked.
+     * @throws NotReadyException if no file has been set.
+     */
+    private void checkIdle() throws LockedException, NotReadyException {
+<span class="fc bfc" id="L688" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L689">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L691" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L692">            throw new NotReadyException();</span>
+        }
+<span class="fc" id="L694">    }</span>
+
+    /**
+     * Opens the file with its own file access.
+     *
+     * @return lines of the file.
+     * @throws IOException if the file cannot be opened.
+     */
+    private ModelLines openLines() throws IOException {
+<span class="fc" id="L703">        return new ModelLines(createFileAccess(file), file.length());</span>
+    }
+
+    /**
+     * Opens the file positioned at the line with the number of cameras of the selected model.
+     *
+     * @return lines of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or has no such model.
+     */
+    private ModelLines openModel() throws IOException, GeometryDataException {
+<span class="fc" id="L714">        final var start = modelStart(modelIndex);</span>
+<span class="fc" id="L715">        final var lines = openLines();</span>
+        try {
+<span class="fc" id="L717">            lines.seek(start);</span>
+<span class="fc" id="L718">            return lines;</span>
+<span class="nc" id="L719">        } catch (final IOException | RuntimeException e) {</span>
+<span class="nc" id="L720">            lines.close();</span>
+<span class="nc" id="L721">            throw e;</span>
+        }
+    }
+
+    /**
+     * Reads the header, once.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is malformed.
+     */
+    private void readHeader() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L732" title="All 2 branches covered.">        if (headerRead) {</span>
+<span class="fc" id="L733">            return;</span>
+        }
+<span class="fc" id="L735">        try (var lines = openLines()) {</span>
+<span class="fc" id="L736">            fixedK = parseHeader(lines.requireLine());</span>
+<span class="fc" id="L737">            headerEnd = lines.position();</span>
+        }
+<span class="fc" id="L739">        headerRead = true;</span>
+<span class="fc" id="L740">    }</span>
+
+    /**
+     * Parses the first line of the file.
+     *
+     * @param line line.
+     * @return fixed intrinsic parameters fx, fy, cx and cy, or null if there are none.
+     * @throws GeometryDataException if the line is not a valid header.
+     */
+    private static double[] parseHeader(final String line) throws GeometryDataException {
+<span class="fc" id="L750">        final var words = TextLines.split(line);</span>
+<span class="pc bpc" id="L751" title="1 of 4 branches missed.">        if (words.length == 0 || !SfMFormat.NVM_MAGIC.equals(words[0])) {</span>
+<span class="fc" id="L752">            throw new GeometryDataException(&quot;Not an NVM_V3 file&quot;);</span>
+        }
+<span class="fc bfc" id="L754" title="All 2 branches covered.">        if (words.length == 1) {</span>
+<span class="fc" id="L755">            return null;</span>
+        }
+<span class="fc bfc" id="L757" title="All 4 branches covered.">        if (words.length != FIXED_K_WORDS || !FIXED_K.equals(words[1])) {</span>
+<span class="fc" id="L758">            throw new GeometryDataException(&quot;Malformed NVM header&quot;);</span>
+        }
+<span class="fc" id="L760">        final var values = new Cursor(line);</span>
+<span class="fc" id="L761">        values.next();</span>
+<span class="fc" id="L762">        values.next();</span>
+<span class="fc" id="L763">        final var fx = values.nextDouble();</span>
+<span class="fc" id="L764">        final var cx = values.nextDouble();</span>
+<span class="fc" id="L765">        final var fy = values.nextDouble();</span>
+<span class="fc" id="L766">        final var cy = values.nextDouble();</span>
+<span class="fc" id="L767">        return new double[]{fx, fy, cx, cy};</span>
+    }
+
+    /**
+     * Gets the position of the line with the number of cameras of a model.
+     *
+     * @param index index of the model.
+     * @return position.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or has no such model.
+     */
+    private long modelStart(final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L779">        scanModels(index);</span>
+<span class="fc bfc" id="L780" title="All 2 branches covered.">        if (index &gt;= modelStarts.size()) {</span>
+<span class="fc" id="L781">            throw new GeometryDataException(&quot;NVM file has no model &quot; + index + &quot; (it has &quot; + modelStarts.size() + &quot;)&quot;);</span>
+        }
+<span class="fc" id="L783">        return modelStarts.get(index);</span>
+    }
+
+    /**
+     * Finds the start of the models until the given one is known. A model is only skipped to find the start of the
+     * next one, so the first model is found without reading the file.
+     *
+     * @param index index of the last model to find.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    private synchronized void scanModels(final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L795">        readHeader();</span>
+<span class="fc bfc" id="L796" title="All 4 branches covered.">        if (modelStarts.size() &gt; index || modelsComplete) {</span>
+<span class="fc" id="L797">            return;</span>
+        }
+<span class="fc" id="L799">        try (var lines = openLines()) {</span>
+<span class="fc bfc" id="L800" title="All 4 branches covered.">            while (modelStarts.size() &lt;= index &amp;&amp; !modelsComplete) {</span>
+<span class="fc" id="L801">                var candidate = headerEnd;</span>
+<span class="fc bfc" id="L802" title="All 2 branches covered.">                if (!modelStarts.isEmpty()) {</span>
+<span class="fc" id="L803">                    lines.seek(modelStarts.getLast());</span>
+<span class="fc" id="L804">                    lines.skip(lines.readCount(CAMERA_MIN_BYTES));</span>
+<span class="fc" id="L805">                    lines.skip(lines.readCount(POINT_MIN_BYTES));</span>
+<span class="fc" id="L806">                    candidate = lines.position();</span>
+                }
+<span class="fc" id="L808">                lines.seek(candidate);</span>
+<span class="fc" id="L809">                final var line = lines.nextLine();</span>
+<span class="pc bpc" id="L810" title="1 of 2 branches missed.">                final var cameras = line != null ? lines.parseCount(line, CAMERA_MIN_BYTES) : 0L;</span>
+<span class="fc bfc" id="L811" title="All 2 branches covered.">                if (cameras == 0L) {</span>
+<span class="fc" id="L812">                    modelsComplete = true;</span>
+                } else {
+<span class="fc" id="L814">                    modelStarts.add(candidate);</span>
+                }
+<span class="fc" id="L816">            }</span>
+        }
+<span class="fc" id="L818">    }</span>
+
+    /**
+     * Gets the cameras of the selected model, reading them once. It does not lock this reader.
+     *
+     * @return cameras.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    private synchronized List&lt;SfMCamera&gt; cameras() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L828" title="All 2 branches covered.">        if (modelCameras != null) {</span>
+<span class="fc" id="L829">            return modelCameras;</span>
+        }
+<span class="fc" id="L831">        readHeader();</span>
+<span class="fc" id="L832">        final var result = new ArrayList&lt;SfMCamera&gt;();</span>
+<span class="fc" id="L833">        try (var lines = openModel()) {</span>
+<span class="fc" id="L834">            final var count = lines.readCount(CAMERA_MIN_BYTES);</span>
+<span class="fc bfc" id="L835" title="All 2 branches covered.">            for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L836">                final var pose = Pose.parse(lines.requireLine());</span>
+<span class="fc bfc" id="L837" title="All 2 branches covered.">                final var size = imageSizeRead ? readImageSize(pose.name()) : new int[]{0, 0};</span>
+<span class="fc" id="L838">                result.add(createCamera(i, pose, size[0], size[1]));</span>
+            }
+        }
+<span class="fc" id="L841">        modelCameras = List.copyOf(result);</span>
+<span class="fc" id="L842">        return modelCameras;</span>
+    }
+
+    /**
+     * Creates the camera of an image.
+     *
+     * @param id     identifier of the camera.
+     * @param pose   values of the line of the camera.
+     * @param width  width of the image, 0 when unknown.
+     * @param height height of the image, 0 when unknown.
+     * @return camera.
+     */
+    private SfMCamera createCamera(final long id, final Pose pose, final int width, final int height) {
+        final PinholeCameraIntrinsicParameters intrinsics;
+<span class="fc bfc" id="L856" title="All 2 branches covered.">        if (fixedK != null) {</span>
+<span class="fc" id="L857">            intrinsics = new PinholeCameraIntrinsicParameters(fixedK[0], fixedK[1], fixedK[2], fixedK[AXES], 0.0);</span>
+        } else {
+<span class="fc" id="L859">            intrinsics = new PinholeCameraIntrinsicParameters(pose.focal(), pose.focal(), width / 2.0,</span>
+                    height / 2.0, 0.0);
+        }
+<span class="fc" id="L862">        final var kParams = Arrays.copyOf(new double[]{pose.radial()}, BROWN_CONRADY_PARAMETERS);</span>
+<span class="fc bfc" id="L863" title="All 2 branches covered.">        final var distortion = pose.radial() != 0.0 ? new InverseDistortion(new BrownConradyDistortion(kParams))</span>
+<span class="fc" id="L864">                : null;</span>
+<span class="fc" id="L865">        return new SfMCamera(id, MODEL_NAME, width, height, intrinsics, distortion,</span>
+<span class="fc" id="L866">                new double[]{pose.focal(), pose.radial()});</span>
+    }
+
+    /**
+     * Reads the size of an image found next to the model.
+     *
+     * @param name name of the image as stored in the file.
+     * @return width and height, or zeros when the image is not found or its size cannot be read.
+     */
+    private int[] readImageSize(final String name) {
+<span class="fc" id="L876">        return ImageSize.readNextTo(file, name);</span>
+    }
+
+    /**
+     * Values of the line of a camera.
+     *
+     * @param name   name of the image.
+     * @param focal  focal length in pixels.
+     * @param radial radial distortion.
+     * @param q      world-to-camera rotation.
+     * @param center camera center.
+     */
+<span class="fc" id="L888">    private record Pose(String name, double focal, double radial, Quaternion q, InhomogeneousPoint3D center) {</span>
+
+        /**
+         * Parses the line of a camera: the name, which can hold spaces, followed by ten values.
+         *
+         * @param line line.
+         * @return values.
+         * @throws GeometryDataException if the line is malformed.
+         */
+        private static Pose parse(final String line) throws GeometryDataException {
+<span class="fc" id="L898">            final var words = TextLines.split(line);</span>
+<span class="fc" id="L899">            final var nameLength = words.length - CAMERA_VALUES;</span>
+<span class="fc bfc" id="L900" title="All 2 branches covered.">            if (nameLength &lt; 1) {</span>
+<span class="fc" id="L901">                throw new GeometryDataException(&quot;Malformed NVM camera&quot;);</span>
+            }
+<span class="fc" id="L903">            final var values = new Cursor(String.join(SEPARATOR, Arrays.copyOfRange(words, nameLength, words.length)));</span>
+<span class="fc" id="L904">            final var focal = values.nextDouble();</span>
+<span class="fc" id="L905">            final var w = values.nextDouble();</span>
+<span class="fc" id="L906">            final var x = values.nextDouble();</span>
+<span class="fc" id="L907">            final var y = values.nextDouble();</span>
+<span class="fc" id="L908">            final var z = values.nextDouble();</span>
+<span class="fc" id="L909">            final var norm = Math.sqrt(w * w + x * x + y * y + z * z);</span>
+<span class="pc bpc" id="L910" title="1 of 4 branches missed.">            if (!(norm &gt; 0.0) || !Double.isFinite(norm)) {</span>
+<span class="fc" id="L911">                throw new GeometryDataException(&quot;Invalid quaternion of an NVM camera&quot;);</span>
+            }
+<span class="fc" id="L913">            final var cx = values.nextDouble();</span>
+<span class="fc" id="L914">            final var cy = values.nextDouble();</span>
+<span class="fc" id="L915">            final var cz = values.nextDouble();</span>
+<span class="fc" id="L916">            final var radial = values.nextDouble();</span>
+<span class="pc bpc" id="L917" title="2 of 4 branches missed.">            if (!Double.isFinite(focal) || !Double.isFinite(radial)) {</span>
+<span class="nc" id="L918">                throw new GeometryDataException(&quot;Invalid focal length or distortion of an NVM camera&quot;);</span>
+            }
+<span class="fc" id="L920">            return new Pose(String.join(SEPARATOR, Arrays.copyOf(words, nameLength)), focal, radial,</span>
+                    new Quaternion(w / norm, x / norm, y / norm, z / norm), new InhomogeneousPoint3D(cx, cy, cz));
+        }
+    }
+
+    /**
+     * Splits a line in words and parses them.
+     */
+    private static final class Cursor {
+
+        /**
+         * Text to split.
+         */
+        private final String text;
+
+        /**
+         * Position of the next character to examine.
+         */
+        private int position;
+
+        /**
+         * Constructor.
+         *
+         * @param text text to split.
+         */
+<span class="fc" id="L945">        private Cursor(final String text) {</span>
+<span class="fc" id="L946">            this.text = text;</span>
+<span class="fc" id="L947">        }</span>
+
+        /**
+         * Gets the next word.
+         *
+         * @return word.
+         * @throws GeometryDataException if there are no more words.
+         */
+        private String next() throws GeometryDataException {
+<span class="fc bfc" id="L956" title="All 4 branches covered.">            while (position &lt; text.length() &amp;&amp; Character.isWhitespace(text.charAt(position))) {</span>
+<span class="fc" id="L957">                position++;</span>
+            }
+<span class="fc bfc" id="L959" title="All 2 branches covered.">            if (position &gt;= text.length()) {</span>
+<span class="fc" id="L960">                throw new GeometryDataException(&quot;Unexpected end of line in NVM file&quot;);</span>
+            }
+<span class="fc" id="L962">            final var start = position;</span>
+<span class="fc bfc" id="L963" title="All 4 branches covered.">            while (position &lt; text.length() &amp;&amp; !Character.isWhitespace(text.charAt(position))) {</span>
+<span class="fc" id="L964">                position++;</span>
+            }
+<span class="fc" id="L966">            return text.substring(start, position);</span>
+        }
+
+        /**
+         * Parses the next word as a real number.
+         *
+         * @return value.
+         * @throws GeometryDataException if the word is missing or is not a number.
+         */
+        private double nextDouble() throws GeometryDataException {
+<span class="fc" id="L976">            final var word = next();</span>
+            try {
+<span class="fc" id="L978">                return Double.parseDouble(word);</span>
+<span class="fc" id="L979">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L980">                throw new GeometryDataException(&quot;Invalid number in NVM file: &quot; + word, e);</span>
+            }
+        }
+
+        /**
+         * Parses the next word as an integer.
+         *
+         * @return value.
+         * @throws GeometryDataException if the word is missing or is not an integer.
+         */
+        private long nextLong() throws GeometryDataException {
+<span class="fc" id="L991">            final var word = next();</span>
+            try {
+<span class="fc" id="L993">                return Long.parseLong(word);</span>
+<span class="fc" id="L994">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L995">                throw new GeometryDataException(&quot;Invalid integer in NVM file: &quot; + word, e);</span>
+            }
+        }
+    }
+
+    /**
+     * Non-blank lines of the file, read with its own file access.
+     */
+    private static final class ModelLines implements Closeable {
+
+        /**
+         * File access to the file.
+         */
+        private final AbstractFileAccess fileAccess;
+
+        /**
+         * Length of the file in bytes.
+         */
+        private final long length;
+
+        /**
+         * Constructor.
+         *
+         * @param fileAccess file access to the file.
+         * @param length length of the file in bytes.
+         */
+<span class="fc" id="L1021">        private ModelLines(final AbstractFileAccess fileAccess, final long length) {</span>
+<span class="fc" id="L1022">            this.fileAccess = fileAccess;</span>
+<span class="fc" id="L1023">            this.length = length;</span>
+<span class="fc" id="L1024">        }</span>
+
+        /**
+         * Closes the file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1033">            fileAccess.close();</span>
+<span class="fc" id="L1034">        }</span>
+
+        /**
+         * Gets the position in the file.
+         *
+         * @return position in bytes.
+         * @throws IOException if an I/O error occurs.
+         */
+        private long position() throws IOException {
+<span class="fc" id="L1043">            return fileAccess.getPosition();</span>
+        }
+
+        /**
+         * Moves to a position of the file.
+         *
+         * @param position position in bytes.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void seek(final long position) throws IOException {
+<span class="fc" id="L1053">            fileAccess.seek(position);</span>
+<span class="fc" id="L1054">        }</span>
+
+        /**
+         * Reads the next line that is not blank.
+         *
+         * @return line, or null at the end of the file.
+         * @throws IOException if an I/O error occurs.
+         */
+        private String nextLine() throws IOException {
+<span class="fc" id="L1063">            var line = fileAccess.readLine();</span>
+<span class="fc bfc" id="L1064" title="All 4 branches covered.">            while (line != null &amp;&amp; line.isBlank()) {</span>
+<span class="fc" id="L1065">                line = fileAccess.readLine();</span>
+            }
+<span class="fc" id="L1067">            return line;</span>
+        }
+
+        /**
+         * Reads the next line that is not blank.
+         *
+         * @return line.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends.
+         */
+        private String requireLine() throws IOException, GeometryDataException {
+<span class="fc" id="L1078">            final var line = nextLine();</span>
+<span class="fc bfc" id="L1079" title="All 2 branches covered.">            if (line == null) {</span>
+<span class="fc" id="L1080">                throw new GeometryDataException(&quot;Truncated NVM file&quot;);</span>
+            }
+<span class="fc" id="L1082">            return line;</span>
+        }
+
+        /**
+         * Skips lines.
+         *
+         * @param count number of lines.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends.
+         */
+        private void skip(final long count) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1093" title="All 2 branches covered.">            for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L1094">                requireLine();</span>
+            }
+<span class="fc" id="L1096">        }</span>
+
+        /**
+         * Reads a line with the number of records that follow.
+         *
+         * @param minBytes minimum size in bytes of a record.
+         * @return number of records.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends or the count is not possible.
+         */
+        private long readCount(final long minBytes) throws IOException, GeometryDataException {
+<span class="fc" id="L1107">            return parseCount(requireLine(), minBytes);</span>
+        }
+
+        /**
+         * Parses the line with the number of records that follow, which is just read.
+         *
+         * @param line     line.
+         * @param minBytes minimum size in bytes of a record.
+         * @return number of records.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the line is not a count or the file cannot hold the records.
+         */
+        private long parseCount(final String line, final long minBytes) throws IOException, GeometryDataException {
+<span class="fc" id="L1120">            final var cursor = new Cursor(line);</span>
+<span class="fc" id="L1121">            final var count = cursor.nextLong();</span>
+<span class="fc bfc" id="L1122" title="All 4 branches covered.">            if (count &lt; 0 || count &gt; (length - fileAccess.getPosition()) / minBytes) {</span>
+<span class="fc" id="L1123">                throw new GeometryDataException(&quot;Truncated NVM file: it cannot hold &quot; + count + &quot; records&quot;);</span>
+            }
+<span class="pc bpc" id="L1125" title="1 of 2 branches missed.">            if (!line.strip().equals(Long.toString(count))) {</span>
+<span class="nc" id="L1126">                throw new GeometryDataException(&quot;Malformed NVM count: &quot; + line);</span>
+            }
+<span class="fc" id="L1128">            return count;</span>
+        }
+    }
+
+    /**
+     * Values of the first seven words of a point.
+     */
+<span class="fc" id="L1135">    private static final class Row {</span>
+
+        /**
+         * Coordinates.
+         */
+<span class="fc" id="L1140">        private final double[] xyz = new double[AXES];</span>
+
+        /**
+         * Colour components.
+         */
+<span class="fc" id="L1145">        private final int[] rgb = new int[AXES];</span>
+
+        /**
+         * Number of measurements.
+         */
+        private long length;
+
+        /**
+         * Parses the first seven words of a line and leaves the cursor after them.
+         *
+         * @param cursor cursor over the line.
+         * @throws GeometryDataException if the line is malformed.
+         */
+        private void parse(final Cursor cursor) throws GeometryDataException {
+<span class="fc bfc" id="L1159" title="All 2 branches covered.">            for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc" id="L1160">                xyz[i] = cursor.nextDouble();</span>
+            }
+<span class="fc bfc" id="L1162" title="All 2 branches covered.">            for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc" id="L1163">                final var component = cursor.nextLong();</span>
+<span class="fc bfc" id="L1164" title="All 4 branches covered.">                if (component &lt; 0 || component &gt; MAX_COLOR) {</span>
+<span class="fc" id="L1165">                    throw new GeometryDataException(&quot;Invalid NVM colour: &quot; + component);</span>
+                }
+<span class="fc" id="L1167">                rgb[i] = (int) component;</span>
+            }
+<span class="fc" id="L1169">            length = cursor.nextLong();</span>
+<span class="pc bpc" id="L1170" title="1 of 4 branches missed.">            if (length &lt; 0 || length &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L1171">                throw new GeometryDataException(&quot;Invalid number of NVM measurements: &quot; + length);</span>
+            }
+<span class="fc" id="L1173">        }</span>
+    }
+
+    /**
+     * Iterator over the chunks of points.
+     */
+    private final class NVMReaderIterator implements DataChunkIterator {
+
+        /**
+         * Lines of the model, null once released.
+         */
+        private ModelLines lines;
+
+        /**
+         * Length of the file.
+         */
+        private final long fileLength;
+
+        /**
+         * Origin subtracted from coordinates.
+         */
+<span class="fc" id="L1194">        private final double[] origin = new double[AXES];</span>
+
+        /**
+         * Values of the point being read.
+         */
+<span class="fc" id="L1199">        private final Row row = new Row();</span>
+
+        /**
+         * Number of points not yet read.
+         */
+        private long remaining;
+
+        /**
+         * True once the origin has been resolved with the first point.
+         */
+        private boolean originResolved;
+
+        /**
+         * Last notified progress.
+         */
+        private float lastProgress;
+
+        /**
+         * Listener notified when the iterator finishes.
+         */
+        private DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Constructor. It positions the file access at the first point.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
+         */
+<span class="fc" id="L1227">        private NVMReaderIterator() throws IOException, GeometryDataException {</span>
+<span class="fc" id="L1228">            fileLength = file.length();</span>
+<span class="fc" id="L1229">            lines = openModel();</span>
+            try {
+<span class="fc" id="L1231">                lines.skip(lines.readCount(CAMERA_MIN_BYTES));</span>
+<span class="fc" id="L1232">                remaining = lines.readCount(POINT_MIN_BYTES);</span>
+<span class="fc" id="L1233">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L1234">                release();</span>
+<span class="fc" id="L1235">                throw e;</span>
+<span class="fc" id="L1236">            }</span>
+<span class="fc" id="L1237">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L1244" title="All 2 branches covered.">            return remaining &gt; 0;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L1252" title="All 2 branches covered.">            if (remaining &lt;= 0) {</span>
+<span class="fc" id="L1253">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L1255">            return readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param newListener listener.
+         */
+        private void setListener(final DataChunkIteratorListener newListener) {
+<span class="fc" id="L1264">            this.iteratorListener = newListener;</span>
+<span class="fc" id="L1265">        }</span>
+
+        /**
+         * Closes the file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void release() throws IOException {
+<span class="pc bpc" id="L1273" title="1 of 2 branches missed.">            if (lines != null) {</span>
+<span class="fc" id="L1274">                final var closing = lines;</span>
+<span class="fc" id="L1275">                lines = null;</span>
+<span class="fc" id="L1276">                closing.close();</span>
+            }
+<span class="fc" id="L1278">        }</span>
+
+        /**
+         * Reads a chunk.
+         *
+         * @return chunk.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
+         */
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
+            try {
+<span class="fc" id="L1289">                final var count = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);</span>
+<span class="fc" id="L1290">                final var coordinates = new float[AXES * count];</span>
+<span class="fc" id="L1291">                final var colors = new short[AXES * count];</span>
+<span class="fc" id="L1292">                final var trackLengths = new float[count];</span>
+<span class="fc bfc" id="L1293" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L1294">                    row.parse(new Cursor(lines.requireLine()));</span>
+<span class="fc bfc" id="L1295" title="All 2 branches covered.">                    if (!originResolved) {</span>
+<span class="fc" id="L1296">                        resolveOrigin(row.xyz[0], row.xyz[1], row.xyz[2]);</span>
+<span class="fc" id="L1297">                        origin[0] = originX();</span>
+<span class="fc" id="L1298">                        origin[1] = originY();</span>
+<span class="fc" id="L1299">                        origin[2] = originZ();</span>
+<span class="fc" id="L1300">                        originResolved = true;</span>
+                    }
+<span class="fc bfc" id="L1302" title="All 2 branches covered.">                    for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L1303">                        coordinates[AXES * i + axis] = (float) (row.xyz[axis] - origin[axis]);</span>
+<span class="fc" id="L1304">                        colors[AXES * i + axis] = (short) row.rgb[axis];</span>
+                    }
+<span class="fc" id="L1306">                    trackLengths[i] = row.length;</span>
+<span class="pc bpc" id="L1307" title="1 of 2 branches missed.">                    if (i % PROGRESS_CHECK_POINTS == PROGRESS_CHECK_POINTS - 1) {</span>
+<span class="nc" id="L1308">                        notifyProgress();</span>
+                    }
+                }
+<span class="fc" id="L1311">                remaining -= count;</span>
+<span class="fc" id="L1312">                notifyProgress();</span>
+<span class="fc" id="L1313">                final var chunk = toPointsChunk(coordinates, colors, trackLengths);</span>
+<span class="fc bfc" id="L1314" title="All 2 branches covered.">                if (remaining == 0) {</span>
+<span class="fc" id="L1315">                    release();</span>
+<span class="pc bpc" id="L1316" title="1 of 2 branches missed.">                    if (iteratorListener != null) {</span>
+<span class="fc" id="L1317">                        iteratorListener.onIteratorFinished(this);</span>
+                    }
+                }
+<span class="fc" id="L1320">                return chunk;</span>
+<span class="fc" id="L1321">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L1322">                remaining = 0;</span>
+<span class="fc" id="L1323">                release();</span>
+<span class="fc" id="L1324">                throw e;</span>
+            }
+        }
+
+        /**
+         * Notifies the progress when it has advanced enough.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void notifyProgress() throws IOException {
+<span class="pc bpc" id="L1334" title="2 of 6 branches missed.">            if (listener == null || fileLength &lt;= 0 || lines == null) {</span>
+<span class="fc" id="L1335">                return;</span>
+            }
+<span class="fc" id="L1337">            final var progress = (float) lines.position() / fileLength;</span>
+<span class="pc bpc" id="L1338" title="1 of 2 branches missed.">            if (progress - lastProgress &gt;= PROGRESS_DELTA) {</span>
+<span class="fc" id="L1339">                lastProgress = progress;</span>
+<span class="fc" id="L1340">                listener.onReadProgressChange(NVMReader.this, progress);</span>
+            }
+<span class="fc" id="L1342">        }</span>
+    }
+
+    /**
+     * Iterator over the images of the model.
+     */
+    private static final class ImageIterator implements SfMImageIterator {
+
+        /**
+         * Lines of the model, positioned at the first camera.
+         */
+        private final ModelLines lines;
+
+        /**
+         * Number of images not yet returned.
+         */
+        private long remaining;
+
+        /**
+         * Index of the next image.
+         */
+        private long index;
+
+        /**
+         * Constructor.
+         *
+         * @param lines     lines of the model.
+         * @param remaining number of images.
+         */
+<span class="fc" id="L1371">        private ImageIterator(final ModelLines lines, final long remaining) {</span>
+<span class="fc" id="L1372">            this.lines = lines;</span>
+<span class="fc" id="L1373">            this.remaining = remaining;</span>
+<span class="fc" id="L1374">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L1381" title="All 2 branches covered.">            return remaining &gt; 0;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMImage next() throws GeometryDataException, IOException {
+<span class="fc bfc" id="L1389" title="All 2 branches covered.">            if (remaining &lt;= 0) {</span>
+<span class="fc" id="L1390">                throw new GeometryDataException(&quot;No more images&quot;);</span>
+            }
+<span class="fc" id="L1392">            final var pose = Pose.parse(lines.requireLine());</span>
+<span class="fc" id="L1393">            remaining--;</span>
+<span class="fc" id="L1394">            return new SfMImage.Builder()</span>
+<span class="fc" id="L1395">                    .id(index)</span>
+<span class="fc" id="L1396">                    .name(pose.name())</span>
+<span class="fc" id="L1397">                    .cameraId(index++)</span>
+<span class="fc" id="L1398">                    .pose(pose.q(), pose.center())</span>
+<span class="fc" id="L1399">                    .build();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1407">            lines.close();</span>
+<span class="fc" id="L1408">        }</span>
+    }
+
+    /**
+     * Iterator over the tracks of the model.
+     */
+    private static final class TrackIterator implements SfMTrackIterator {
+
+        /**
+         * Lines of the model, positioned at the first point.
+         */
+        private final ModelLines lines;
+
+        /**
+         * Cameras of the model, with the size of the images.
+         */
+        private final List&lt;SfMCamera&gt; cameras;
+
+        /**
+         * True when the measurements are pixels from the top-left corner instead of relative to the center.
+         */
+        private final boolean absolute;
+
+        /**
+         * Number of tracks not yet returned.
+         */
+        private long remaining;
+
+        /**
+         * Index of the next point.
+         */
+        private long index;
+
+        /**
+         * Constructor.
+         *
+         * @param lines     lines of the model.
+         * @param remaining number of points.
+         * @param cameras   cameras of the model.
+         * @param absolute  true when measurements are pixels from the top-left corner.
+         */
+        private TrackIterator(final ModelLines lines, final long remaining, final List&lt;SfMCamera&gt; cameras,
+<span class="fc" id="L1450">                              final boolean absolute) {</span>
+<span class="fc" id="L1451">            this.lines = lines;</span>
+<span class="fc" id="L1452">            this.remaining = remaining;</span>
+<span class="fc" id="L1453">            this.cameras = cameras;</span>
+<span class="fc" id="L1454">            this.absolute = absolute;</span>
+<span class="fc" id="L1455">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L1462" title="All 2 branches covered.">            return remaining &gt; 0;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMTrack next() throws GeometryDataException, IOException {
+<span class="fc bfc" id="L1470" title="All 2 branches covered.">            if (remaining &lt;= 0) {</span>
+<span class="fc" id="L1471">                throw new GeometryDataException(&quot;No more tracks&quot;);</span>
+            }
+<span class="fc" id="L1473">            final var line = lines.requireLine();</span>
+<span class="fc" id="L1474">            final var cursor = new Cursor(line);</span>
+<span class="fc" id="L1475">            final var row = new Row();</span>
+<span class="fc" id="L1476">            row.parse(cursor);</span>
+<span class="fc" id="L1477">            final var count = (int) row.length;</span>
+<span class="fc bfc" id="L1478" title="All 2 branches covered.">            if (count &gt; line.length() / MEASUREMENT_MIN_CHARS) {</span>
+<span class="fc" id="L1479">                throw new GeometryDataException(&quot;Malformed NVM point &quot; + index);</span>
+            }
+<span class="fc" id="L1481">            final var imageIds = new long[count];</span>
+<span class="fc" id="L1482">            final var features = new int[count];</span>
+<span class="fc" id="L1483">            final var x = new double[count];</span>
+<span class="fc" id="L1484">            final var y = new double[count];</span>
+<span class="fc bfc" id="L1485" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L1486">                final var image = cursor.nextLong();</span>
+<span class="fc bfc" id="L1487" title="All 4 branches covered.">                if (image &lt; 0 || image &gt;= cameras.size()) {</span>
+<span class="fc" id="L1488">                    throw new GeometryDataException(&quot;Invalid image index in NVM point &quot; + index);</span>
+                }
+<span class="fc" id="L1490">                final var feature = cursor.nextLong();</span>
+<span class="fc bfc" id="L1491" title="All 4 branches covered.">                if (feature &lt; 0 || feature &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L1492">                    throw new GeometryDataException(&quot;Invalid feature index in NVM point &quot; + index);</span>
+                }
+<span class="fc" id="L1494">                final var camera = cameras.get((int) image);</span>
+<span class="fc" id="L1495">                imageIds[i] = image;</span>
+<span class="fc" id="L1496">                features[i] = (int) feature;</span>
+<span class="fc bfc" id="L1497" title="All 2 branches covered.">                x[i] = cursor.nextDouble() + (absolute ? 0.0 : camera.getWidth() / 2.0);</span>
+<span class="fc bfc" id="L1498" title="All 2 branches covered.">                y[i] = cursor.nextDouble() + (absolute ? 0.0 : camera.getHeight() / 2.0);</span>
+            }
+<span class="fc bfc" id="L1500" title="All 2 branches covered.">            if (cursor.position &lt; line.stripTrailing().length()) {</span>
+<span class="fc" id="L1501">                throw new GeometryDataException(&quot;Unexpected values in NVM point &quot; + index);</span>
+            }
+<span class="fc" id="L1503">            remaining--;</span>
+<span class="fc" id="L1504">            return new SfMTrack.Builder()</span>
+<span class="fc" id="L1505">                    .pointId(index++)</span>
+<span class="fc" id="L1506">                    .coordinates(row.xyz[0], row.xyz[1], row.xyz[2])</span>
+<span class="fc" id="L1507">                    .color(row.rgb[0], row.rgb[1], row.rgb[2])</span>
+<span class="fc" id="L1508">                    .observations(imageIds, features, x, y)</span>
+<span class="fc" id="L1509">                    .build();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1517">            lines.close();</span>
+<span class="fc" id="L1518">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

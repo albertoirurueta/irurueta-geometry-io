@@ -1,0 +1,939 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonV2Writer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">JsonV2Writer.java</span></div><h1>JsonV2Writer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryReader;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.core.BoundingBox;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+
+/**
+ * Writes a JSON v2 document to a stream, in the order of the specification: format and version, textures, chunks,
+ * and then the materials, the counts, the global bounding box and the position of the materials, which are only known
+ * after the last chunk. Nothing is kept in memory in proportion to the size of the mesh: bytes go through one buffer
+ * and each array and image is encoded by blocks, so no temporary file is needed.
+ * The document is always UTF-8. The stream is flushed but never closed.
+ */
+public final class JsonV2Writer {
+
+    /**
+     * Size of the output buffer in bytes.
+     */
+    private static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Number of source bytes encoded as base64 each time. It is a multiple of 3, so that only the last block has
+     * padding, and of 4 and 2, so that no value is split.
+     */
+    private static final int BASE64_BLOCK = 3 * 4096;
+
+    /**
+     * First character that is not ASCII.
+     */
+    private static final char ASCII_LIMIT = 0x80;
+
+    /**
+     * Maximum value of a colour component.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Size of the side of a transform matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Initial state: nothing has been written.
+     */
+    private static final int STATE_NEW = 0;
+
+    /**
+     * State in which textures can be written.
+     */
+    private static final int STATE_TEXTURES = 1;
+
+    /**
+     * State in which chunks can be written.
+     */
+    private static final int STATE_CHUNKS = 2;
+
+    /**
+     * State after {@link #finish()}.
+     */
+    private static final int STATE_FINISHED = 3;
+
+    /**
+     * Comma separator.
+     */
+    private static final char COMMA = ',';
+
+    /**
+     * Stream where bytes are written.
+     */
+    private final OutputStream stream;
+
+    /**
+     * Indicates if numeric arrays are written as base64 text.
+     */
+    private final boolean base64Arrays;
+
+    /**
+     * Output buffer.
+     */
+<span class="fc" id="L118">    private final byte[] buffer = new byte[BUFFER_SIZE];</span>
+
+    /**
+     * Reusable block of bytes to encode.
+     */
+<span class="fc" id="L123">    private final byte[] block = new byte[BASE64_BLOCK];</span>
+
+    /**
+     * Encoded text of the materials found so far, in order.
+     */
+<span class="fc" id="L128">    private final List&lt;String&gt; materials = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Position of each encoded material in {@link #materials}.
+     */
+<span class="fc" id="L133">    private final HashMap&lt;String, Integer&gt; materialIndices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Bounding box of all chunks.
+     */
+<span class="fc" id="L138">    private final BoundingBox boundingBox = new BoundingBox();</span>
+
+    /**
+     * Number of valid bytes in the buffer.
+     */
+    private int bufferLength;
+
+    /**
+     * Number of bytes written to the document so far, buffered or not.
+     */
+    private long position;
+
+    /**
+     * Current state.
+     */
+<span class="fc" id="L153">    private int state = STATE_NEW;</span>
+
+    /**
+     * Number of textures written.
+     */
+    private int textureCount;
+
+    /**
+     * Number of chunks written.
+     */
+    private int chunkCount;
+
+    /**
+     * Indicates that some chunk had vertices.
+     */
+    private boolean hasVertices;
+
+    /**
+     * Constructor.
+     *
+     * @param stream       stream where the document is written. It is not closed.
+     * @param base64Arrays true to write numeric arrays as base64 of little-endian values, false to write them as JSON
+     *                     numbers.
+     */
+<span class="fc" id="L177">    public JsonV2Writer(final OutputStream stream, final boolean base64Arrays) {</span>
+<span class="fc" id="L178">        this.stream = stream;</span>
+<span class="fc" id="L179">        this.base64Arrays = base64Arrays;</span>
+<span class="fc" id="L180">    }</span>
+
+    /**
+     * Writes the format, the version and opens the array of textures.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws IllegalStateException if anything was already written.
+     */
+    public void beginTextures() throws IOException {
+<span class="fc" id="L189">        requireState(STATE_NEW);</span>
+<span class="fc" id="L190">        writeText('{' + firstKey(JsonV2Format.KEY_FORMAT) + JsonText.quote(JsonV2Format.FORMAT_NAME)</span>
+<span class="fc" id="L191">                + nextKey(JsonV2Format.KEY_VERSION) + JsonV2Format.VERSION</span>
+<span class="fc" id="L192">                + nextKey(JsonV2Format.KEY_TEXTURES) + '[');</span>
+<span class="fc" id="L193">        state = STATE_TEXTURES;</span>
+<span class="fc" id="L194">    }</span>
+
+    /**
+     * Writes a texture.
+     *
+     * @param texture   texture to write.
+     * @param remoteUrl remote URL of the texture, or null.
+     * @param remoteId  remote id of the texture, or null.
+     * @param image     file with the image to embed as base64, or null if it is not embedded.
+     * @throws IOException           if an I/O error occurs, or the image does not have the length of its file.
+     * @throws IllegalStateException if textures cannot be written now.
+     */
+    public void writeTexture(final Texture texture, final String remoteUrl, final String remoteId, final File image)
+            throws IOException {
+<span class="fc" id="L208">        requireState(STATE_TEXTURES);</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        if (textureCount &gt; 0) {</span>
+<span class="fc" id="L210">            writeByte(COMMA);</span>
+        }
+<span class="fc" id="L212">        writeText('{' + firstKey(JsonV2Format.KEY_ID) + texture.getId() + size(texture));</span>
+<span class="fc bfc" id="L213" title="All 2 branches covered.">        if (remoteUrl != null) {</span>
+<span class="fc" id="L214">            writeText(nextKey(JsonV2Format.KEY_REMOTE_URL) + JsonText.quote(remoteUrl));</span>
+        }
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        if (remoteId != null) {</span>
+<span class="fc" id="L217">            writeText(nextKey(JsonV2Format.KEY_REMOTE_ID) + JsonText.quote(remoteId));</span>
+        }
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (image != null) {</span>
+<span class="fc" id="L220">            writeText(nextKey(JsonV2Format.KEY_DATA) + '&quot;');</span>
+<span class="fc" id="L221">            writeImage(image);</span>
+<span class="fc" id="L222">            writeByte('&quot;');</span>
+        }
+<span class="fc" id="L224">        writeByte('}');</span>
+<span class="fc" id="L225">        textureCount++;</span>
+<span class="fc" id="L226">    }</span>
+
+    /**
+     * Closes the array of textures and opens the array of chunks.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    public void beginChunks() throws IOException {
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        if (state == STATE_NEW) {</span>
+<span class="fc" id="L235">            beginTextures();</span>
+        }
+<span class="fc" id="L237">        requireState(STATE_TEXTURES);</span>
+<span class="fc" id="L238">        writeText(']' + nextKey(JsonV2Format.KEY_CHUNKS) + '[');</span>
+<span class="fc" id="L239">        state = STATE_CHUNKS;</span>
+<span class="fc" id="L240">    }</span>
+
+    /**
+     * Writes a chunk. Nothing is written when the chunk is not consistent.
+     *
+     * @param chunk chunk to write.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not consistent, has colours out of 0 to 255, a name that is too
+     *                               long or a transform with non-finite values.
+     * @throws IllegalStateException if chunks cannot be written now.
+     */
+    public void writeChunk(final DataChunk chunk) throws IOException, GeometryDataException {
+<span class="fc" id="L252">        requireState(STATE_CHUNKS);</span>
+<span class="fc" id="L253">        final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L254">        final var colors = chunk.getColorData();</span>
+<span class="fc" id="L255">        checkColors(colors);</span>
+<span class="fc" id="L256">        checkNames(chunk);</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">        final var matrix = chunk.isTransformAvailable() ? chunk.getTransform().asMatrix() : null;</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        if (matrix != null) {</span>
+<span class="fc" id="L259">            checkTransform(matrix);</span>
+        }
+<span class="fc" id="L261">        final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">                : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;</span>
+<span class="fc" id="L264">        final var material = chunk.getMaterial();</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        final var materialIndex = material != null ? registerMaterial(material) : -1;</span>
+
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        if (chunkCount &gt; 0) {</span>
+<span class="fc" id="L268">            writeByte(COMMA);</span>
+        }
+<span class="fc" id="L270">        writeText('{' + firstKey(JsonV2Format.KEY_PRIMITIVE_TYPE) + '&quot;' + primitiveType.name() + '&quot;');</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        if (chunk.isNameAvailable()) {</span>
+<span class="fc" id="L272">            writeText(nextKey(JsonV2Format.KEY_NAME) + JsonText.quote(chunk.getName()));</span>
+        }
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (materialIndex &gt;= 0) {</span>
+<span class="fc" id="L275">            writeText(nextKey(JsonV2Format.KEY_MATERIAL_INDEX) + materialIndex);</span>
+        }
+<span class="fc" id="L277">        writeText(nextKey(JsonV2Format.KEY_VERTEX_COUNT) + vertexCount);</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        if (indices != null) {</span>
+<span class="fc" id="L279">            writeText(nextKey(JsonV2Format.KEY_INDEX_COUNT) + indices.length);</span>
+        }
+<span class="fc" id="L281">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">        if (vertexCount &gt; 0) {</span>
+<span class="fc" id="L283">            writeText(nextKey(JsonV2Format.KEY_MIN_CORNER) + '['</span>
+<span class="fc" id="L284">                    + formatFloats(chunk.getMinX(), chunk.getMinY(), chunk.getMinZ()) + ']'</span>
+<span class="fc" id="L285">                    + nextKey(JsonV2Format.KEY_MAX_CORNER) + '['</span>
+<span class="fc" id="L286">                    + formatFloats(chunk.getMaxX(), chunk.getMaxY(), chunk.getMaxZ()) + ']');</span>
+<span class="fc" id="L287">            boundingBox.add(chunk);</span>
+<span class="fc" id="L288">            hasVertices = true;</span>
+        }
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        if (matrix != null) {</span>
+<span class="fc" id="L291">            writeTransform(matrix);</span>
+        }
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (indices != null) {</span>
+<span class="fc" id="L294">            writeIndices(indices, vertexCount);</span>
+        }
+<span class="fc" id="L296">        writeFloatArray(JsonV2Format.KEY_POSITIONS, coords);</span>
+<span class="fc" id="L297">        writeFloatArray(JsonV2Format.KEY_NORMALS, chunk.getNormalsData());</span>
+<span class="fc" id="L298">        writeFloatArray(JsonV2Format.KEY_TEXTURE_COORDS, chunk.getTextureCoordinatesData());</span>
+<span class="fc" id="L299">        final var floatColors = chunk.getFloatColorData();</span>
+<span class="fc bfc" id="L300" title="All 4 branches covered.">        if (colors != null || floatColors != null) {</span>
+<span class="fc" id="L301">            writeText(nextKey(JsonV2Format.KEY_COLOR_COMPONENTS) + chunk.getColorComponents());</span>
+        }
+<span class="fc bfc" id="L303" title="All 2 branches covered.">        if (colors != null) {</span>
+<span class="fc" id="L304">            writeColors(colors);</span>
+        }
+<span class="fc" id="L306">        writeFloatArray(JsonV2Format.KEY_TEXTURE_COORDS_2, chunk.getSecondTextureCoordinatesData());</span>
+<span class="fc" id="L307">        writeFloatArray(JsonV2Format.KEY_FLOAT_COLORS, floatColors);</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        if (chunk.areVertexAttributesAvailable()) {</span>
+<span class="fc" id="L309">            writeAttributes(chunk.getVertexAttributes());</span>
+        }
+<span class="fc" id="L311">        writeByte('}');</span>
+<span class="fc" id="L312">        chunkCount++;</span>
+<span class="fc" id="L313">    }</span>
+
+    /**
+     * Closes the array of chunks and writes the materials, the counts, the global bounding box and the position of
+     * the materials. The stream is flushed but not closed.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    public void finish() throws IOException {
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        if (state == STATE_NEW) {</span>
+<span class="fc" id="L323">            beginTextures();</span>
+        }
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        if (state == STATE_TEXTURES) {</span>
+<span class="fc" id="L326">            beginChunks();</span>
+        }
+<span class="fc" id="L328">        requireState(STATE_CHUNKS);</span>
+<span class="fc" id="L329">        writeText(&quot;],&quot;);</span>
+<span class="fc" id="L330">        final var footerOffset = position;</span>
+<span class="fc" id="L331">        writeText(firstKey(JsonV2Format.KEY_MATERIALS) + '[');</span>
+<span class="fc bfc" id="L332" title="All 2 branches covered.">        for (var i = 0; i &lt; materials.size(); i++) {</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">            if (i &gt; 0) {</span>
+<span class="fc" id="L334">                writeByte(COMMA);</span>
+            }
+<span class="fc" id="L336">            writeText(materials.get(i));</span>
+        }
+<span class="fc" id="L338">        writeText(']' + nextKey(JsonV2Format.KEY_CHUNK_COUNT) + chunkCount</span>
+<span class="fc" id="L339">                + nextKey(JsonV2Format.KEY_MATERIAL_COUNT) + materials.size()</span>
+<span class="fc" id="L340">                + nextKey(JsonV2Format.KEY_TEXTURE_COUNT) + textureCount);</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        if (hasVertices) {</span>
+<span class="fc" id="L342">            writeText(nextKey(JsonV2Format.KEY_MIN_CORNER) + '['</span>
+<span class="fc" id="L343">                    + formatFloats(boundingBox.getMinX(), boundingBox.getMinY(), boundingBox.getMinZ()) + ']'</span>
+<span class="fc" id="L344">                    + nextKey(JsonV2Format.KEY_MAX_CORNER) + '['</span>
+<span class="fc" id="L345">                    + formatFloats(boundingBox.getMaxX(), boundingBox.getMaxY(), boundingBox.getMaxZ()) + ']');</span>
+        }
+<span class="fc" id="L347">        writeText(nextKey(JsonV2Format.KEY_FOOTER_OFFSET) + footerOffset + '}');</span>
+<span class="fc" id="L348">        flushBuffer();</span>
+<span class="fc" id="L349">        stream.flush();</span>
+<span class="fc" id="L350">        state = STATE_FINISHED;</span>
+<span class="fc" id="L351">    }</span>
+
+    /**
+     * Returns the start of a key that follows another member.
+     *
+     * @param key name of the key.
+     * @return comma, quoted key and colon.
+     */
+    private static String nextKey(final String key) {
+<span class="fc" id="L360">        return COMMA + firstKey(key);</span>
+    }
+
+    /**
+     * Returns a key with its colon.
+     *
+     * @param key name of the key.
+     * @return quoted key and colon.
+     */
+    private static String firstKey(final String key) {
+<span class="fc" id="L370">        return '&quot;' + key + &quot;\&quot;:&quot;;</span>
+    }
+
+    /**
+     * Checks that the writer is in the expected state.
+     *
+     * @param expected expected state.
+     * @throws IllegalStateException if the state is another one.
+     */
+    private void requireState(final int expected) {
+<span class="fc bfc" id="L380" title="All 2 branches covered.">        if (state != expected) {</span>
+<span class="fc" id="L381">            throw new IllegalStateException(&quot;The document is not in the state needed to write this part&quot;);</span>
+        }
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Checks that colours are between 0 and 255.
+     *
+     * @param colors colours to check, or null.
+     * @throws GeometryDataException if a colour is out of range.
+     */
+    private static void checkColors(final short[] colors) throws GeometryDataException {
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        if (colors == null) {</span>
+<span class="fc" id="L393">            return;</span>
+        }
+<span class="fc bfc" id="L395" title="All 2 branches covered.">        for (final var color : colors) {</span>
+<span class="fc bfc" id="L396" title="All 4 branches covered.">            if (color &lt; 0 || color &gt; MAX_COLOR) {</span>
+<span class="fc" id="L397">                throw new GeometryDataException(&quot;Colour &quot; + color + &quot; is not between 0 and &quot; + MAX_COLOR);</span>
+            }
+        }
+<span class="fc" id="L400">    }</span>
+
+    /**
+     * Checks that the names of a chunk and of its extra attributes are not longer than what the reader accepts.
+     *
+     * @param chunk chunk to check.
+     * @throws GeometryDataException if a name is too long.
+     */
+    private static void checkNames(final DataChunk chunk) throws GeometryDataException {
+<span class="fc bfc" id="L409" title="All 2 branches covered.">        if (chunk.isNameAvailable()) {</span>
+<span class="fc" id="L410">            checkNameLength(chunk.getName(), &quot;name of the chunk&quot;);</span>
+        }
+<span class="fc bfc" id="L412" title="All 2 branches covered.">        if (chunk.areVertexAttributesAvailable()) {</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">            for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc" id="L414">                checkNameLength(attribute.getName(), &quot;name of an attribute&quot;);</span>
+<span class="fc" id="L415">            }</span>
+        }
+<span class="fc" id="L417">    }</span>
+
+    /**
+     * Checks that a name is not longer than what the reader accepts.
+     *
+     * @param name name to check.
+     * @param what description of the name, used in the message.
+     * @throws GeometryDataException if the name is too long.
+     */
+    private static void checkNameLength(final String name, final String what) throws GeometryDataException {
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        if (name.length() &gt; BinaryV3Format.MAX_NAME_LENGTH) {</span>
+<span class="fc" id="L428">            throw new GeometryDataException(&quot;The &quot; + what + &quot; has &quot; + name.length() + &quot; characters, more than &quot;</span>
+                    + BinaryV3Format.MAX_NAME_LENGTH);
+        }
+<span class="fc" id="L431">    }</span>
+
+    /**
+     * Checks that all values of a transform are finite.
+     *
+     * @param matrix matrix of the transform.
+     * @throws GeometryDataException if a value is NaN or infinite.
+     */
+    private static void checkTransform(final Matrix matrix) throws GeometryDataException {
+<span class="fc bfc" id="L440" title="All 2 branches covered.">        for (var column = 0; column &lt; MATRIX_SIZE; column++) {</span>
+<span class="fc bfc" id="L441" title="All 2 branches covered.">            for (var row = 0; row &lt; MATRIX_SIZE; row++) {</span>
+<span class="fc bfc" id="L442" title="All 2 branches covered.">                if (!Double.isFinite(matrix.getElementAt(row, column))) {</span>
+<span class="fc" id="L443">                    throw new GeometryDataException(&quot;The transform has a value that is not finite&quot;);</span>
+                }
+            }
+        }
+<span class="fc" id="L447">    }</span>
+
+    /**
+     * Registers a material, which is stored once by content (its encoded text).
+     *
+     * @param material material to register.
+     * @return position of the material among the materials of the document.
+     */
+    private int registerMaterial(final Material material) {
+<span class="fc" id="L456">        final var text = encodeMaterial(material);</span>
+<span class="fc" id="L457">        final var existing = materialIndices.get(text);</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">        if (existing != null) {</span>
+<span class="fc" id="L459">            return existing;</span>
+        }
+<span class="fc" id="L461">        final var index = materials.size();</span>
+<span class="fc" id="L462">        materials.add(text);</span>
+<span class="fc" id="L463">        materialIndices.put(text, index);</span>
+<span class="fc" id="L464">        return index;</span>
+    }
+
+    /**
+     * Encodes a material.
+     *
+     * @param material material to encode.
+     * @return JSON object of the material.
+     */
+    private static String encodeMaterial(final Material material) {
+<span class="fc" id="L474">        final var builder = new StringBuilder();</span>
+<span class="fc" id="L475">        builder.append('{').append(firstKey(JsonV2Format.KEY_ID)).append(material.getId());</span>
+<span class="fc bfc" id="L476" title="All 2 branches covered.">        if (material.isAmbientColorAvailable()) {</span>
+<span class="fc" id="L477">            appendColor(builder, JsonV2Format.KEY_AMBIENT_COLOR, material.getAmbientRedColor(),</span>
+<span class="fc" id="L478">                    material.getAmbientGreenColor(), material.getAmbientBlueColor());</span>
+        }
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        if (material.isDiffuseColorAvailable()) {</span>
+<span class="fc" id="L481">            appendColor(builder, JsonV2Format.KEY_DIFFUSE_COLOR, material.getDiffuseRedColor(),</span>
+<span class="fc" id="L482">                    material.getDiffuseGreenColor(), material.getDiffuseBlueColor());</span>
+        }
+<span class="fc bfc" id="L484" title="All 2 branches covered.">        if (material.isSpecularColorAvailable()) {</span>
+<span class="fc" id="L485">            appendColor(builder, JsonV2Format.KEY_SPECULAR_COLOR, material.getSpecularRedColor(),</span>
+<span class="fc" id="L486">                    material.getSpecularGreenColor(), material.getSpecularBlueColor());</span>
+        }
+<span class="fc bfc" id="L488" title="All 2 branches covered.">        if (material.isSpecularCoefficientAvailable()) {</span>
+<span class="fc" id="L489">            appendFloat(builder, JsonV2Format.KEY_SPECULAR_COEFFICIENT, material.getSpecularCoefficient());</span>
+        }
+<span class="fc bfc" id="L491" title="All 2 branches covered.">        if (material.isTransparencyAvailable()) {</span>
+<span class="fc" id="L492">            builder.append(nextKey(JsonV2Format.KEY_TRANSPARENCY))</span>
+<span class="fc" id="L493">                    .append(JsonText.unsignedByte(material.getTransparency()));</span>
+        }
+<span class="fc bfc" id="L495" title="All 2 branches covered.">        if (material.isIlluminationAvailable()) {</span>
+<span class="fc" id="L496">            builder.append(nextKey(JsonV2Format.KEY_ILLUMINATION))</span>
+<span class="fc" id="L497">                    .append(JsonText.quote(material.getIllumination().name()));</span>
+        }
+<span class="fc" id="L499">        appendPbr(builder, material);</span>
+<span class="fc" id="L500">        appendTextures(builder, material);</span>
+<span class="fc" id="L501">        return builder.append('}').toString();</span>
+    }
+
+    /**
+     * Appends the PBR properties of a material that are available.
+     *
+     * @param builder  destination.
+     * @param material material to encode.
+     */
+    private static void appendPbr(final StringBuilder builder, final Material material) {
+<span class="fc" id="L511">        final var baseColor = MaterialColors.baseColorToWrite(material);</span>
+<span class="fc bfc" id="L512" title="All 2 branches covered.">        if (baseColor != null) {</span>
+<span class="fc" id="L513">            builder.append(nextKey(JsonV2Format.KEY_BASE_COLOR)).append('[')</span>
+<span class="fc" id="L514">                    .append(formatFloats(baseColor)).append(']');</span>
+        }
+<span class="fc bfc" id="L516" title="All 2 branches covered.">        if (material.isMetallicFactorAvailable()) {</span>
+<span class="fc" id="L517">            appendFloat(builder, JsonV2Format.KEY_METALLIC, material.getMetallicFactor());</span>
+        }
+<span class="fc bfc" id="L519" title="All 2 branches covered.">        if (material.isRoughnessFactorAvailable()) {</span>
+<span class="fc" id="L520">            appendFloat(builder, JsonV2Format.KEY_ROUGHNESS, material.getRoughnessFactor());</span>
+        }
+<span class="fc" id="L522">        final var emissiveColor = MaterialColors.emissiveColorToWrite(material);</span>
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (emissiveColor != null) {</span>
+<span class="fc" id="L524">            builder.append(nextKey(JsonV2Format.KEY_EMISSIVE_COLOR)).append('[')</span>
+<span class="fc" id="L525">                    .append(formatFloats(emissiveColor)).append(']');</span>
+        }
+<span class="fc bfc" id="L527" title="All 2 branches covered.">        if (material.isAlphaModeAvailable()) {</span>
+<span class="fc" id="L528">            builder.append(nextKey(JsonV2Format.KEY_ALPHA_MODE))</span>
+<span class="fc" id="L529">                    .append(JsonText.quote(material.getAlphaMode().name()));</span>
+        }
+<span class="fc bfc" id="L531" title="All 2 branches covered.">        if (material.isAlphaCutoffAvailable()) {</span>
+<span class="fc" id="L532">            appendFloat(builder, JsonV2Format.KEY_ALPHA_CUTOFF, material.getAlphaCutoff());</span>
+        }
+<span class="fc bfc" id="L534" title="All 2 branches covered.">        if (material.isDoubleSided()) {</span>
+<span class="fc" id="L535">            builder.append(nextKey(JsonV2Format.KEY_DOUBLE_SIDED)).append(&quot;true&quot;);</span>
+        }
+<span class="fc" id="L537">    }</span>
+
+    /**
+     * Appends the texture references of a material.
+     *
+     * @param builder  destination.
+     * @param material material to encode.
+     */
+    private static void appendTextures(final StringBuilder builder, final Material material) {
+<span class="fc" id="L546">        final var start = builder.length();</span>
+<span class="fc" id="L547">        builder.append(nextKey(JsonV2Format.KEY_MATERIAL_TEXTURES)).append('{');</span>
+<span class="fc" id="L548">        final var first = builder.length();</span>
+<span class="fc" id="L549">        appendTexture(builder, first, JsonV2Format.MAP_AMBIENT, material.getAmbientTextureMap());</span>
+<span class="fc" id="L550">        appendTexture(builder, first, JsonV2Format.MAP_DIFFUSE, material.getDiffuseTextureMap());</span>
+<span class="fc" id="L551">        appendTexture(builder, first, JsonV2Format.MAP_SPECULAR, material.getSpecularTextureMap());</span>
+<span class="fc" id="L552">        appendTexture(builder, first, JsonV2Format.MAP_ALPHA, material.getAlphaTextureMap());</span>
+<span class="fc" id="L553">        appendTexture(builder, first, JsonV2Format.MAP_BUMP, material.getBumpTextureMap());</span>
+<span class="fc" id="L554">        appendTexture(builder, first, JsonV2Format.MAP_BASE_COLOR, material.getBaseColorTextureMap());</span>
+<span class="fc" id="L555">        appendTexture(builder, first, JsonV2Format.MAP_METALLIC, material.getMetallicTextureMap());</span>
+<span class="fc" id="L556">        appendTexture(builder, first, JsonV2Format.MAP_ROUGHNESS, material.getRoughnessTextureMap());</span>
+<span class="fc" id="L557">        appendTexture(builder, first, JsonV2Format.MAP_EMISSIVE, material.getEmissiveTextureMap());</span>
+<span class="fc" id="L558">        appendTexture(builder, first, JsonV2Format.MAP_NORMAL, material.getNormalTextureMap());</span>
+<span class="fc" id="L559">        appendTexture(builder, first, JsonV2Format.MAP_OCCLUSION, material.getOcclusionTextureMap());</span>
+<span class="fc bfc" id="L560" title="All 2 branches covered.">        if (builder.length() == first) {</span>
+<span class="fc" id="L561">            builder.setLength(start);</span>
+        } else {
+<span class="fc" id="L563">            builder.append('}');</span>
+        }
+<span class="fc" id="L565">    }</span>
+
+    /**
+     * Gets the members with the size of a texture. The size is omitted when it is not known (it is negative),
+     * because the reader only accepts sizes that are not negative.
+     *
+     * @param texture texture.
+     * @return text with the members of the width and the height, each one preceded by a comma.
+     */
+    private static String size(final Texture texture) {
+<span class="fc" id="L575">        final var result = new StringBuilder();</span>
+<span class="fc bfc" id="L576" title="All 2 branches covered.">        if (texture.getWidth() &gt;= 0) {</span>
+<span class="fc" id="L577">            result.append(nextKey(JsonV2Format.KEY_WIDTH)).append(texture.getWidth());</span>
+        }
+<span class="fc bfc" id="L579" title="All 2 branches covered.">        if (texture.getHeight() &gt;= 0) {</span>
+<span class="fc" id="L580">            result.append(nextKey(JsonV2Format.KEY_HEIGHT)).append(texture.getHeight());</span>
+        }
+<span class="fc" id="L582">        return result.toString();</span>
+    }
+
+    /**
+     * Appends the reference to a texture of a material. Sampling keys are written only when they are not the
+     * default: scale and offset together, and wrap modes and coordinates set together.
+     *
+     * @param builder destination.
+     * @param first   length of the builder when no texture reference had been appended.
+     * @param map     key of the texture map.
+     * @param texture texture, or null.
+     */
+    private static void appendTexture(final StringBuilder builder, final int first, final String map,
+                                      final Texture texture) {
+<span class="fc bfc" id="L596" title="All 2 branches covered.">        if (texture == null) {</span>
+<span class="fc" id="L597">            return;</span>
+        }
+<span class="fc bfc" id="L599" title="All 2 branches covered.">        if (builder.length() &gt; first) {</span>
+<span class="fc" id="L600">            builder.append(COMMA);</span>
+        }
+<span class="fc" id="L602">        builder.append(firstKey(map)).append('{').append(firstKey(JsonV2Format.KEY_ID))</span>
+<span class="fc" id="L603">                .append(texture.getId()).append(size(texture));</span>
+<span class="pc bpc" id="L604" title="2 of 6 branches missed.">        if (texture.getScaleU() != 1.0f || texture.getScaleV() != 1.0f || texture.getOffsetU() != 0.0f</span>
+<span class="pc bpc" id="L605" title="1 of 2 branches missed.">                || texture.getOffsetV() != 0.0f) {</span>
+<span class="fc" id="L606">            builder.append(nextKey(JsonV2Format.KEY_SCALE)).append('[')</span>
+<span class="fc" id="L607">                    .append(formatFloats(texture.getScaleU(), texture.getScaleV())).append(']')</span>
+<span class="fc" id="L608">                    .append(nextKey(JsonV2Format.KEY_OFFSET)).append('[')</span>
+<span class="fc" id="L609">                    .append(formatFloats(texture.getOffsetU(), texture.getOffsetV())).append(']');</span>
+        }
+<span class="pc bpc" id="L611" title="1 of 4 branches missed.">        if (texture.getWrapModeU() != TextureWrapMode.REPEAT || texture.getWrapModeV() != TextureWrapMode.REPEAT</span>
+<span class="fc bfc" id="L612" title="All 2 branches covered.">                || texture.getTextureCoordinatesSet() != 0) {</span>
+<span class="fc" id="L613">            builder.append(nextKey(JsonV2Format.KEY_WRAP)).append('[')</span>
+<span class="fc" id="L614">                    .append(JsonText.quote(texture.getWrapModeU().name())).append(COMMA)</span>
+<span class="fc" id="L615">                    .append(JsonText.quote(texture.getWrapModeV().name())).append(']')</span>
+<span class="fc" id="L616">                    .append(nextKey(JsonV2Format.KEY_TEXTURE_COORDINATES_SET))</span>
+<span class="fc" id="L617">                    .append(texture.getTextureCoordinatesSet());</span>
+        }
+<span class="fc" id="L619">        builder.append('}');</span>
+<span class="fc" id="L620">    }</span>
+
+    /**
+     * Appends a colour, limited to 0 to 255.
+     *
+     * @param builder destination.
+     * @param key     key of the colour.
+     * @param red     red component.
+     * @param green   green component.
+     * @param blue    blue component.
+     */
+    private static void appendColor(final StringBuilder builder, final String key, final short red,
+                                    final short green, final short blue) {
+<span class="fc" id="L633">        builder.append(nextKey(key)).append('[').append(JsonText.unsignedByte(red)).append(COMMA)</span>
+<span class="fc" id="L634">                .append(JsonText.unsignedByte(green)).append(COMMA).append(JsonText.unsignedByte(blue)).append(']');</span>
+<span class="fc" id="L635">    }</span>
+
+    /**
+     * Appends a float property.
+     *
+     * @param builder destination.
+     * @param key     key of the property.
+     * @param value   value, written as null when it is not finite.
+     */
+    private static void appendFloat(final StringBuilder builder, final String key, final float value) {
+<span class="fc" id="L645">        builder.append(nextKey(key)).append(formatFloat(value));</span>
+<span class="fc" id="L646">    }</span>
+
+    /**
+     * Formats a float as a JSON value.
+     *
+     * @param value value to format.
+     * @return text of the value, or null literal when it is not finite.
+     */
+    private static String formatFloat(final float value) {
+<span class="fc bfc" id="L655" title="All 2 branches covered.">        return Float.isFinite(value) ? Float.toString(value) : &quot;null&quot;;</span>
+    }
+
+    /**
+     * Formats floats separated by commas.
+     *
+     * @param values values to format.
+     * @return formatted text.
+     */
+    private static String formatFloats(final float... values) {
+<span class="fc" id="L665">        final var builder = new StringBuilder();</span>
+<span class="fc bfc" id="L666" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L667" title="All 2 branches covered.">            if (i &gt; 0) {</span>
+<span class="fc" id="L668">                builder.append(COMMA);</span>
+            }
+<span class="fc" id="L670">            builder.append(formatFloat(values[i]));</span>
+        }
+<span class="fc" id="L672">        return builder.toString();</span>
+    }
+
+    /**
+     * Writes the transform, column-major.
+     *
+     * @param matrix matrix of the transform.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTransform(final Matrix matrix) throws IOException {
+<span class="fc" id="L682">        writeText(nextKey(JsonV2Format.KEY_TRANSFORM) + '[');</span>
+<span class="fc bfc" id="L683" title="All 2 branches covered.">        for (var column = 0; column &lt; MATRIX_SIZE; column++) {</span>
+<span class="fc bfc" id="L684" title="All 2 branches covered.">            for (var row = 0; row &lt; MATRIX_SIZE; row++) {</span>
+<span class="fc bfc" id="L685" title="All 4 branches covered.">                if (column &gt; 0 || row &gt; 0) {</span>
+<span class="fc" id="L686">                    writeByte(COMMA);</span>
+                }
+<span class="fc" id="L688">                writeText(Double.toString(matrix.getElementAt(row, column)));</span>
+            }
+        }
+<span class="fc" id="L691">        writeByte(']');</span>
+<span class="fc" id="L692">    }</span>
+
+    /**
+     * Writes the indices.
+     *
+     * @param indices     indices to write.
+     * @param vertexCount number of vertices of the chunk.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeIndices(final int[] indices, final int vertexCount) throws IOException {
+<span class="fc bfc" id="L702" title="All 2 branches covered.">        if (base64Arrays) {</span>
+<span class="fc bfc" id="L703" title="All 2 branches covered.">            final var wide = vertexCount &gt; GeometryReader.MAX_VERTICES_16_BIT_INDICES;</span>
+<span class="fc" id="L704">            writeText(nextKey(JsonV2Format.KEY_INDEX_COMPONENT_TYPE)</span>
+<span class="fc bfc" id="L705" title="All 2 branches covered.">                    + (wide ? JsonV2Format.COMPONENT_TYPE_UNSIGNED_INT : JsonV2Format.COMPONENT_TYPE_UNSIGNED_SHORT));</span>
+<span class="fc" id="L706">            writeText(nextKey(JsonV2Format.KEY_INDICES) + '&quot;');</span>
+<span class="fc bfc" id="L707" title="All 2 branches covered.">            final var size = wide ? Integer.BYTES : Short.BYTES;</span>
+<span class="fc" id="L708">            final var bytes = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L709">            final var perBlock = BASE64_BLOCK / size;</span>
+<span class="fc bfc" id="L710" title="All 2 branches covered.">            for (var start = 0; start &lt; indices.length; start += perBlock) {</span>
+<span class="fc" id="L711">                final var end = Math.min(indices.length, start + perBlock);</span>
+<span class="fc" id="L712">                bytes.clear();</span>
+<span class="fc bfc" id="L713" title="All 2 branches covered.">                for (var i = start; i &lt; end; i++) {</span>
+<span class="fc bfc" id="L714" title="All 2 branches covered.">                    if (wide) {</span>
+<span class="fc" id="L715">                        bytes.putInt(indices[i]);</span>
+                    } else {
+<span class="fc" id="L717">                        bytes.putShort((short) indices[i]);</span>
+                    }
+                }
+<span class="fc" id="L720">                writeBase64(bytes.position());</span>
+            }
+<span class="fc" id="L722">            writeByte('&quot;');</span>
+<span class="fc" id="L723">        } else {</span>
+<span class="fc" id="L724">            writeText(nextKey(JsonV2Format.KEY_INDICES) + '[');</span>
+<span class="fc bfc" id="L725" title="All 2 branches covered.">            for (var i = 0; i &lt; indices.length; i++) {</span>
+<span class="fc bfc" id="L726" title="All 2 branches covered.">                if (i &gt; 0) {</span>
+<span class="fc" id="L727">                    writeByte(COMMA);</span>
+                }
+<span class="fc" id="L729">                writeText(Integer.toString(indices[i]));</span>
+            }
+<span class="fc" id="L731">            writeByte(']');</span>
+        }
+<span class="fc" id="L733">    }</span>
+
+    /**
+     * Writes the colours as bytes.
+     *
+     * @param colors colours to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeColors(final short[] colors) throws IOException {
+<span class="fc bfc" id="L742" title="All 2 branches covered.">        if (base64Arrays) {</span>
+<span class="fc" id="L743">            writeText(nextKey(JsonV2Format.KEY_COLORS) + '&quot;');</span>
+<span class="fc bfc" id="L744" title="All 2 branches covered.">            for (var start = 0; start &lt; colors.length; start += BASE64_BLOCK) {</span>
+<span class="fc" id="L745">                final var end = Math.min(colors.length, start + BASE64_BLOCK);</span>
+<span class="fc bfc" id="L746" title="All 2 branches covered.">                for (var i = start; i &lt; end; i++) {</span>
+<span class="fc" id="L747">                    block[i - start] = (byte) colors[i];</span>
+                }
+<span class="fc" id="L749">                writeBase64(end - start);</span>
+            }
+<span class="fc" id="L751">            writeByte('&quot;');</span>
+        } else {
+<span class="fc" id="L753">            writeText(nextKey(JsonV2Format.KEY_COLORS) + '[');</span>
+<span class="fc bfc" id="L754" title="All 2 branches covered.">            for (var i = 0; i &lt; colors.length; i++) {</span>
+<span class="fc bfc" id="L755" title="All 2 branches covered.">                if (i &gt; 0) {</span>
+<span class="fc" id="L756">                    writeByte(COMMA);</span>
+                }
+<span class="fc" id="L758">                writeText(Short.toString(colors[i]));</span>
+            }
+<span class="fc" id="L760">            writeByte(']');</span>
+        }
+<span class="fc" id="L762">    }</span>
+
+    /**
+     * Writes an array of floats, if available.
+     *
+     * @param key    key of the array.
+     * @param values values to write, or null.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeFloatArray(final String key, final float[] values) throws IOException {
+<span class="fc bfc" id="L772" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L773">            return;</span>
+        }
+<span class="fc" id="L775">        writeText(nextKey(key));</span>
+<span class="fc" id="L776">        writeFloats(values);</span>
+<span class="fc" id="L777">    }</span>
+
+    /**
+     * Writes floats as a JSON array or as a base64 string.
+     *
+     * @param values values to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeFloats(final float[] values) throws IOException {
+<span class="fc bfc" id="L786" title="All 2 branches covered.">        if (base64Arrays) {</span>
+<span class="fc" id="L787">            writeByte('&quot;');</span>
+<span class="fc" id="L788">            final var bytes = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L789">            final var perBlock = BASE64_BLOCK / Float.BYTES;</span>
+<span class="fc bfc" id="L790" title="All 2 branches covered.">            for (var start = 0; start &lt; values.length; start += perBlock) {</span>
+<span class="fc" id="L791">                final var end = Math.min(values.length, start + perBlock);</span>
+<span class="fc" id="L792">                bytes.clear();</span>
+<span class="fc bfc" id="L793" title="All 2 branches covered.">                for (var i = start; i &lt; end; i++) {</span>
+<span class="fc" id="L794">                    bytes.putFloat(values[i]);</span>
+                }
+<span class="fc" id="L796">                writeBase64(bytes.position());</span>
+            }
+<span class="fc" id="L798">            writeByte('&quot;');</span>
+<span class="fc" id="L799">        } else {</span>
+<span class="fc" id="L800">            writeByte('[');</span>
+<span class="fc bfc" id="L801" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L802" title="All 2 branches covered.">                if (i &gt; 0) {</span>
+<span class="fc" id="L803">                    writeByte(COMMA);</span>
+                }
+<span class="fc" id="L805">                writeText(formatFloat(values[i]));</span>
+            }
+<span class="fc" id="L807">            writeByte(']');</span>
+        }
+<span class="fc" id="L809">    }</span>
+
+    /**
+     * Writes the extra vertex attributes.
+     *
+     * @param attributes attributes to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeAttributes(final List&lt;VertexAttribute&gt; attributes) throws IOException {
+<span class="fc" id="L818">        writeText(nextKey(JsonV2Format.KEY_ATTRIBUTES) + '[');</span>
+<span class="fc" id="L819">        var first = true;</span>
+<span class="fc bfc" id="L820" title="All 2 branches covered.">        for (final var attribute : attributes) {</span>
+<span class="fc bfc" id="L821" title="All 2 branches covered.">            if (!first) {</span>
+<span class="fc" id="L822">                writeByte(COMMA);</span>
+            }
+<span class="fc" id="L824">            first = false;</span>
+<span class="fc" id="L825">            writeText('{' + firstKey(JsonV2Format.KEY_NAME) + JsonText.quote(attribute.getName())</span>
+<span class="fc" id="L826">                    + nextKey(JsonV2Format.KEY_COMPONENT_TYPE) + JsonV2Format.COMPONENT_TYPE_FLOAT</span>
+<span class="fc" id="L827">                    + nextKey(JsonV2Format.KEY_COMPONENTS) + attribute.getComponents()</span>
+<span class="fc" id="L828">                    + nextKey(JsonV2Format.KEY_VALUES));</span>
+<span class="fc" id="L829">            writeFloats(attribute.getValues());</span>
+<span class="fc" id="L830">            writeByte('}');</span>
+<span class="fc" id="L831">        }</span>
+<span class="fc" id="L832">        writeByte(']');</span>
+<span class="fc" id="L833">    }</span>
+
+    /**
+     * Writes the base64 of the first bytes of the block.
+     *
+     * @param length number of bytes of the block to encode. It is a multiple of 3 except for the last block.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeBase64(final int length) throws IOException {
+<span class="fc bfc" id="L842" title="All 2 branches covered.">        final var source = length == block.length ? block : Arrays.copyOf(block, length);</span>
+<span class="fc" id="L843">        final var encoded = Base64.getEncoder().encode(source);</span>
+<span class="fc" id="L844">        write(encoded, encoded.length);</span>
+<span class="fc" id="L845">    }</span>
+
+    /**
+     * Writes the image file as base64, by blocks.
+     *
+     * @param image image file.
+     * @throws IOException if an I/O error occurs, or the number of bytes read is not the length of the file.
+     */
+    private void writeImage(final File image) throws IOException {
+<span class="fc" id="L854">        final var length = image.length();</span>
+<span class="fc" id="L855">        var copied = 0L;</span>
+<span class="fc" id="L856">        try (InputStream input = Files.newInputStream(image.toPath())) {</span>
+            while (true) {
+<span class="fc" id="L858">                final var read = input.readNBytes(block, 0, block.length);</span>
+<span class="fc bfc" id="L859" title="All 2 branches covered.">                if (read == 0) {</span>
+<span class="fc" id="L860">                    break;</span>
+                }
+<span class="fc" id="L862">                copied += read;</span>
+<span class="fc" id="L863">                writeBase64(read);</span>
+<span class="fc bfc" id="L864" title="All 2 branches covered.">                if (read &lt; block.length) {</span>
+<span class="fc" id="L865">                    break;</span>
+                }
+<span class="fc" id="L867">            }</span>
+        }
+<span class="fc bfc" id="L869" title="All 2 branches covered.">        if (copied != length) {</span>
+<span class="fc" id="L870">            throw new IOException(&quot;The image has &quot; + copied + &quot; bytes but its length is &quot; + length);</span>
+        }
+<span class="fc" id="L872">    }</span>
+
+    /**
+     * Writes text as UTF-8.
+     *
+     * @param text text to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeText(final String text) throws IOException {
+<span class="fc" id="L881">        final var length = text.length();</span>
+<span class="fc bfc" id="L882" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L883" title="All 2 branches covered.">            if (text.charAt(i) &gt;= ASCII_LIMIT) {</span>
+<span class="fc" id="L884">                final var bytes = text.getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc" id="L885">                write(bytes, bytes.length);</span>
+<span class="fc" id="L886">                return;</span>
+            }
+        }
+<span class="fc bfc" id="L889" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L890">            writeByte(text.charAt(i));</span>
+        }
+<span class="fc" id="L892">    }</span>
+
+    /**
+     * Writes one ASCII character.
+     *
+     * @param c character to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeByte(final char c) throws IOException {
+<span class="fc bfc" id="L901" title="All 2 branches covered.">        if (bufferLength == buffer.length) {</span>
+<span class="fc" id="L902">            flushBuffer();</span>
+        }
+<span class="fc" id="L904">        buffer[bufferLength++] = (byte) c;</span>
+<span class="fc" id="L905">        position++;</span>
+<span class="fc" id="L906">    }</span>
+
+    /**
+     * Writes bytes.
+     *
+     * @param bytes  bytes to write.
+     * @param length number of bytes to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void write(final byte[] bytes, final int length) throws IOException {
+<span class="fc" id="L916">        var offset = 0;</span>
+<span class="fc bfc" id="L917" title="All 2 branches covered.">        while (offset &lt; length) {</span>
+<span class="fc bfc" id="L918" title="All 2 branches covered.">            if (bufferLength == buffer.length) {</span>
+<span class="fc" id="L919">                flushBuffer();</span>
+            }
+<span class="fc" id="L921">            final var count = Math.min(length - offset, buffer.length - bufferLength);</span>
+<span class="fc" id="L922">            System.arraycopy(bytes, offset, buffer, bufferLength, count);</span>
+<span class="fc" id="L923">            bufferLength += count;</span>
+<span class="fc" id="L924">            offset += count;</span>
+<span class="fc" id="L925">        }</span>
+<span class="fc" id="L926">        position += length;</span>
+<span class="fc" id="L927">    }</span>
+
+    /**
+     * Sends the buffered bytes to the stream.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void flushBuffer() throws IOException {
+<span class="fc" id="L935">        stream.write(buffer, 0, bufferLength);</span>
+<span class="fc" id="L936">        bufferLength = 0;</span>
+<span class="fc" id="L937">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

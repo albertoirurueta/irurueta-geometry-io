@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Reference :: Irurueta Geometry I/O</title>
+    <meta name="description" content="Links to generated API, test, coverage, and code quality reports.">
+    <meta name="keywords" content="irurueta-geometry-io reference, Javadoc, API documentation, JaCoCo code coverage, Surefire test report, SonarCloud, Maven site, GitHub repository">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li><a href="reference.html">Reference</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/reference.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">Reference</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>This page links to reports produced by the project build and quality tooling.
+The Maven reports are generated during Maven site execution and are available after <code>target/site</code> is copied into the documentation output as <code>mvn-site</code>.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 75%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Report</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/package-summary.html">Javadoc</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">API reference generated as part of Maven site execution.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/jacoco/index.html">JaCoCo</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Code coverage report generated during the Maven build.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/surefire.html">Surefire</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Unit test execution report.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://sonarcloud.io/project/overview?id=albertoirurueta_irurueta-geometry-io">SonarCloud</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Code quality, issue, and coverage information from SonarCloud.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site">Maven Site</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Aggregation of project reports.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io">Repository</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Github repository</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_robustness_and_file_size_limits"><a class="anchor" href="#_robustness_and_file_size_limits"></a>Robustness and file size limits</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Readers validate the file contents instead of trusting declared sizes.
+Malformed input is rejected with a <code>GeometryDataException</code> (or an <code>IOException</code> when the underlying stream ends or fails) and the reader is left unlocked so it can be reused.
+Declared element counts never drive large allocations: data is read in chunks bounded by <code>maxVerticesInChunk</code>.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 57.1428%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Format</th>
+<th class="tableblock halign-left valign-top">Malformed input that is rejected</th>
+<th class="tableblock halign-left valign-top">Exception</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">STL (binary)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Files shorter than 84 bytes, or files whose length is smaller than <code>84 + triangles * 50</code>.
+The header is validated with <code>long</code> arithmetic, so huge declared triangle counts (for example <code>0xFFFFFFFF</code>) are rejected before reading.
+A file declaring 0 triangles is accepted and produces an empty mesh.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code> on <code>read()</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Truncated headers (<code>isValidFile()</code> returns <code>false</code>), negative element counts, face lists with fewer than 3 vertices, negative length or length above <code>maxVerticesInChunk</code>, truncated binary bodies, and negative or out-of-range vertex indices.
+A truncated ASCII body surfaces the end of the stream.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code>; <code>IOException</code> for a truncated ASCII body</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary (v2)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Negative or non-multiple-of-4 chunk sizes, texture lengths that overflow or exceed the file, and files ending inside a chunk.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary (v3)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Wrong magic, version or byte order, header or table entry sizes that are too small, a table of contents or section outside the file, a file length different from the declared one, offsets, sizes or counts that overflow, are not a multiple of the component size or do not match the element count, indices not lower than the vertex count, and a wrong CRC32 (when the file has them).
+All of them are checked with <code>long</code> arithmetic before allocating memory.
+Unknown sections, attributes, properties, flags and extra bytes of larger headers, entries and descriptors are skipped.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Zero, negative or out-of-range face indices, and faces that can never fit in a chunk.
+Garbage or binary input only produces <code>GeometryDataException</code> or <code>IOException</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code> / <code>IOException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON (v2 and v1)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Anything that is not strict RFC 8259 (leading zeros, <code>+1</code>, <code>.5</code>, <code>1.</code>, <code>NaN</code>, comments, trailing commas, unescaped control characters, unknown escapes), malformed UTF-8, nesting over 512 levels, strings over 1 MB held in memory, a wrong base64 string, <code>format</code> or <code>version</code>, repeated known keys, counts that exceed the bytes left in the file, lengths that differ from <code>vertexCount</code> or <code>indexCount</code>, indices not lower than the vertex count, a material index outside <code>materials</code>, colours out of 0 to 255, <code>null</code> outside float values, and counts or <code>footerOffset</code> that do not match what was read.
+A wrong or missing <code>footerOffset</code> is not an error: the file is scanned once instead.
+All of them are checked before large allocations, with the byte position in the message.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF (<code>.gltf</code> and <code>.glb</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A wrong magic, version 1 or a <code>minVersion</code> over 2.0, a header, chunk or buffer length that does not fit the file, JSON that is not strict RFC 8259, an <code>extensionsRequired</code> entry that is not supported (<code>KHR_draco_mesh_compression</code> and <code>EXT_meshopt_compression</code> say that compression is not supported), an index of the document out of range, an accessor, buffer view or sparse range outside its buffer, a misaligned or overflowing count, an index outside the vertices, a node reached twice or a cycle, and a buffer URI outside the folder of the file or remote.
+All of them are checked with <code>long</code> arithmetic before allocating memory.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3MF (<code>.3mf</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A file that is not a ZIP package, a package without a model relationship or with a missing part, a DTD or external entity, malformed XML or a malformed or non-finite number (with the line of the file), a <code>requiredextensions</code> entry that is not supported (beam lattice <code>b</code>, slices, and others, named with their namespace), an unknown unit, a repeated identifier, a reference to a missing object or resource, a cycle of components, an index out of range, and a multiproperties layer that does not fit the rules of the specification.
+Counts and sizes are checked with <code>long</code> arithmetic, and the data of a mesh is staged in temporary files, so declared counts never drive large allocations.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USD (<code>.usda</code> and the USDA layer of a <code>.usdz</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A layer that is not text USDA (a USDC layer says that the crate encoding cannot be read), a ZIP package without a USD layer as its first file or with a missing part, malformed text with the line, a <code>faceVarying</code>, <code>uniform</code> or indexed primvar, faces that are not triangles, references, payloads, variants, time samples, non-linear curves, transform operations other than <code>xformOp:transform</code>, an index out of range, an attribute whose length does not fit, and a value that is not finite.
+Declared counts never drive large allocations, because the data is staged in temporary files.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code> / <code>IOException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">XYZ (<code>.xyz</code>, <code>.pts</code>, <code>.asc</code>, <code>.txt</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A line with fewer columns than the layout and a value that is not a number (with the line number), a layout without <code>x</code>, <code>y</code> and <code>z</code>, with a repeated column or with only part of the normals or of the colours, and separators that are not ASCII.
+Lines are read one at a time, so declared counts (the point count of PTS) never drive allocations. Detection reads at most 64 KiB first and rejects control characters and lines over 4096 characters, so a binary file or a text without line breaks is never read into memory.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PCD</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A malformed header, a missing <code>x</code>, <code>y</code> or <code>z</code> (or one with a count above 1), an unsupported type or size, a corrupt LZF block, and a file that ends before the declared points (<code>PCD data is truncated</code>).
+A <code>COUNT</code> below 1 and a record over 1 MiB are rejected, sizes are checked before allocating, wide records are read in smaller blocks and chunks, and the <code>binary_compressed</code> data is decoded to a temporary file.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LAS</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A signature that is not <code>LASF</code>, a malformed header, a point count that exceeds the data of the file, and LAZ (<code>LAZ (compressed LAS) is not supported</code>).
+Counts and offsets are checked with <code>long</code> arithmetic, and records are decoded in blocks, so declared counts never drive allocations.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">E57</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A malformed header or XML (the parser rejects DTDs and external entities), a page with a wrong CRC-32C, a scan without prototype, an unknown packet type or a packet whose streams do not match the prototype, and a section that ends before <code>recordCount</code>.
+All of them are checked with <code>long</code> arithmetic before allocating memory.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">MTL</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A file without <code>newmtl</code> yields an empty material set.
+A second read does not keep materials from the previous one.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code> on failure</p></td>
+</tr>
+</tbody>
+</table>
+<div class="sect2">
+<h3 id="_chunk_size_limits"><a class="anchor" href="#_chunk_size_limits"></a>Chunk size limits</h3>
+<div class="paragraph">
+<p><code>maxVerticesInChunk</code> is a property of the <code>GeometryReader</code> base class (<code>getMaxVerticesInChunk()</code> and <code>setMaxVerticesInChunk(int)</code>, which throws <code>LockedException</code> while reading and <code>IllegalArgumentException</code> below <code>MIN_MAX_VERTICES_IN_CHUNK</code>, 1). The readers return chunks of at most that number of vertices. It has named values, chosen according to the indices that your renderer can use:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 25%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Constant</th>
+<th class="tableblock halign-left valign-top">Value</th>
+<th class="tableblock halign-left valign-top">Fits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAX_VERTICES_16_BIT_INDICES</code> (also <code>DEFAULT_MAX_VERTICES_IN_CHUNK</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">65535</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OpenGL ES 2.0 and WebGL 1 (without the 32-bit index extension), vertex buffers with <code>GL_UNSIGNED_SHORT</code> indices, and any renderer limited to 16-bit indices.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAX_VERTICES_24_BIT_INDICES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16777215</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Renderers or GPU formats that store indices in 3 bytes.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>UNLIMITED_VERTICES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Integer.MAX_VALUE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OpenGL ES 3.0, WebGL 2, desktop OpenGL, Vulkan, Metal, DirectX and any renderer with 32-bit indices. Each mesh (or each material of a mesh) is returned in one chunk, as long as Java arrays allow it (at most 536870909 vertices, because a chunk has up to 4 values per vertex).</p></td>
+</tr>
+</tbody>
+</table>
+<div class="ulist">
+<ul>
+<li>
+<p><code>OBJReader</code>, <code>PLYReader</code>, <code>STLReader</code>, <code>ThreeMFReader</code> and <code>ThreeDSReader</code> default to <code>DEFAULT_MAX_VERTICES_IN_CHUNK</code> (65535), so the default chunking is unchanged.</p>
+</li>
+<li>
+<p><code>BinaryReader</code>, <code>JsonReader</code> and <code>GLTFReader</code> default to <code>UNLIMITED_VERTICES</code>: they return the chunks as stored in the file, and split them only when a lower limit is set. See <a href="format-binary.html#_splitting_chunks" class="xref page">Splitting chunks</a> and <a href="format-json.html#_splitting_chunks" class="xref page">JSON splitting</a>.</p>
+</li>
+<li>
+<p>A high limit costs nothing for a small mesh: chunk buffers start small (at most 65535 vertices) and grow by 1.5 times when needed. With a very high limit a chunk can need a large part of the Java heap, because all of its arrays are in memory at the same time (about 12 bytes per vertex for positions, plus normals, texture coordinates, colours and 4 bytes per index), so size the heap or choose a lower limit.</p>
+</li>
+<li>
+<p>Writing a chunk with more than 65535 vertices needs binary v3 (see <a href="format-binary.html" class="xref page">Binary Format (v3 and v2)</a>).</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_memory_and_size_limits"><a class="anchor" href="#_memory_and_size_limits"></a>Memory and size limits</h3>
+<div class="ulist">
+<ul>
+<li>
+<p>All readers read and return the mesh in chunks, so the memory that they need does not depend on the number of vertices or faces of the file.</p>
+</li>
+<li>
+<p>Files of any size are memory-mapped by default with <code>MappedFileAccess</code>, in sections of 1 GB. Mapped data does not use the Java heap: the operating system loads the portions of the file that are used and discards them when memory is needed.</p>
+</li>
+<li>
+<p><code>setFileSizeLimitToKeepInMemory</code> makes the reader stream the files whose size is equal to or larger than the limit with <code>FileAccess</code>, which reads them through 16 pages of 8 KB, replacing the least recently used one. Mapping is still the default and the faster option, so set a limit only if files cannot be mapped. Call it before <code>setFile</code>.</p>
+</li>
+<li>
+<p>A read-only <code>FileAccess</code> requests the length of the file again only when its end is reached, so data appended by others is found. Bytes already held in a page do not reflect changes made to the file by others until that page is replaced.</p>
+</li>
+<li>
+<p>On Windows, a mapped file may not be deleted or replaced for a while after closing the reader, until the garbage collector releases it.</p>
+</li>
+<li>
+<p>Faces of OBJ and ASCII PLY files refer to vertices located anywhere in the file. Readers keep up to <code>maxStreamPositions</code> positions evenly spaced along the file (at most 1048576), plus the latest ones (at most 262144), so a vertex is reached by reading only a few lines, whatever the order of the faces. OBJ files keep them separately for vertices, texture coordinates and normals.</p>
+</li>
+<li>
+<p><code>skip</code> operations in both <code>FileAccess</code> and <code>MappedFileAccess</code> support counts above 2 GB.</p>
+</li>
+<li>
+<p>OBJ reads text line by line. <code>readLine()</code> is not bounded, so memory is proportional to the longest line (lines of 4 MB or 1 million tokens are read fine).</p>
+</li>
+<li>
+<p>Several file names in one OBJ <code>mtllib</code> line are not supported.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_text_readers_memory_and_speed"><a class="anchor" href="#_text_readers_memory_and_speed"></a>Text readers: memory and speed</h3>
+<div class="paragraph">
+<p><code>OBJReader</code>, <code>PLYReader</code> (ASCII), <code>STLReader</code> (ASCII) and <code>XYZReader</code> parse the text in reused buffers, without creating a <code>String</code> for each line or number. Numbers give the same values as those of the JDK. Binary PLY files are read with a map of primitives and reused face arrays, and <code>OBJReader</code> keeps the latest parsed vertices, texture coordinates and normals (at most 65536 of each) so that a declaration is not read twice. The chunks that are returned and the public API do not change.</p>
+</div>
+<div class="paragraph">
+<p>Measured with JDK 21, <code>-Xmx1g</code> and the serial garbage collector, best of 7 runs (XYZ: best of 45), before and after this change:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2858%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">File</th>
+<th class="tableblock halign-left valign-top">Size</th>
+<th class="tableblock halign-left valign-top">Time before (s)</th>
+<th class="tableblock halign-left valign-top">Time after (s)</th>
+<th class="tableblock halign-left valign-top">Allocated before (MB)</th>
+<th class="tableblock halign-left valign-top">Allocated after (MB)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">147 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.008</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.919</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">18134</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">476</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASCII STL</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">326 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.230</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.726</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7011</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">337</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASCII PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">105 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.057</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.680</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5157</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">210</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary PLY, shuffled faces</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.313</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.421</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1071</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">332</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary PLY, ordered faces</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.430</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.144</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">706</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">173</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">XYZ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">91 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.715</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.375</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2258</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">694</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Files that reach the limit of <code>setFileSizeLimitToKeepInMemory</code> are streamed with <code>FileAccess</code>. Reading small files that way:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 20%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">File</th>
+<th class="tableblock halign-left valign-top">Size</th>
+<th class="tableblock halign-left valign-top">Time before (s)</th>
+<th class="tableblock halign-left valign-top">Time after (s)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.8 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.997</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.054</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASCII STL</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.5 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.802</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.031</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASCII PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.3 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.067</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.040</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.8 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.190</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.021</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Files over 2 GB, read with <code>-Xmx200m</code>:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 60%;">
+<col style="width: 20%;">
+<col style="width: 20%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">File</th>
+<th class="tableblock halign-left valign-top">Time before (s)</th>
+<th class="tableblock halign-left valign-top">Time after (s)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary PLY of 2.2 GB, ordered faces</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">29.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.9</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary PLY of 2.2 GB, faces in random order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">81.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">27.9</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ of 3.0 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">106.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">24.5</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Converting files of the formats above is also faster, mostly because the source is read faster. The readers of the other formats are not rewritten, but those that read their text by lines through <code>MappedFileAccess</code> also allocate less.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_writers_memory_and_speed"><a class="anchor" href="#_writers_memory_and_speed"></a>Writers: memory and speed</h3>
+<div class="ulist">
+<ul>
+<li>
+<p><code>OBJWriter</code>, <code>PLYWriter</code>, <code>STLWriter</code>, <code>BinaryWriter</code>, <code>JsonWriter</code>, <code>GLTFWriter</code>, <code>ThreeMFWriter</code> and <code>USDZWriter</code> write the mesh chunk by chunk, so the heap they use does not grow with the mesh. Outputs over 2 GB are written with 200 MB of heap.</p>
+</li>
+<li>
+<p><code>PLYWriter</code> stages the mesh in a temporary binary v3 file and needs free disk space of about the size of the mesh (<code>setTemporaryFolder</code> chooses where). Binary STL written to a stream stages the facets the same way; written to a file it patches the facet count at the end and needs nothing.</p>
+</li>
+<li>
+<p><code>OBJWriter</code> allocates a <code>String</code> for each coordinate (the shortest text that reads back equal), the only per-value allocation of the writers.</p>
+</li>
+<li>
+<p>The exception is a writer with a simplifier (<code>setSimplifier</code>): the whole mesh is held in the heap, so memory grows with its size. See <a href="simplification.html#_memory" class="xref page">Simplification memory</a>.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Measured with JDK 21, <code>-Xmx200m</code>, 200000 vertices in a chunk, macOS and a local SSD, on generated strips of triangles with the faces in random order (PLY source is binary little endian). The ratio is the time against <code>BinaryWriter</code> on the same source:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2858%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Writer and source</th>
+<th class="tableblock halign-left valign-top">Triangles</th>
+<th class="tableblock halign-left valign-top">Time (s)</th>
+<th class="tableblock halign-left valign-top">Live heap (MB)</th>
+<th class="tableblock halign-left valign-top">Output</th>
+<th class="tableblock halign-left valign-top">vs <code>BinaryWriter</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">95</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">24 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">95</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.2x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">92</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">50 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">95</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">40 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.4x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">48 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">49 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.1x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">50 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">78 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.3x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">196</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">240 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">155</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">250 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.1x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">187</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">500 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.2x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">153</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">434 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.6x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">480 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">11.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">490 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.1x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">14.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">500 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.3x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">812 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.6x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">100M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">55.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">199</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.4 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">100M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">55.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">199</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.5 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">100M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">49.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">198</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.0 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.9x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJWriter</code>, PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">100M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">70.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">183</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.6 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.3x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">60M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">170.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.9 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">60M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">139.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.9 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.8x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">60M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">133.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">26</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.0 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.8x</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJWriter</code>, OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">60M</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">136.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.0 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.8x</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>With a PLY source, the live heap is that of the cache of <code>PLYReader</code> (bounded, and it fills the available heap), the same as <code>BinaryWriter</code> on <code>develop</code>; with an OBJ source it stays at 25 MB. <code>BinaryWriter</code> and <code>JsonWriter</code> take the same time as on <code>develop</code> within the noise, and write identical bytes for the fixtures.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_json_memory_and_speed"><a class="anchor" href="#_json_memory_and_speed"></a>JSON: memory and speed</h3>
+<div class="paragraph">
+<p><code>JsonWriter</code> (version 2) and <code>JsonReader</code> use bounded memory whatever the size of the file: the heap peak stayed between 90 and 196 MB with <code>-Xmx200m</code> for files from 54 MB to 7.2 GB, never growing with the file. Measured with JDK 21 on an Apple silicon Mac and a local SSD, on generated grids of triangles (S: 2.25 M vertices and 4.5 M faces; B: 49 M vertices and 98 M faces; R: 36 M vertices and 72 M faces, faces in random order), with the default limit (the same files are written by binary sources with 65535 vertices):</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 16.6666%;">
+<col style="width: 16.6666%;">
+<col style="width: 16.6668%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Case</th>
+<th class="tableblock halign-left valign-top">File size</th>
+<th class="tableblock halign-left valign-top">Time</th>
+<th class="tableblock halign-left valign-top">Heap peak (MB)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">S write binary v3 / JSON v2 numbers / JSON v2 base64 / JSON v1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">54.6 / 141.6 / 72.8 / 141.6 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.95 / 0.53 / 0.11 / 0.54 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">158 / 128 / 122 / 135</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">S read binary v3 / JSON v2 numbers / JSON v2 base64</p></td>
+<td class="tableblock halign-left valign-top"></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.04 / 0.38 / 0.18 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">14 / 93 / 92</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">S random order, write binary v3 / JSON v2 numbers / JSON v2 base64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">188.8 / 446.6 / 251.7 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.9 / 2.0 / 0.18 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">192 / 121 / 166</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">S random order, read binary v3 / JSON v2 numbers / JSON v2 base64</p></td>
+<td class="tableblock halign-left valign-top"></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.06 / 1.27 / 0.52 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">22 / 117 / 118</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">B write binary v3 / JSON v2 base64 / JSON v2 numbers / JSON v1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.25 / 1.66 / 3.25 / 3.25 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">21.2 / 0.94 / 11.0 / 11.9 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">167 / 142 / 139 / 137</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">B read binary v3 / JSON v2 base64 / JSON v2 numbers / JSON v1</p></td>
+<td class="tableblock halign-left valign-top"></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.28 / 3.3 / 8.1 / 9.3 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">90 / 89 / 90 / 106</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">R random order, write binary v3 / JSON v2 numbers / JSON v2 base64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.02 / 7.22 / 4.03 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">46.6 / 30.4 / 4.5 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">185 / 129 / 196</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">R random order, read binary v3 / JSON v2 numbers / JSON v2 base64</p></td>
+<td class="tableblock halign-left valign-top"></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.43 / 19.6 / 8.0 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">117 / 118 / 117</p></td>
+</tr>
+</tbody>
+</table>
+<div class="ulist">
+<ul>
+<li>
+<p>Writing version 1 takes the same time and memory as on <code>develop</code> (537 against 543 ms, 10.8 against 11.9 s) and writes the same bytes.</p>
+</li>
+<li>
+<p>Reading JSON is 8 to 30 times slower than binary v3, because it parses text. Base64 is read 2 to 3 times faster than numbers and is written about 10 times faster, in half the space.</p>
+</li>
+<li>
+<p>Reading with a limit of 10000 vertices (the chunks are staged in a temporary file) costs 1.3 to 1.5 times the default (B, numbers: 11.3 against 8.1 s). Version 1 files are staged in the same way and take about 20% more than without a limit.</p>
+</li>
+<li>
+<p>A valid <code>footerOffset</code> makes opening a file take about 20 ms whatever its size. Without it the file is scanned once: 0.31 s for 141.6 MB and 6.3 s for 3.25 GB of numbers, about 0.5 GB/s, and about 1 GB/s with base64.</p>
+</li>
+<li>
+<p>An embedded image of 900 MB, in a document of 1.26 GB with <code>-Xmx200m</code>, is skipped in 0.8 s and copied to the file of the listener in 2.7 s.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_gltf_memory_and_speed"><a class="anchor" href="#_gltf_memory_and_speed"></a>glTF: memory and speed</h3>
+<div class="paragraph">
+<p><code>GLTFWriter</code> and <code>GLTFReader</code> use bounded memory whatever the size of the mesh. Measured with JDK 21 and <code>-Xmx200m</code> on an Apple silicon Mac with a local SSD, from a PLY mesh of 8000 x 8000 vertices (64 million vertices, 128 million triangles, 2.43 GB), with the default limit of 65535 vertices in a chunk (the read time is that of reading the output back with the library and counting its vertices and triangles). <code>random</code> has the faces permuted, so every chunk refers to vertices scattered over the whole file.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 22.2222%;">
+<col style="width: 22.2222%;">
+<col style="width: 11.1111%;">
+<col style="width: 22.2222%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1112%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Order</th>
+<th class="tableblock halign-left valign-top">Target</th>
+<th class="tableblock halign-left valign-top">Write time (s)</th>
+<th class="tableblock halign-left valign-top">Output</th>
+<th class="tableblock halign-left valign-top">Read time (s)</th>
+<th class="tableblock halign-left valign-top">Chunks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">binary v3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">40.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.64 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>GLB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">46.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.64 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>SEPARATE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">41.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.64 GB (2 <code>.bin</code>, the first of 1 073 547 608 B)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>EMBEDDED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">42.7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.19 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">binary v3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">123</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.38 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>GLB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">fails after about 2 min: <code>A GLB file cannot exceed 4 GiB: use GLTFStorageMode.SEPARATE for this mesh</code>, and the partial file is deleted</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>SEPARATE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">131</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.38 GB (6 <code>.bin</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>EMBEDDED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">146</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.17 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">49.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>With a limit of 200000 vertices in a chunk the times are 76.5 s (binary v3), 87.1 s (<code>GLB</code>, 2.34 GB, so a <code>.glb</code> over 2 GB works), 80.5 s (<code>SEPARATE</code>) and 68.6 s (<code>EMBEDDED</code>, 3.11 GB) for the first mesh, and for the second one binary v3 takes 172 s, <code>SEPARATE</code> 187 s and <code>EMBEDDED</code> 348 s (8.19 GB), while its <code>GLB</code> fails with the same 4 GiB error.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>All the files that were written are read back with the same vertices and the 127 968 002 triangles of the mesh, equal to binary v3.</p>
+</li>
+<li>
+<p>The heap peak sampled with <code>-Xmx200m</code> is 160 to 200 MB writing (the same as <code>BinaryWriter</code>) and 90 to 125 MB reading. With <code>-Xmx64m</code> the mesh is written to a <code>.glb</code> in 61 s (binary v3: 58 s) and read back in 3.8 s, so memory does not grow with the mesh.</p>
+</li>
+<li>
+<p>Writing <code>GLB</code> and <code>SEPARATE</code> takes 0.95 to 1.15 times the time of binary v3 and writes the same size (within 0.1%). <code>EMBEDDED</code> takes up to 2 times (it copies the staging file as base64) and is 1.33 times larger.</p>
+</li>
+<li>
+<p>Reading is 2 to 12 times slower than binary v3, because the reader expands the indices and converts each accessor, but it is linear in the size of the file (4 s for 128 million triangles) in both orders.</p>
+</li>
+<li>
+<p>The read times of the table were measured before the accessors were read by blocks of 64 KB. With them, a separate mesh of 16 million vertices and 32 million triangles (557 MB) is read in 0.46 s instead of 0.70 s (binary v3: 0.12 s), and a file over <code>setFileSizeLimitToKeepInMemory</code>, which is not mapped, is read more than 20 times faster than before.</p>
+</li>
+<li>
+<p>A <code>.glb</code> cannot exceed 4 GiB (2^32 - 1 bytes): the writing fails as soon as the data exceeds it, so use <code>SEPARATE</code> or <code>EMBEDDED</code> for such meshes. In <code>SEPARATE</code>, a new <code>.bin</code> is started before the current one would exceed 1 GiB.</p>
+</li>
+<li>
+<p>A limit of 1 000 000 vertices in a chunk does not fit in 200 MB for any writer, because a chunk lives in the heap (the source <code>PLYReader</code> runs out of memory for binary v3 as well). With <code>-Xmx700m</code> it works: <code>.glb</code> 72.8 s, binary v3 79 s, both 2.31 GB, read in 3.4 s.</p>
+</li>
+<li>
+<p>Files written for every source and storage mode were validated with the Khronos <code>glTF-Validator</code> (0 errors and 0 warnings), loaded by three.js and imported by Blender (<code>bpy</code> 5.3.1) with the same vertices, triangles and bounding boxes.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_3mf_memory_and_speed"><a class="anchor" href="#_3mf_memory_and_speed"></a>3MF: memory and speed</h3>
+<div class="paragraph">
+<p><code>ThreeMFWriter</code> and <code>ThreeMFReader</code> use bounded memory whatever the size of the mesh. Measured with JDK 21 and <code>-Xmx200m</code> on an Apple silicon Mac with a local SSD, from the same PLY mesh as the glTF measures (8000 x 8000 vertices: 64 million vertices, 127 968 002 triangles, 2.43 GB) and the default limit of 65535 vertices in a chunk. The read time is that of reading the output back with the library and counting its vertices and triangles, and the heap peak is the used heap sampled while writing and reading (the resident memory also counts the mapped files). <code>random</code> has the faces permuted. The rows of other formats are from the same run, so they are not equal to the figures of the glTF section, which were measured on another day.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 11.1111%;">
+<col style="width: 22.2222%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 22.2222%;">
+<col style="width: 11.1112%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Order</th>
+<th class="tableblock halign-left valign-top">Target</th>
+<th class="tableblock halign-left valign-top">Write time (s)</th>
+<th class="tableblock halign-left valign-top">Output</th>
+<th class="tableblock halign-left valign-top">Read time (s)</th>
+<th class="tableblock halign-left valign-top">Heap peak write / read (MB)</th>
+<th class="tableblock halign-left valign-top">Chunks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">binary v3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">41.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.64 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">159 / 82</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>GLB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">38.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.64 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">158 / 94</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3MF, ZIP level 6 (JDK default)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">150.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">802 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">68.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">191 / 150</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>3MF, ZIP level 1 (default of <code>ThreeMFWriter</code>)</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">56.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">907 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">53.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">191 / 136</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3MF, ZIP level 0 (stored)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">75.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.60 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">70.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">190 / 143</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">binary v3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">86.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.38 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">186 / 111</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>SEPARATE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">83.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.26 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">170 / 130</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3MF, ZIP level 1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">187.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.07 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">152.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">160 / 138</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+</tbody>
+</table>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>ZIP level.</strong> The default is level 1 (<code>Deflater.BEST_SPEED</code>): it takes 37% of the time of level 6 (56.1 against 150.5 s) and the file is 13% larger (907 against 802 MB). Level 0 (stored entries) is not faster (75.8 s) and the file is 9.5 times larger (8.60 GB), because the XML is highly compressible. Level 9 was not measured.</p>
+</li>
+<li>
+<p><strong>ZIP64.</strong> The model part has 8 598 753 909 bytes uncompressed in the first mesh and 20 944 018 374 in the second, so the ZIP64 structures of the JDK are used in both. The files were read back with the 127 968 002 triangles of the mesh (equal to binary v3 and glTF) and the same number of vertices as binary v3 (72 897 112 and 383 904 006).</p>
+</li>
+<li>
+<p>The heap peak is 160 to 191 MB writing (the same as <code>BinaryWriter</code>) and 136 to 150 MB reading, so memory does not grow with the mesh. The resident memory of the write from the PLY source was about 2.7 GB, which is the mapped source file.</p>
+</li>
+<li>
+<p>Time is linear in the size of the data: reading the permuted mesh takes 2.8 times the time of the ordered one, for 3 times the data. Writing 3MF takes 1.4 times (ordered) and 2.2 times (random) the time of binary v3, and reading is 2 orders of magnitude slower than binary v3, because the reader parses XML and stages the data.</p>
+</li>
+<li>
+<p><strong>Many materials.</strong> One object with a mesh of 4 million triangles and interleaved materials is read in 2.5 s with 1 material, 2.7 s with 10, 5.3 s with 100, 5.0 s with 1000 and 6.9 s with 4000 (heap peak 116 to 170 MB). The doubling over one material is the output (each material has its own vertices: 12 million instead of 4 million), and the time does not grow with the number of materials.</p>
+</li>
+<li>
+<p>The public API only grows (<code>ThreeMFReader</code>, <code>ThreeMFReaderListener</code>, <code>ThreeMFUnit</code>, <code>ThreeMFWriter</code> and <code>GeometryFormat.THREE_MF</code>), and the other writers write the same bytes as before (91 files from 9 fixtures in OBJ, PLY, STL, binary, JSON, GLB and glTF are byte-equal with the previous version).</p>
+</li>
+<li>
+<p>Not measured: 3MF with <code>-Xmx64m</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_usd_memory_and_speed"><a class="anchor" href="#_usd_memory_and_speed"></a>USD: memory and speed</h3>
+<div class="paragraph">
+<p><code>USDZWriter</code> and <code>USDZReader</code> use bounded memory whatever the size of the mesh. Measured with JDK 21 and <code>-Xmx200m</code> on an Apple silicon Mac with a local SSD, from the same PLY mesh as the glTF and 3MF measures (8000 x 8000 vertices: 64 million vertices, 127 968 002 triangles, 2.43 GB) and the default limit of 65535 vertices in a chunk. The memory is the peak memory footprint of the process (<code>time -l</code>); the resident size (2.1 to 2.7 GB) is the mapped source file. <code>random</code> has the faces permuted. The rows of other formats are from the same runs.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 28.5714%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2858%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Order</th>
+<th class="tableblock halign-left valign-top">Target</th>
+<th class="tableblock halign-left valign-top">Write time (s)</th>
+<th class="tableblock halign-left valign-top">Output</th>
+<th class="tableblock halign-left valign-top">Peak memory footprint (MB)</th>
+<th class="tableblock halign-left valign-top">Chunks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDC layer, <code>faceVertexIndices</code> raw</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">31.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.44 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDC layer, <code>faceVertexIndices</code> compressed (default)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">43</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.42 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDZ package with USDC (compressed)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">40</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.42 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDA layer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">50.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.21 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">binary v3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">50.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.64 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>GLB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">43.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.64 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1113</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDZ package with USDA</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">fails after 65 s: <code>A USDZ package cannot be larger than 4294967295 bytes (ZIP64 is not supported by USD). Write a plain USDC or USDA layer instead.</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDC layer (raw indices)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">125</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.18 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDA layer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">158</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">14.5 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">binary v3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">83</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.38 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">235 to 279</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5858</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">glTF <code>GLB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">fails: <code>A GLB file cannot exceed 4 GiB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+</tr>
+</tbody>
+</table>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Compression of <code>faceVertexIndices</code>.</strong> Measured in the same process: in order, 36.1 to 38.1 s and 2 442 700 909 bytes raw against 33.9 to 41.9 s and 1 424 598 549 bytes compressed (-42%); random order, 85.6 s and 6.18 GB raw against 86.6 s and 4.74 GB (-23%); <code>pilarLittleEndian.ply</code>, 320 ms and 26.1 MB against 372 ms and 19.0 MB (-27%). <code>USDZWriter</code> writes them compressed (arrays up to 4M elements; bigger ones raw to bound memory) for 0 to 15% more time. The plain layer writer keeps them raw by default. The rows with the time of the compressed layer are from a second run of the same mesh.</p>
+</li>
+<li>
+<p><strong>CRC of the package.</strong> The CRC32 pass over the staged layer takes 0.2 to 0.4 s for 1.4 to 2.4 GB (1 s for 6 GB, with the file cached), under 2% of the time of writing, so it was not replaced.</p>
+</li>
+<li>
+<p><strong>Packages over 4 GiB</strong> fail clearly and leave nothing behind, but only after the layer was staged (65 s in the example). Stopping when the staged layer passes the limit is a possible improvement.</p>
+</li>
+<li>
+<p><strong>Reading USDA.</strong> A layer of 5.2 GB (200 MB heap, 1113 chunks, 127 968 002 triangles) is read in 20 s, and one of 14.5 GB in 45 s. Time is linear in the size of the layer.</p>
+</li>
+<li>
+<p><strong>Plain layers over 4 GB.</strong> A USDA layer of 5.2 GB passed <code>usdcat -l</code> (39 s), as did the USDC layers of 2.4 GB and 1.42 GB, and the 2.4 GB package passed <code>usdchecker --arkit</code>.</p>
+</li>
+<li>
+<p><strong>Many prims.</strong> 1250, 5000, 10000 and 40000 chunks (and one fifth of that number of materials) are written in 78, 127, 207 and 446 ms (USDC) and 48, 90, 104 and 204 ms (USDA), growing linearly; the peak memory footprint is 112 to 296 MB (USDC) and 106 to 148 MB (USDA), including the chunks of the benchmark. 5000 chunks need 933 KB (USDC) and 2.4 MB (USDA).</p>
+</li>
+<li>
+<p>The public API only grows (<code>USDZWriter</code>, <code>USDZWriterListener</code>, <code>USDZReader</code>, <code>USDZReaderListener</code>, <code>USDLayerEncoding</code>, <code>USDUpAxis</code> and <code>GeometryFormat.USDZ</code>; the only other difference with <code>develop</code> is that the nested class <code>GeometryWriter.Listeners</code> also implements <code>USDZReaderListener</code>), <code>pom.xml</code> is unchanged, and the other writers write the same bytes as before (42 outputs from 6 fixtures in OBJ, PLY, STL, binary v3, JSON, GLB and 3MF are byte-equal with <code>develop</code>).</p>
+</li>
+<li>
+<p>Not measured: USD with <code>-Xmx64m</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_3ds_memory_and_speed"><a class="anchor" href="#_3ds_memory_and_speed"></a>3DS: memory and speed</h3>
+<div class="paragraph">
+<p><code>ThreeDSReader</code> (see <a href="format-3ds.html" class="xref page">3DS Format</a>) validates the file with <code>isValidFile()</code>, which checks the <code>M3DMAGIC</code> chunk, the size of the root chunk
+and the first child. A chunk smaller than its header, one that ends after its parent, a truncated file, a non-finite coordinate
+or float percentage, a face index out of range and a <code>SMOOTH_GROUP</code> shorter than the faces are a <code>GeometryDataException</code>. The reader
+needs a file (<code>NotReadyException</code>), cannot be changed while reading (<code>LockedException</code>) and <code>next()</code> throws <code>NotAvailableException</code>
+when there is no chunk left. An object has at most 65535 vertices and faces, so each object is processed in memory and the heap does not grow
+with the file. Measured with JDK 21 and <code>-Xmx200m</code> on a generated file of 1100 objects (2.45 GB, with materials and smoothing groups; the
+32-bit size of the root chunk does not allow more), the peak heap stayed between 131 and 139 MB, the time was linear (6.0 s for the whole file and 3.1 to 3.7 s for
+half of it) and the reader returned 9 to 12 million triangles per second, against 31 to 33 million for <code>STLReader</code> on a binary STL of similar size.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_scientific_and_legacy_formats_memory_and_speed"><a class="anchor" href="#_scientific_and_legacy_formats_memory_and_speed"></a>Scientific and legacy formats: memory and speed</h3>
+<div class="paragraph">
+<p>The readers of OFF, VTK, COLLADA, DXF and VRML and X3D (see <a href="format-off.html" class="xref page">OFF Format</a>, <a href="format-vtk.html" class="xref page">VTK Format</a>, <a href="format-collada.html" class="xref page">COLLADA Format</a>, <a href="format-dxf.html" class="xref page">DXF Format</a> and <a href="format-x3d.html" class="xref page">VRML and X3D Format</a>) stage the arrays of each file in a temporary file (deleted when reading ends, fails or the reader is closed) and build the chunks from it, because those formats refer to vertices in any order and some give the indices before the coordinates. The writers of OFF and VTK stage the source once for the same reason. <code>SPLATReader</code> reads records of 32 bytes in blocks, <code>SPZReader</code> decompresses to a temporary file and <code>SPZWriter</code> keeps each array in a temporary file while writing. Measured with JDK 21 and <code>-Xmx200m</code> on generated files (over 2 GB for OFF, VTK, DXF and <code>.splat</code>), the heap stayed flat in every case, and the time was linear for faces in sequential order, for <code>.splat</code>, DXF, SPZ, VTP, X3D, COLLADA and PLY. Counts, positions and lengths are <code>long</code>, so files over 2 GB are handled, but vertex indices are 32-bit, so a mesh has at most 2^31 - 1 vertices. The public API only grows and <code>pom.xml</code> does not change.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_point_clouds_memory_and_speed"><a class="anchor" href="#_point_clouds_memory_and_speed"></a>Point clouds: memory and speed</h3>
+<div class="paragraph">
+<p>The readers and writers of the point cloud formats (<code>XYZReader</code>, <code>PCDReader</code>, <code>LASReader</code>, <code>E57Reader</code>, <code>XYZWriter</code>, <code>PCDWriter</code>,
+<code>LASWriter</code> and <code>E57Writer</code>) use bounded memory whatever the number of points. Measured with JDK 21 and <code>-Xmx200m</code> on an Apple silicon
+Mac with a local SSD, with 100 000 000 points with colours and <code>intensity</code> (a PLY of 1.9 GB written in streaming as the source).
+<strong>Writing</strong> is <code>PLYReader</code> of that file to the format and <strong>reading</strong> goes through every chunk, with the count, the minimum of <code>x</code> and the
+sum of <code>x</code> and of <code>intensity</code> equal to those of the source in every format. The peak heap is the maximum used heap sampled every 10 ms
+(garbage included, so it is bounded by the 200 MB limit; no <code>OutOfMemoryError</code> in any run).</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2858%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Format</th>
+<th class="tableblock halign-left valign-top">File</th>
+<th class="tableblock halign-left valign-top">Write time</th>
+<th class="tableblock halign-left valign-top">Write peak heap</th>
+<th class="tableblock halign-left valign-top">Read time</th>
+<th class="tableblock halign-left valign-top">Read peak heap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY binary (reference)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.90 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.7 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">153 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.1 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">119 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary v3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.90 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.9 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">119 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.5 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">149 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">XYZ text</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.25 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">31.0 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">127 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">66.4 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">124 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PCD binary</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.00 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.5 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">181 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.4 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">153 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LAS 1.2 (format 3)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.60 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9.1 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">154 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.7 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">163 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">E57</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.91 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9.6 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">164 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.4 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">190 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">E57, 120 M points</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.29 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.8 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">164 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.2 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">189 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LAS 1.2, 120 M points</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.12 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">13.8 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">154 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.4 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">163 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PCD <code>binary_compressed</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.00 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">(encoded by a script)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10.0 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">153 MB</p></td>
+</tr>
+</tbody>
+</table>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Linear time and bounded memory.</strong> The same chain with 20 million points (XYZ, PCD, LAS, E57 and binary v3) writes and reads in 6.7 and
+14.7 s, 1.8 and 0.6 s, 2.2 and 0.7 s, 2.3 and 1.1 s, and 1.5 and 0.1 s: 4.5 to 5 times less for 5 times fewer points, and the peak
+heap is the same as with 100 and 120 million points.</p>
+</li>
+<li>
+<p><strong>Files over 2 GB.</strong> Every file of 100 million points is over 2 GB except E57 (1.91 GB, because colours take 3 bytes for each point),
+so an E57 file of 120 million points (2.29 GB) and a LAS file of 120 million points (3.12 GB) were also written and read.</p>
+</li>
+<li>
+<p><strong><code>binary_compressed</code>.</strong> A file of 100 million points (2 003 380 898 bytes of data, over 1 GB) was made with a throwaway Java
+encoder with a real greedy LZF compressor (a hash of 3 bytes, a window of 8192 bytes, 214 million back references). <code>PCDReader</code>
+decodes it through its temporary file with the same count, minimum of <code>x</code> and sums as the binary PCD.</p>
+</li>
+<li>
+<p><strong>Text is the slowest.</strong> <code>XYZReader</code> reads 110 MB/s because each number is parsed. It allocates for each line but not in proportion to
+the file.</p>
+</li>
+<li>
+<p><strong>Public API and <code>pom.xml</code>.</strong> <code>javap -protected</code> against <code>develop</code> shows only additions (<code>GeometryFeature.TRIANGLES</code>, the values
+<code>XYZ</code>, <code>PCD</code>, <code>E57</code> and <code>LAS</code> of <code>GeometryFormat</code>, appended so that the ordinals do not change, and the types <code>PointCloudReader</code>,
+<code>PointCloudWriter</code>, <code>XYZReader</code>, <code>XYZWriter</code>, <code>XYZColumn</code>, <code>PCDReader</code>, <code>PCDWriter</code>, <code>PCDStorageMode</code>, <code>LASReader</code>, <code>LASWriter</code>,
+<code>LASAttribute</code>, <code>LASColorDepth</code>, <code>LASVersion</code>, <code>E57Reader</code> and <code>E57Writer</code>). <code>pom.xml</code> and the dependency tree are unchanged, and
+425 outputs of the other writers from 25 fixtures (OBJ, PLY, STL, USDZ and USDC, in the writers OBJ, PLY, STL, JSON, glTF, 3MF, USD
+and binary) are identical to those of <code>develop</code>: 352 byte by byte and 73 errors that are the same.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_point_clouds_checks_with_external_tools"><a class="anchor" href="#_point_clouds_checks_with_external_tools"></a>Point clouds: checks with external tools</h3>
+<div class="paragraph">
+<p>The readers and writers were compared with the reference readers <code>laspy</code> 2.6.1, <code>pye57</code> 0.4.18 and <code>pypcd4</code> 1.5.1 (numpy 2.0.2,
+Python 3.9.6), because CloudCompare and PDAL are not installed on the machine of the checks. The sample files were downloaded to a
+scratch folder and are not part of the repository: 53 LAS files of the PDAL <code>test/data/las</code> folder, 16 E57 files of
+<code>libE57Format-test-data</code> and 130 PCD files of the PointCloudLibrary <code>pcl</code> and <code>data</code> repositories (36 ASCII, 5 binary and 89
+<code>binary_compressed</code>). The ASPRS LAS repository holds no sample files.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Reading.</strong> Of 196 files, 166 have the same point count and bounding box (with the origin added back in <code>double</code>) as the reference
+reader, and the same sum of intensities and colours of the first points. 12 files are rejected by both (E57 with <code>InvalidFileLength</code>,
+<code>bad-crc</code>, <code>NoPrototype</code> and <code>MultipleScansHomogeneousError</code>, PCD files without <code>x</code> and a fuzzed LAS), 7 PCD files only by <code>pypcd4</code>
+(a version <code>.7</code>, and 17 columns), and 11 only by the reader: 8 E57 files that were fixed (an empty number element such as
+<code>&lt;colorRedMinimum type="Integer"/&gt;</code>, which means 0), and 2 truncated LAS files whose header declares more points than the file
+holds (<code>laspy</code> reads the points that are there; <code>LASReader</code> rejects them with a clear <code>GeometryDataException</code>). A <code>.laz</code> file fails with
+<code>LAZ (compressed LAS) is not supported</code>.</p>
+</li>
+<li>
+<p><strong>Writing.</strong> 11 sources (UTM XYZ, 5 LAS files of versions 1.2 and 1.4, 2 E57 files and 4 PCD files) written to the 6 targets (XYZ, PCD
+ASCII and binary, LAS 1.2 and 1.4, and E57) and read with the reference readers give the same counts, bounding boxes, colours and
+intensities, without errors or warnings. The only difference is that a PCD intensity from 0 to 1 is stored as a whole number in LAS,
+which is a rule of the format.</p>
+</li>
+<li>
+<p><strong>Bugs found and fixed.</strong> The E57 reader rejected empty number elements, and <code>E57Writer</code> wrote a final index packet without entries that
+libE57Format rejects: no index packet is written now and the index offset is 0, as libE57Format does.</p>
+</li>
+<li>
+<p>Not verified: opening the written files in CloudCompare (a manual check).</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_structure_from_motion_checks_with_external_tools"><a class="anchor" href="#_structure_from_motion_checks_with_external_tools"></a>Structure from Motion: checks with external tools</h3>
+<div class="paragraph">
+<p>The COLMAP, NVM, Bundler and Meshroom readers and the COLMAP writer were compared with <code>pycolmap</code> 3.13.0 (COLMAP&#8217;s C++ reader; 0.6.1 only to export NVM and Bundler) over the South Building
+sparse model (128 images, 61 514 points, 326 515 observations), a re-mapped model of it (61 126 points), the Kermit NVM and Bundler samples, a Bundler file with negative focal lengths and
+Meshroom <code>cameras.sfm</code> files of 16 to 147 views. Nothing was committed: the samples are in a scratch folder.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Reading.</strong> Camera, image and point counts equal those of <code>pycolmap</code> in every file, and the mean reprojection error of the tracks through <code>SfMImage.toPinholeCamera</code> and the distortion is
+0.52 px (COLMAP and Bundler), 0.52 px (NVM), 0.29 px (Kermit NVM) and 0.21 to 0.30 px (Bundler samples), against 0.50 px stored by COLMAP.</p>
+</li>
+<li>
+<p><strong>Writing.</strong> The models that <code>COLMAPWriter</code> wrote (text and binary) from every source were read back by <code>pycolmap</code> with the same cameras, poses (centre difference below 1e-5) and
+point positions (difference 0); the NVM inverse distortion becomes <code>RADIAL</code> and reports <code>LENS_DISTORTION</code>. Meshroom poses were checked through the camera centres and axes.</p>
+</li>
+<li>
+<p><strong>Bugs found and fixed.</strong> NVM absolute pixels, Bundler negative focal lengths, the column-major Meshroom rotation, an empty <code>distortionParams</code> string and an absolute principal point in a 1.2.12 file;
+each has a unit test.</p>
+</li>
+<li>
+<p><strong>Not verified:</strong> the reprojection of a real Meshroom <code>structure</code> (no public sample; a synthetic one was used), the camera axes of the pinhole images of E57 and the import of the written
+models in COLMAP&#8217;s GUI or Blender (manual checks).</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

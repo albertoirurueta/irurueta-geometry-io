@@ -1,0 +1,802 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LASReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">LASReader.java</span></div><h1>LASReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.las.LASFormat;
+import com.irurueta.geometry.io.internal.las.LASHeader;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Reads point clouds from LAS files (ASPRS LAS 1.0 to 1.4, point data record formats 0 to 10).
+ * &lt;p&gt;
+ * Every chunk has {@link PrimitiveType#POINTS}, no indices, the colours of the record formats that have them
+ * (16-bit values are converted to 8 bits, see {@link LASColorDepth}) and the per point values selected with
+ * {@link #setAttributes(Set)} as extra vertex attributes named like {@link LASAttribute#getAttributeName()}.
+ * Values are stored as {@code float}, so {@link LASAttribute#GPS_TIME} loses precision.
+ * &lt;p&gt;
+ * Coordinates are computed in {@code double} as {@code integer * scale + offset}, then the origin of
+ * {@link PointCloudReader} is subtracted before converting them to {@code float}.
+ * &lt;p&gt;
+ * Records are read in blocks of whole records, which are decoded from a little endian buffer, so no system call is
+ * made for each value and the memory used does not depend on the number of points. Extra bytes of the records,
+ * variable length records and waveform packets are skipped.
+ * &lt;p&gt;
+ * LAZ (compressed LAS) is not supported: reading it fails with a {@link GeometryDataException}.
+ */
+public class LASReader extends PointCloudReader {
+
+    /**
+     * Default attributes read: all of them except the classification flags, the scanner channel, the scan direction
+     * and the edge of flight line.
+     */
+<span class="fc" id="L52">    public static final Set&lt;LASAttribute&gt; DEFAULT_ATTRIBUTES = Set.copyOf(EnumSet.of(LASAttribute.INTENSITY,</span>
+            LASAttribute.RETURN_NUMBER, LASAttribute.NUMBER_OF_RETURNS, LASAttribute.CLASSIFICATION,
+            LASAttribute.SCAN_ANGLE, LASAttribute.USER_DATA, LASAttribute.POINT_SOURCE_ID, LASAttribute.GPS_TIME,
+            LASAttribute.NIR));
+
+    /**
+     * Default colour depth.
+     */
+<span class="fc" id="L60">    public static final LASColorDepth DEFAULT_COLOR_DEPTH = LASColorDepth.AUTO;</span>
+
+    /**
+     * Message of the error raised for LAZ files.
+     */
+    public static final String LAZ_NOT_SUPPORTED = &quot;LAZ (compressed LAS) is not supported&quot;;
+
+    /**
+     * Number of points with a colour that are inspected by {@link LASColorDepth#AUTO}. Points whose colour is
+     * (0, 0, 0) say nothing about the depth, so they are not counted.
+     */
+    public static final int AUTO_COLOR_SAMPLE_POINTS = 65536;
+
+    /**
+     * Fraction of the file that has to be read to notify a progress change.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Extension of LAZ files.
+     */
+    private static final String LAZ_EXTENSION = &quot;.laz&quot;;
+
+    /**
+     * Approximate size in bytes of a block of records.
+     */
+    private static final int BLOCK_BYTES = 1048576;
+
+    /**
+     * Number of coordinates and colour components of a point.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Largest value that fits in 8 bits.
+     */
+    private static final int MAX_8_BITS = 255;
+
+    /**
+     * Mask of an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Mask of an unsigned short.
+     */
+    private static final int SHORT_MASK = 0xFFFF;
+
+    /**
+     * Shift that converts 16 bits to 8 bits.
+     */
+    private static final int SHIFT_16_TO_8 = 8;
+
+    /**
+     * Offset of the intensity in every record format.
+     */
+    private static final int INTENSITY_OFFSET = 12;
+
+    /**
+     * Offset of the first flags byte in every record format.
+     */
+    private static final int FLAGS_OFFSET = 14;
+
+    /**
+     * Offset of the second flags byte (legacy) or the classification flags (extended) in every record format.
+     */
+    private static final int FLAGS_2_OFFSET = 15;
+
+    /**
+     * Offset of the classification in extended formats and of the scan angle rank in legacy ones.
+     */
+    private static final int OFFSET_16 = 16;
+
+    /**
+     * Offset of the user data in every record format.
+     */
+    private static final int USER_DATA_OFFSET = 17;
+
+    /**
+     * Offset of the scan angle in extended formats and of the point source id in legacy ones.
+     */
+    private static final int OFFSET_18 = 18;
+
+    /**
+     * Offset of the point source id in extended formats.
+     */
+    private static final int POINT_SOURCE_OFFSET_EXTENDED = 20;
+
+    /**
+     * Number of bytes of each colour component.
+     */
+    private static final int COLOR_COMPONENT_BYTES = 2;
+
+    /**
+     * Attributes to be read.
+     */
+<span class="fc" id="L156">    private Set&lt;LASAttribute&gt; attributes = EnumSet.copyOf(DEFAULT_ATTRIBUTES);</span>
+
+    /**
+     * Colour depth of the 16-bit colours.
+     */
+<span class="fc" id="L161">    private LASColorDepth colorDepth = DEFAULT_COLOR_DEPTH;</span>
+
+    /**
+     * Constructor.
+     */
+    public LASReader() {
+<span class="fc" id="L167">        super();</span>
+<span class="fc" id="L168">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public LASReader(final int maxVerticesInChunk) {
+<span class="fc" id="L177">        super();</span>
+<span class="fc" id="L178">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L179">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if the file cannot be opened.
+     */
+    public LASReader(final File f) throws IOException {
+<span class="fc" id="L188">        super(f);</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IOException              if the file cannot be opened.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public LASReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L200">        super(f);</span>
+<span class="fc" id="L201">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L202">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading events.
+     */
+    public LASReader(final GeometryReaderListener listener) {
+<span class="fc" id="L210">        super(listener);</span>
+<span class="fc" id="L211">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading events.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public LASReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L221">        super(listener);</span>
+<span class="fc" id="L222">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L223">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading events.
+     * @throws IOException if the file cannot be opened.
+     */
+    public LASReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L233">        super(f, listener);</span>
+<span class="fc" id="L234">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading events.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IOException              if the file cannot be opened.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public LASReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L247">        super(f, listener);</span>
+<span class="fc" id="L248">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L249">    }</span>
+
+    /**
+     * Gets the values that are read as vertex attributes, when the record format has them.
+     *
+     * @return copy of the selected attributes.
+     */
+    public Set&lt;LASAttribute&gt; getAttributes() {
+<span class="fc" id="L257">        return EnumSet.copyOf(attributes);</span>
+    }
+
+    /**
+     * Sets the values to be read as vertex attributes. An empty set reads none. Values that the record format of a
+     * file does not have are ignored.
+     *
+     * @param attributes attributes to be read. The default is {@link #DEFAULT_ATTRIBUTES}.
+     * @throws LockedException          if this reader is locked.
+     * @throws IllegalArgumentException if the set is null.
+     */
+    public void setAttributes(final Set&lt;LASAttribute&gt; attributes) throws LockedException {
+<span class="fc bfc" id="L269" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L270">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        if (attributes == null) {</span>
+<span class="fc" id="L273">            throw new IllegalArgumentException(&quot;attributes must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        this.attributes = attributes.isEmpty() ? EnumSet.noneOf(LASAttribute.class) : EnumSet.copyOf(attributes);</span>
+<span class="fc" id="L276">    }</span>
+
+    /**
+     * Gets the way 16-bit colours are converted to 8 bits.
+     *
+     * @return colour depth.
+     */
+    public LASColorDepth getColorDepth() {
+<span class="fc" id="L284">        return colorDepth;</span>
+    }
+
+    /**
+     * Sets the way 16-bit colours are converted to 8 bits.
+     *
+     * @param colorDepth colour depth. The default is {@link LASColorDepth#AUTO}.
+     * @throws LockedException          if this reader is locked.
+     * @throws IllegalArgumentException if the value is null.
+     */
+    public void setColorDepth(final LASColorDepth colorDepth) throws LockedException {
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L296">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        if (colorDepth == null) {</span>
+<span class="fc" id="L299">            throw new IllegalArgumentException(&quot;colorDepth must not be null&quot;);</span>
+        }
+<span class="fc" id="L301">        this.colorDepth = colorDepth;</span>
+<span class="fc" id="L302">    }</span>
+
+    /**
+     * Indicates whether this reader is ready to read a file.
+     *
+     * @return true if a file has been set.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L311">        return hasFile();</span>
+    }
+
+    /**
+     * Gets the format handled by this reader.
+     *
+     * @return {@link GeometryFormat#LAS}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L321">        return GeometryFormat.LAS;</span>
+    }
+
+    /**
+     * Indicates whether the file has a readable LAS header and is not LAZ.
+     *
+     * @return true if the file can be read by this reader.
+     * @throws LockedException if this reader is locked.
+     * @throws IOException     if no file has been set or an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L333">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L335">            final var header = LASHeader.read(fileAccess, file.length());</span>
+<span class="fc bfc" id="L336" title="All 4 branches covered.">            return !header.isLaz() &amp;&amp; !hasLazExtension();</span>
+<span class="fc" id="L337">        } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L338">            return false;</span>
+        } finally {
+<span class="fc" id="L340">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Starts reading the file.
+     *
+     * @return iterator that returns the chunks of the file.
+     * @throws LockedException       if this reader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid LAS file or it is LAZ.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L355">        prepareReading();</span>
+
+<span class="fc" id="L357">        final var iterator = readReleasingLockOnFailure(() -&gt; new LASReaderIterator(this));</span>
+<span class="fc" id="L358">        iterator.setListener(createRestartingIteratorListener());</span>
+<span class="fc bfc" id="L359" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without points never calls next
+<span class="fc" id="L361">            createRestartingIteratorListener().onIteratorFinished(iterator);</span>
+        }
+<span class="fc" id="L363">        return iterator;</span>
+    }
+
+    /**
+     * Indicates whether the name of the file is that of a LAZ file.
+     *
+     * @return true for the extension {@code .laz}.
+     */
+    private boolean hasLazExtension() {
+<span class="fc" id="L372">        return file.getName().toLowerCase(Locale.ROOT).endsWith(LAZ_EXTENSION);</span>
+    }
+
+    /**
+     * Iterator that reads the points of a LAS file in chunks.
+     */
+    private final class LASReaderIterator implements DataChunkIterator {
+
+        /**
+         * Header of the file.
+         */
+        private final LASHeader header;
+
+        /**
+         * Length of the file.
+         */
+        private final long fileLength;
+
+        /**
+         * Length of each record.
+         */
+        private final int recordLength;
+
+        /**
+         * Scale of each axis.
+         */
+        private final double[] scale;
+
+        /**
+         * Offset of each axis.
+         */
+        private final double[] offset;
+
+        /**
+         * Attributes that are read, in the order of {@link LASAttribute}.
+         */
+        private final LASAttribute[] activeAttributes;
+
+        /**
+         * Indicates whether records have colours.
+         */
+        private final boolean hasColor;
+
+        /**
+         * Indicates whether colours are taken as 8-bit values.
+         */
+        private final boolean colorsAre8Bit;
+
+        /**
+         * Indicates whether the record format is extended (6 to 10).
+         */
+        private final boolean extended;
+
+        /**
+         * Buffer that holds a block of whole records.
+         */
+        private final byte[] block;
+
+        /**
+         * Little endian view of the block.
+         */
+        private final ByteBuffer buffer;
+
+        /**
+         * Number of records of a block.
+         */
+        private final int blockRecords;
+
+        /**
+         * Origin subtracted from the coordinates.
+         */
+<span class="fc" id="L443">        private final double[] origin = new double[AXES];</span>
+
+        /**
+         * Number of points not yet read.
+         */
+        private long remaining;
+
+        /**
+         * Number of points read.
+         */
+        private long read;
+
+        /**
+         * Position at which the notification of progress was last made.
+         */
+        private long previousPosition;
+
+        /**
+         * Listener notified when this iterator finishes.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Constructor. Reads the header, rejects LAZ and resolves the origin and the colour depth.
+         *
+         * @param reader reader that creates this iterator.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is not valid or it is LAZ.
+         */
+<span class="fc" id="L472">        LASReaderIterator(final LASReader reader) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L473">            fileLength = file.length();</span>
+<span class="fc" id="L474">            header = LASHeader.read(fileAccess, fileLength);</span>
+<span class="fc bfc" id="L475" title="All 4 branches covered.">            if (header.isLaz() || hasLazExtension()) {</span>
+<span class="fc" id="L476">                throw new GeometryDataException(LAZ_NOT_SUPPORTED);</span>
+            }
+<span class="fc" id="L478">            recordLength = header.getRecordLength();</span>
+<span class="fc" id="L479">            scale = header.getScale();</span>
+<span class="fc" id="L480">            offset = header.getOffset();</span>
+<span class="fc" id="L481">            extended = LASFormat.isExtended(header.getRecordFormat());</span>
+<span class="fc" id="L482">            hasColor = header.hasColor();</span>
+<span class="fc" id="L483">            remaining = header.getNumberOfPoints();</span>
+<span class="fc" id="L484">            blockRecords = Math.max(1, BLOCK_BYTES / recordLength);</span>
+<span class="fc" id="L485">            block = new byte[blockRecords * recordLength];</span>
+<span class="fc" id="L486">            buffer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L487">            activeAttributes = selectAttributes(reader.attributes);</span>
+
+<span class="fc bfc" id="L489" title="All 2 branches covered.">            if (remaining &gt; 0) {</span>
+<span class="fc" id="L490">                fileAccess.seek(header.getOffsetToPoints());</span>
+<span class="fc" id="L491">                readBlock(1);</span>
+<span class="fc" id="L492">                resolveOrigin(coordinate(0, 0), coordinate(1, 0), coordinate(2, 0));</span>
+<span class="fc" id="L493">                origin[0] = originX();</span>
+<span class="fc" id="L494">                origin[1] = originY();</span>
+<span class="fc" id="L495">                origin[2] = originZ();</span>
+            } else {
+<span class="fc" id="L497">                resolveOrigin(0.0, 0.0, 0.0);</span>
+            }
+<span class="fc bfc" id="L499" title="All 4 branches covered.">            colorsAre8Bit = hasColor &amp;&amp; resolveColorDepth(reader.colorDepth);</span>
+<span class="fc" id="L500">            fileAccess.seek(header.getOffsetToPoints());</span>
+<span class="fc" id="L501">        }</span>
+
+        /**
+         * Indicates whether more points can be read.
+         *
+         * @return true if a chunk is available.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L510" title="All 2 branches covered.">            return remaining &gt; 0;</span>
+        }
+
+        /**
+         * Reads the next chunk.
+         *
+         * @return chunk of points.
+         * @throws NotAvailableException if no more points are available.
+         * @throws GeometryDataException if the file is truncated.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="pc bpc" id="L523" title="1 of 2 branches missed.">            if (fileAccess == null) {</span>
+<span class="nc" id="L524">                throw new IOException();</span>
+            }
+<span class="fc bfc" id="L526" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L527">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L529">            return readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Sets the listener notified when this iterator finishes.
+         *
+         * @param listener listener to be set.
+         */
+        void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L538">            this.listener = listener;</span>
+<span class="fc" id="L539">        }</span>
+
+        /**
+         * Reads the next chunk of points.
+         *
+         * @return chunk of points.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
+         */
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
+<span class="fc" id="L549">            final var points = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);</span>
+<span class="fc" id="L550">            final var coords = new float[AXES * points];</span>
+<span class="fc bfc" id="L551" title="All 2 branches covered.">            final var colors = hasColor ? new short[AXES * points] : null;</span>
+<span class="fc" id="L552">            final var values = new float[activeAttributes.length][points];</span>
+<span class="fc" id="L553">            final var min = new float[AXES];</span>
+<span class="fc" id="L554">            final var max = new float[AXES];</span>
+<span class="fc" id="L555">            Arrays.fill(min, Float.MAX_VALUE);</span>
+<span class="fc" id="L556">            Arrays.fill(max, -Float.MAX_VALUE);</span>
+
+<span class="fc" id="L558">            final var progressStep = Math.max((long) (PROGRESS_DELTA * fileLength), 1);</span>
+<span class="fc" id="L559">            var done = 0;</span>
+<span class="fc bfc" id="L560" title="All 2 branches covered.">            while (done &lt; points) {</span>
+<span class="fc" id="L561">                final var count = Math.min(points - done, blockRecords);</span>
+<span class="fc" id="L562">                readBlock(count);</span>
+<span class="fc" id="L563">                decodeCoordinates(count, coords, done, min, max);</span>
+<span class="fc bfc" id="L564" title="All 2 branches covered.">                if (hasColor) {</span>
+<span class="fc" id="L565">                    decodeColors(count, colors, done);</span>
+                }
+<span class="fc bfc" id="L567" title="All 2 branches covered.">                for (var i = 0; i &lt; activeAttributes.length; i++) {</span>
+<span class="fc" id="L568">                    decodeAttribute(activeAttributes[i], count, values[i], done);</span>
+                }
+<span class="fc" id="L570">                done += count;</span>
+<span class="fc" id="L571">                read += count;</span>
+
+<span class="fc" id="L573">                final var position = header.getOffsetToPoints() + read * recordLength;</span>
+<span class="pc bpc" id="L574" title="1 of 4 branches missed.">                if (LASReader.this.listener != null &amp;&amp; position - previousPosition &gt;= progressStep) {</span>
+<span class="fc" id="L575">                    previousPosition = position;</span>
+<span class="fc" id="L576">                    LASReader.this.listener.onReadProgressChange(LASReader.this, (float) position / fileLength);</span>
+                }
+<span class="fc" id="L578">            }</span>
+<span class="fc" id="L579">            remaining -= points;</span>
+
+<span class="fc" id="L581">            final var chunk = new DataChunk();</span>
+<span class="fc" id="L582">            chunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L583">            chunk.setVerticesCoordinatesData(coords);</span>
+<span class="fc" id="L584">            chunk.setMinX(min[0]);</span>
+<span class="fc" id="L585">            chunk.setMinY(min[1]);</span>
+<span class="fc" id="L586">            chunk.setMinZ(min[2]);</span>
+<span class="fc" id="L587">            chunk.setMaxX(max[0]);</span>
+<span class="fc" id="L588">            chunk.setMaxY(max[1]);</span>
+<span class="fc" id="L589">            chunk.setMaxZ(max[2]);</span>
+<span class="fc bfc" id="L590" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc" id="L591">                chunk.setColorData(colors);</span>
+<span class="fc" id="L592">                chunk.setColorComponents(AXES);</span>
+            }
+<span class="fc bfc" id="L594" title="All 2 branches covered.">            for (var i = 0; i &lt; activeAttributes.length; i++) {</span>
+<span class="fc" id="L595">                chunk.addVertexAttribute(new VertexAttribute(activeAttributes[i].getAttributeName(), 1, values[i]));</span>
+            }
+
+<span class="pc bpc" id="L598" title="1 of 4 branches missed.">            if (!hasNext() &amp;&amp; listener != null) {</span>
+<span class="fc" id="L599">                listener.onIteratorFinished(this);</span>
+            }
+<span class="fc" id="L601">            return chunk;</span>
+        }
+
+        /**
+         * Selects the requested attributes that the record format has.
+         *
+         * @param requested requested attributes.
+         * @return selected attributes in the order of {@link LASAttribute}.
+         */
+        private LASAttribute[] selectAttributes(final Set&lt;LASAttribute&gt; requested) {
+<span class="fc" id="L611">            final var selected = EnumSet.noneOf(LASAttribute.class);</span>
+<span class="fc bfc" id="L612" title="All 2 branches covered.">            for (final var attribute : requested) {</span>
+<span class="fc bfc" id="L613" title="All 4 branches covered.">                final var available = switch (attribute) {</span>
+<span class="fc" id="L614">                    case GPS_TIME -&gt; header.hasGpsTime();</span>
+<span class="fc" id="L615">                    case NIR -&gt; header.hasNir();</span>
+<span class="fc" id="L616">                    case CLASSIFICATION_FLAGS, SCANNER_CHANNEL -&gt; extended;</span>
+<span class="fc" id="L617">                    default -&gt; true;</span>
+                };
+<span class="fc bfc" id="L619" title="All 2 branches covered.">                if (available) {</span>
+<span class="fc" id="L620">                    selected.add(attribute);</span>
+                }
+<span class="fc" id="L622">            }</span>
+<span class="fc" id="L623">            return selected.toArray(new LASAttribute[0]);</span>
+        }
+
+        /**
+         * Decides whether colours are 8-bit values. Points without colour (0, 0, 0) are read and skipped until
+         * {@link #AUTO_COLOR_SAMPLE_POINTS} points with a colour have been inspected, so a file that starts with
+         * uncoloured points is not taken as 8-bit by mistake.
+         *
+         * @param depth requested depth.
+         * @return true for 8-bit colours.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
+         */
+        private boolean resolveColorDepth(final LASColorDepth depth) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L637" title="All 2 branches covered.">            if (depth != LASColorDepth.AUTO) {</span>
+<span class="fc bfc" id="L638" title="All 2 branches covered.">                return depth == LASColorDepth.BITS_8;</span>
+            }
+<span class="fc" id="L640">            var left = remaining;</span>
+<span class="fc" id="L641">            var colored = 0;</span>
+<span class="fc" id="L642">            fileAccess.seek(header.getOffsetToPoints());</span>
+<span class="fc" id="L643">            final var colorOffset = header.getColorOffset();</span>
+<span class="pc bpc" id="L644" title="1 of 4 branches missed.">            while (left &gt; 0 &amp;&amp; colored &lt; AUTO_COLOR_SAMPLE_POINTS) {</span>
+<span class="fc" id="L645">                final var count = (int) Math.min(left, blockRecords);</span>
+<span class="fc" id="L646">                readBlock(count);</span>
+<span class="fc bfc" id="L647" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L648">                    final var at = i * recordLength + colorOffset;</span>
+<span class="fc" id="L649">                    var largest = 0;</span>
+<span class="fc bfc" id="L650" title="All 2 branches covered.">                    for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="fc" id="L651">                        largest = Math.max(largest, buffer.getShort(at + c * COLOR_COMPONENT_BYTES) &amp; SHORT_MASK);</span>
+                    }
+<span class="fc bfc" id="L653" title="All 2 branches covered.">                    if (largest &gt; MAX_8_BITS) {</span>
+<span class="fc" id="L654">                        return false;</span>
+                    }
+<span class="fc bfc" id="L656" title="All 2 branches covered.">                    if (largest &gt; 0) {</span>
+<span class="fc" id="L657">                        colored++;</span>
+                    }
+                }
+<span class="fc" id="L660">                left -= count;</span>
+<span class="fc" id="L661">            }</span>
+<span class="fc" id="L662">            return true;</span>
+        }
+
+        /**
+         * Reads whole records into the block.
+         *
+         * @param count number of records.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends before the records.
+         */
+        private void readBlock(final int count) throws IOException, GeometryDataException {
+<span class="fc" id="L673">            final var length = count * recordLength;</span>
+<span class="fc" id="L674">            var done = 0;</span>
+<span class="fc bfc" id="L675" title="All 2 branches covered.">            while (done &lt; length) {</span>
+<span class="fc" id="L676">                final var n = fileAccess.read(block, done, length - done);</span>
+<span class="pc bpc" id="L677" title="1 of 2 branches missed.">                if (n &lt;= 0) {</span>
+<span class="nc" id="L678">                    throw new GeometryDataException(&quot;Truncated LAS points&quot;);</span>
+                }
+<span class="fc" id="L680">                done += n;</span>
+<span class="fc" id="L681">            }</span>
+<span class="fc" id="L682">        }</span>
+
+        /**
+         * Gets a coordinate of a record of the block.
+         *
+         * @param axis   axis (0 to 2).
+         * @param record index of the record in the block.
+         * @return coordinate with scale and offset applied.
+         */
+        private double coordinate(final int axis, final int record) {
+<span class="fc" id="L692">            return buffer.getInt(record * recordLength + axis * Integer.BYTES) * scale[axis] + offset[axis];</span>
+        }
+
+        /**
+         * Decodes the coordinates of the block, subtracting the origin, and updates the bounds.
+         *
+         * @param count  number of records in the block.
+         * @param coords destination array.
+         * @param first  index of the first point of the block in the chunk.
+         * @param min    minimum of each axis of the chunk, updated.
+         * @param max    maximum of each axis of the chunk, updated.
+         */
+        private void decodeCoordinates(final int count, final float[] coords, final int first,
+                                       final float[] min, final float[] max) {
+<span class="fc bfc" id="L706" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L707">                final var base = (first + i) * AXES;</span>
+<span class="fc bfc" id="L708" title="All 2 branches covered.">                for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L709">                    final var value = (float) (coordinate(axis, i) - origin[axis]);</span>
+<span class="fc" id="L710">                    coords[base + axis] = value;</span>
+<span class="fc bfc" id="L711" title="All 2 branches covered.">                    if (value &lt; min[axis]) {</span>
+<span class="fc" id="L712">                        min[axis] = value;</span>
+                    }
+<span class="fc bfc" id="L714" title="All 2 branches covered.">                    if (value &gt; max[axis]) {</span>
+<span class="fc" id="L715">                        max[axis] = value;</span>
+                    }
+                }
+            }
+<span class="fc" id="L719">        }</span>
+
+        /**
+         * Decodes the colours of the block.
+         *
+         * @param count  number of records in the block.
+         * @param colors destination array.
+         * @param first  index of the first point of the block in the chunk.
+         */
+        private void decodeColors(final int count, final short[] colors, final int first) {
+<span class="fc" id="L729">            final var colorOffset = header.getColorOffset();</span>
+<span class="fc bfc" id="L730" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L731">                final var at = i * recordLength + colorOffset;</span>
+<span class="fc" id="L732">                final var base = (first + i) * AXES;</span>
+<span class="fc bfc" id="L733" title="All 2 branches covered.">                for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="fc" id="L734">                    final var value = buffer.getShort(at + c * COLOR_COMPONENT_BYTES) &amp; SHORT_MASK;</span>
+<span class="fc bfc" id="L735" title="All 2 branches covered.">                    colors[base + c] = (short) (colorsAre8Bit ? Math.min(value, MAX_8_BITS)</span>
+<span class="fc" id="L736">                            : value &gt;&gt; SHIFT_16_TO_8);</span>
+                }
+            }
+<span class="fc" id="L739">        }</span>
+
+        /**
+         * Decodes one attribute of the records of the block.
+         *
+         * @param attribute attribute to be decoded.
+         * @param count     number of records in the block.
+         * @param dest      destination array.
+         * @param first     index of the first point of the block in the chunk.
+         */
+        private void decodeAttribute(final LASAttribute attribute, final int count, final float[] dest,
+                                     final int first) {
+<span class="fc bfc" id="L751" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L752">                dest[first + i] = decodeValue(attribute, i * recordLength);</span>
+            }
+<span class="fc" id="L754">        }</span>
+
+        /**
+         * Decodes the value of an attribute of a record.
+         *
+         * @param attribute attribute to be decoded.
+         * @param at        position of the record in the block.
+         * @return value as float.
+         */
+        private float decodeValue(final LASAttribute attribute, final int at) {
+<span class="fc bfc" id="L764" title="All 13 branches covered.">            return switch (attribute) {</span>
+<span class="fc" id="L765">                case INTENSITY -&gt; buffer.getShort(at + INTENSITY_OFFSET) &amp; SHORT_MASK;</span>
+<span class="fc" id="L766">                case RETURN_NUMBER -&gt; buffer.get(at + FLAGS_OFFSET)</span>
+<span class="fc bfc" id="L767" title="All 2 branches covered.">                        &amp; (extended ? LASFormat.RETURN_NUMBER_MASK_EXTENDED : LASFormat.RETURN_NUMBER_MASK);</span>
+<span class="fc bfc" id="L768" title="All 2 branches covered.">                case NUMBER_OF_RETURNS -&gt; extended</span>
+<span class="fc" id="L769">                        ? (buffer.get(at + FLAGS_OFFSET) &amp; BYTE_MASK) &gt;&gt; LASFormat.NUMBER_OF_RETURNS_SHIFT_EXTENDED</span>
+<span class="fc" id="L770">                        : (buffer.get(at + FLAGS_OFFSET) &gt;&gt; LASFormat.NUMBER_OF_RETURNS_SHIFT)</span>
+<span class="fc" id="L771">                        &amp; LASFormat.NUMBER_OF_RETURNS_MASK;</span>
+<span class="fc bfc" id="L772" title="All 2 branches covered.">                case CLASSIFICATION -&gt; extended ? buffer.get(at + OFFSET_16) &amp; BYTE_MASK</span>
+<span class="fc" id="L773">                        : buffer.get(at + FLAGS_2_OFFSET) &amp; LASFormat.CLASSIFICATION_MASK_LEGACY;</span>
+<span class="fc bfc" id="L774" title="All 2 branches covered.">                case SCAN_ANGLE -&gt; extended ? buffer.getShort(at + OFFSET_18) * LASFormat.SCAN_ANGLE_FACTOR</span>
+<span class="fc" id="L775">                        : buffer.get(at + OFFSET_16);</span>
+<span class="fc" id="L776">                case USER_DATA -&gt; buffer.get(at + USER_DATA_OFFSET) &amp; BYTE_MASK;</span>
+<span class="fc bfc" id="L777" title="All 2 branches covered.">                case POINT_SOURCE_ID -&gt; buffer.getShort(at + (extended ? POINT_SOURCE_OFFSET_EXTENDED : OFFSET_18))</span>
+                        &amp; SHORT_MASK;
+<span class="fc" id="L779">                case GPS_TIME -&gt; (float) buffer.getDouble(at + header.getGpsTimeOffset());</span>
+<span class="fc" id="L780">                case NIR -&gt; buffer.getShort(at + header.getNirOffset()) &amp; SHORT_MASK;</span>
+<span class="fc" id="L781">                case CLASSIFICATION_FLAGS -&gt; buffer.get(at + FLAGS_2_OFFSET) &amp; LASFormat.CLASSIFICATION_FLAGS_MASK;</span>
+<span class="fc" id="L782">                case SCANNER_CHANNEL -&gt; ((buffer.get(at + FLAGS_2_OFFSET) &amp; BYTE_MASK)</span>
+                        &gt;&gt; LASFormat.SCANNER_CHANNEL_SHIFT) &amp; LASFormat.SCANNER_CHANNEL_MASK;
+<span class="fc" id="L784">                case SCAN_DIRECTION -&gt; flag(at, LASFormat.SCAN_DIRECTION_BIT);</span>
+<span class="fc" id="L785">                case EDGE_OF_FLIGHT_LINE -&gt; flag(at, LASFormat.EDGE_OF_FLIGHT_LINE_BIT);</span>
+            };
+        }
+
+        /**
+         * Reads a bit of a flags byte.
+         *
+         * @param at   position of the record in the block.
+         * @param mask bit mask.
+         * @return 1 when the bit is set, otherwise 0.
+         */
+        private float flag(final int at, final int mask) {
+<span class="fc bfc" id="L797" title="All 2 branches covered.">            final var flagsOffset = extended ? FLAGS_2_OFFSET : FLAGS_OFFSET;</span>
+<span class="fc bfc" id="L798" title="All 2 branches covered.">            return (buffer.get(at + flagsOffset) &amp; mask) != 0 ? 1.0f : 0.0f;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

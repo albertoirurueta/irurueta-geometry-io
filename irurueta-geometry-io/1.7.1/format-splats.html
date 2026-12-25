@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Gaussian Splat Formats (PLY, SPLAT and SPZ) :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How to read and write 3D Gaussian splats in Java: 3DGS PLY, .splat (SPLATReader, SPLATWriter) and SPZ (SPZReader, SPZWriter), the attribute convention, axes, quantisation and limits.">
+    <meta name="keywords" content="Gaussian splatting, 3DGS, SPLATReader, SPLATWriter, SPZReader, SPZWriter, .splat, SPZ, Niantic, spherical harmonics">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-splats.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">Gaussian Splat Formats (PLY, SPLAT and SPZ)</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Gaussian splats are stored in three formats: the 3DGS PLY (read and written by <code>PLYReader</code> and <code>PLYWriter</code>, see
+<a href="format-ply.html" class="xref page">PLY Format</a>), <code>.splat</code> (<code>SPLATReader</code>, <code>SPLATWriter</code>) and SPZ of Niantic (<code>SPZReader</code>, <code>SPZWriter</code>). Splats are
+point clouds, and the three formats return the same values. What each conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_the_convention_3dgs_ply"><a class="anchor" href="#_the_convention_3dgs_ply"></a>The convention: 3DGS PLY</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Every reader returns chunks of points with each value as a vertex attribute of 1 component, in the convention of the 3DGS PLY:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>f_dc_0..2</code>: the colour as spherical harmonic of degree 0 (<code>C0 = 0.28209479177387814</code>).</p>
+</li>
+<li>
+<p><code>f_rest_*</code>: the higher harmonics (all of red, then green, then blue).</p>
+</li>
+<li>
+<p><code>opacity</code>: the logit of the alpha.</p>
+</li>
+<li>
+<p><code>scale_0..2</code>: the natural logarithm of the scale.</p>
+</li>
+<li>
+<p><code>rot_0..3</code>: the normalised quaternion as w, x, y, z.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Positions are in the axes of a 3DGS PLY (RDF: right, down, front). <code>SPLATReader</code> and <code>SPZReader</code> also add 8-bit RGB colours, for
+ordinary point cloud viewers. A 3DGS PLY stays <code>GeometryFormat.PLY</code>: it is a PLY file, and <code>PLYReader</code> returns its properties.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 28.5714%;">
+<col style="width: 28.5714%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Value</th>
+<th class="tableblock halign-left valign-top">3DGS PLY</th>
+<th class="tableblock halign-left valign-top"><code>.splat</code> (32 bytes, little endian)</th>
+<th class="tableblock halign-left valign-top">SPZ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Position</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>float</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 <code>float</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 x 24-bit fixed point (version 1: half floats)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Scale</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ln(s)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 <code>float</code>, linear</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">byte: <code>b / 16 - 10</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colour</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>f_dc</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 bytes: <code>0.5 + C0 * f_dc</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 bytes: <code>f_dc = (c / 255 - 0.5) / 0.15</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Opacity</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">logit</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">byte: sigmoid</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">byte: sigmoid</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Rotation</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">w, x, y, z</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4 bytes: <code>q * 128 + 128</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">version 1 and 2: x, y, z as <code>b / 127.5 - 1</code>; version 3: smallest three</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Harmonics</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>f_rest</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">lost</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">byte: <code>(b - 128) / 128</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Axes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">RDF</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">RDF</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">RUB (converted)</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>An alpha of 0 or 255 would give an infinite logit, so it is read as 0.25 / 255 or 254.75 / 255, which is written back as the same byte.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading"><a class="anchor" href="#_reading"></a>Reading</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new SPZReader(new File("scene.spz")); // or SPLATReader for .splat
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    for (final var attribute : chunk.getAttributes()) {
+        // f_dc_0, f_dc_1, f_dc_2, opacity, scale_0..2, rot_0..3 and, in SPZ, f_rest_*
+    }
+}
+final int degree = reader.getHarmonicsDegree();
+final boolean antialiased = reader.isAntialiased();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Both readers have the same eight constructors as <code>STLReader</code>.</p>
+</div>
+<div class="sect2">
+<h3 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h3>
+<div class="paragraph">
+<p>A <code>.splat</code> file has no magic number: it is detected by its extension and a length that is a non-zero multiple of 32 (a file of
+another length is a <code>GeometryDataException</code> when read). SPZ is a gzip file whose content starts with <code>NGSP</code>. The values of the formats
+are <code>GeometryFormat.SPLAT</code> and <code>GeometryFormat.SPZ</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_spz_versions"><a class="anchor" href="#_spz_versions"></a>SPZ versions</h3>
+<div class="paragraph">
+<p>Versions 1 to 3 are read. Version 4 (ZSTD) is rejected with a <code>GeometryDataException</code> that says so. The SPZ header has the number of
+points, the degree of the harmonics (0 to 4: 0, 9, 24, 45 or 72 values), the fractional bits and the flags (antialiased,
+extensions); extensions are skipped. The file is decompressed to a temporary file, deleted when reading ends.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing"><a class="anchor" href="#_writing"></a>Writing</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var splat = new SPLATWriter(GeometryReader.create(new File("scene.ply")), new File("scene.splat"));
+splat.write();
+
+final var spz = new SPZWriter(GeometryReader.create(new File("scene.ply")), new File("scene.spz"));
+spz.setVersion(SPZWriter.SPZVersion.V3); // V2 or V3 (the default)
+spz.setAntialiased(false);
+spz.write();</code></pre>
+</div>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>SPLATWriter</code> and <code>SPZWriter</code> are point cloud writers: they hold colours and the splat attributes (<code>.splat</code> does not hold
+<code>f_rest_*</code>, which are reported as <code>EXTRA_ATTRIBUTES</code>) and nothing else. Splats are written in the order of the source (they are not
+sorted).</p>
+</li>
+<li>
+<p><code>SPZWriter</code> writes versions 2 and 3. Positions are 24-bit fixed point with 12 fractional bits (fewer when the bounds need it);
+harmonics are quantised with 5 bits for degree 1 and 4 bits for the others, as the reference library does by default. Version 2 holds
+harmonics up to degree 3. A file has at most 2^31 - 1 splats. Extensions are not written.</p>
+</li>
+<li>
+<p>A source without splat attributes (a mesh or a point cloud) is written as opaque round splats with its colour (white without
+colours) and the size <code>setDefaultScale(float)</code> (0.01 by default).</p>
+</li>
+<li>
+<p>The writers do not add the origin of a point cloud source, because they hold <code>float</code> or 24-bit positions; <code>setOrigin</code> does.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_limits"><a class="anchor" href="#_limits"></a>Limits</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>.splat</code> records are read in blocks, and SPZ is decompressed to a temporary file and read in blocks, so the heap does not depend on
+the number of splats. SPZ is written array by array through temporary files and compressed with gzip in blocks. See
+<a href="reference.html#_scientific_and_legacy_formats_memory_and_speed" class="xref page">Scientific and legacy formats: memory and speed</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><code>SPLATReader</code>, <code>SPLATWriter</code>, <code>SPZReader</code>, <code>SPZWriter</code>, <code>SPZWriter.SPZVersion</code>, <code>GeometryFormat.SPLAT</code>, <code>GeometryFormat.SPZ</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

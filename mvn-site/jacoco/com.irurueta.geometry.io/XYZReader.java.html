@@ -1,0 +1,1075 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>XYZReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">XYZReader.java</span></div><h1>XYZReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.DecimalParser;
+import com.irurueta.geometry.io.internal.core.TextBuffer;
+import com.irurueta.geometry.io.internal.xyz.XYZLayout;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+
+/**
+ * Reads point clouds stored as text tables (XYZ, PTS, ASC or TXT files): one point per line, with the coordinates
+ * and optionally normals, colours, intensity and other scalar attributes in columns.
+ * &lt;p&gt;
+ * Columns and separators are detected from the first {@link XYZLayout#MAX_SAMPLE_LINES} data lines unless they are
+ * set with {@link #setColumns(XYZColumn...)} and {@link #setSeparators(String)}. Lines that start with {@code #} or
+ * {@code //}, empty lines, the point count line of PTS files and a line of column names are skipped. Points whose
+ * coordinates are not finite are skipped.
+ * &lt;p&gt;
+ * Chunks have {@link PrimitiveType#POINTS}, no indices and at most {@link #getMaxVerticesInChunk()} points.
+ * Colours are 0 to 255 (or 0 to 1 when {@link #setUnitColors(boolean)} is set). The intensity and any other column
+ * are float {@link VertexAttribute}s with one component. Lines are read in a stream, so memory does not depend on
+ * the size of the file. Tokens are parsed directly, without regular expressions, and once the first point has been
+ * read, the lines that are ASCII are parsed from their bytes, without creating objects for each one.
+ */
+public class XYZReader extends PointCloudReader {
+
+    /**
+     * Default value of whether colours are values from 0 to 1 instead of 0 to 255.
+     */
+    public static final boolean DEFAULT_UNIT_COLORS = false;
+
+    /**
+     * Default value of whether extra attributes (intensity and other scalar columns) are read.
+     */
+    public static final boolean DEFAULT_EXTRA_ATTRIBUTES_ENABLED = true;
+
+    /**
+     * Minimum fraction of the file that must be read between two progress notifications.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Start of the error messages that refer to a line.
+     */
+    private static final String LINE = &quot;Line &quot;;
+
+    /**
+     * Maximum number of lines examined to detect the layout or to validate a file, comments included.
+     */
+    private static final int MAX_SCANNED_LINES = 4096;
+
+    /**
+     * Number of bytes read from the start of a file to check that it is text.
+     */
+    private static final int PROBE_SIZE = 65536;
+
+    /**
+     * Maximum length of a line within the bytes that are probed.
+     */
+    private static final int MAX_PROBED_LINE_LENGTH = 4096;
+
+    /**
+     * Number of lines read between two checks of the progress.
+     */
+    private static final int PROGRESS_LINES = 1024;
+
+    /**
+     * Minimum number of columns of a point (x, y and z).
+     */
+    private static final int MIN_COLUMNS = 3;
+
+    /**
+     * Number of colour components.
+     */
+    private static final int COLOR_COMPONENTS = 3;
+
+    /**
+     * Number of coordinates of a point or normal.
+     */
+    private static final int COORDS = 3;
+
+    /**
+     * Maximum colour value.
+     */
+    private static final double MAX_COLOR = 255.0;
+
+    /**
+     * Last ASCII code.
+     */
+    private static final int MAX_ASCII = 127;
+
+    /**
+     * Columns set by the user, or null when they are detected.
+     */
+    private XYZColumn[] columns;
+
+    /**
+     * Separators set by the user, or null when they are detected.
+     */
+    private String separators;
+
+    /**
+     * Indicates whether colours are values from 0 to 1.
+     */
+<span class="fc" id="L122">    private boolean unitColors = DEFAULT_UNIT_COLORS;</span>
+
+    /**
+     * Indicates whether extra attributes are read.
+     */
+<span class="fc" id="L127">    private boolean extraAttributesEnabled = DEFAULT_EXTRA_ATTRIBUTES_ENABLED;</span>
+
+    /**
+     * Constructor.
+     */
+    public XYZReader() {
+<span class="fc" id="L133">        super();</span>
+<span class="fc" id="L134">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if the maximum number of vertices in a chunk is lower than 1.
+     */
+    public XYZReader(final int maxVerticesInChunk) {
+<span class="fc" id="L143">        super();</span>
+<span class="fc" id="L144">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public XYZReader(final File f) throws IOException {
+<span class="fc" id="L154">        super(f);</span>
+<span class="fc" id="L155">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if the maximum number of vertices in a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public XYZReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L166">        super(f);</span>
+<span class="fc" id="L167">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L168">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading progress and when reading starts or finishes.
+     */
+    public XYZReader(final GeometryReaderListener listener) {
+<span class="fc" id="L176">        super(listener);</span>
+<span class="fc" id="L177">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading progress and when reading starts or finishes.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if the maximum number of vertices in a chunk is lower than 1.
+     */
+    public XYZReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L187">        super(listener);</span>
+<span class="fc" id="L188">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when reading starts or finishes.
+     * @throws IOException if an I/O error occurs.
+     */
+    public XYZReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L199">        super(f, listener);</span>
+<span class="fc" id="L200">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when reading starts or finishes.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if the maximum number of vertices in a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public XYZReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L213">        super(f, listener);</span>
+<span class="fc" id="L214">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L215">    }</span>
+
+    /**
+     * Gets the columns set for the files, in the order of the file.
+     *
+     * @return a copy of the columns, or null when they are detected from the file.
+     */
+    public XYZColumn[] getColumns() {
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        return columns != null ? columns.clone() : null;</span>
+    }
+
+    /**
+     * Sets the columns of the files, in the order of the file, so that they are not detected.
+     * {@link XYZColumn#SKIP} ignores a column. X, Y and Z are required, and normals and colours must be complete
+     * groups. Extra columns of a line are ignored.
+     *
+     * @param columns columns of the file, or null to detect them.
+     * @throws LockedException          if this reader is locked.
+     * @throws IllegalArgumentException if the columns are not valid.
+     */
+    public void setColumns(final XYZColumn... columns) throws LockedException {
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L237">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L239" title="All 2 branches covered.">        if (columns == null) {</span>
+<span class="fc" id="L240">            this.columns = null;</span>
+        } else {
+            // validates the columns
+<span class="fc" id="L243">            XYZLayout.of(columns);</span>
+<span class="fc" id="L244">            this.columns = columns.clone();</span>
+        }
+<span class="fc" id="L246">    }</span>
+
+    /**
+     * Gets the characters that separate the values of a line.
+     *
+     * @return the separators, or null when any run of spaces, tabs, commas or semicolons separates values.
+     */
+    public String getSeparators() {
+<span class="fc" id="L254">        return separators;</span>
+    }
+
+    /**
+     * Sets the characters that separate the values of a line. Consecutive separators count as one.
+     *
+     * @param separators separators (ASCII only), or null to use spaces, tabs, commas and semicolons.
+     * @throws LockedException          if this reader is locked.
+     * @throws IllegalArgumentException if the separators are empty or not ASCII.
+     */
+    public void setSeparators(final String separators) throws LockedException {
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L266">            throw new LockedException();</span>
+        }
+<span class="fc" id="L268">        XYZLayout.checkSeparators(separators);</span>
+<span class="fc" id="L269">        this.separators = separators;</span>
+<span class="fc" id="L270">    }</span>
+
+    /**
+     * Indicates whether colours are values from 0 to 1 instead of 0 to 255.
+     *
+     * @return true when colours are from 0 to 1.
+     */
+    public boolean isUnitColors() {
+<span class="fc" id="L278">        return unitColors;</span>
+    }
+
+    /**
+     * Sets whether colours are values from 0 to 1 instead of 0 to 255.
+     *
+     * @param unitColors true when colours are from 0 to 1.
+     * @throws LockedException if this reader is locked.
+     */
+    public void setUnitColors(final boolean unitColors) throws LockedException {
+<span class="fc bfc" id="L288" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L289">            throw new LockedException();</span>
+        }
+<span class="fc" id="L291">        this.unitColors = unitColors;</span>
+<span class="fc" id="L292">    }</span>
+
+    /**
+     * Indicates whether the intensity and the other scalar columns are read as attributes.
+     *
+     * @return true when extra attributes are read.
+     */
+    public boolean isExtraAttributesEnabled() {
+<span class="fc" id="L300">        return extraAttributesEnabled;</span>
+    }
+
+    /**
+     * Sets whether the intensity and the other scalar columns are read as attributes.
+     *
+     * @param extraAttributesEnabled true to read extra attributes.
+     * @throws LockedException if this reader is locked.
+     */
+    public void setExtraAttributesEnabled(final boolean extraAttributesEnabled) throws LockedException {
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L311">            throw new LockedException();</span>
+        }
+<span class="fc" id="L313">        this.extraAttributesEnabled = extraAttributesEnabled;</span>
+<span class="fc" id="L314">    }</span>
+
+    /**
+     * Indicates whether this reader is ready, which is true once a file has been provided.
+     *
+     * @return true if ready to read.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L323">        return hasFile();</span>
+    }
+
+    /**
+     * Returns the format supported by this class, which is {@link GeometryFormat#XYZ}.
+     *
+     * @return the format supported by this class.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L333">        return GeometryFormat.XYZ;</span>
+    }
+
+    /**
+     * Determines whether the file is a table of numbers: its first {@link XYZLayout#MAX_SAMPLE_LINES} data lines (at
+     * least one) are numbers with the same number of columns, which is at least 3. Comments, empty lines, the point
+     * count of PTS files and a line of names are skipped. The file access is left at the start of the file.
+     *
+     * @return true if the file is valid.
+     * @throws LockedException if this instance is locked.
+     * @throws IOException     if an I/O error occurs or no file has been set.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L347">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L349">            fileAccess.seek(0);</span>
+<span class="fc" id="L350">            return hasNumericTable();</span>
+        } finally {
+<span class="fc" id="L352">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Starts the reading process. The layout is detected from the first data lines unless columns are set.
+     *
+     * @return an iterator to read the file in chunks.
+     * @throws LockedException       if this instance is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file has no points or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L367">        prepareReading();</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L370">        final var iterator = readReleasingLockOnFailure(() -&gt; new XYZReaderIterator(this));</span>
+<span class="fc" id="L371">        iterator.setListener(createRestartingIteratorListener());</span>
+<span class="fc" id="L372">        return iterator;</span>
+    }
+
+    /**
+     * Checks that the first data lines are numbers with the same number of columns.
+     *
+     * @return true if they are.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean hasNumericTable() throws IOException {
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        if (!startsWithShortTextLines()) {</span>
+<span class="fc" id="L383">            return false;</span>
+        }
+<span class="fc" id="L385">        fileAccess.seek(0);</span>
+<span class="fc" id="L386">        var dataLines = 0;</span>
+<span class="fc" id="L387">        var columnCount = 0;</span>
+<span class="fc" id="L388">        var scanned = 0;</span>
+        String line;
+<span class="pc bpc" id="L390" title="1 of 4 branches missed.">        while (dataLines &lt; XYZLayout.MAX_SAMPLE_LINES &amp;&amp; scanned &lt; MAX_SCANNED_LINES</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">                &amp;&amp; (line = fileAccess.readLine()) != null) {</span>
+<span class="fc" id="L392">            scanned++;</span>
+<span class="fc bfc" id="L393" title="All 6 branches covered.">            if (line.isBlank() || XYZLayout.isComment(line, separators)</span>
+<span class="fc bfc" id="L394" title="All 2 branches covered.">                    || dataLines == 0 &amp;&amp; XYZLayout.isNamesLine(line, separators)</span>
+<span class="fc bfc" id="L395" title="All 2 branches covered.">                    || XYZLayout.isPointCount(line, separators)) {</span>
+<span class="fc" id="L396">                continue;</span>
+            }
+<span class="fc" id="L398">            final var tokens = XYZLayout.split(line, separators);</span>
+<span class="pc bpc" id="L399" title="1 of 6 branches missed.">            if (tokens.size() &lt; MIN_COLUMNS || dataLines &gt; 0 &amp;&amp; tokens.size() != columnCount</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">                    || !allNumbers(tokens)) {</span>
+<span class="fc" id="L401">                return false;</span>
+            }
+<span class="fc" id="L403">            columnCount = tokens.size();</span>
+<span class="fc" id="L404">            dataLines++;</span>
+<span class="fc" id="L405">        }</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        return dataLines &gt; 0;</span>
+    }
+
+    /**
+     * Checks that the start of the file is text made of short lines, reading a bounded number of bytes. A binary
+     * file, or a text without line breaks, is rejected here, so that {@link #hasNumericTable()} never reads a line
+     * whose length grows with the file.
+     *
+     * @return true if the first bytes have no control characters and no line longer than
+     * {@link #MAX_PROBED_LINE_LENGTH}.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean startsWithShortTextLines() throws IOException {
+<span class="fc" id="L419">        final var probe = new byte[(int) Math.min(PROBE_SIZE, file.length())];</span>
+<span class="fc" id="L420">        final var read = fileAccess.read(probe);</span>
+<span class="fc" id="L421">        var lineLength = 0;</span>
+<span class="fc bfc" id="L422" title="All 2 branches covered.">        for (var i = 0; i &lt; read; i++) {</span>
+<span class="fc" id="L423">            final var b = probe[i];</span>
+<span class="fc bfc" id="L424" title="All 4 branches covered.">            if (b == '\n' || b == '\r') {</span>
+<span class="fc" id="L425">                lineLength = 0;</span>
+<span class="pc bpc" id="L426" title="1 of 8 branches missed.">            } else if (b &gt;= 0 &amp;&amp; b &lt; ' ' &amp;&amp; b != '\t' || ++lineLength &gt; MAX_PROBED_LINE_LENGTH) {</span>
+<span class="fc" id="L427">                return false;</span>
+            }
+        }
+<span class="fc bfc" id="L430" title="All 2 branches covered.">        return read &gt; 0;</span>
+    }
+
+    /**
+     * Checks that all tokens are numbers.
+     *
+     * @param tokens tokens to be checked.
+     * @return true if all are numbers.
+     */
+    private static boolean allNumbers(final Iterable&lt;String&gt; tokens) {
+<span class="fc bfc" id="L440" title="All 2 branches covered.">        for (final var token : tokens) {</span>
+            try {
+<span class="fc" id="L442">                Double.parseDouble(token);</span>
+<span class="fc" id="L443">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L444">                return false;</span>
+<span class="fc" id="L445">            }</span>
+<span class="fc" id="L446">        }</span>
+<span class="fc" id="L447">        return true;</span>
+    }
+
+    /**
+     * Iterator that reads the lines of the file and fills chunks of points.
+     */
+    private static class XYZReaderIterator implements DataChunkIterator {
+
+        /**
+         * Reader that owns this iterator.
+         */
+        private final XYZReader reader;
+
+        /**
+         * Layout of the columns.
+         */
+        private final XYZLayout layout;
+
+        /**
+         * Separators of the reader, or null for the default ones.
+         */
+        private final String separators;
+
+        /**
+         * Length of the file, to compute the progress.
+         */
+        private final long fileLength;
+
+        /**
+         * Index of the column of each coordinate, normal and colour component, or -1.
+         */
+<span class="fc" id="L478">        private final int[] columnOf = new int[XYZColumn.values().length];</span>
+
+        /**
+         * Column of each extra attribute.
+         */
+        private final int[] attributeColumns;
+
+        /**
+         * Names of the extra attributes.
+         */
+        private final String[] attributeNames;
+
+        /**
+         * Bytes of the line being read, reused for the whole file.
+         */
+<span class="fc" id="L493">        private final TextBuffer text = new TextBuffer();</span>
+
+        /**
+         * Values of the point read ahead, one for each column.
+         */
+        private final double[] pending;
+
+        /**
+         * Index of the column of the X coordinate.
+         */
+        private final int xIndex;
+
+        /**
+         * Index of the column of the Y coordinate.
+         */
+        private final int yIndex;
+
+        /**
+         * Index of the column of the Z coordinate.
+         */
+        private final int zIndex;
+
+        /**
+         * Listener notified when the iterator finishes.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Number of lines read so far.
+         */
+        private long lineNumber;
+
+        /**
+         * Indicates whether a data line has already been seen.
+         */
+        private boolean dataSeen;
+
+        /**
+         * Indicates whether {@link #pending} holds a point.
+         */
+        private boolean hasPending;
+
+        /**
+         * Position of the file access at the latest progress notification.
+         */
+        private long previousPosition;
+
+        /**
+         * Constructor. Detects the layout and reads the first point.
+         *
+         * @param reader reader that owns this iterator.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file has no points or cannot be interpreted.
+         */
+<span class="fc" id="L547">        XYZReaderIterator(final XYZReader reader) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L548">            this.reader = reader;</span>
+<span class="fc" id="L549">            this.separators = reader.separators;</span>
+<span class="fc" id="L550">            this.fileLength = reader.file.length();</span>
+<span class="fc" id="L551">            reader.fileAccess.seek(0);</span>
+
+            final XYZLayout detected;
+            try {
+<span class="fc bfc" id="L555" title="All 2 branches covered.">                detected = reader.columns != null ? XYZLayout.of(reader.columns) : detect();</span>
+<span class="fc" id="L556">            } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L557">                throw new GeometryDataException(&quot;Cannot determine the columns: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L558">            }</span>
+<span class="fc" id="L559">            reader.fileAccess.seek(0);</span>
+<span class="fc" id="L560">            layout = detected;</span>
+
+<span class="fc" id="L562">            Arrays.fill(columnOf, -1);</span>
+<span class="fc" id="L563">            final var names = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L564">            final var attrColumns = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L565" title="All 2 branches covered.">            for (var i = 0; i &lt; layout.size(); i++) {</span>
+<span class="fc" id="L566">                final var column = layout.column(i);</span>
+<span class="fc bfc" id="L567" title="All 2 branches covered.">                if (column != null) {</span>
+<span class="fc bfc" id="L568" title="All 2 branches covered.">                    if (column != XYZColumn.SKIP) {</span>
+<span class="fc" id="L569">                        columnOf[column.ordinal()] = i;</span>
+                    }
+<span class="pc bpc" id="L571" title="1 of 4 branches missed.">                    if (column == XYZColumn.INTENSITY &amp;&amp; reader.extraAttributesEnabled) {</span>
+<span class="fc" id="L572">                        names.add(ATTRIBUTE_INTENSITY);</span>
+<span class="fc" id="L573">                        attrColumns.add(i);</span>
+                    }
+<span class="fc bfc" id="L575" title="All 2 branches covered.">                } else if (reader.extraAttributesEnabled) {</span>
+<span class="fc" id="L576">                    names.add(layout.attributeName(i));</span>
+<span class="fc" id="L577">                    attrColumns.add(i);</span>
+                }
+            }
+<span class="fc" id="L580">            attributeNames = names.toArray(new String[0]);</span>
+<span class="fc" id="L581">            attributeColumns = attrColumns.stream().mapToInt(Integer::intValue).toArray();</span>
+<span class="fc" id="L582">            pending = new double[layout.size()];</span>
+<span class="fc" id="L583">            xIndex = columnOf[XYZColumn.X.ordinal()];</span>
+<span class="fc" id="L584">            yIndex = columnOf[XYZColumn.Y.ordinal()];</span>
+<span class="fc" id="L585">            zIndex = columnOf[XYZColumn.Z.ordinal()];</span>
+
+<span class="fc" id="L587">            advance();</span>
+<span class="fc bfc" id="L588" title="All 2 branches covered.">            if (!hasPending) {</span>
+<span class="fc" id="L589">                throw new GeometryDataException(&quot;The file has no points&quot;);</span>
+            }
+<span class="fc" id="L591">            reader.resolveOrigin(pending[xIndex], pending[yIndex], pending[zIndex]);</span>
+<span class="fc" id="L592">        }</span>
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param listener listener of this iterator.
+         */
+        public void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L600">            this.listener = listener;</span>
+<span class="fc" id="L601">        }</span>
+
+        /**
+         * Indicates whether there is another chunk.
+         *
+         * @return true if there is another chunk.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L610">            return hasPending;</span>
+        }
+
+        /**
+         * Reads the next chunk.
+         *
+         * @return next chunk of points.
+         * @throws NotAvailableException if there are no more chunks.
+         * @throws GeometryDataException if the file cannot be interpreted.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="pc bpc" id="L623" title="1 of 2 branches missed.">            if (reader.fileAccess == null) {</span>
+<span class="nc" id="L624">                throw new IOException();</span>
+            }
+<span class="fc bfc" id="L626" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L627">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L629">            return reader.readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Detects the layout from the first lines of the file.
+         *
+         * @return detected layout.
+         * @throws IOException if an I/O error occurs.
+         */
+        private XYZLayout detect() throws IOException {
+<span class="fc" id="L639">            final var lines = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L640">            var candidates = 0;</span>
+            String line;
+<span class="pc bpc" id="L642" title="1 of 4 branches missed.">            while (candidates &lt; XYZLayout.MAX_SAMPLE_LINES &amp;&amp; lines.size() &lt; MAX_SCANNED_LINES</span>
+<span class="fc bfc" id="L643" title="All 2 branches covered.">                    &amp;&amp; (line = reader.fileAccess.readLine()) != null) {</span>
+<span class="fc" id="L644">                lines.add(line);</span>
+<span class="fc bfc" id="L645" title="All 4 branches covered.">                if (!line.isBlank() &amp;&amp; !XYZLayout.isComment(line, separators)) {</span>
+<span class="fc" id="L646">                    candidates++;</span>
+                }
+            }
+<span class="fc" id="L649">            return XYZLayout.detect(lines, separators);</span>
+        }
+
+        /**
+         * Reads the points of the next chunk.
+         *
+         * @return the chunk.
+         * @throws GeometryDataException if the file cannot be interpreted.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+<span class="fc" id="L660">            final var max = reader.getEffectiveMaxVerticesInChunk();</span>
+<span class="fc" id="L661">            var capacity = ChunkArrays.initialCapacity(max);</span>
+<span class="fc" id="L662">            var coords = new float[capacity * COORDS];</span>
+<span class="fc" id="L663">            final var normalsAvailable = layout.hasNormals();</span>
+<span class="fc" id="L664">            final var colorsAvailable = layout.hasColors();</span>
+<span class="fc bfc" id="L665" title="All 2 branches covered.">            var normals = normalsAvailable ? new float[capacity * COORDS] : null;</span>
+<span class="fc bfc" id="L666" title="All 2 branches covered.">            var colors = colorsAvailable ? new short[capacity * COLOR_COMPONENTS] : null;</span>
+<span class="fc" id="L667">            var attributes = new float[attributeNames.length][];</span>
+<span class="fc bfc" id="L668" title="All 2 branches covered.">            for (var a = 0; a &lt; attributes.length; a++) {</span>
+<span class="fc" id="L669">                attributes[a] = new float[capacity];</span>
+            }
+
+<span class="fc" id="L672">            final var originX = reader.originX();</span>
+<span class="fc" id="L673">            final var originY = reader.originY();</span>
+<span class="fc" id="L674">            final var originZ = reader.originZ();</span>
+<span class="fc" id="L675">            var minX = Float.MAX_VALUE;</span>
+<span class="fc" id="L676">            var minY = Float.MAX_VALUE;</span>
+<span class="fc" id="L677">            var minZ = Float.MAX_VALUE;</span>
+<span class="fc" id="L678">            var maxX = -Float.MAX_VALUE;</span>
+<span class="fc" id="L679">            var maxY = -Float.MAX_VALUE;</span>
+<span class="fc" id="L680">            var maxZ = -Float.MAX_VALUE;</span>
+
+<span class="fc" id="L682">            var count = 0;</span>
+<span class="fc bfc" id="L683" title="All 4 branches covered.">            while (hasPending &amp;&amp; count &lt; max) {</span>
+<span class="pc bpc" id="L684" title="1 of 2 branches missed.">                if (count == capacity) {</span>
+<span class="nc" id="L685">                    capacity = ChunkArrays.grow(capacity, (long) count + 1, max);</span>
+<span class="nc" id="L686">                    coords = Arrays.copyOf(coords, capacity * COORDS);</span>
+<span class="nc bnc" id="L687" title="All 2 branches missed.">                    if (normals != null) {</span>
+<span class="nc" id="L688">                        normals = Arrays.copyOf(normals, capacity * COORDS);</span>
+                    }
+<span class="nc bnc" id="L690" title="All 2 branches missed.">                    if (colors != null) {</span>
+<span class="nc" id="L691">                        colors = Arrays.copyOf(colors, capacity * COLOR_COMPONENTS);</span>
+                    }
+<span class="nc bnc" id="L693" title="All 2 branches missed.">                    for (var a = 0; a &lt; attributes.length; a++) {</span>
+<span class="nc" id="L694">                        attributes[a] = Arrays.copyOf(attributes[a], capacity);</span>
+                    }
+                }
+
+<span class="fc" id="L698">                final var x = (float) (pending[xIndex] - originX);</span>
+<span class="fc" id="L699">                final var y = (float) (pending[yIndex] - originY);</span>
+<span class="fc" id="L700">                final var z = (float) (pending[zIndex] - originZ);</span>
+<span class="fc" id="L701">                final var base = count * COORDS;</span>
+<span class="fc" id="L702">                coords[base] = x;</span>
+<span class="fc" id="L703">                coords[base + 1] = y;</span>
+<span class="fc" id="L704">                coords[base + 2] = z;</span>
+<span class="fc" id="L705">                minX = Math.min(minX, x);</span>
+<span class="fc" id="L706">                minY = Math.min(minY, y);</span>
+<span class="fc" id="L707">                minZ = Math.min(minZ, z);</span>
+<span class="fc" id="L708">                maxX = Math.max(maxX, x);</span>
+<span class="fc" id="L709">                maxY = Math.max(maxY, y);</span>
+<span class="fc" id="L710">                maxZ = Math.max(maxZ, z);</span>
+<span class="fc bfc" id="L711" title="All 2 branches covered.">                if (normals != null) {</span>
+<span class="fc" id="L712">                    normals[base] = (float) pending[columnOf[XYZColumn.NORMAL_X.ordinal()]];</span>
+<span class="fc" id="L713">                    normals[base + 1] = (float) pending[columnOf[XYZColumn.NORMAL_Y.ordinal()]];</span>
+<span class="fc" id="L714">                    normals[base + 2] = (float) pending[columnOf[XYZColumn.NORMAL_Z.ordinal()]];</span>
+                }
+<span class="fc bfc" id="L716" title="All 2 branches covered.">                if (colors != null) {</span>
+<span class="fc" id="L717">                    colors[base] = toColor(pending[columnOf[XYZColumn.RED.ordinal()]]);</span>
+<span class="fc" id="L718">                    colors[base + 1] = toColor(pending[columnOf[XYZColumn.GREEN.ordinal()]]);</span>
+<span class="fc" id="L719">                    colors[base + 2] = toColor(pending[columnOf[XYZColumn.BLUE.ordinal()]]);</span>
+                }
+<span class="fc bfc" id="L721" title="All 2 branches covered.">                for (var a = 0; a &lt; attributes.length; a++) {</span>
+<span class="fc" id="L722">                    attributes[a][count] = (float) pending[attributeColumns[a]];</span>
+                }
+<span class="fc" id="L724">                count++;</span>
+<span class="fc" id="L725">                advance();</span>
+<span class="fc" id="L726">            }</span>
+
+<span class="fc" id="L728">            final var chunk = new DataChunk();</span>
+<span class="fc" id="L729">            chunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L730">            chunk.setVerticesCoordinatesData(trim(coords, count * COORDS));</span>
+<span class="fc" id="L731">            chunk.setMinX(minX);</span>
+<span class="fc" id="L732">            chunk.setMinY(minY);</span>
+<span class="fc" id="L733">            chunk.setMinZ(minZ);</span>
+<span class="fc" id="L734">            chunk.setMaxX(maxX);</span>
+<span class="fc" id="L735">            chunk.setMaxY(maxY);</span>
+<span class="fc" id="L736">            chunk.setMaxZ(maxZ);</span>
+<span class="fc bfc" id="L737" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc" id="L738">                chunk.setNormalsData(trim(normals, count * COORDS));</span>
+            }
+<span class="fc bfc" id="L740" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc bfc" id="L741" title="All 2 branches covered.">                chunk.setColorData(colors.length == count * COLOR_COMPONENTS ? colors</span>
+<span class="fc" id="L742">                        : Arrays.copyOf(colors, count * COLOR_COMPONENTS));</span>
+<span class="fc" id="L743">                chunk.setColorComponents(COLOR_COMPONENTS);</span>
+            }
+<span class="fc bfc" id="L745" title="All 2 branches covered.">            for (var a = 0; a &lt; attributes.length; a++) {</span>
+<span class="fc" id="L746">                chunk.addVertexAttribute(new VertexAttribute(attributeNames[a], 1, trim(attributes[a], count)));</span>
+            }
+
+<span class="fc bfc" id="L749" title="All 2 branches covered.">            if (!hasPending) {</span>
+<span class="pc bpc" id="L750" title="1 of 2 branches missed.">                if (listener != null) {</span>
+<span class="fc" id="L751">                    listener.onIteratorFinished(this);</span>
+                }
+<span class="fc" id="L753">                reader.fileAccess.close();</span>
+            }
+<span class="fc" id="L755">            return chunk;</span>
+        }
+
+        /**
+         * Reads lines until a point with finite coordinates is stored in {@link #pending}, or the file ends.
+         *
+         * @throws GeometryDataException if a line cannot be interpreted.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void advance() throws GeometryDataException, IOException {
+<span class="fc" id="L765">            hasPending = false;</span>
+<span class="fc bfc" id="L766" title="All 2 branches covered.">            while (reader.fileAccess.readLineInto(text)) {</span>
+<span class="fc" id="L767">                lineNumber++;</span>
+<span class="fc bfc" id="L768" title="All 2 branches covered.">                if (lineNumber % PROGRESS_LINES == 0) {</span>
+<span class="fc" id="L769">                    notifyProgress();</span>
+                }
+                // lines that may hold names, or have other white space characters, are parsed as text
+<span class="fc bfc" id="L772" title="All 4 branches covered.">                final var status = dataSeen &amp;&amp; text.isAscii() ? parse(text.array(), text.length())</span>
+<span class="fc" id="L773">                        : parse(text.toString());</span>
+<span class="fc bfc" id="L774" title="All 2 branches covered.">                if (status == LineStatus.POINT) {</span>
+<span class="fc" id="L775">                    hasPending = true;</span>
+<span class="fc" id="L776">                    return;</span>
+                }
+<span class="fc" id="L778">            }</span>
+<span class="fc" id="L779">        }</span>
+
+        /**
+         * Notifies the progress of the reading if it changed enough.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void notifyProgress() throws IOException {
+<span class="fc bfc" id="L787" title="All 2 branches covered.">            if (reader.listener == null) {</span>
+<span class="fc" id="L788">                return;</span>
+            }
+<span class="fc" id="L790">            final var position = reader.fileAccess.getPosition();</span>
+<span class="pc bpc" id="L791" title="1 of 2 branches missed.">            if (position - previousPosition &gt;= Math.max((long) (PROGRESS_DELTA * fileLength), 1)) {</span>
+<span class="fc" id="L792">                previousPosition = position;</span>
+<span class="fc" id="L793">                reader.listener.onReadProgressChange(reader, (float) position / fileLength);</span>
+            }
+<span class="fc" id="L795">        }</span>
+
+        /**
+         * Parses a line into {@link #pending}, token by token, without regular expressions.
+         *
+         * @param line line to be parsed.
+         * @return what the line is.
+         * @throws GeometryDataException if the line has fewer columns than the layout or a value is not a number.
+         */
+        private LineStatus parse(final String line) throws GeometryDataException {
+<span class="fc" id="L805">            final var length = line.length();</span>
+<span class="fc" id="L806">            var i = 0;</span>
+<span class="fc bfc" id="L807" title="All 4 branches covered.">            while (i &lt; length &amp;&amp; Character.isWhitespace(line.charAt(i))) {</span>
+<span class="fc" id="L808">                i++;</span>
+            }
+<span class="fc bfc" id="L810" title="All 4 branches covered.">            if (i == length || isCommentAt(line, i)) {</span>
+<span class="fc" id="L811">                return LineStatus.SKIPPED;</span>
+            }
+<span class="fc bfc" id="L813" title="All 4 branches covered.">            if (!dataSeen &amp;&amp; XYZLayout.isNamesLine(line, separators)) {</span>
+<span class="fc" id="L814">                return LineStatus.SKIPPED;</span>
+            }
+
+<span class="fc" id="L817">            final var size = layout.size();</span>
+<span class="fc" id="L818">            var tokens = 0;</span>
+<span class="fc" id="L819">            var firstStart = -1;</span>
+<span class="fc" id="L820">            var firstEnd = -1;</span>
+<span class="fc" id="L821">            var start = -1;</span>
+<span class="fc bfc" id="L822" title="All 4 branches covered.">            for (var j = i; j &lt;= length &amp;&amp; tokens &lt; size; j++) {</span>
+<span class="fc bfc" id="L823" title="All 4 branches covered.">                final var separator = j == length || isSeparator(line.charAt(j));</span>
+<span class="fc bfc" id="L824" title="All 2 branches covered.">                if (separator) {</span>
+<span class="fc bfc" id="L825" title="All 2 branches covered.">                    if (start &gt;= 0) {</span>
+<span class="fc bfc" id="L826" title="All 2 branches covered.">                        if (tokens == 0) {</span>
+<span class="fc" id="L827">                            firstStart = start;</span>
+<span class="fc" id="L828">                            firstEnd = j;</span>
+                        }
+<span class="fc" id="L830">                        store(line, start, j, tokens);</span>
+<span class="fc" id="L831">                        tokens++;</span>
+<span class="fc" id="L832">                        start = -1;</span>
+                    }
+<span class="fc bfc" id="L834" title="All 2 branches covered.">                } else if (start &lt; 0) {</span>
+<span class="fc" id="L835">                    start = j;</span>
+                }
+            }
+
+<span class="pc bpc" id="L839" title="1 of 4 branches missed.">            return complete(tokens, tokens == 1 &amp;&amp; isDigits(line, firstStart, firstEnd));</span>
+        }
+
+        /**
+         * Parses the bytes of an ASCII line that follows the first point into {@link #pending}, with the same results
+         * as {@link #parse(String)}, without creating objects.
+         *
+         * @param line   array containing the line.
+         * @param length number of bytes of the line.
+         * @return what the line is.
+         * @throws GeometryDataException if the line has fewer columns than the layout or a value is not a number.
+         */
+        private LineStatus parse(final byte[] line, final int length) throws GeometryDataException {
+<span class="fc" id="L852">            var i = 0;</span>
+<span class="fc bfc" id="L853" title="All 4 branches covered.">            while (i &lt; length &amp;&amp; Character.isWhitespace(line[i])) {</span>
+<span class="fc" id="L854">                i++;</span>
+            }
+<span class="fc bfc" id="L856" title="All 4 branches covered.">            if (i == length || isCommentAt(line, i, length)) {</span>
+<span class="fc" id="L857">                return LineStatus.SKIPPED;</span>
+            }
+
+<span class="fc" id="L860">            final var size = layout.size();</span>
+<span class="fc" id="L861">            var tokens = 0;</span>
+<span class="fc" id="L862">            var digitsFirst = false;</span>
+<span class="fc" id="L863">            var start = -1;</span>
+<span class="fc bfc" id="L864" title="All 4 branches covered.">            for (var j = i; j &lt;= length &amp;&amp; tokens &lt; size; j++) {</span>
+<span class="fc bfc" id="L865" title="All 4 branches covered.">                final var separator = j == length || isSeparator((char) line[j]);</span>
+<span class="fc bfc" id="L866" title="All 2 branches covered.">                if (separator) {</span>
+<span class="fc bfc" id="L867" title="All 2 branches covered.">                    if (start &gt;= 0) {</span>
+<span class="fc bfc" id="L868" title="All 2 branches covered.">                        if (tokens == 0) {</span>
+<span class="fc" id="L869">                            digitsFirst = isDigits(line, start, j);</span>
+                        }
+<span class="fc" id="L871">                        store(line, start, j, tokens);</span>
+<span class="fc" id="L872">                        tokens++;</span>
+<span class="fc" id="L873">                        start = -1;</span>
+                    }
+<span class="fc bfc" id="L875" title="All 2 branches covered.">                } else if (start &lt; 0) {</span>
+<span class="fc" id="L876">                    start = j;</span>
+                }
+            }
+
+<span class="fc bfc" id="L880" title="All 4 branches covered.">            return complete(tokens, tokens == 1 &amp;&amp; digitsFirst);</span>
+        }
+
+        /**
+         * Determines what a line is once its values have been stored.
+         *
+         * @param tokens     number of values found in the line, up to the size of the layout.
+         * @param pointCount true if the line is a single whole number.
+         * @return what the line is.
+         * @throws GeometryDataException if the line has fewer columns than the layout.
+         */
+        private LineStatus complete(final int tokens, final boolean pointCount) throws GeometryDataException {
+<span class="fc" id="L892">            final var size = layout.size();</span>
+<span class="fc bfc" id="L893" title="All 2 branches covered.">            if (tokens &lt; size) {</span>
+<span class="fc bfc" id="L894" title="All 2 branches covered.">                if (pointCount) {</span>
+                    // PTS point count
+<span class="fc" id="L896">                    return LineStatus.SKIPPED;</span>
+                }
+<span class="fc" id="L898">                throw new GeometryDataException(LINE + lineNumber + &quot; has &quot; + tokens + &quot; columns, but &quot; + size</span>
+                        + &quot; are required&quot;);
+            }
+
+<span class="fc" id="L902">            dataSeen = true;</span>
+<span class="fc bfc" id="L903" title="All 4 branches covered.">            return Double.isFinite(pending[xIndex]) &amp;&amp; Double.isFinite(pending[yIndex])</span>
+<span class="fc bfc" id="L904" title="All 2 branches covered.">                    &amp;&amp; Double.isFinite(pending[zIndex]) ? LineStatus.POINT : LineStatus.SKIPPED;</span>
+        }
+
+        /**
+         * Stores the value of a token in {@link #pending} unless its column is skipped.
+         *
+         * @param line  line containing the token.
+         * @param start start of the token.
+         * @param end   end of the token (exclusive).
+         * @param index index of the column.
+         * @throws GeometryDataException if the value is not a number.
+         */
+        private void store(final String line, final int start, final int end, final int index)
+                throws GeometryDataException {
+<span class="fc bfc" id="L918" title="All 2 branches covered.">            if (layout.column(index) == XYZColumn.SKIP) {</span>
+<span class="fc" id="L919">                return;</span>
+            }
+            try {
+<span class="fc" id="L922">                pending[index] = Double.parseDouble(line.substring(start, end));</span>
+<span class="fc" id="L923">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L924">                throw notANumber(index, e);</span>
+<span class="fc" id="L925">            }</span>
+<span class="fc" id="L926">        }</span>
+
+        /**
+         * Stores the value of a token in {@link #pending} unless its column is skipped.
+         *
+         * @param line  array containing the line of the token.
+         * @param start start of the token.
+         * @param end   end of the token (exclusive).
+         * @param index index of the column.
+         * @throws GeometryDataException if the value is not a number.
+         */
+        private void store(final byte[] line, final int start, final int end, final int index)
+                throws GeometryDataException {
+<span class="fc bfc" id="L939" title="All 2 branches covered.">            if (layout.column(index) == XYZColumn.SKIP) {</span>
+<span class="fc" id="L940">                return;</span>
+            }
+            try {
+<span class="fc" id="L943">                pending[index] = DecimalParser.parseDouble(line, start, end - start);</span>
+<span class="fc" id="L944">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L945">                throw notANumber(index, e);</span>
+<span class="fc" id="L946">            }</span>
+<span class="fc" id="L947">        }</span>
+
+        /**
+         * Creates the exception of a value that is not a number.
+         *
+         * @param index index of the column of the value.
+         * @param cause error of the parser.
+         * @return the exception.
+         */
+        private GeometryDataException notANumber(final int index, final NumberFormatException cause) {
+<span class="fc" id="L957">            return new GeometryDataException(LINE + lineNumber + &quot;, column &quot; + (index + 1) + &quot; is not a number&quot;,</span>
+                    cause);
+        }
+
+        /**
+         * Indicates whether a character separates values.
+         *
+         * @param c character to be checked.
+         * @return true if it is a separator.
+         */
+        private boolean isSeparator(final char c) {
+<span class="fc bfc" id="L968" title="All 2 branches covered.">            if (separators == null) {</span>
+<span class="fc bfc" id="L969" title="All 8 branches covered.">                return c == ' ' || c == '\t' || c == ',' || c == ';';</span>
+            }
+<span class="pc bpc" id="L971" title="1 of 4 branches missed.">            return c &lt;= MAX_ASCII &amp;&amp; separators.indexOf(c) &gt;= 0;</span>
+        }
+
+        /**
+         * Converts a colour value to 0 to 255.
+         *
+         * @param value colour value, from 0 to 1 when the reader uses unit colours.
+         * @return the colour from 0 to 255.
+         */
+        private short toColor(final double value) {
+<span class="fc bfc" id="L981" title="All 2 branches covered.">            final var scaled = reader.unitColors ? value * MAX_COLOR : value;</span>
+<span class="fc" id="L982">            return (short) Math.max(0L, Math.min((long) MAX_COLOR, Math.round(scaled)));</span>
+        }
+
+        /**
+         * Indicates whether a comment starts at a position.
+         *
+         * @param line     line to be checked.
+         * @param position position of the first character that is not white space.
+         * @return true if the line is a comment.
+         */
+        private static boolean isCommentAt(final String line, final int position) {
+<span class="fc bfc" id="L993" title="All 4 branches covered.">            return line.charAt(position) == '#' || line.startsWith(&quot;//&quot;, position);</span>
+        }
+
+        /**
+         * Indicates whether a comment starts at a position.
+         *
+         * @param line     array containing the line to be checked.
+         * @param position position of the first character that is not white space.
+         * @param length   number of bytes of the line.
+         * @return true if the line is a comment.
+         */
+        private static boolean isCommentAt(final byte[] line, final int position, final int length) {
+<span class="pc bpc" id="L1005" title="2 of 8 branches missed.">            return line[position] == '#'</span>
+                    || line[position] == '/' &amp;&amp; position + 1 &lt; length &amp;&amp; line[position + 1] == '/';
+        }
+
+        /**
+         * Indicates whether a range of a line has only digits.
+         *
+         * @param line  line to be checked.
+         * @param start start of the range.
+         * @param end   end of the range (exclusive).
+         * @return true if the range is not empty and has only digits.
+         */
+        private static boolean isDigits(final String line, final int start, final int end) {
+<span class="pc bpc" id="L1018" title="2 of 4 branches missed.">            if (start &lt; 0 || end &lt;= start) {</span>
+<span class="nc" id="L1019">                return false;</span>
+            }
+<span class="fc bfc" id="L1021" title="All 2 branches covered.">            for (var k = start; k &lt; end; k++) {</span>
+<span class="fc" id="L1022">                final var c = line.charAt(k);</span>
+<span class="pc bpc" id="L1023" title="2 of 4 branches missed.">                if (c &lt; '0' || c &gt; '9') {</span>
+<span class="nc" id="L1024">                    return false;</span>
+                }
+            }
+<span class="fc" id="L1027">            return true;</span>
+        }
+
+        /**
+         * Indicates whether a range of the bytes of a line has only digits.
+         *
+         * @param line  array containing the line to be checked.
+         * @param start start of the range.
+         * @param end   end of the range (exclusive), after the start.
+         * @return true if the range has only digits.
+         */
+        private static boolean isDigits(final byte[] line, final int start, final int end) {
+<span class="fc bfc" id="L1039" title="All 2 branches covered.">            for (var k = start; k &lt; end; k++) {</span>
+<span class="fc" id="L1040">                final var c = line[k];</span>
+<span class="fc bfc" id="L1041" title="All 4 branches covered.">                if (c &lt; '0' || c &gt; '9') {</span>
+<span class="fc" id="L1042">                    return false;</span>
+                }
+            }
+<span class="fc" id="L1045">            return true;</span>
+        }
+
+        /**
+         * Returns an array with an exact length.
+         *
+         * @param array  array to be trimmed.
+         * @param length length wanted.
+         * @return the same array or a copy with the length.
+         */
+        private static float[] trim(final float[] array, final int length) {
+<span class="fc bfc" id="L1056" title="All 2 branches covered.">            return array.length == length ? array : Arrays.copyOf(array, length);</span>
+        }
+
+        /**
+         * Result of parsing a line.
+         */
+<span class="fc" id="L1062">        private enum LineStatus {</span>
+            /**
+             * The line holds a point with finite coordinates.
+             */
+<span class="fc" id="L1066">            POINT,</span>
+
+            /**
+             * The line is not a point (comment, empty, count, names or a point that is not finite).
+             */
+<span class="fc" id="L1071">            SKIPPED</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

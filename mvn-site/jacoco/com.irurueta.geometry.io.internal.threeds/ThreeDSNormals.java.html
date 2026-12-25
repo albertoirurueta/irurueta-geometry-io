@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeDSNormals.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threeds</a> &gt; <span class="el_source">ThreeDSNormals.java</span></div><h1>ThreeDSNormals.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threeds;
+
+import java.util.Arrays;
+
+/**
+ * Computes the normals of the corners of the triangles of a 3DS object from its smoothing groups.
+ * &lt;p&gt;
+ * The normal of a corner is the sum of the (not normalised, hence area weighted) normals of the faces that
+ * share the exact position of the vertex of the corner and have at least one smoothing group in common with the
+ * face of the corner. A face whose mask is 0 (or all faces when no groups are provided) is flat. Vertices are
+ * joined by position and not by index because 3DS repeats the vertices of a texture seam. A corner whose sum is
+ * zero or not finite (degenerate faces) gets the normal (0, 0, 1), so that no face is dropped and counts match.
+ * &lt;p&gt;
+ * This is a local implementation instead of using {@code Triangle3D.orientation} of {@code irurueta-geometry}
+ * because that method needs {@code double} {@code Point3D} instances and throws
+ * {@code CoincidentPointsException} for degenerate faces, while this is a hot path over {@code float} arrays
+ * that must not allocate one object per vertex or face. The work arrays are kept and reused between objects.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+<span class="fc" id="L36">final class ThreeDSNormals {</span>
+
+    /**
+     * Value of the table of positions for an empty slot.
+     */
+    private static final int EMPTY = -1;
+
+    /**
+     * Number of floats per vertex and per face normal.
+     */
+    private static final int DIMS = 3;
+
+    /**
+     * Number of corners of a triangle.
+     */
+    private static final int CORNERS = 3;
+
+    /**
+     * Mix constant used to hash positions.
+     */
+    private static final int HASH_MIX = 0x9E3779B1;
+
+    /**
+     * Minimum size of the table of positions.
+     */
+    private static final int MIN_TABLE_SIZE = 16;
+
+    /**
+     * Shift used to mix the bits of the hash of a position.
+     */
+    private static final int HASH_SHIFT = 15;
+
+    /**
+     * Shift used to fold the hash of a position into a slot.
+     */
+    private static final int SLOT_SHIFT = 16;
+
+    /**
+     * Not normalised normal of each face.
+     */
+<span class="fc" id="L76">    private float[] faceNormals = new float[0];</span>
+
+    /**
+     * Open addressing table of vertex indices, joined by position.
+     */
+<span class="fc" id="L81">    private int[] table = new int[0];</span>
+
+    /**
+     * Representative (first vertex with the same position) of each vertex.
+     */
+<span class="fc" id="L86">    private int[] representatives = new int[0];</span>
+
+    /**
+     * Offsets of the corners of each representative in {@link #cornerList}.
+     */
+<span class="fc" id="L91">    private int[] offsets = new int[0];</span>
+
+    /**
+     * Next write position of each representative while filling {@link #cornerList}.
+     */
+<span class="fc" id="L96">    private int[] cursors = new int[0];</span>
+
+    /**
+     * Corners (face index times 3 plus corner) grouped by representative.
+     */
+<span class="fc" id="L101">    private int[] cornerList = new int[0];</span>
+
+    /**
+     * Distinct masks found in the current representative.
+     */
+<span class="fc" id="L106">    private int[] cachedMasks = new int[0];</span>
+
+    /**
+     * Sum of normals (3 floats) of each of {@link #cachedMasks}.
+     */
+<span class="fc" id="L111">    private float[] cachedSums = new float[0];</span>
+
+    /**
+     * Computes the normals of every corner.
+     *
+     * @param coords      coordinates, 3 floats per vertex.
+     * @param vertexCount number of vertices.
+     * @param faces       vertex indices, 3 per face.
+     * @param groups      smoothing group mask of each face, or null when all faces are flat.
+     * @param faceCount   number of faces.
+     * @param result      array where 9 floats per face (one unit normal per corner) are stored.
+     */
+    void compute(final float[] coords, final int vertexCount, final int[] faces, final int[] groups,
+                 final int faceCount, final float[] result) {
+<span class="fc" id="L125">        final var cornerCount = faceCount * CORNERS;</span>
+<span class="fc" id="L126">        ensureCapacity(vertexCount, faceCount);</span>
+
+<span class="fc" id="L128">        computeFaceNormals(coords, faces, faceCount);</span>
+<span class="fc" id="L129">        computeRepresentatives(coords, vertexCount);</span>
+
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        if (groups == null) {</span>
+<span class="fc bfc" id="L132" title="All 2 branches covered.">            for (var c = 0; c &lt; cornerCount; c++) {</span>
+<span class="fc" id="L133">                final var base = c / CORNERS * DIMS;</span>
+<span class="fc" id="L134">                normalize(faceNormals[base], faceNormals[base + 1], faceNormals[base + 2], result, c * DIMS);</span>
+            }
+<span class="fc" id="L136">            return;</span>
+        }
+
+<span class="fc" id="L139">        buildCornerLists(faces, vertexCount, cornerCount);</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">        for (var r = 0; r &lt; vertexCount; r++) {</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            if (offsets[r + 1] &gt; offsets[r]) {</span>
+<span class="fc" id="L142">                computeRepresentative(r, groups, result);</span>
+            }
+        }
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Makes sure that work arrays are large enough.
+     *
+     * @param vertexCount number of vertices.
+     * @param faceCount   number of faces.
+     */
+    private void ensureCapacity(final int vertexCount, final int faceCount) {
+<span class="fc bfc" id="L154" title="All 2 branches covered.">        if (faceNormals.length &lt; faceCount * DIMS) {</span>
+<span class="fc" id="L155">            faceNormals = new float[faceCount * DIMS];</span>
+        }
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        if (representatives.length &lt; vertexCount) {</span>
+<span class="fc" id="L158">            representatives = new int[vertexCount];</span>
+        }
+<span class="fc bfc" id="L160" title="All 2 branches covered.">        if (offsets.length &lt; vertexCount + 1) {</span>
+<span class="fc" id="L161">            offsets = new int[vertexCount + 1];</span>
+<span class="fc" id="L162">            cursors = new int[vertexCount + 1];</span>
+        }
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        if (cornerList.length &lt; faceCount * CORNERS) {</span>
+<span class="fc" id="L165">            cornerList = new int[faceCount * CORNERS];</span>
+        }
+<span class="fc" id="L167">        var size = MIN_TABLE_SIZE;</span>
+<span class="fc bfc" id="L168" title="All 2 branches covered.">        while (size &lt; 2 * vertexCount) {</span>
+<span class="fc" id="L169">            size &lt;&lt;= 1;</span>
+        }
+<span class="fc bfc" id="L171" title="All 2 branches covered.">        if (table.length &lt; size) {</span>
+<span class="fc" id="L172">            table = new int[size];</span>
+        }
+<span class="fc" id="L174">    }</span>
+
+    /**
+     * Computes the not normalised normal of each face.
+     *
+     * @param coords    coordinates.
+     * @param faces     vertex indices.
+     * @param faceCount number of faces.
+     */
+    private void computeFaceNormals(final float[] coords, final int[] faces, final int faceCount) {
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        for (var f = 0; f &lt; faceCount; f++) {</span>
+<span class="fc" id="L185">            final var a = faces[f * CORNERS] * DIMS;</span>
+<span class="fc" id="L186">            final var b = faces[f * CORNERS + 1] * DIMS;</span>
+<span class="fc" id="L187">            final var c = faces[f * CORNERS + 2] * DIMS;</span>
+<span class="fc" id="L188">            final var e1x = coords[b] - coords[a];</span>
+<span class="fc" id="L189">            final var e1y = coords[b + 1] - coords[a + 1];</span>
+<span class="fc" id="L190">            final var e1z = coords[b + 2] - coords[a + 2];</span>
+<span class="fc" id="L191">            final var e2x = coords[c] - coords[a];</span>
+<span class="fc" id="L192">            final var e2y = coords[c + 1] - coords[a + 1];</span>
+<span class="fc" id="L193">            final var e2z = coords[c + 2] - coords[a + 2];</span>
+<span class="fc" id="L194">            faceNormals[f * DIMS] = e1y * e2z - e1z * e2y;</span>
+<span class="fc" id="L195">            faceNormals[f * DIMS + 1] = e1z * e2x - e1x * e2z;</span>
+<span class="fc" id="L196">            faceNormals[f * DIMS + 2] = e1x * e2y - e1y * e2x;</span>
+        }
+<span class="fc" id="L198">    }</span>
+
+    /**
+     * Finds the representative of each vertex, so that vertices in the same position share it.
+     *
+     * @param coords      coordinates.
+     * @param vertexCount number of vertices.
+     */
+    private void computeRepresentatives(final float[] coords, final int vertexCount) {
+<span class="fc" id="L207">        var size = MIN_TABLE_SIZE;</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        while (size &lt; 2 * vertexCount) {</span>
+<span class="fc" id="L209">            size &lt;&lt;= 1;</span>
+        }
+<span class="fc" id="L211">        final var mask = size - 1;</span>
+<span class="fc" id="L212">        Arrays.fill(table, 0, size, EMPTY);</span>
+<span class="fc bfc" id="L213" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L214">            final var x = Float.floatToIntBits(coords[v * DIMS] + 0.0f);</span>
+<span class="fc" id="L215">            final var y = Float.floatToIntBits(coords[v * DIMS + 1] + 0.0f);</span>
+<span class="fc" id="L216">            final var z = Float.floatToIntBits(coords[v * DIMS + 2] + 0.0f);</span>
+<span class="fc" id="L217">            var h = x * HASH_MIX;</span>
+<span class="fc" id="L218">            h = (h ^ (h &gt;&gt;&gt; HASH_SHIFT)) + y;</span>
+<span class="fc" id="L219">            h *= HASH_MIX;</span>
+<span class="fc" id="L220">            h = (h ^ (h &gt;&gt;&gt; HASH_SHIFT)) + z;</span>
+<span class="fc" id="L221">            h *= HASH_MIX;</span>
+<span class="fc" id="L222">            var slot = (h ^ (h &gt;&gt;&gt; SLOT_SHIFT)) &amp; mask;</span>
+            while (true) {
+<span class="fc" id="L224">                final var other = table[slot];</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">                if (other == EMPTY) {</span>
+<span class="fc" id="L226">                    table[slot] = v;</span>
+<span class="fc" id="L227">                    representatives[v] = v;</span>
+<span class="fc" id="L228">                    break;</span>
+                }
+<span class="fc bfc" id="L230" title="All 2 branches covered.">                if (Float.floatToIntBits(coords[other * DIMS] + 0.0f) == x</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">                        &amp;&amp; Float.floatToIntBits(coords[other * DIMS + 1] + 0.0f) == y</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">                        &amp;&amp; Float.floatToIntBits(coords[other * DIMS + 2] + 0.0f) == z) {</span>
+<span class="fc" id="L233">                    representatives[v] = other;</span>
+<span class="fc" id="L234">                    break;</span>
+                }
+<span class="fc" id="L236">                slot = (slot + 1) &amp; mask;</span>
+<span class="fc" id="L237">            }</span>
+        }
+<span class="fc" id="L239">    }</span>
+
+    /**
+     * Groups the corners by the representative of their vertex.
+     *
+     * @param faces       vertex indices.
+     * @param vertexCount number of vertices.
+     * @param cornerCount number of corners.
+     */
+    private void buildCornerLists(final int[] faces, final int vertexCount, final int cornerCount) {
+<span class="fc" id="L249">        Arrays.fill(offsets, 0, vertexCount + 1, 0);</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">        for (var c = 0; c &lt; cornerCount; c++) {</span>
+<span class="fc" id="L251">            offsets[representatives[faces[c]] + 1]++;</span>
+        }
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        for (var r = 0; r &lt; vertexCount; r++) {</span>
+<span class="fc" id="L254">            offsets[r + 1] += offsets[r];</span>
+        }
+<span class="fc" id="L256">        System.arraycopy(offsets, 0, cursors, 0, vertexCount + 1);</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">        for (var c = 0; c &lt; cornerCount; c++) {</span>
+<span class="fc" id="L258">            cornerList[cursors[representatives[faces[c]]]++] = c;</span>
+        }
+<span class="fc" id="L260">    }</span>
+
+    /**
+     * Computes the normals of the corners of one representative, computing the sum once for each distinct mask.
+     *
+     * @param r      representative.
+     * @param groups smoothing group masks.
+     * @param result array where normals are stored.
+     */
+    private void computeRepresentative(final int r, final int[] groups, final float[] result) {
+<span class="fc" id="L270">        final var start = offsets[r];</span>
+<span class="fc" id="L271">        final var end = offsets[r + 1];</span>
+<span class="fc" id="L272">        var distinct = 0;</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        for (var i = start; i &lt; end; i++) {</span>
+<span class="fc" id="L274">            final var corner = cornerList[i];</span>
+<span class="fc" id="L275">            final var face = corner / CORNERS;</span>
+<span class="fc" id="L276">            final var mask = groups[face];</span>
+<span class="fc bfc" id="L277" title="All 2 branches covered.">            if (mask == 0) {</span>
+<span class="fc" id="L278">                normalize(faceNormals[face * DIMS], faceNormals[face * DIMS + 1], faceNormals[face * DIMS + 2],</span>
+                        result, corner * DIMS);
+<span class="fc" id="L280">                continue;</span>
+            }
+
+<span class="fc" id="L283">            var index = -1;</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">            for (var k = 0; k &lt; distinct; k++) {</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">                if (cachedMasks[k] == mask) {</span>
+<span class="fc" id="L286">                    index = k;</span>
+<span class="fc" id="L287">                    break;</span>
+                }
+            }
+<span class="fc bfc" id="L290" title="All 2 branches covered.">            if (index &lt; 0) {</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">                if (cachedMasks.length &lt;= distinct) {</span>
+<span class="fc" id="L292">                    final var newLength = Math.max(4, distinct * 2);</span>
+<span class="fc" id="L293">                    cachedMasks = Arrays.copyOf(cachedMasks, newLength);</span>
+<span class="fc" id="L294">                    cachedSums = Arrays.copyOf(cachedSums, newLength * DIMS);</span>
+                }
+<span class="fc" id="L296">                index = distinct++;</span>
+<span class="fc" id="L297">                cachedMasks[index] = mask;</span>
+<span class="fc" id="L298">                var sx = 0.0f;</span>
+<span class="fc" id="L299">                var sy = 0.0f;</span>
+<span class="fc" id="L300">                var sz = 0.0f;</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">                for (var j = start; j &lt; end; j++) {</span>
+<span class="fc" id="L302">                    final var other = cornerList[j] / CORNERS;</span>
+<span class="fc bfc" id="L303" title="All 2 branches covered.">                    if ((groups[other] &amp; mask) != 0) {</span>
+<span class="fc" id="L304">                        sx += faceNormals[other * DIMS];</span>
+<span class="fc" id="L305">                        sy += faceNormals[other * DIMS + 1];</span>
+<span class="fc" id="L306">                        sz += faceNormals[other * DIMS + 2];</span>
+                    }
+                }
+<span class="fc" id="L309">                cachedSums[index * DIMS] = sx;</span>
+<span class="fc" id="L310">                cachedSums[index * DIMS + 1] = sy;</span>
+<span class="fc" id="L311">                cachedSums[index * DIMS + 2] = sz;</span>
+            }
+<span class="fc" id="L313">            normalize(cachedSums[index * DIMS], cachedSums[index * DIMS + 1], cachedSums[index * DIMS + 2],</span>
+                    result, corner * DIMS);
+        }
+<span class="fc" id="L316">    }</span>
+
+    /**
+     * Stores a normalised vector, or (0, 0, 1) when its length is zero or not finite.
+     *
+     * @param x      x component.
+     * @param y      y component.
+     * @param z      z component.
+     * @param result array where the vector is stored.
+     * @param pos    position of the first component.
+     */
+    private static void normalize(final float x, final float y, final float z, final float[] result,
+                                  final int pos) {
+<span class="fc" id="L329">        final var length = (float) Math.sqrt((double) x * x + (double) y * y + (double) z * z);</span>
+<span class="fc bfc" id="L330" title="All 4 branches covered.">        if (length &gt; 0.0f &amp;&amp; Float.isFinite(length)) {</span>
+<span class="fc" id="L331">            result[pos] = x / length;</span>
+<span class="fc" id="L332">            result[pos + 1] = y / length;</span>
+<span class="fc" id="L333">            result[pos + 2] = z / length;</span>
+        } else {
+<span class="fc" id="L335">            result[pos] = 0.0f;</span>
+<span class="fc" id="L336">            result[pos + 1] = 0.0f;</span>
+<span class="fc" id="L337">            result[pos + 2] = 1.0f;</span>
+        }
+<span class="fc" id="L339">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

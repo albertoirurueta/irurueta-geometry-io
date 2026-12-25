@@ -1,0 +1,1721 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VTKLegacyParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.vtk</a> &gt; <span class="el_source">VTKLegacyParser.java</span></div><h1>VTKLegacyParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.vtk;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Reads the legacy VTK format ({@code .vtk}, {@code # vtk DataFile Version x.y}), ASCII or BINARY (big endian), with
+ * the data set {@code POLYDATA}, into a {@link MeshStager}. Any other data set is a {@link GeometryDataException} that
+ * names it.
+ * &lt;ul&gt;
+ * &lt;li&gt;{@code POINTS n type}: the positions. {@code VERTICES}, {@code LINES}, {@code POLYGONS} and
+ * {@code TRIANGLE_STRIPS} are read in both layouts of cells: {@code count size} followed by {@code n i1 ... in}
+ * records (version 4 and before), and {@code offsets connectivity} followed by {@code OFFSETS type} and
+ * {@code CONNECTIVITY type} (version 5). Poly-lines give segments and strips give triangles with alternating
+ * winding. Points that no cell uses are returned (as points) only when there are no cells at all.&lt;/li&gt;
+ * &lt;li&gt;{@code POINT_DATA n}: {@code NORMALS} and {@code TEXTURE_COORDINATES} (the first 2 components) are the normals
+ * and texture coordinates, and {@code COLOR_SCALARS} are the colours (floats from 0 to 1 in ASCII and bytes in
+ * BINARY). An array of unsigned bytes of 3 or 4 components that is the active scalars (the first {@code SCALARS}) or
+ * is named {@code RGB}, {@code RGBA} or {@code Colors} (ignoring case) is the colour when there is none. Every other
+ * array ({@code SCALARS}, {@code VECTORS}, {@code TENSORS} and the numeric arrays of a {@code FIELD} with as many
+ * tuples as points) is an extra attribute with its name and components, as floats. Names are percent-decoded and
+ * repeated ones get a numeric suffix.&lt;/li&gt;
+ * &lt;li&gt;{@code CELL_DATA}, {@code METADATA} blocks, {@code LOOKUP_TABLE} tables, string arrays and fields that are not
+ * point data are skipped.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Types are those of {@link VTKDataType}. A binary array is read by its declared size, and every size that is declared
+ * is checked against the length of the file, so a truncated file or a size that is too large gives a
+ * {@link GeometryDataException} without reading or allocating anything in proportion to the declaration. Memory does
+ * not depend on the size of the file, except for one cell, which is held while it is staged.
+ */
+public final class VTKLegacyParser {
+
+    /**
+     * Size of the buffer of the input.
+     */
+    static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Key of the only group of primitives of the mesh.
+     */
+<span class="fc" id="L66">    static final Integer KEY = 0;</span>
+
+    /**
+     * Maximum number of characters of a token.
+     */
+    private static final int MAX_TOKEN = 64 * 1024;
+
+    /**
+     * Maximum number of components of an array.
+     */
+    private static final int MAX_COMPONENTS = 1024 * 1024;
+
+    /**
+     * Maximum size of an array in Java.
+     */
+    private static final int MAX_ARRAY = Integer.MAX_VALUE - 8;
+
+    /**
+     * Mask of an unsigned integer.
+     */
+    private static final long INT_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Number of corners of a triangle.
+     */
+    private static final int TRIANGLE = 3;
+
+    /**
+     * Number of components of a position, a normal or a vector.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of components of a tensor.
+     */
+    private static final int TENSOR = 9;
+
+    /**
+     * Number of components of a texture coordinate.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of components of a colour with alpha.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Number of bits of a byte.
+     */
+    private static final int BITS = 8;
+
+    /**
+     * Maximum value of a component of a colour.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Mask of an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Number of values of each entry of a lookup table.
+     */
+    private static final int LOOKUP_VALUES = 4;
+
+    /**
+     * Number of bytes that the ASCII encoding needs for each value at least (a digit and a separator).
+     */
+    private static final int ASCII_BYTES = 2;
+
+    /**
+     * Number of bytes in a percent escape after the percent.
+     */
+    private static final int HEX_DIGITS = 2;
+
+    /**
+     * Radix of hexadecimal numbers.
+     */
+    private static final int HEX = 16;
+
+    /**
+     * Prefix of the first line.
+     */
+    private static final String VERSION_PREFIX = &quot;# vtk DataFile Version&quot;;
+
+    /**
+     * Keyword of the layout of cells of version 5.
+     */
+    private static final String OFFSETS = &quot;OFFSETS&quot;;
+
+    /**
+     * Keyword of the connectivity of the layout of cells of version 5.
+     */
+    private static final String CONNECTIVITY = &quot;CONNECTIVITY&quot;;
+
+    /**
+     * Keyword of the lookup tables.
+     */
+    private static final String LOOKUP_TABLE = &quot;LOOKUP_TABLE&quot;;
+
+    /**
+     * Shift that leaves the 2 bits of the first byte of the length of a binary string, which give its size.
+     */
+    private static final int STRING_PREFIX_SHIFT = 6;
+
+    /**
+     * Value of the 2 first bits of a binary string whose length takes 1 byte.
+     */
+    private static final int STRING_PREFIX_1_BYTE = 3;
+
+    /**
+     * Value of the 2 first bits of a binary string whose length takes 2 bytes.
+     */
+    private static final int STRING_PREFIX_2_BYTES = 2;
+
+    /**
+     * Value of the 2 first bits of a binary string whose length takes 4 bytes.
+     */
+    private static final int STRING_PREFIX_4_BYTES = 1;
+
+    /**
+     * Number of bytes after the first one in a binary string whose length takes 4 bytes.
+     */
+    private static final int STRING_EXTRA_BYTES_OF_4 = 3;
+
+    /**
+     * Number of bytes after the first one in a binary string whose length takes 8 bytes.
+     */
+    private static final int STRING_EXTRA_BYTES_OF_8 = 7;
+
+    /**
+     * Mask of the 6 bits of the first byte of the length of a binary string that belong to the length.
+     */
+    private static final int STRING_FIRST_MASK = 0x3F;
+
+    /**
+     * Name of the type of the arrays of strings, and suffix of the names of its variants.
+     */
+    private static final String STRING = &quot;string&quot;;
+
+    /**
+     * Start of the messages about the sections of the file.
+     */
+    private static final String VTK_PREFIX = &quot;VTK &quot;;
+
+    /**
+     * Keyword of the section of vertices.
+     */
+    private static final String VERTICES = &quot;VERTICES&quot;;
+
+    /**
+     * Keyword of the section of lines.
+     */
+    private static final String LINES = &quot;LINES&quot;;
+
+    /**
+     * Keyword of the section of polygons.
+     */
+    private static final String POLYGONS = &quot;POLYGONS&quot;;
+
+    /**
+     * Keyword of the section of triangle strips.
+     */
+    private static final String TRIANGLE_STRIPS = &quot;TRIANGLE_STRIPS&quot;;
+
+    /**
+     * Start of the messages about numbers that cannot be parsed.
+     */
+    private static final String NOT_A_NUMBER = &quot;Not a number in VTK file: &quot;;
+
+    /**
+     * Names that make an array of unsigned bytes the colours, in lower case.
+     */
+<span class="fc" id="L241">    private static final Set&lt;String&gt; COLOR_NAMES = Set.of(&quot;rgb&quot;, &quot;rgba&quot;, &quot;colors&quot;);</span>
+
+    /**
+     * Stream to read.
+     */
+    private final InputStream in;
+
+    /**
+     * Length of the file in bytes.
+     */
+    private final long length;
+
+    /**
+     * Buffer of the input.
+     */
+<span class="fc" id="L256">    private final byte[] buffer = new byte[BUFFER_SIZE];</span>
+
+    /**
+     * Big endian view of the buffer.
+     */
+<span class="fc" id="L261">    private final ByteBuffer view = ByteBuffer.wrap(buffer);</span>
+
+    /**
+     * Characters of the token that is being read.
+     */
+<span class="fc" id="L266">    private final StringBuilder text = new StringBuilder();</span>
+
+    /**
+     * Names of the attributes that have been declared.
+     */
+<span class="fc" id="L271">    private final Set&lt;String&gt; attributeNames = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Stager that is being filled.
+     */
+    private MeshStager&lt;Integer&gt; stager;
+
+    /**
+     * Position of the first byte of the buffer in the file.
+     */
+    private long base;
+
+    /**
+     * Position of the next byte in the buffer.
+     */
+    private int bufferPosition;
+
+    /**
+     * Number of valid bytes of the buffer.
+     */
+    private int bufferLimit;
+
+    /**
+     * True if the data is binary.
+     */
+    private boolean binary;
+
+    /**
+     * Byte that provides the bits that are being read from an array of bits.
+     */
+    private int bitByte;
+
+    /**
+     * Number of bits not read yet of {@link #bitByte}.
+     */
+    private int bitsLeft;
+
+    /**
+     * Corners of the cell that is being read.
+     */
+<span class="fc" id="L311">    private int[] corners = new int[TRIANGLE];</span>
+
+    /**
+     * Corners of a triangle, line or point that is staged.
+     */
+<span class="fc" id="L316">    private final int[] primitive = new int[TRIANGLE];</span>
+
+    /**
+     * Number of points, or -1 if they were not read.
+     */
+<span class="fc" id="L321">    private long pointCount = -1;</span>
+
+    /**
+     * True if the data set was read.
+     */
+    private boolean hasDataSet;
+
+    /**
+     * True if some primitive has been staged.
+     */
+    private boolean hasPrimitives;
+
+    /**
+     * Section of data that is being read.
+     */
+<span class="fc" id="L336">    private Section section = Section.NONE;</span>
+
+    /**
+     * Number of tuples of the section that is being read.
+     */
+    private long sectionCount;
+
+    /**
+     * True if the normals have been declared.
+     */
+    private boolean normalsUsed;
+
+    /**
+     * True if the texture coordinates have been declared.
+     */
+    private boolean textureUsed;
+
+    /**
+     * True if the colours have been declared.
+     */
+    private boolean colorsUsed;
+
+    /**
+     * True if the first scalars (the active ones) have been read.
+     */
+    private boolean scalarsSeen;
+
+    /**
+     * Constructor.
+     *
+     * @param in     stream with the file, from its start.
+     * @param length length of the file in bytes. Declared sizes are checked against it.
+     */
+<span class="fc" id="L369">    public VTKLegacyParser(final InputStream in, final long length) {</span>
+<span class="fc" id="L370">        this.in = in;</span>
+<span class="fc" id="L371">        this.length = length;</span>
+<span class="fc" id="L372">    }</span>
+
+    /**
+     * Reads the file into a stager, which must not have a mesh. The stager is left without it.
+     *
+     * @param meshStager stager to fill. A mesh is started with {@link MeshStager#beginMesh(String, int)}.
+     * @return the staged mesh, which the caller must close.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not valid, is truncated, or its data set is not {@code POLYDATA}.
+     */
+    public StagedMesh&lt;Integer&gt; read(final MeshStager&lt;Integer&gt; meshStager) throws IOException, GeometryDataException {
+<span class="fc" id="L383">        this.stager = meshStager;</span>
+<span class="fc" id="L384">        readHeader();</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        for (var keyword = token(); keyword != null; keyword = token()) {</span>
+<span class="fc" id="L386">            readSection(keyword);</span>
+        }
+<span class="fc bfc" id="L388" title="All 2 branches covered.">        if (!hasDataSet) {</span>
+<span class="fc" id="L389">            throw new GeometryDataException(&quot;VTK file without DATASET&quot;);</span>
+        }
+<span class="fc bfc" id="L391" title="All 2 branches covered.">        if (!hasPrimitives) {</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">            for (var i = 0L; i &lt; pointCount; i++) {</span>
+<span class="fc" id="L393">                primitive[0] = (int) i;</span>
+<span class="fc" id="L394">                stager.addPoint(KEY, primitive);</span>
+            }
+        }
+<span class="fc" id="L397">        return stager.endMesh();</span>
+    }
+
+    /**
+     * Decodes a name with percent escapes.
+     *
+     * @param name encoded name.
+     * @return decoded name.
+     */
+    static String decode(final String name) {
+<span class="fc bfc" id="L407" title="All 2 branches covered.">        if (name.indexOf('%') &lt; 0) {</span>
+<span class="fc" id="L408">            return name;</span>
+        }
+<span class="fc" id="L410">        final var bytes = new ByteArrayOutputStream(name.length());</span>
+<span class="fc" id="L411">        final var raw = name.getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc" id="L412">        var i = 0;</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">        while (i &lt; raw.length) {</span>
+<span class="fc bfc" id="L414" title="All 4 branches covered.">            if (raw[i] == '%' &amp;&amp; i + HEX_DIGITS &lt; raw.length) {</span>
+<span class="fc" id="L415">                final var high = Character.digit(raw[i + 1], HEX);</span>
+<span class="fc" id="L416">                final var low = Character.digit(raw[i + 2], HEX);</span>
+<span class="pc bpc" id="L417" title="1 of 4 branches missed.">                if (high &gt;= 0 &amp;&amp; low &gt;= 0) {</span>
+<span class="fc" id="L418">                    bytes.write(high * HEX + low);</span>
+<span class="fc" id="L419">                    i += HEX_DIGITS + 1;</span>
+<span class="fc" id="L420">                    continue;</span>
+                }
+            }
+<span class="fc" id="L423">            bytes.write(raw[i]);</span>
+<span class="fc" id="L424">            i++;</span>
+        }
+<span class="fc" id="L426">        return bytes.toString(StandardCharsets.UTF_8);</span>
+    }
+
+    /**
+     * Stages an offset of a cell, which takes {@link Long#BYTES} bytes, since offsets may exceed
+     * {@link Integer#MAX_VALUE} when there are many cells.
+     *
+     * @param offsets staging, which has been started.
+     * @param offset  offset to be staged.
+     * @throws IOException if an I/O error occurs.
+     */
+    static void putOffset(final ChunkStaging offsets, final long offset) throws IOException {
+<span class="fc" id="L438">        offsets.putInt((int) (offset &gt;&gt;&gt; Integer.SIZE));</span>
+<span class="fc" id="L439">        offsets.putInt((int) offset);</span>
+<span class="fc" id="L440">    }</span>
+
+    /**
+     * Reads offsets that were staged with {@link #putOffset(ChunkStaging, long)}.
+     *
+     * @param offsets staging, with its file access open.
+     * @param first   index of the first offset.
+     * @param count   number of offsets.
+     * @return the offsets.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before them.
+     */
+    static long[] readOffsets(final ChunkStaging offsets, final long first, final int count)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L454">        final var ints = offsets.readInts(first * Long.BYTES, Integer.BYTES, 2 * count);</span>
+<span class="fc" id="L455">        final var result = new long[count];</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L457">            result[i] = ((long) ints[2 * i] &lt;&lt; Integer.SIZE) | (ints[2 * i + 1] &amp; INT_MASK);</span>
+        }
+<span class="fc" id="L459">        return result;</span>
+    }
+
+    /**
+     * Gets the number of points of a cell from its offsets.
+     *
+     * @param previous offset where the cell starts.
+     * @param offset   offset where the cell ends, not lower than the start.
+     * @return number of points.
+     * @throws GeometryDataException if the cell has more points than an array can hold.
+     */
+    static int cellSize(final long previous, final long offset) throws GeometryDataException {
+<span class="fc" id="L471">        final var size = offset - previous;</span>
+<span class="fc bfc" id="L472" title="All 2 branches covered.">        if (size &gt; MAX_ARRAY) {</span>
+<span class="fc" id="L473">            throw new GeometryDataException(&quot;VTK cell with too many points: &quot; + size);</span>
+        }
+<span class="fc" id="L475">        return (int) size;</span>
+    }
+
+    /**
+     * Reads the version, the title and the encoding.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is not valid.
+     */
+    private void readHeader() throws IOException, GeometryDataException {
+<span class="fc" id="L485">        final var version = line();</span>
+<span class="fc bfc" id="L486" title="All 4 branches covered.">        if (version == null || !version.startsWith(VERSION_PREFIX)) {</span>
+<span class="fc" id="L487">            throw new GeometryDataException(&quot;Not a legacy VTK file: it does not start with '&quot; + VERSION_PREFIX + &quot;'&quot;);</span>
+        }
+<span class="fc bfc" id="L489" title="All 2 branches covered.">        if (line() == null) {</span>
+<span class="fc" id="L490">            throw new GeometryDataException(&quot;Truncated VTK file: no title&quot;);</span>
+        }
+<span class="fc" id="L492">        final var encoding = token();</span>
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        if (&quot;BINARY&quot;.equalsIgnoreCase(encoding)) {</span>
+<span class="fc" id="L494">            binary = true;</span>
+<span class="fc bfc" id="L495" title="All 2 branches covered.">        } else if (!&quot;ASCII&quot;.equalsIgnoreCase(encoding)) {</span>
+<span class="fc" id="L496">            throw new GeometryDataException(&quot;Unknown VTK encoding: &quot; + encoding);</span>
+        }
+<span class="fc" id="L498">    }</span>
+
+    /**
+     * Reads a section that starts with a keyword.
+     *
+     * @param keyword keyword, already read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
+     */
+    private void readSection(final String keyword) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L508" title="All 15 branches covered.">        switch (keyword.toUpperCase(Locale.ROOT)) {</span>
+<span class="fc" id="L509">            case &quot;DATASET&quot; -&gt; readDataSet();</span>
+<span class="fc" id="L510">            case &quot;POINTS&quot; -&gt; readPoints();</span>
+<span class="fc" id="L511">            case VERTICES, LINES, POLYGONS, TRIANGLE_STRIPS -&gt; readCells(keyword.toUpperCase(Locale.ROOT));</span>
+<span class="fc" id="L512">            case &quot;POINT_DATA&quot; -&gt; startData(Section.POINT);</span>
+<span class="fc" id="L513">            case &quot;CELL_DATA&quot; -&gt; startData(Section.CELL);</span>
+<span class="fc" id="L514">            case &quot;NORMALS&quot; -&gt; readNamedArray(Kind.NORMALS);</span>
+<span class="fc" id="L515">            case &quot;VECTORS&quot; -&gt; readNamedArray(Kind.VECTORS);</span>
+<span class="fc" id="L516">            case &quot;TENSORS&quot; -&gt; readNamedArray(Kind.TENSORS);</span>
+<span class="fc" id="L517">            case &quot;TEXTURE_COORDINATES&quot; -&gt; readTextureCoordinates();</span>
+<span class="fc" id="L518">            case &quot;SCALARS&quot; -&gt; readScalars();</span>
+<span class="fc" id="L519">            case &quot;COLOR_SCALARS&quot; -&gt; readColorScalars();</span>
+<span class="fc" id="L520">            case LOOKUP_TABLE -&gt; readLookupTable();</span>
+<span class="fc" id="L521">            case &quot;FIELD&quot; -&gt; readField();</span>
+<span class="fc" id="L522">            case &quot;METADATA&quot; -&gt; skipMetadata();</span>
+<span class="fc" id="L523">            default -&gt; throw new GeometryDataException(&quot;Unknown VTK keyword: &quot; + keyword);</span>
+        }
+<span class="fc" id="L525">    }</span>
+
+    /**
+     * Reads the data set, which must be a polygonal one, and starts the mesh.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data set is not supported.
+     */
+    private void readDataSet() throws IOException, GeometryDataException {
+<span class="fc" id="L534">        final var name = required(token());</span>
+<span class="fc bfc" id="L535" title="All 2 branches covered.">        if (!&quot;POLYDATA&quot;.equalsIgnoreCase(name)) {</span>
+<span class="fc" id="L536">            throw new GeometryDataException(&quot;VTK data set &quot; + name + &quot; is not supported: only POLYDATA is&quot;);</span>
+        }
+<span class="fc bfc" id="L538" title="All 2 branches covered.">        if (hasDataSet) {</span>
+<span class="fc" id="L539">            throw new GeometryDataException(&quot;VTK file with more than one DATASET&quot;);</span>
+        }
+<span class="fc" id="L541">        hasDataSet = true;</span>
+<span class="fc" id="L542">        stager.beginMesh(null, 1);</span>
+<span class="fc" id="L543">    }</span>
+
+    /**
+     * Reads the positions.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
+     */
+    private void readPoints() throws IOException, GeometryDataException {
+<span class="fc" id="L552">        checkDataSet();</span>
+<span class="fc bfc" id="L553" title="All 2 branches covered.">        if (pointCount &gt;= 0) {</span>
+<span class="fc" id="L554">            throw new GeometryDataException(&quot;VTK file with more than one POINTS section&quot;);</span>
+        }
+<span class="fc" id="L556">        final var count = readCount();</span>
+<span class="fc" id="L557">        final var type = readType();</span>
+<span class="fc" id="L558">        endHeader();</span>
+<span class="fc bfc" id="L559" title="All 2 branches covered.">        if (count &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L560">            throw new GeometryDataException(&quot;Too many VTK points: &quot; + count);</span>
+        }
+<span class="fc" id="L562">        final var values = multiply(count, XYZ);</span>
+<span class="fc" id="L563">        checkAvailable(values, type);</span>
+<span class="fc" id="L564">        startArray();</span>
+<span class="fc bfc" id="L565" title="All 2 branches covered.">        for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L566">            final var x = readDouble(type);</span>
+<span class="fc" id="L567">            final var y = readDouble(type);</span>
+<span class="fc" id="L568">            final var z = readDouble(type);</span>
+<span class="fc" id="L569">            stager.addPosition((float) x, (float) y, (float) z);</span>
+        }
+<span class="fc" id="L571">        pointCount = count;</span>
+<span class="fc" id="L572">    }</span>
+
+    /**
+     * Reads the cells of a section, in any of the two layouts.
+     *
+     * @param keyword keyword of the section, in upper case.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
+     */
+    private void readCells(final String keyword) throws IOException, GeometryDataException {
+<span class="fc" id="L582">        checkDataSet();</span>
+<span class="fc" id="L583">        final var first = readCount();</span>
+<span class="fc" id="L584">        final var second = readCount();</span>
+<span class="fc" id="L585">        endHeader();</span>
+<span class="fc bfc" id="L586" title="All 2 branches covered.">        if (matches(OFFSETS)) {</span>
+<span class="fc" id="L587">            readOffsetCells(keyword, first, second);</span>
+        } else {
+<span class="fc" id="L589">            readLegacyCells(keyword, first, second);</span>
+        }
+<span class="fc" id="L591">    }</span>
+
+    /**
+     * Reads cells that are stored as {@code n i1 ... in} records.
+     *
+     * @param keyword   keyword of the section.
+     * @param cellCount number of cells.
+     * @param size      total number of integers.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
+     */
+    private void readLegacyCells(final String keyword, final long cellCount, final long size)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L604">        checkAvailable(size, VTKDataType.INT);</span>
+<span class="fc bfc" id="L605" title="All 2 branches covered.">        if (cellCount &gt; size) {</span>
+<span class="fc" id="L606">            throw new GeometryDataException(VTK_PREFIX + keyword + &quot; declare &quot; + cellCount + &quot; cells in &quot; + size</span>
+                    + &quot; integers&quot;);
+        }
+<span class="fc" id="L609">        startArray();</span>
+<span class="fc" id="L610">        var left = size;</span>
+<span class="fc bfc" id="L611" title="All 2 branches covered.">        for (var cell = 0L; cell &lt; cellCount; cell++) {</span>
+<span class="fc bfc" id="L612" title="All 2 branches covered.">            if (left &lt; 1) {</span>
+<span class="fc" id="L613">                throw new GeometryDataException(VTK_PREFIX + keyword + &quot; have fewer integers than declared&quot;);</span>
+            }
+<span class="fc" id="L615">            final var points = readLong(VTKDataType.INT);</span>
+<span class="fc" id="L616">            left--;</span>
+<span class="fc bfc" id="L617" title="All 4 branches covered.">            if (points &lt; 0 || points &gt; left) {</span>
+<span class="fc" id="L618">                throw new GeometryDataException(VTK_PREFIX + keyword + &quot; cell &quot; + cell</span>
+                        + &quot; has an invalid number of points: &quot;
+                        + points);
+            }
+<span class="fc" id="L622">            readCorners((int) points, VTKDataType.INT);</span>
+<span class="fc" id="L623">            left -= points;</span>
+<span class="fc" id="L624">            emit(keyword, (int) points);</span>
+        }
+<span class="fc bfc" id="L626" title="All 2 branches covered.">        if (left != 0) {</span>
+<span class="fc" id="L627">            throw new GeometryDataException(VTK_PREFIX + keyword + &quot; have more integers than declared&quot;);</span>
+        }
+<span class="fc" id="L629">    }</span>
+
+    /**
+     * Reads cells that are stored as offsets and connectivity. The offsets are staged in a temporary file, because the
+     * connectivity that follows them must be read in order.
+     *
+     * @param keyword                keyword of the section.
+     * @param offsetCount            number of offsets, one more than the number of cells.
+     * @param connectivityCount number of values of the connectivity.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
+     */
+    private void readOffsetCells(final String keyword, final long offsetCount, final long connectivityCount)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L643">        token();</span>
+<span class="fc" id="L644">        final var offsetType = readType();</span>
+<span class="fc" id="L645">        endHeader();</span>
+<span class="fc" id="L646">        checkAvailable(offsetCount, offsetType);</span>
+<span class="fc" id="L647">        final var offsets = new ChunkStaging();</span>
+        try {
+<span class="fc" id="L649">            stageOffsets(offsets, offsetCount, offsetType, connectivityCount);</span>
+<span class="fc" id="L650">            offsets.openFileAccess();</span>
+<span class="fc" id="L651">            final var keywordFound = required(token());</span>
+<span class="fc bfc" id="L652" title="All 2 branches covered.">            if (!CONNECTIVITY.equalsIgnoreCase(keywordFound)) {</span>
+<span class="fc" id="L653">                throw new GeometryDataException(VTK_PREFIX + keyword + &quot; expect CONNECTIVITY but have &quot; + keywordFound);</span>
+            }
+<span class="fc" id="L655">            final var type = readType();</span>
+<span class="fc" id="L656">            endHeader();</span>
+<span class="fc" id="L657">            checkAvailable(connectivityCount, type);</span>
+<span class="fc" id="L658">            startArray();</span>
+<span class="fc bfc" id="L659" title="All 2 branches covered.">            if (offsetCount == 0) {</span>
+<span class="fc" id="L660">                skipValues(type, connectivityCount);</span>
+            } else {
+<span class="fc" id="L662">                readConnectivity(keyword, offsets, offsetCount, type);</span>
+            }
+        } finally {
+<span class="fc" id="L665">            offsets.close();</span>
+        }
+<span class="fc" id="L667">    }</span>
+
+    /**
+     * Stages the offsets of the cells.
+     *
+     * @param offsets           staging.
+     * @param offsetCount       number of offsets.
+     * @param type              type of the offsets.
+     * @param connectivityCount number of values of the connectivity, which the last offset must be.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the offsets are not valid.
+     */
+    private void stageOffsets(final ChunkStaging offsets, final long offsetCount, final VTKDataType type,
+                              final long connectivityCount) throws IOException, GeometryDataException {
+<span class="fc" id="L681">        offsets.begin();</span>
+<span class="fc" id="L682">        startArray();</span>
+<span class="fc" id="L683">        var previous = 0L;</span>
+<span class="fc bfc" id="L684" title="All 2 branches covered.">        for (var i = 0L; i &lt; offsetCount; i++) {</span>
+<span class="fc" id="L685">            final var offset = readLong(type);</span>
+<span class="fc bfc" id="L686" title="All 8 branches covered.">            if ((i == 0 &amp;&amp; offset != 0) || offset &lt; previous || offset &gt; connectivityCount) {</span>
+<span class="fc" id="L687">                throw new GeometryDataException(&quot;VTK offset &quot; + i + &quot; is not valid: &quot; + offset);</span>
+            }
+<span class="fc" id="L689">            putOffset(offsets, offset);</span>
+<span class="fc" id="L690">            previous = offset;</span>
+        }
+<span class="fc bfc" id="L692" title="All 4 branches covered.">        if (offsetCount &gt; 0 &amp;&amp; previous != connectivityCount) {</span>
+<span class="fc" id="L693">            throw new GeometryDataException(&quot;The last VTK offset (&quot; + previous</span>
+                    + &quot;) is not the size of the connectivity (&quot;
+                    + connectivityCount + &quot;)&quot;);
+        }
+<span class="fc" id="L697">        offsets.end();</span>
+<span class="fc" id="L698">    }</span>
+
+    /**
+     * Reads the connectivity and stages each cell, with the offsets that were staged.
+     *
+     * @param keyword     keyword of the section.
+     * @param offsets     staging of the offsets, ready to be read.
+     * @param offsetCount number of offsets.
+     * @param type        type of the connectivity.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
+     */
+    private void readConnectivity(final String keyword, final ChunkStaging offsets, final long offsetCount,
+                                  final VTKDataType type) throws IOException, GeometryDataException {
+<span class="fc" id="L712">        final var window = BUFFER_SIZE / Long.BYTES;</span>
+<span class="fc" id="L713">        var window0 = new long[0];</span>
+<span class="fc" id="L714">        var windowStart = 0L;</span>
+<span class="fc" id="L715">        var previous = 0L;</span>
+<span class="fc bfc" id="L716" title="All 2 branches covered.">        for (var i = 0L; i &lt; offsetCount; i++) {</span>
+<span class="fc bfc" id="L717" title="All 2 branches covered.">            if (i - windowStart &gt;= window0.length) {</span>
+<span class="fc" id="L718">                windowStart = i;</span>
+<span class="fc" id="L719">                final var n = (int) Math.min(window, offsetCount - i);</span>
+<span class="fc" id="L720">                window0 = readOffsets(offsets, i, n);</span>
+            }
+<span class="fc" id="L722">            final var offset = window0[(int) (i - windowStart)];</span>
+<span class="fc bfc" id="L723" title="All 2 branches covered.">            if (i &gt; 0) {</span>
+<span class="fc" id="L724">                final var points = cellSize(previous, offset);</span>
+<span class="fc" id="L725">                readCorners(points, type);</span>
+<span class="fc" id="L726">                emit(keyword, points);</span>
+            }
+<span class="fc" id="L728">            previous = offset;</span>
+        }
+<span class="fc" id="L730">    }</span>
+
+    /**
+     * Reads the corners of a cell into {@link #corners}, checking that they are indices.
+     *
+     * @param count number of corners.
+     * @param type  type of the indices.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range of an integer.
+     */
+    private void readCorners(final int count, final VTKDataType type) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L741" title="All 2 branches covered.">        if (corners.length &lt; count) {</span>
+<span class="fc" id="L742">            corners = new int[Math.min(MAX_ARRAY, Math.max(count, corners.length * 2))];</span>
+        }
+<span class="fc bfc" id="L744" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L745">            final var index = readLong(type);</span>
+<span class="fc bfc" id="L746" title="All 4 branches covered.">            if (index &lt; 0 || index &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L747">                throw new GeometryDataException(&quot;VTK point index out of range: &quot; + index);</span>
+            }
+<span class="fc" id="L749">            corners[i] = (int) index;</span>
+        }
+<span class="fc" id="L751">    }</span>
+
+    /**
+     * Stages the primitives of a cell, which is in {@link #corners}.
+     *
+     * @param keyword keyword of the section.
+     * @param count   number of corners of the cell.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void emit(final String keyword, final int count) throws IOException {
+<span class="fc bfc" id="L761" title="All 4 branches covered.">        switch (keyword) {</span>
+            case VERTICES -&gt; {
+<span class="fc bfc" id="L763" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L764">                    emitPoint(corners[i]);</span>
+                }
+<span class="fc" id="L766">            }</span>
+            case LINES -&gt; {
+<span class="fc bfc" id="L768" title="All 2 branches covered.">                for (var i = 0; i &lt; count - 1; i++) {</span>
+<span class="fc" id="L769">                    emitLine(corners[i], corners[i + 1]);</span>
+                }
+<span class="fc" id="L771">            }</span>
+<span class="fc" id="L772">            case POLYGONS -&gt; emitPolygon(count);</span>
+            default -&gt; {
+<span class="fc bfc" id="L774" title="All 2 branches covered.">                for (var i = 0; i &lt; count - 2; i++) {</span>
+<span class="fc bfc" id="L775" title="All 2 branches covered.">                    if (i % 2 == 0) {</span>
+<span class="fc" id="L776">                        emitTriangle(corners[i], corners[i + 1], corners[i + 2]);</span>
+                    } else {
+<span class="fc" id="L778">                        emitTriangle(corners[i + 1], corners[i], corners[i + 2]);</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L783">    }</span>
+
+    /**
+     * Stages a polygon, which may degenerate to a line or a point.
+     *
+     * @param count number of corners.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void emitPolygon(final int count) throws IOException {
+<span class="fc bfc" id="L792" title="All 2 branches covered.">        if (count &gt;= TRIANGLE) {</span>
+<span class="fc" id="L793">            stager.addPolygon(KEY, corners, count);</span>
+<span class="fc" id="L794">            hasPrimitives = true;</span>
+<span class="fc bfc" id="L795" title="All 2 branches covered.">        } else if (count == 2) {</span>
+<span class="fc" id="L796">            emitLine(corners[0], corners[1]);</span>
+<span class="fc bfc" id="L797" title="All 2 branches covered.">        } else if (count == 1) {</span>
+<span class="fc" id="L798">            emitPoint(corners[0]);</span>
+        }
+<span class="fc" id="L800">    }</span>
+
+    /**
+     * Stages a point.
+     *
+     * @param a index of the point.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void emitPoint(final int a) throws IOException {
+<span class="fc" id="L809">        primitive[0] = a;</span>
+<span class="fc" id="L810">        stager.addPoint(KEY, primitive);</span>
+<span class="fc" id="L811">        hasPrimitives = true;</span>
+<span class="fc" id="L812">    }</span>
+
+    /**
+     * Stages a line.
+     *
+     * @param a first point.
+     * @param b second point.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void emitLine(final int a, final int b) throws IOException {
+<span class="fc" id="L822">        primitive[0] = a;</span>
+<span class="fc" id="L823">        primitive[1] = b;</span>
+<span class="fc" id="L824">        stager.addLine(KEY, primitive);</span>
+<span class="fc" id="L825">        hasPrimitives = true;</span>
+<span class="fc" id="L826">    }</span>
+
+    /**
+     * Stages a triangle.
+     *
+     * @param a first point.
+     * @param b second point.
+     * @param c third point.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void emitTriangle(final int a, final int b, final int c) throws IOException {
+<span class="fc" id="L837">        primitive[0] = a;</span>
+<span class="fc" id="L838">        primitive[1] = b;</span>
+<span class="fc" id="L839">        primitive[2] = c;</span>
+<span class="fc" id="L840">        stager.addPolygon(KEY, primitive, TRIANGLE);</span>
+<span class="fc" id="L841">        hasPrimitives = true;</span>
+<span class="fc" id="L842">    }</span>
+
+    /**
+     * Starts the data of points or cells.
+     *
+     * @param newSection section that starts.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the count is not valid or differs from the number of points.
+     */
+    private void startData(final Section newSection) throws IOException, GeometryDataException {
+<span class="fc" id="L852">        final var count = readCount();</span>
+<span class="pc bpc" id="L853" title="1 of 6 branches missed.">        if (newSection == Section.POINT &amp;&amp; pointCount &gt;= 0 &amp;&amp; count != pointCount) {</span>
+<span class="fc" id="L854">            throw new GeometryDataException(&quot;POINT_DATA has &quot; + count + &quot; tuples but there are &quot; + pointCount</span>
+                    + &quot; points&quot;);
+        }
+<span class="fc" id="L857">        section = newSection;</span>
+<span class="fc" id="L858">        sectionCount = count;</span>
+<span class="fc" id="L859">    }</span>
+
+    /**
+     * Reads an array of {@code NORMALS}, {@code VECTORS} or {@code TENSORS}.
+     *
+     * @param kind kind of the array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private void readNamedArray(final Kind kind) throws IOException, GeometryDataException {
+<span class="fc" id="L869">        final var name = decode(required(token()));</span>
+<span class="fc" id="L870">        final var typeName = required(token());</span>
+<span class="fc" id="L871">        endHeader();</span>
+<span class="fc bfc" id="L872" title="All 2 branches covered.">        final var components = kind == Kind.TENSORS ? TENSOR : XYZ;</span>
+<span class="fc" id="L873">        readArray(kind, name, typeName, components, sectionCount, sectionCount);</span>
+<span class="fc" id="L874">    }</span>
+
+    /**
+     * Reads an array of {@code TEXTURE_COORDINATES}.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private void readTextureCoordinates() throws IOException, GeometryDataException {
+<span class="fc" id="L883">        final var name = decode(required(token()));</span>
+<span class="fc" id="L884">        final var components = readComponents();</span>
+<span class="fc" id="L885">        final var typeName = required(token());</span>
+<span class="fc" id="L886">        endHeader();</span>
+<span class="fc" id="L887">        readArray(Kind.TEXTURE_COORDINATES, name, typeName, components, sectionCount, sectionCount);</span>
+<span class="fc" id="L888">    }</span>
+
+    /**
+     * Reads an array of {@code SCALARS}, with its optional {@code LOOKUP_TABLE} line.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private void readScalars() throws IOException, GeometryDataException {
+<span class="fc" id="L897">        final var name = decode(required(token()));</span>
+<span class="fc" id="L898">        final var typeName = required(token());</span>
+<span class="fc" id="L899">        var components = 1;</span>
+<span class="fc" id="L900">        final var optional = tokenOnLine();</span>
+<span class="fc bfc" id="L901" title="All 2 branches covered.">        if (optional != null) {</span>
+<span class="fc" id="L902">            components = parseComponents(optional);</span>
+        }
+<span class="fc" id="L904">        endHeader();</span>
+<span class="fc bfc" id="L905" title="All 2 branches covered.">        if (matches(LOOKUP_TABLE)) {</span>
+<span class="fc" id="L906">            token();</span>
+<span class="fc" id="L907">            required(token());</span>
+<span class="fc" id="L908">            endHeader();</span>
+        }
+<span class="fc bfc" id="L910" title="All 4 branches covered.">        final var first = !scalarsSeen &amp;&amp; section == Section.POINT;</span>
+<span class="fc bfc" id="L911" title="All 2 branches covered.">        if (section == Section.POINT) {</span>
+<span class="fc" id="L912">            scalarsSeen = true;</span>
+        }
+<span class="fc bfc" id="L914" title="All 2 branches covered.">        readArray(first ? Kind.ACTIVE_SCALARS : Kind.SCALARS, name, typeName, components, sectionCount,</span>
+                sectionCount);
+<span class="fc" id="L916">    }</span>
+
+    /**
+     * Reads an array of {@code COLOR_SCALARS}.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private void readColorScalars() throws IOException, GeometryDataException {
+<span class="fc" id="L925">        final var name = decode(required(token()));</span>
+<span class="fc" id="L926">        final var components = readComponents();</span>
+<span class="fc" id="L927">        endHeader();</span>
+<span class="fc bfc" id="L928" title="All 2 branches covered.">        final var type = binary ? VTKDataType.UNSIGNED_CHAR : VTKDataType.FLOAT;</span>
+<span class="fc" id="L929">        readArray(Kind.COLOR_SCALARS, name, type.getLegacyName(), components, sectionCount, sectionCount);</span>
+<span class="fc" id="L930">    }</span>
+
+    /**
+     * Skips a lookup table: {@code LOOKUP_TABLE name size}, with 4 values for each entry (floats in ASCII, bytes in
+     * BINARY).
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the table is not valid.
+     */
+    private void readLookupTable() throws IOException, GeometryDataException {
+<span class="fc" id="L940">        required(token());</span>
+<span class="fc" id="L941">        final var size = readCount();</span>
+<span class="fc" id="L942">        endHeader();</span>
+<span class="fc bfc" id="L943" title="All 2 branches covered.">        final var type = binary ? VTKDataType.UNSIGNED_CHAR : VTKDataType.FLOAT;</span>
+<span class="fc" id="L944">        final var values = multiply(size, LOOKUP_VALUES);</span>
+<span class="fc" id="L945">        checkAvailable(values, type);</span>
+<span class="fc" id="L946">        skipValues(type, values);</span>
+<span class="fc" id="L947">    }</span>
+
+    /**
+     * Reads a {@code FIELD}: {@code FIELD name n} and then the arrays {@code name components tuples type}.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the field is not valid.
+     */
+    private void readField() throws IOException, GeometryDataException {
+<span class="fc" id="L956">        required(token());</span>
+<span class="fc" id="L957">        final var arrays = readCount();</span>
+<span class="fc bfc" id="L958" title="All 2 branches covered.">        for (var i = 0L; i &lt; arrays; i++) {</span>
+<span class="fc" id="L959">            final var name = decode(required(token()));</span>
+<span class="fc" id="L960">            final var components = readComponents();</span>
+<span class="fc" id="L961">            final var tuples = readCount();</span>
+<span class="fc" id="L962">            final var typeName = required(token());</span>
+<span class="fc" id="L963">            endHeader();</span>
+<span class="fc" id="L964">            readArray(Kind.FIELD, name, typeName, components, tuples, sectionCount);</span>
+        }
+<span class="fc" id="L966">    }</span>
+
+    /**
+     * Skips a block of metadata, which ends with an empty line.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException never, declared for the readers of lines.
+     */
+    private void skipMetadata() throws IOException, GeometryDataException {
+<span class="fc" id="L975">        var line = line();</span>
+<span class="pc bpc" id="L976" title="1 of 2 branches missed.">        while (line != null) {</span>
+<span class="fc" id="L977">            line = line();</span>
+<span class="fc bfc" id="L978" title="All 4 branches covered.">            if (line == null || line.isBlank()) {</span>
+<span class="fc" id="L979">                return;</span>
+            }
+        }
+<span class="nc" id="L982">    }</span>
+
+    /**
+     * Reads the values of an array and gives them to the mesh or skips them.
+     *
+     * @param kind      kind of the array.
+     * @param name      name of the array.
+     * @param typeName  name of the type.
+     * @param components number of components of each tuple.
+     * @param tuples    number of tuples.
+     * @param expected  number of tuples that the point data must have.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private void readArray(final Kind kind, final String name, final String typeName, final int components,
+                           final long tuples, final long expected) throws IOException, GeometryDataException {
+<span class="fc" id="L998">        final var lower = typeName.toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L999" title="All 2 branches covered.">        if (lower.endsWith(STRING)) {</span>
+<span class="fc" id="L1000">            skipStrings(multiply(tuples, components));</span>
+<span class="fc" id="L1001">            return;</span>
+        }
+<span class="fc" id="L1003">        final var type = fromName(typeName);</span>
+<span class="fc" id="L1004">        final var total = multiply(tuples, components);</span>
+<span class="fc" id="L1005">        checkAvailable(total, type);</span>
+<span class="fc" id="L1006">        startArray();</span>
+<span class="pc bpc" id="L1007" title="1 of 6 branches missed.">        if (section != Section.POINT || tuples != expected || total == 0) {</span>
+<span class="fc" id="L1008">            skipValues(type, total);</span>
+<span class="fc" id="L1009">            return;</span>
+        }
+<span class="pc bpc" id="L1011" title="1 of 2 branches missed.">        if (components &gt; MAX_COMPONENTS) {</span>
+<span class="nc" id="L1012">            throw new GeometryDataException(&quot;Too many components in VTK array &quot; + name + &quot;: &quot; + components);</span>
+        }
+<span class="fc" id="L1014">        final var values = new double[components];</span>
+<span class="fc bfc" id="L1015" title="All 4 branches covered.">        switch (target(kind, name, type, components)) {</span>
+            case NORMAL -&gt; {
+<span class="fc" id="L1017">                stager.useNormals(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L1018">                normalsUsed = true;</span>
+<span class="fc bfc" id="L1019" title="All 2 branches covered.">                for (var i = 0L; i &lt; tuples; i++) {</span>
+<span class="fc" id="L1020">                    readTuple(type, values);</span>
+<span class="fc" id="L1021">                    stager.addNormal((float) values[0], (float) values[1], (float) values[2]);</span>
+                }
+<span class="fc" id="L1023">            }</span>
+            case TEXTURE -&gt; {
+<span class="fc" id="L1025">                stager.useTextureCoordinates(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L1026">                textureUsed = true;</span>
+<span class="fc bfc" id="L1027" title="All 2 branches covered.">                for (var i = 0L; i &lt; tuples; i++) {</span>
+<span class="fc" id="L1028">                    readTuple(type, values);</span>
+<span class="fc" id="L1029">                    stager.addTextureCoordinate((float) values[0], (float) values[1]);</span>
+                }
+<span class="fc" id="L1031">            }</span>
+<span class="fc" id="L1032">            case COLOR -&gt; readColors(kind, type, components, tuples, values);</span>
+<span class="fc" id="L1033">            default -&gt; readAttribute(name, type, components, tuples, values);</span>
+        }
+<span class="fc" id="L1035">    }</span>
+
+    /**
+     * Decides what an array is for.
+     *
+     * @param kind       kind of the array.
+     * @param name       name of the array.
+     * @param type       type of the values.
+     * @param components number of components.
+     * @return the target of the values.
+     */
+    private Target target(final Kind kind, final String name, final VTKDataType type, final int components) {
+<span class="fc bfc" id="L1047" title="All 4 branches covered.">        final var rgb = components == XYZ || components == RGBA;</span>
+<span class="fc" id="L1048">        final var named = COLOR_NAMES.contains(name.toLowerCase(Locale.ROOT));</span>
+<span class="fc bfc" id="L1049" title="All 5 branches covered.">        return switch (kind) {</span>
+<span class="pc bpc" id="L1050" title="1 of 4 branches missed.">            case NORMALS -&gt; !normalsUsed &amp;&amp; components == XYZ ? Target.NORMAL : Target.ATTRIBUTE;</span>
+<span class="pc bpc" id="L1051" title="1 of 4 branches missed.">            case TEXTURE_COORDINATES -&gt; !textureUsed &amp;&amp; components &gt;= UV ? Target.TEXTURE : Target.ATTRIBUTE;</span>
+<span class="fc bfc" id="L1052" title="All 4 branches covered.">            case COLOR_SCALARS -&gt; !colorsUsed &amp;&amp; rgb ? Target.COLOR : Target.ATTRIBUTE;</span>
+            case ACTIVE_SCALARS, SCALARS, FIELD -&gt; !colorsUsed &amp;&amp; rgb &amp;&amp; type == VTKDataType.UNSIGNED_CHAR
+<span class="fc bfc" id="L1054" title="All 10 branches covered.">                    &amp;&amp; (named || kind == Kind.ACTIVE_SCALARS) ? Target.COLOR : Target.ATTRIBUTE;</span>
+<span class="fc" id="L1055">            case VECTORS, TENSORS -&gt; Target.ATTRIBUTE;</span>
+        };
+    }
+
+    /**
+     * Reads the colours of an array.
+     *
+     * @param kind       kind of the array.
+     * @param type       type of the values.
+     * @param components number of components, 3 or 4.
+     * @param tuples     number of tuples.
+     * @param values     array of the components of a tuple.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
+     */
+    private void readColors(final Kind kind, final VTKDataType type, final int components, final long tuples,
+                            final double[] values) throws IOException, GeometryDataException {
+<span class="fc" id="L1072">        stager.useColors(components, StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L1073">        colorsUsed = true;</span>
+<span class="fc bfc" id="L1074" title="All 4 branches covered.">        final var scale = kind == Kind.COLOR_SCALARS &amp;&amp; type.isFloatingPoint() ? MAX_COLOR : 1;</span>
+<span class="fc bfc" id="L1075" title="All 2 branches covered.">        for (var i = 0L; i &lt; tuples; i++) {</span>
+<span class="fc" id="L1076">            readTuple(type, values);</span>
+<span class="fc bfc" id="L1077" title="All 2 branches covered.">            final var alpha = components == RGBA ? component(values[XYZ], scale) : MAX_COLOR;</span>
+<span class="fc" id="L1078">            stager.addColor(component(values[0], scale), component(values[1], scale), component(values[2], scale),</span>
+                    alpha);
+        }
+<span class="fc" id="L1081">    }</span>
+
+    /**
+     * Reads an extra attribute.
+     *
+     * @param name       name of the array.
+     * @param type       type of the values.
+     * @param components number of components.
+     * @param tuples     number of tuples.
+     * @param values     array of the components of a tuple.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
+     */
+    private void readAttribute(final String name, final VTKDataType type, final int components, final long tuples,
+                               final double[] values) throws IOException, GeometryDataException {
+<span class="fc" id="L1096">        var unique = name;</span>
+<span class="fc bfc" id="L1097" title="All 2 branches covered.">        for (var i = 2; !attributeNames.add(unique); i++) {</span>
+<span class="fc" id="L1098">            unique = name + &quot;_&quot; + i;</span>
+        }
+<span class="fc" id="L1100">        stager.useAttribute(unique, components, StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L1101">        final var floats = new float[components];</span>
+<span class="fc bfc" id="L1102" title="All 2 branches covered.">        for (var i = 0L; i &lt; tuples; i++) {</span>
+<span class="fc" id="L1103">            readTuple(type, values);</span>
+<span class="fc bfc" id="L1104" title="All 2 branches covered.">            for (var c = 0; c &lt; components; c++) {</span>
+<span class="fc" id="L1105">                floats[c] = (float) values[c];</span>
+            }
+<span class="fc" id="L1107">            stager.addAttribute(unique, floats);</span>
+        }
+<span class="fc" id="L1109">    }</span>
+
+    /**
+     * Converts a component of a colour to a byte.
+     *
+     * @param value value.
+     * @param scale factor to get 0 to 255.
+     * @return rounded value, clamped to 0 to 255.
+     */
+    private static int component(final double value, final int scale) {
+<span class="fc" id="L1119">        return (int) Math.max(0, Math.min(MAX_COLOR, Math.round(value * scale)));</span>
+    }
+
+    /**
+     * Reads the values of a tuple.
+     *
+     * @param type   type of the values.
+     * @param values array to fill.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
+     */
+    private void readTuple(final VTKDataType type, final double[] values) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1131" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L1132">            values[i] = readDouble(type);</span>
+        }
+<span class="fc" id="L1134">    }</span>
+
+    /**
+     * Skips values of a type.
+     *
+     * @param type  type of the values.
+     * @param count number of values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before them.
+     */
+    private void skipValues(final VTKDataType type, final long count) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1145" title="All 2 branches covered.">        if (!binary) {</span>
+<span class="fc bfc" id="L1146" title="All 2 branches covered.">            for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L1147">                required(token());</span>
+            }
+<span class="fc" id="L1149">            return;</span>
+        }
+<span class="fc bfc" id="L1151" title="All 2 branches covered.">        skipBytes(type == VTKDataType.BIT ? (count + BITS - 1) / BITS : count * type.getSize());</span>
+<span class="fc" id="L1152">    }</span>
+
+    /**
+     * Skips an array of strings: percent-encoded lines in ASCII and, in BINARY, strings that start with their length
+     * in bytes, as {@code vtkDataWriter} writes them. The first two bits of the length give its size: {@code 11} one
+     * byte (6 bits, up to 63), {@code 10} two bytes (14 bits), {@code 01} four bytes (30 bits) and {@code 00} eight
+     * bytes (62 bits), all big endian. The one of eight bytes was not checked against a file of VTK, because it
+     * needs a string over 1 GiB.
+     *
+     * @param count number of strings.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before them.
+     */
+    private void skipStrings(final long count) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1166" title="All 2 branches covered.">        if (!binary) {</span>
+<span class="fc" id="L1167">            line();</span>
+<span class="fc bfc" id="L1168" title="All 2 branches covered.">            for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L1169" title="All 2 branches covered.">                if (line() == null) {</span>
+<span class="fc" id="L1170">                    throw truncated();</span>
+                }
+            }
+<span class="fc" id="L1173">            return;</span>
+        }
+<span class="fc bfc" id="L1175" title="All 2 branches covered.">        for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L1176">            final var first = nextOrFail();</span>
+<span class="fc bfc" id="L1177" title="All 4 branches covered.">            final var extraBytes = switch (first &gt;&gt; STRING_PREFIX_SHIFT) {</span>
+<span class="fc" id="L1178">                case STRING_PREFIX_1_BYTE -&gt; 0;</span>
+<span class="fc" id="L1179">                case STRING_PREFIX_2_BYTES -&gt; 1;</span>
+<span class="fc" id="L1180">                case STRING_PREFIX_4_BYTES -&gt; STRING_EXTRA_BYTES_OF_4;</span>
+<span class="fc" id="L1181">                default -&gt; STRING_EXTRA_BYTES_OF_8;</span>
+            };
+<span class="fc" id="L1183">            var size = (long) (first &amp; STRING_FIRST_MASK);</span>
+<span class="fc bfc" id="L1184" title="All 2 branches covered.">            for (var j = 0; j &lt; extraBytes; j++) {</span>
+<span class="fc" id="L1185">                size = (size &lt;&lt; Byte.SIZE) | nextOrFail();</span>
+            }
+<span class="fc" id="L1187">            skipBytes(size);</span>
+        }
+<span class="fc" id="L1189">    }</span>
+
+    /**
+     * Reads a byte of a binary section.
+     *
+     * @return the byte, from 0 to 255.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
+     */
+    private int nextOrFail() throws IOException, GeometryDataException {
+<span class="fc" id="L1199">        final var b = next();</span>
+<span class="fc bfc" id="L1200" title="All 2 branches covered.">        if (b &lt; 0) {</span>
+<span class="fc" id="L1201">            throw truncated();</span>
+        }
+<span class="fc" id="L1203">        return b;</span>
+    }
+
+    /**
+     * Skips bytes of a binary section.
+     *
+     * @param bytes number of bytes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before them.
+     */
+    private void skipBytes(final long bytes) throws IOException, GeometryDataException {
+<span class="fc" id="L1214">        var left = bytes;</span>
+<span class="fc bfc" id="L1215" title="All 2 branches covered.">        while (left &gt; 0) {</span>
+<span class="fc bfc" id="L1216" title="All 2 branches covered.">            if (!require(1)) {</span>
+<span class="fc" id="L1217">                throw truncated();</span>
+            }
+<span class="fc" id="L1219">            final var n = (int) Math.min(left, bufferLimit - bufferPosition);</span>
+<span class="fc" id="L1220">            bufferPosition += n;</span>
+<span class="fc" id="L1221">            left -= n;</span>
+<span class="fc" id="L1222">        }</span>
+<span class="fc" id="L1223">    }</span>
+
+    /**
+     * Reads a value.
+     *
+     * @param type type of the value.
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends or the value is not a number.
+     */
+    private double readDouble(final VTKDataType type) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1234" title="All 2 branches covered.">        if (binary) {</span>
+<span class="fc bfc" id="L1235" title="All 2 branches covered.">            if (type == VTKDataType.BIT) {</span>
+<span class="fc" id="L1236">                return readBit();</span>
+            }
+<span class="pc bpc" id="L1238" title="1 of 2 branches missed.">            if (!require(type.getSize())) {</span>
+<span class="nc" id="L1239">                throw truncated();</span>
+            }
+<span class="fc" id="L1241">            view.position(bufferPosition);</span>
+<span class="fc" id="L1242">            final var value = type.readDouble(view);</span>
+<span class="fc" id="L1243">            bufferPosition = view.position();</span>
+<span class="fc" id="L1244">            return value;</span>
+        }
+<span class="fc" id="L1246">        final var token = required(token());</span>
+        try {
+<span class="fc" id="L1248">            return type.parseDouble(token);</span>
+<span class="fc" id="L1249">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L1250">            return special(token, e);</span>
+        }
+    }
+
+    /**
+     * Reads an integer value.
+     *
+     * @param type type of the value.
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends or the value is not a number.
+     */
+    private long readLong(final VTKDataType type) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1263" title="All 2 branches covered.">        if (binary) {</span>
+<span class="fc bfc" id="L1264" title="All 2 branches covered.">            if (type == VTKDataType.BIT) {</span>
+<span class="fc" id="L1265">                return (long) readBit();</span>
+            }
+<span class="pc bpc" id="L1267" title="1 of 2 branches missed.">            if (!require(type.getSize())) {</span>
+<span class="nc" id="L1268">                throw truncated();</span>
+            }
+<span class="fc" id="L1270">            view.position(bufferPosition);</span>
+<span class="fc" id="L1271">            final var value = type.readLong(view);</span>
+<span class="fc" id="L1272">            bufferPosition = view.position();</span>
+<span class="fc" id="L1273">            return value;</span>
+        }
+<span class="fc" id="L1275">        final var token = required(token());</span>
+        try {
+<span class="fc" id="L1277">            return type.parseLong(token);</span>
+<span class="fc" id="L1278">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L1279">            throw new GeometryDataException(NOT_A_NUMBER + token, e);</span>
+        }
+    }
+
+    /**
+     * Reads the next bit of an array of bits.
+     *
+     * @return 0 or 1.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
+     */
+    private int readBit() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1291" title="All 2 branches covered.">        if (bitsLeft == 0) {</span>
+<span class="fc" id="L1292">            bitByte = next();</span>
+<span class="pc bpc" id="L1293" title="1 of 2 branches missed.">            if (bitByte &lt; 0) {</span>
+<span class="nc" id="L1294">                throw truncated();</span>
+            }
+<span class="fc" id="L1296">            bitsLeft = BITS;</span>
+        }
+<span class="fc" id="L1298">        bitsLeft--;</span>
+<span class="fc" id="L1299">        return (bitByte &gt;&gt; bitsLeft) &amp; 1;</span>
+    }
+
+    /**
+     * Interprets the words that are not numbers for Java but are written by VTK.
+     *
+     * @param token text of the value.
+     * @param cause the error of the parser.
+     * @return the value.
+     * @throws GeometryDataException if the text is not a number.
+     */
+    private static double special(final String token, final NumberFormatException cause) throws GeometryDataException {
+<span class="fc bfc" id="L1311" title="All 4 branches covered.">        return switch (token.toLowerCase(Locale.ROOT)) {</span>
+<span class="fc" id="L1312">            case &quot;nan&quot;, &quot;-nan&quot;, &quot;+nan&quot; -&gt; Double.NaN;</span>
+<span class="fc" id="L1313">            case &quot;inf&quot;, &quot;+inf&quot;, &quot;infinity&quot;, &quot;+infinity&quot; -&gt; Double.POSITIVE_INFINITY;</span>
+<span class="fc" id="L1314">            case &quot;-inf&quot;, &quot;-infinity&quot; -&gt; Double.NEGATIVE_INFINITY;</span>
+<span class="fc" id="L1315">            default -&gt; throw new GeometryDataException(NOT_A_NUMBER + token, cause);</span>
+        };
+    }
+
+    /**
+     * Starts the reading of an array of values.
+     */
+    private void startArray() {
+<span class="fc" id="L1323">        bitsLeft = 0;</span>
+<span class="fc" id="L1324">    }</span>
+
+    /**
+     * Checks that a number of values fits in what is left of the file.
+     *
+     * @param count number of values.
+     * @param type  type of the values.
+     * @throws GeometryDataException if the file is too short.
+     */
+    private void checkAvailable(final long count, final VTKDataType type) throws GeometryDataException {
+<span class="fc" id="L1334">        final var left = Math.max(0, length - (base + bufferPosition));</span>
+        final long max;
+<span class="fc bfc" id="L1336" title="All 2 branches covered.">        if (!binary) {</span>
+<span class="fc" id="L1337">            max = (left + 1) / ASCII_BYTES;</span>
+<span class="fc bfc" id="L1338" title="All 2 branches covered.">        } else if (type == VTKDataType.BIT) {</span>
+<span class="pc bpc" id="L1339" title="1 of 2 branches missed.">            max = left &gt; Long.MAX_VALUE / BITS ? Long.MAX_VALUE : left * BITS;</span>
+        } else {
+<span class="fc" id="L1341">            max = left / type.getSize();</span>
+        }
+<span class="fc bfc" id="L1343" title="All 2 branches covered.">        if (count &gt; max) {</span>
+<span class="fc" id="L1344">            throw new GeometryDataException(&quot;Truncated VTK file: &quot; + count + &quot; values of type &quot; + type.getLegacyName()</span>
+                    + &quot; are declared and the file has bytes for &quot; + max);
+        }
+<span class="fc" id="L1347">    }</span>
+
+    /**
+     * Multiplies two sizes.
+     *
+     * @param a first factor.
+     * @param b second factor.
+     * @return the product.
+     * @throws GeometryDataException if it overflows.
+     */
+    private static long multiply(final long a, final long b) throws GeometryDataException {
+        try {
+<span class="fc" id="L1359">            return Math.multiplyExact(a, b);</span>
+<span class="fc" id="L1360">        } catch (final ArithmeticException e) {</span>
+<span class="fc" id="L1361">            throw new GeometryDataException(&quot;VTK size too large: &quot; + a + &quot; x &quot; + b, e);</span>
+        }
+    }
+
+    /**
+     * Checks that the data set was read.
+     *
+     * @throws GeometryDataException if it was not.
+     */
+    private void checkDataSet() throws GeometryDataException {
+<span class="fc bfc" id="L1371" title="All 2 branches covered.">        if (!hasDataSet) {</span>
+<span class="fc" id="L1372">            throw new GeometryDataException(&quot;VTK section before DATASET&quot;);</span>
+        }
+<span class="fc" id="L1374">    }</span>
+
+    /**
+     * Gets the type of a name, which must be numeric.
+     *
+     * @param name name in the legacy format.
+     * @return the type.
+     * @throws GeometryDataException if the type is not known.
+     */
+    private static VTKDataType fromName(final String name) throws GeometryDataException {
+<span class="fc" id="L1384">        final var type = VTKDataType.fromLegacyName(name);</span>
+<span class="fc bfc" id="L1385" title="All 2 branches covered.">        if (type == null) {</span>
+<span class="fc" id="L1386">            throw new GeometryDataException(&quot;Unknown VTK data type: &quot; + name);</span>
+        }
+<span class="fc" id="L1388">        return type;</span>
+    }
+
+    /**
+     * Reads the name of a numeric type.
+     *
+     * @return the type.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the type is not known.
+     */
+    private VTKDataType readType() throws IOException, GeometryDataException {
+<span class="fc" id="L1399">        return fromName(required(token()));</span>
+    }
+
+    /**
+     * Reads a count.
+     *
+     * @return the count, not negative.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if it is not a non-negative integer.
+     */
+    private long readCount() throws IOException, GeometryDataException {
+<span class="fc" id="L1410">        final var token = required(token());</span>
+        try {
+<span class="fc" id="L1412">            final var value = Long.parseLong(token);</span>
+<span class="fc bfc" id="L1413" title="All 2 branches covered.">            if (value &gt;= 0) {</span>
+<span class="fc" id="L1414">                return value;</span>
+            }
+<span class="fc" id="L1416">        } catch (final NumberFormatException ignored) {</span>
+            // reported below
+<span class="fc" id="L1418">        }</span>
+<span class="fc" id="L1419">        throw new GeometryDataException(&quot;Invalid VTK count: &quot; + token);</span>
+    }
+
+    /**
+     * Reads a number of components.
+     *
+     * @return the number of components.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if it is not valid.
+     */
+    private int readComponents() throws IOException, GeometryDataException {
+<span class="fc" id="L1430">        return parseComponents(required(token()));</span>
+    }
+
+    /**
+     * Parses a number of components.
+     *
+     * @param token text.
+     * @return the number of components.
+     * @throws GeometryDataException if it is not valid.
+     */
+    private static int parseComponents(final String token) throws GeometryDataException {
+        try {
+<span class="fc" id="L1442">            final var value = Integer.parseInt(token);</span>
+<span class="fc bfc" id="L1443" title="All 4 branches covered.">            if (value &gt;= 1 &amp;&amp; value &lt;= MAX_COMPONENTS) {</span>
+<span class="fc" id="L1444">                return value;</span>
+            }
+<span class="fc" id="L1446">        } catch (final NumberFormatException ignored) {</span>
+            // reported below
+<span class="fc" id="L1448">        }</span>
+<span class="fc" id="L1449">        throw new GeometryDataException(&quot;Invalid number of components in VTK file: &quot; + token);</span>
+    }
+
+    /**
+     * Throws if a token is missing.
+     *
+     * @param token token, or {@code null} at the end of the file.
+     * @return the token.
+     * @throws GeometryDataException if the token is {@code null}.
+     */
+    private static String required(final String token) throws GeometryDataException {
+<span class="fc bfc" id="L1460" title="All 2 branches covered.">        if (token == null) {</span>
+<span class="fc" id="L1461">            throw truncated();</span>
+        }
+<span class="fc" id="L1463">        return token;</span>
+    }
+
+    /**
+     * Creates the error of a file that ends too early.
+     *
+     * @return the exception.
+     */
+    private static GeometryDataException truncated() {
+<span class="fc" id="L1472">        return new GeometryDataException(&quot;Truncated VTK file&quot;);</span>
+    }
+
+    /**
+     * Ends the line of a header. In BINARY the data starts right after it.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException never, declared for the readers.
+     */
+    private void endHeader() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1482" title="All 2 branches covered.">        if (!binary) {</span>
+<span class="fc" id="L1483">            return;</span>
+        }
+<span class="fc bfc" id="L1485" title="All 2 branches covered.">        while (require(1)) {</span>
+<span class="fc" id="L1486">            final var b = buffer[bufferPosition];</span>
+<span class="fc bfc" id="L1487" title="All 2 branches covered.">            if (b == '\n') {</span>
+<span class="fc" id="L1488">                bufferPosition++;</span>
+<span class="fc" id="L1489">                return;</span>
+            }
+<span class="fc bfc" id="L1491" title="All 6 branches covered.">            if (b != ' ' &amp;&amp; b != '\t' &amp;&amp; b != '\r') {</span>
+<span class="fc" id="L1492">                return;</span>
+            }
+<span class="fc" id="L1494">            bufferPosition++;</span>
+<span class="fc" id="L1495">        }</span>
+<span class="fc" id="L1496">    }</span>
+
+    /**
+     * Checks whether the next token is a keyword, without reading it. In ASCII white space is skipped first.
+     *
+     * @param keyword keyword, in upper case.
+     * @return true if the next bytes are the keyword.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean matches(final String keyword) throws IOException {
+<span class="fc bfc" id="L1506" title="All 2 branches covered.">        if (!binary) {</span>
+<span class="fc bfc" id="L1507" title="All 4 branches covered.">            while (require(1) &amp;&amp; (buffer[bufferPosition] &amp; BYTE_MASK) &lt;= ' ') {</span>
+<span class="fc" id="L1508">                bufferPosition++;</span>
+            }
+        }
+<span class="fc bfc" id="L1511" title="All 2 branches covered.">        if (!require(keyword.length())) {</span>
+<span class="fc" id="L1512">            return false;</span>
+        }
+<span class="fc bfc" id="L1514" title="All 2 branches covered.">        for (var i = 0; i &lt; keyword.length(); i++) {</span>
+<span class="fc bfc" id="L1515" title="All 2 branches covered.">            if (buffer[bufferPosition + i] != keyword.charAt(i)) {</span>
+<span class="fc" id="L1516">                return false;</span>
+            }
+        }
+<span class="fc" id="L1519">        return true;</span>
+    }
+
+    /**
+     * Reads the next token: characters up to white space, which is not consumed. Leading white space is skipped.
+     *
+     * @return the token, or {@code null} at the end of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the token is too long.
+     */
+    private String token() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1530" title="All 4 branches covered.">        while (require(1) &amp;&amp; (buffer[bufferPosition] &amp; BYTE_MASK) &lt;= ' ') {</span>
+<span class="fc" id="L1531">            bufferPosition++;</span>
+        }
+<span class="fc" id="L1533">        return collect(true);</span>
+    }
+
+    /**
+     * Reads the next token of the current line, without skipping the end of the line.
+     *
+     * @return the token, or {@code null} if the line ends first.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the token is too long.
+     */
+    private String tokenOnLine() throws IOException, GeometryDataException {
+<span class="pc bpc" id="L1544" title="3 of 8 branches missed.">        while (require(1) &amp;&amp; (buffer[bufferPosition] == ' ' || buffer[bufferPosition] == '\t'</span>
+                || buffer[bufferPosition] == '\r')) {
+<span class="fc" id="L1546">            bufferPosition++;</span>
+        }
+<span class="fc" id="L1548">        return collect(false);</span>
+    }
+
+    /**
+     * Collects the characters of a token.
+     *
+     * @param any true if the token can start with any non white space character; false if it must not start at a
+     *            line end.
+     * @return the token, or {@code null} if there is none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the token is too long.
+     */
+    private String collect(final boolean any) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1561" title="All 6 branches covered.">        if (!require(1) || (!any &amp;&amp; buffer[bufferPosition] == '\n')) {</span>
+<span class="fc" id="L1562">            return null;</span>
+        }
+<span class="fc" id="L1564">        text.setLength(0);</span>
+<span class="fc bfc" id="L1565" title="All 4 branches covered.">        while (require(1) &amp;&amp; (buffer[bufferPosition] &amp; BYTE_MASK) &gt; ' ') {</span>
+<span class="fc bfc" id="L1566" title="All 2 branches covered.">            if (text.length() &gt;= MAX_TOKEN) {</span>
+<span class="fc" id="L1567">                throw new GeometryDataException(&quot;VTK token too long&quot;);</span>
+            }
+<span class="fc" id="L1569">            text.append((char) (buffer[bufferPosition] &amp; BYTE_MASK));</span>
+<span class="fc" id="L1570">            bufferPosition++;</span>
+        }
+<span class="fc" id="L1572">        return text.toString();</span>
+    }
+
+    /**
+     * Reads a line, without its end.
+     *
+     * @return the line, or {@code null} at the end of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the line is too long.
+     */
+    private String line() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1583" title="All 2 branches covered.">        if (!require(1)) {</span>
+<span class="fc" id="L1584">            return null;</span>
+        }
+<span class="fc" id="L1586">        text.setLength(0);</span>
+<span class="fc bfc" id="L1587" title="All 2 branches covered.">        while (require(1)) {</span>
+<span class="fc" id="L1588">            final var b = buffer[bufferPosition++] &amp; BYTE_MASK;</span>
+<span class="fc bfc" id="L1589" title="All 2 branches covered.">            if (b == '\n') {</span>
+<span class="fc" id="L1590">                break;</span>
+            }
+<span class="fc bfc" id="L1592" title="All 2 branches covered.">            if (text.length() &gt;= MAX_TOKEN) {</span>
+<span class="fc" id="L1593">                throw new GeometryDataException(&quot;VTK line too long&quot;);</span>
+            }
+<span class="fc" id="L1595">            text.append((char) b);</span>
+<span class="fc" id="L1596">        }</span>
+<span class="fc" id="L1597">        final var n = text.length();</span>
+<span class="fc bfc" id="L1598" title="All 4 branches covered.">        if (n &gt; 0 &amp;&amp; text.charAt(n - 1) == '\r') {</span>
+<span class="fc" id="L1599">            text.setLength(n - 1);</span>
+        }
+<span class="fc" id="L1601">        return text.toString();</span>
+    }
+
+    /**
+     * Reads the next byte.
+     *
+     * @return the byte, or -1 at the end of the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private int next() throws IOException {
+<span class="fc bfc" id="L1611" title="All 2 branches covered.">        if (!require(1)) {</span>
+<span class="fc" id="L1612">            return -1;</span>
+        }
+<span class="fc" id="L1614">        return buffer[bufferPosition++] &amp; BYTE_MASK;</span>
+    }
+
+    /**
+     * Makes sure that a number of bytes are in the buffer.
+     *
+     * @param n number of bytes, at most the size of the buffer.
+     * @return true if there are, false if the file ends before.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean require(final int n) throws IOException {
+<span class="fc bfc" id="L1625" title="All 2 branches covered.">        if (bufferLimit - bufferPosition &gt;= n) {</span>
+<span class="fc" id="L1626">            return true;</span>
+        }
+<span class="fc" id="L1628">        final var left = bufferLimit - bufferPosition;</span>
+<span class="fc" id="L1629">        System.arraycopy(buffer, bufferPosition, buffer, 0, left);</span>
+<span class="fc" id="L1630">        base += bufferPosition;</span>
+<span class="fc" id="L1631">        bufferPosition = 0;</span>
+<span class="fc" id="L1632">        bufferLimit = left;</span>
+<span class="fc bfc" id="L1633" title="All 2 branches covered.">        while (bufferLimit &lt; n) {</span>
+<span class="fc" id="L1634">            final var read = in.read(buffer, bufferLimit, buffer.length - bufferLimit);</span>
+<span class="fc bfc" id="L1635" title="All 2 branches covered.">            if (read &lt; 0) {</span>
+<span class="fc" id="L1636">                return false;</span>
+            }
+<span class="fc" id="L1638">            bufferLimit += read;</span>
+<span class="fc" id="L1639">        }</span>
+<span class="fc" id="L1640">        return true;</span>
+    }
+
+    /**
+     * Section of data.
+     */
+<span class="fc" id="L1646">    private enum Section {</span>
+        /**
+         * Before any data section: the data is skipped.
+         */
+<span class="fc" id="L1650">        NONE,</span>
+        /**
+         * Data of points.
+         */
+<span class="fc" id="L1654">        POINT,</span>
+        /**
+         * Data of cells, which is skipped.
+         */
+<span class="fc" id="L1658">        CELL</span>
+    }
+
+    /**
+     * Kind of array.
+     */
+<span class="fc" id="L1664">    private enum Kind {</span>
+        /**
+         * Normals.
+         */
+<span class="fc" id="L1668">        NORMALS,</span>
+        /**
+         * Vectors.
+         */
+<span class="fc" id="L1672">        VECTORS,</span>
+        /**
+         * Tensors.
+         */
+<span class="fc" id="L1676">        TENSORS,</span>
+        /**
+         * Texture coordinates.
+         */
+<span class="fc" id="L1680">        TEXTURE_COORDINATES,</span>
+        /**
+         * Colours of {@code COLOR_SCALARS}.
+         */
+<span class="fc" id="L1684">        COLOR_SCALARS,</span>
+        /**
+         * First scalars of the point data.
+         */
+<span class="fc" id="L1688">        ACTIVE_SCALARS,</span>
+        /**
+         * Other scalars.
+         */
+<span class="fc" id="L1692">        SCALARS,</span>
+        /**
+         * Array of a field.
+         */
+<span class="fc" id="L1696">        FIELD</span>
+    }
+
+    /**
+     * Destination of the values of an array.
+     */
+<span class="fc" id="L1702">    private enum Target {</span>
+        /**
+         * Normals of the mesh.
+         */
+<span class="fc" id="L1706">        NORMAL,</span>
+        /**
+         * Texture coordinates of the mesh.
+         */
+<span class="fc" id="L1710">        TEXTURE,</span>
+        /**
+         * Colours of the mesh.
+         */
+<span class="fc" id="L1714">        COLOR,</span>
+        /**
+         * Extra attribute.
+         */
+<span class="fc" id="L1718">        ATTRIBUTE</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

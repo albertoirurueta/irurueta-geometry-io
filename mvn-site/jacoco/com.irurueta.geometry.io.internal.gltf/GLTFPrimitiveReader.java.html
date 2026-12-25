@@ -1,0 +1,844 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFPrimitiveReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFPrimitiveReader.java</span></div><h1>GLTFPrimitiveReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.json.AbstractJsonGeometryParser;
+import java.io.IOException;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * Reads the geometry of the primitives of a glTF document into {@link DataChunk} instances, either in the heap (when
+ * the primitive has no more vertices than the limit of the reader) or copied by blocks to a {@link ChunkStaging} file
+ * that a {@link ChunkSplitter} divides afterwards. Both ways share the code that decodes each attribute, which reads
+ * blocks of the accessors with {@link GLTFAccessorReader}, so the memory used while reading does not depend on the
+ * number of vertices of the primitive.
+ * &lt;p&gt;
+ * Conversions to the conventions of the library:
+ * &lt;ul&gt;
+ * &lt;li&gt;V of the texture coordinates is flipped ({@code 1 - v}): the library keeps the origin at the bottom as OBJ
+ *     does.&lt;/li&gt;
+ * &lt;li&gt;{@code COLOR_0} of normalised integers is linear in glTF and becomes sRGB from 0 to 255 (alpha stays linear).
+ * Float colours are kept linear, as float colours of the library.&lt;/li&gt;
+ * &lt;li&gt;Normals are normalised. A zero or non-finite normal becomes (0, 0, 1) and {@link GeometryFeature#NORMALS} is
+ * recorded as repaired. Other non-finite values (texture coordinates, float colours, extra attributes) become 0 and
+ * their feature is recorded. A non-finite position is an error.&lt;/li&gt;
+ * &lt;li&gt;Attributes whose name starts with an underscore are extra attributes that lose it. Others that the library has no
+ * use for ({@code TANGENT}, {@code JOINTS_n}, {@code WEIGHTS_n}, {@code TEXCOORD_2}...) are ignored.&lt;/li&gt;
+ * &lt;li&gt;Strips, fans and loops become triangles and lines (see {@link GLTFIndexExpander}). Every index is checked.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * All the accessors of a primitive must have the same number of elements as the positions. The data of a sparse
+ * accessor must be in the same file access as the rest of the accessor, which is always the case for a
+ * {@code .glb} and for the files written by this library.
+ */
+public final class GLTFPrimitiveReader {
+
+    /**
+     * Number of elements of an accessor read at once.
+     */
+    private static final int BLOCK_ELEMENTS = 4096;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of components of an RGBA colour.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Highest value of an 8-bit component.
+     */
+    private static final float MAX_BYTE = 255.0f;
+
+    /**
+     * Start of the messages about an accessor.
+     */
+    private static final String ACCESSOR = &quot;The accessor &quot;;
+
+    /**
+     * Prefix of the names of the attributes that are application specific.
+     */
+    private static final String EXTRA_PREFIX = &quot;_&quot;;
+
+    /**
+     * Document that describes the primitives.
+     */
+    private final GLTFDocument document;
+
+    /**
+     * Source of the data of the buffers.
+     */
+    private final GLTFBuffers buffers;
+
+    /**
+     * Features whose data was not valid and has been repaired.
+     */
+    private final Set&lt;GeometryFeature&gt; repaired;
+
+    /**
+     * Constructor.
+     *
+     * @param document document that describes the primitives.
+     * @param buffers  source of the data of the buffers.
+     * @param repaired set where the features whose invalid data has been replaced while reading are added.
+     */
+    public GLTFPrimitiveReader(final GLTFDocument document, final GLTFBuffers buffers,
+<span class="fc" id="L122">            final Set&lt;GeometryFeature&gt; repaired) {</span>
+<span class="fc" id="L123">        this.document = document;</span>
+<span class="fc" id="L124">        this.buffers = buffers;</span>
+<span class="fc" id="L125">        this.repaired = repaired;</span>
+<span class="fc" id="L126">    }</span>
+
+    /**
+     * Gets the number of vertices of a primitive.
+     *
+     * @param primitive primitive of the document.
+     * @return number of vertices, or 0 if it has no positions.
+     */
+    public long vertexCount(final GLTFDocument.Primitive primitive) {
+<span class="fc" id="L135">        final var accessor = primitive.attributes().get(GLTFFormat.ATTRIBUTE_POSITION);</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        return accessor == null ? 0 : document.getAccessors().get(accessor).count();</span>
+    }
+
+    /**
+     * Reads a primitive into the heap. Its vertices must fit in arrays.
+     *
+     * @param primitive primitive of the document.
+     * @param material  material of the chunk, or null.
+     * @param name      name of the chunk, or null.
+     * @param transform transform of the chunk, which is not applied, or null.
+     * @return the chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the primitive is not valid.
+     */
+    public DataChunk read(final GLTFDocument.Primitive primitive, final Material material, final String name,
+                   final ProjectiveTransformation3D transform) throws IOException, GeometryDataException {
+<span class="fc" id="L152">        final var layout = layoutOf(primitive);</span>
+<span class="fc" id="L153">        final var count = (int) layout.count();</span>
+<span class="fc" id="L154">        final var chunk = new DataChunk();</span>
+<span class="fc" id="L155">        chunk.setPrimitiveType(layout.type());</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (material != null) {</span>
+<span class="fc" id="L157">            chunk.setMaterial(material);</span>
+        }
+<span class="fc bfc" id="L159" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L160">            chunk.setName(name);</span>
+        }
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        if (transform != null) {</span>
+<span class="fc" id="L163">            chunk.setTransform(transform);</span>
+        }
+
+<span class="fc" id="L166">        final var coordinates = new float[count * XYZ];</span>
+<span class="fc" id="L167">        streamFloats(layout.positions(), Fix.POSITION, new FloatArraySink(coordinates));</span>
+<span class="fc" id="L168">        chunk.setVerticesCoordinatesData(coordinates);</span>
+<span class="fc" id="L169">        setBoundingBox(chunk, coordinates);</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        if (layout.normals() != null) {</span>
+<span class="fc" id="L171">            final var normals = new float[count * XYZ];</span>
+<span class="fc" id="L172">            streamFloats(layout.normals(), Fix.NORMAL, new FloatArraySink(normals));</span>
+<span class="fc" id="L173">            chunk.setNormalsData(normals);</span>
+        }
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        if (layout.texCoords() != null) {</span>
+<span class="fc" id="L176">            final var values = new float[count * UV];</span>
+<span class="fc" id="L177">            streamFloats(layout.texCoords(), Fix.TEXTURE_COORDINATES, new FloatArraySink(values));</span>
+<span class="fc" id="L178">            chunk.setTextureCoordinatesData(values);</span>
+        }
+<span class="fc bfc" id="L180" title="All 2 branches covered.">        if (layout.secondTexCoords() != null) {</span>
+<span class="fc" id="L181">            final var values = new float[count * UV];</span>
+<span class="fc" id="L182">            streamFloats(layout.secondTexCoords(), Fix.SECOND_TEXTURE_COORDINATES, new FloatArraySink(values));</span>
+<span class="fc" id="L183">            chunk.setSecondTextureCoordinatesData(values);</span>
+        }
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (layout.color() != null) {</span>
+<span class="fc" id="L186">            final var components = layout.color().getComponents();</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">            if (layout.floatColor()) {</span>
+<span class="fc" id="L188">                final var values = new float[count * components];</span>
+<span class="fc" id="L189">                streamFloats(layout.color(), Fix.FLOAT_COLORS, new FloatArraySink(values));</span>
+<span class="fc" id="L190">                chunk.setFloatColorData(values);</span>
+<span class="fc" id="L191">            } else {</span>
+<span class="fc" id="L192">                final var values = new short[count * components];</span>
+<span class="fc" id="L193">                streamColors(layout.color(), new ShortArraySink(values));</span>
+<span class="fc" id="L194">                chunk.setColorData(values);</span>
+            }
+<span class="fc" id="L196">            chunk.setColorComponents(components);</span>
+        }
+<span class="fc bfc" id="L198" title="All 2 branches covered.">        for (final var extra : layout.extras()) {</span>
+<span class="fc" id="L199">            final var values = new float[count * extra.reader().getComponents()];</span>
+<span class="fc" id="L200">            streamFloats(extra.reader(), Fix.EXTRA_ATTRIBUTES, new FloatArraySink(values));</span>
+<span class="fc" id="L201">            chunk.addVertexAttribute(new VertexAttribute(extra.name(), extra.reader().getComponents(), values));</span>
+<span class="fc" id="L202">        }</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (layout.needsIndices()) {</span>
+<span class="fc" id="L204">            final var indices = new int[checkedLength(layout.expanded())];</span>
+<span class="fc" id="L205">            final var position = new int[1];</span>
+<span class="fc" id="L206">            GLTFIndexExpander.expand(layout.mode(), layout.indexCount(),</span>
+<span class="fc" id="L207">                    GLTFIndexExpander.source(layout.indices(), layout.indexCount(), layout.count()),</span>
+<span class="fc" id="L208">                    index -&gt; indices[position[0]++] = index);</span>
+<span class="fc" id="L209">            chunk.setIndicesData(indices);</span>
+        }
+<span class="fc" id="L211">        ChunkChecks.check(chunk);</span>
+<span class="fc" id="L212">        return chunk;</span>
+    }
+
+    /**
+     * Copies a primitive by blocks to a staging file, which a {@link ChunkSplitter} can divide.
+     *
+     * @param primitive primitive of the document.
+     * @param staging   staging file, which is rewritten.
+     * @param material  material of the chunk, or null.
+     * @param name      name of the chunk, or null.
+     * @param transform transform of the chunk, which is not applied, or null.
+     * @return description of the staged chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the primitive is not valid.
+     */
+    public ChunkSplitter.StoredChunk stage(final GLTFDocument.Primitive primitive, final ChunkStaging staging,
+                                    final Material material, final String name,
+                                    final ProjectiveTransformation3D transform)
+                                            throws IOException, GeometryDataException {
+<span class="fc" id="L231">        final var layout = layoutOf(primitive);</span>
+<span class="fc" id="L232">        staging.begin();</span>
+<span class="fc" id="L233">        final var floatSink = new StagingFloatSink(staging);</span>
+
+<span class="fc" id="L235">        final var positions = array(staging, layout.positions().getComponents(), layout.count());</span>
+<span class="fc" id="L236">        streamFloats(layout.positions(), Fix.POSITION, floatSink);</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">        final var normals = layout.normals() == null ? null : array(staging, XYZ, layout.count());</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L239">            streamFloats(layout.normals(), Fix.NORMAL, floatSink);</span>
+        }
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        final var texCoords = layout.texCoords() == null ? null : array(staging, UV, layout.count());</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (texCoords != null) {</span>
+<span class="fc" id="L243">            streamFloats(layout.texCoords(), Fix.TEXTURE_COORDINATES, floatSink);</span>
+        }
+<span class="fc bfc" id="L245" title="All 2 branches covered.">        final var secondTexCoords = layout.secondTexCoords() == null ? null : array(staging, UV, layout.count());</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        if (secondTexCoords != null) {</span>
+<span class="fc" id="L247">            streamFloats(layout.secondTexCoords(), Fix.SECOND_TEXTURE_COORDINATES, floatSink);</span>
+        }
+<span class="fc" id="L249">        ChunkSplitter.StoredArray colors = null;</span>
+<span class="fc" id="L250">        ChunkSplitter.StoredArray floatColors = null;</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (layout.color() != null) {</span>
+<span class="fc" id="L252">            final var components = layout.color().getComponents();</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">            if (layout.floatColor()) {</span>
+<span class="fc" id="L254">                floatColors = array(staging, components, layout.count());</span>
+<span class="fc" id="L255">                streamFloats(layout.color(), Fix.FLOAT_COLORS, floatSink);</span>
+            } else {
+<span class="fc" id="L257">                colors = new ChunkSplitter.StoredArray(staging.position(), 1, components,</span>
+<span class="fc" id="L258">                        AbstractJsonGeometryParser.arrayLength(layout.count() * components));</span>
+<span class="fc" id="L259">                streamColors(layout.color(), (block, length) -&gt; {</span>
+<span class="fc bfc" id="L260" title="All 2 branches covered.">                    for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L261">                        staging.putByte(block[i]);</span>
+                    }
+<span class="fc" id="L263">                });</span>
+            }
+        }
+<span class="fc" id="L266">        final var extras = new ArrayList&lt;ChunkSplitter.StoredAttribute&gt;();</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        for (final var extra : layout.extras()) {</span>
+<span class="fc" id="L268">            final var components = extra.reader().getComponents();</span>
+<span class="fc" id="L269">            extras.add(new ChunkSplitter.StoredAttribute(extra.name(), array(staging, components, layout.count())));</span>
+<span class="fc" id="L270">            streamFloats(extra.reader(), Fix.EXTRA_ATTRIBUTES, floatSink);</span>
+<span class="fc" id="L271">        }</span>
+<span class="fc" id="L272">        ChunkSplitter.StoredArray indices = null;</span>
+<span class="fc" id="L273">        long indexCount = 0;</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (layout.needsIndices()) {</span>
+<span class="fc" id="L275">            indexCount = layout.expanded();</span>
+<span class="fc" id="L276">            indices = new ChunkSplitter.StoredArray(staging.position(), Integer.BYTES, 1,</span>
+<span class="fc" id="L277">                    AbstractJsonGeometryParser.arrayLength(indexCount));</span>
+<span class="fc" id="L278">            GLTFIndexExpander.expand(layout.mode(), layout.indexCount(),</span>
+<span class="fc" id="L279">                    GLTFIndexExpander.source(layout.indices(), layout.indexCount(), layout.count()),</span>
+<span class="fc" id="L280">                    staging::putInt);</span>
+        }
+<span class="fc" id="L282">        staging.end();</span>
+
+<span class="fc" id="L284">        return new ChunkSplitter.StoredChunk(material, null, layout.type(), layout.count(), indexCount,</span>
+                ByteOrder.LITTLE_ENDIAN, positions, colors, indices, texCoords, normals, name, transform,
+                secondTexCoords, floatColors, extras);
+    }
+
+    /**
+     * Describes where an array that is about to be written starts in the staging file.
+     *
+     * @param staging    staging file.
+     * @param components values of each vertex.
+     * @param vertices   number of vertices.
+     * @return location of the array.
+     * @throws GeometryDataException if the array is too large.
+     */
+    private static ChunkSplitter.StoredArray array(final ChunkStaging staging, final int components,
+                                                   final long vertices) throws GeometryDataException {
+<span class="fc" id="L300">        return new ChunkSplitter.StoredArray(staging.position(), Float.BYTES, components,</span>
+<span class="fc" id="L301">                AbstractJsonGeometryParser.arrayLength(vertices * components));</span>
+    }
+
+    /**
+     * Checks that a number of values fits in an array.
+     *
+     * @param length number of values.
+     * @return the number as an int.
+     * @throws GeometryDataException if it is too large.
+     */
+    private static int checkedLength(final long length) throws GeometryDataException {
+<span class="fc" id="L312">        return AbstractJsonGeometryParser.arrayLength(length);</span>
+    }
+
+    /**
+     * Computes the bounding box of the coordinates of a chunk.
+     *
+     * @param chunk       chunk to be updated.
+     * @param coordinates coordinates of its vertices.
+     */
+    private static void setBoundingBox(final DataChunk chunk, final float[] coordinates) {
+<span class="fc" id="L322">        var minX = Float.MAX_VALUE;</span>
+<span class="fc" id="L323">        var minY = Float.MAX_VALUE;</span>
+<span class="fc" id="L324">        var minZ = Float.MAX_VALUE;</span>
+<span class="fc" id="L325">        var maxX = -Float.MAX_VALUE;</span>
+<span class="fc" id="L326">        var maxY = -Float.MAX_VALUE;</span>
+<span class="fc" id="L327">        var maxZ = -Float.MAX_VALUE;</span>
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        for (var i = 0; i + 2 &lt; coordinates.length; i += XYZ) {</span>
+<span class="fc" id="L329">            minX = Math.min(minX, coordinates[i]);</span>
+<span class="fc" id="L330">            minY = Math.min(minY, coordinates[i + 1]);</span>
+<span class="fc" id="L331">            minZ = Math.min(minZ, coordinates[i + 2]);</span>
+<span class="fc" id="L332">            maxX = Math.max(maxX, coordinates[i]);</span>
+<span class="fc" id="L333">            maxY = Math.max(maxY, coordinates[i + 1]);</span>
+<span class="fc" id="L334">            maxZ = Math.max(maxZ, coordinates[i + 2]);</span>
+        }
+<span class="fc" id="L336">        chunk.setMinX(minX);</span>
+<span class="fc" id="L337">        chunk.setMinY(minY);</span>
+<span class="fc" id="L338">        chunk.setMinZ(minZ);</span>
+<span class="fc" id="L339">        chunk.setMaxX(maxX);</span>
+<span class="fc" id="L340">        chunk.setMaxY(maxY);</span>
+<span class="fc" id="L341">        chunk.setMaxZ(maxZ);</span>
+<span class="fc" id="L342">    }</span>
+
+    /**
+     * Reads an accessor by blocks, repairs the values and gives each block to a sink.
+     *
+     * @param reader accessor.
+     * @param fix    repair to be made.
+     * @param sink   receives the blocks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private void streamFloats(final GLTFAccessorReader reader, final Fix fix, final FloatSink sink)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L355">        final var components = reader.getComponents();</span>
+<span class="fc" id="L356">        final var block = new float[BLOCK_ELEMENTS * components];</span>
+<span class="fc bfc" id="L357" title="All 2 branches covered.">        for (var start = 0L; start &lt; reader.getCount(); start += BLOCK_ELEMENTS) {</span>
+<span class="fc" id="L358">            final var n = (int) Math.min(BLOCK_ELEMENTS, reader.getCount() - start);</span>
+<span class="fc" id="L359">            reader.readFloats(start, n, block, 0);</span>
+<span class="fc" id="L360">            repair(fix, block, n * components);</span>
+<span class="fc" id="L361">            sink.accept(block, n * components);</span>
+        }
+<span class="fc" id="L363">    }</span>
+
+    /**
+     * Reads the colours of an accessor of normalised integers by blocks, and converts them to sRGB from 0 to 255 (the
+     * alpha channel is linear and is only scaled).
+     *
+     * @param reader accessor.
+     * @param sink   receives the blocks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private static void streamColors(final GLTFAccessorReader reader, final ShortSink sink)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L376">        final var components = reader.getComponents();</span>
+<span class="fc" id="L377">        final var block = new float[BLOCK_ELEMENTS * components];</span>
+<span class="fc" id="L378">        final var converted = new short[BLOCK_ELEMENTS * components];</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        for (var start = 0L; start &lt; reader.getCount(); start += BLOCK_ELEMENTS) {</span>
+<span class="fc" id="L380">            final var n = (int) Math.min(BLOCK_ELEMENTS, reader.getCount() - start);</span>
+<span class="fc" id="L381">            reader.readFloats(start, n, block, 0);</span>
+<span class="fc bfc" id="L382" title="All 2 branches covered.">            for (var i = 0; i &lt; n * components; i++) {</span>
+<span class="fc bfc" id="L383" title="All 4 branches covered.">                converted[i] = components == RGBA &amp;&amp; i % RGBA == XYZ</span>
+<span class="fc" id="L384">                        ? (short) Math.round(Math.min(Math.max(block[i], 0.0f), 1.0f) * MAX_BYTE)</span>
+<span class="fc" id="L385">                        : SRGBColors.toSrgb(block[i]);</span>
+            }
+<span class="fc" id="L387">            sink.accept(converted, n * components);</span>
+        }
+<span class="fc" id="L389">    }</span>
+
+    /**
+     * Repairs a block of values.
+     *
+     * @param fix        repair to be made.
+     * @param block      values, which are modified.
+     * @param length     number of valid values.
+     * @throws GeometryDataException if the values are positions and one of them is not finite.
+     */
+    private void repair(final Fix fix, final float[] block, final int length) throws GeometryDataException {
+<span class="fc bfc" id="L400" title="All 4 branches covered.">        switch (fix) {</span>
+            case POSITION -&gt; {
+<span class="fc bfc" id="L402" title="All 2 branches covered.">                for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L403" title="All 2 branches covered.">                    if (!Float.isFinite(block[i])) {</span>
+<span class="fc" id="L404">                        throw new GeometryDataException(&quot;A position is not finite&quot;);</span>
+                    }
+                }
+<span class="fc" id="L407">            }</span>
+            case NORMAL -&gt; {
+<span class="fc bfc" id="L409" title="All 2 branches covered.">                for (var i = 0; i + 2 &lt; length; i += XYZ) {</span>
+<span class="fc" id="L410">                    normalise(block, i);</span>
+                }
+<span class="fc" id="L412">            }</span>
+            case TEXTURE_COORDINATES, SECOND_TEXTURE_COORDINATES -&gt; {
+<span class="fc bfc" id="L414" title="All 2 branches covered.">                for (var i = 0; i + 1 &lt; length; i += UV) {</span>
+<span class="fc bfc" id="L415" title="All 4 branches covered.">                    if (Float.isFinite(block[i]) &amp;&amp; Float.isFinite(block[i + 1])) {</span>
+<span class="fc" id="L416">                        block[i + 1] = 1.0f - block[i + 1];</span>
+                    } else {
+<span class="fc" id="L418">                        block[i] = 0.0f;</span>
+<span class="fc" id="L419">                        block[i + 1] = 0.0f;</span>
+<span class="fc" id="L420">                        repaired.add(fix.feature);</span>
+                    }
+                }
+<span class="fc" id="L423">            }</span>
+            default -&gt; {
+<span class="fc bfc" id="L425" title="All 2 branches covered.">                for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L426" title="All 2 branches covered.">                    if (!Float.isFinite(block[i])) {</span>
+<span class="fc" id="L427">                        block[i] = 0.0f;</span>
+<span class="fc" id="L428">                        repaired.add(fix.feature);</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L433">    }</span>
+
+    /**
+     * Normalises a normal in place. A zero or non-finite one becomes (0, 0, 1).
+     *
+     * @param block  values.
+     * @param offset position of the first component of the normal.
+     */
+    private void normalise(final float[] block, final int offset) {
+<span class="fc" id="L442">        final double x = block[offset];</span>
+<span class="fc" id="L443">        final double y = block[offset + 1];</span>
+<span class="fc" id="L444">        final double z = block[offset + 2];</span>
+<span class="fc" id="L445">        final var length = Math.sqrt(x * x + y * y + z * z);</span>
+<span class="pc bpc" id="L446" title="1 of 4 branches missed.">        if (length &gt; 0.0 &amp;&amp; Double.isFinite(length)) {</span>
+<span class="fc" id="L447">            block[offset] = (float) (x / length);</span>
+<span class="fc" id="L448">            block[offset + 1] = (float) (y / length);</span>
+<span class="fc" id="L449">            block[offset + 2] = (float) (z / length);</span>
+        } else {
+<span class="fc" id="L451">            block[offset] = 0.0f;</span>
+<span class="fc" id="L452">            block[offset + 1] = 0.0f;</span>
+<span class="fc" id="L453">            block[offset + 2] = 1.0f;</span>
+<span class="fc" id="L454">            repaired.add(GeometryFeature.NORMALS);</span>
+        }
+<span class="fc" id="L456">    }</span>
+
+    /**
+     * Opens the accessors of a primitive and checks that they are consistent.
+     *
+     * @param primitive primitive of the document.
+     * @return layout of the primitive.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the primitive is not valid.
+     */
+    private Layout layoutOf(final GLTFDocument.Primitive primitive) throws IOException, GeometryDataException {
+<span class="fc" id="L467">        final var attributes = primitive.attributes();</span>
+<span class="fc" id="L468">        final var positionIndex = attributes.get(GLTFFormat.ATTRIBUTE_POSITION);</span>
+<span class="pc bpc" id="L469" title="1 of 2 branches missed.">        if (positionIndex == null) {</span>
+<span class="nc" id="L470">            throw new GeometryDataException(&quot;A primitive has no positions&quot;);</span>
+        }
+<span class="fc" id="L472">        final var count = document.getAccessors().get(positionIndex).count();</span>
+<span class="fc" id="L473">        final var type = GLTFIndexExpander.typeOf(primitive.mode());</span>
+
+<span class="fc" id="L475">        final var positions = open(positionIndex, GLTFFormat.TYPE_VEC3, count);</span>
+<span class="fc" id="L476">        final var normals = openOptional(attributes.get(GLTFFormat.ATTRIBUTE_NORMAL), GLTFFormat.TYPE_VEC3, count);</span>
+<span class="fc" id="L477">        final var texCoords = openOptional(attributes.get(GLTFFormat.ATTRIBUTE_TEXCOORD_0), GLTFFormat.TYPE_VEC2,</span>
+                count);
+<span class="fc" id="L479">        final var secondTexCoords = openOptional(attributes.get(GLTFFormat.ATTRIBUTE_TEXCOORD_1),</span>
+                GLTFFormat.TYPE_VEC2, count);
+
+<span class="fc" id="L482">        GLTFAccessorReader color = null;</span>
+<span class="fc" id="L483">        var floatColor = false;</span>
+<span class="fc" id="L484">        final var colorIndex = attributes.get(GLTFFormat.ATTRIBUTE_COLOR_0);</span>
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        if (colorIndex != null) {</span>
+<span class="fc" id="L486">            final var accessor = document.getAccessors().get(colorIndex);</span>
+<span class="fc bfc" id="L487" title="All 4 branches covered.">            if (!GLTFFormat.TYPE_VEC3.equals(accessor.type()) &amp;&amp; !GLTFFormat.TYPE_VEC4.equals(accessor.type())) {</span>
+<span class="fc" id="L488">                throw new GeometryDataException(&quot;COLOR_0 must be VEC3 or VEC4&quot;);</span>
+            }
+<span class="fc bfc" id="L490" title="All 2 branches covered.">            floatColor = accessor.componentType() == GLTFFormat.COMPONENT_TYPE_FLOAT;</span>
+<span class="fc bfc" id="L491" title="All 6 branches covered.">            if (!floatColor &amp;&amp; (!accessor.normalized() || (accessor.componentType()</span>
+                    != GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE
+<span class="pc bpc" id="L493" title="1 of 2 branches missed.">                    &amp;&amp; accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT))) {</span>
+<span class="fc" id="L494">                throw new GeometryDataException(&quot;COLOR_0 must be float or normalised unsigned byte or short&quot;);</span>
+            }
+<span class="fc" id="L496">            color = open(colorIndex, accessor.type(), count);</span>
+        }
+
+<span class="fc" id="L499">        final var extras = new ArrayList&lt;Extra&gt;();</span>
+<span class="fc" id="L500">        final var names = new TreeMap&lt;String, Integer&gt;();</span>
+<span class="fc bfc" id="L501" title="All 2 branches covered.">        for (final Map.Entry&lt;String, Integer&gt; entry : attributes.entrySet()) {</span>
+<span class="fc bfc" id="L502" title="All 4 branches covered.">            if (entry.getKey().length() &gt; EXTRA_PREFIX.length() &amp;&amp; entry.getKey().startsWith(EXTRA_PREFIX)) {</span>
+<span class="fc" id="L503">                names.put(entry.getKey().substring(EXTRA_PREFIX.length()), entry.getValue());</span>
+            }
+<span class="fc" id="L505">        }</span>
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        for (final var entry : names.entrySet()) {</span>
+<span class="fc" id="L507">            final var accessor = document.getAccessors().get(entry.getValue());</span>
+<span class="fc" id="L508">            extras.add(new Extra(entry.getKey(), open(entry.getValue(), accessor.type(), count)));</span>
+<span class="fc" id="L509">        }</span>
+
+<span class="fc" id="L511">        GLTFAccessorReader indices = null;</span>
+<span class="fc" id="L512">        var indexCount = count;</span>
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        if (primitive.indices() &gt;= 0) {</span>
+<span class="fc" id="L514">            final var accessor = document.getAccessors().get(primitive.indices());</span>
+<span class="fc bfc" id="L515" title="All 2 branches covered.">            if (!GLTFFormat.TYPE_SCALAR.equals(accessor.type())</span>
+<span class="fc bfc" id="L516" title="All 2 branches covered.">                    || (accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE</span>
+<span class="fc bfc" id="L517" title="All 2 branches covered.">                    &amp;&amp; accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT</span>
+<span class="fc bfc" id="L518" title="All 2 branches covered.">                    &amp;&amp; accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT)) {</span>
+<span class="fc" id="L519">                throw new GeometryDataException(&quot;The indices must be unsigned scalars&quot;);</span>
+            }
+<span class="fc" id="L521">            indices = open(primitive.indices(), GLTFFormat.TYPE_SCALAR, accessor.count());</span>
+<span class="fc" id="L522">            indexCount = accessor.count();</span>
+        }
+<span class="fc" id="L524">        final var expanded = GLTFIndexExpander.expandedCount(primitive.mode(), indexCount);</span>
+<span class="fc" id="L525">        return new Layout(primitive.mode(), type, count, positions, normals, texCoords, secondTexCoords, color,</span>
+                floatColor, extras, indices, indexCount, expanded);
+    }
+
+    /**
+     * Opens an optional accessor.
+     *
+     * @param index         index of the accessor, or null.
+     * @param expectedType  type that the accessor must have.
+     * @param expectedCount number of elements that the accessor must have.
+     * @return reader, or null if there is no accessor.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid.
+     */
+    private GLTFAccessorReader openOptional(final Integer index, final String expectedType,
+                                            final long expectedCount) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L541" title="All 2 branches covered.">        return index == null ? null : open(index, expectedType, expectedCount);</span>
+    }
+
+    /**
+     * Opens an accessor, checking its type and number of elements.
+     *
+     * @param index         index of the accessor.
+     * @param expectedType  type that the accessor must have.
+     * @param expectedCount number of elements that the accessor must have.
+     * @return reader of the accessor.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid.
+     */
+    private GLTFAccessorReader open(final int index, final String expectedType, final long expectedCount)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L556">        final var accessor = document.getAccessors().get(index);</span>
+<span class="fc bfc" id="L557" title="All 2 branches covered.">        if (!expectedType.equals(accessor.type())) {</span>
+<span class="fc" id="L558">            throw new GeometryDataException(ACCESSOR + index + &quot; has type &quot; + accessor.type() + &quot; instead of &quot;</span>
+                    + expectedType);
+        }
+<span class="fc bfc" id="L561" title="All 2 branches covered.">        if (accessor.count() != expectedCount) {</span>
+<span class="fc" id="L562">            throw new GeometryDataException(ACCESSOR + index + &quot; has &quot; + accessor.count()</span>
+                    + &quot; elements instead of &quot; + expectedCount);
+        }
+
+<span class="fc" id="L566">        GLTFAccessorReader.Sparse sparse = null;</span>
+<span class="fc" id="L567">        GLTFBuffers.Source main = null;</span>
+<span class="fc" id="L568">        GLTFAccessorReader.View view = null;</span>
+<span class="pc bpc" id="L569" title="1 of 2 branches missed.">        if (accessor.bufferView() &gt;= 0) {</span>
+<span class="fc" id="L570">            final var bufferView = document.getBufferViews().get(accessor.bufferView());</span>
+<span class="fc" id="L571">            main = buffers.buffer(bufferView.buffer());</span>
+<span class="fc" id="L572">            view = view(main, bufferView, accessor.byteOffset(), bufferView.byteStride());</span>
+        }
+<span class="pc bpc" id="L574" title="1 of 2 branches missed.">        var fileAccess = main == null ? null : main.fileAccess();</span>
+<span class="fc bfc" id="L575" title="All 2 branches covered.">        if (accessor.sparse() != null) {</span>
+<span class="fc" id="L576">            final var source = accessor.sparse();</span>
+<span class="fc" id="L577">            final var indicesView = document.getBufferViews().get(source.indicesBufferView());</span>
+<span class="fc" id="L578">            final var valuesView = document.getBufferViews().get(source.valuesBufferView());</span>
+<span class="fc" id="L579">            final var indicesSource = buffers.buffer(indicesView.buffer());</span>
+<span class="fc" id="L580">            final var valuesSource = buffers.buffer(valuesView.buffer());</span>
+<span class="pc bpc" id="L581" title="1 of 4 branches missed.">            if (indicesSource.fileAccess() != valuesSource.fileAccess()</span>
+<span class="pc bpc" id="L582" title="1 of 2 branches missed.">                    || fileAccess != null &amp;&amp; fileAccess != indicesSource.fileAccess()) {</span>
+<span class="fc" id="L583">                throw new GeometryDataException(&quot;The data of a sparse accessor must be in the same file as the &quot;</span>
+                        + &quot;accessor&quot;);
+            }
+<span class="fc" id="L586">            fileAccess = indicesSource.fileAccess();</span>
+<span class="fc" id="L587">            sparse = new GLTFAccessorReader.Sparse(source.count(),</span>
+<span class="fc" id="L588">                    view(indicesSource, indicesView, source.indicesByteOffset(), 0), source.indicesComponentType(),</span>
+<span class="fc" id="L589">                    view(valuesSource, valuesView, source.valuesByteOffset(), 0));</span>
+        }
+<span class="pc bpc" id="L591" title="1 of 2 branches missed.">        if (fileAccess == null) {</span>
+<span class="nc" id="L592">            fileAccess = document.getFileAccess();</span>
+        }
+<span class="fc" id="L594">        return new GLTFAccessorReader(fileAccess, accessor.count(), accessor.componentType(), accessor.type(),</span>
+<span class="fc" id="L595">                accessor.normalized(), view, sparse);</span>
+    }
+
+    /**
+     * Describes the region of a buffer that holds the data of an accessor.
+     *
+     * @param source     source of the buffer.
+     * @param bufferView buffer view.
+     * @param byteOffset offset in the buffer view.
+     * @param byteStride stride of the elements, or 0.
+     * @return view for the accessor reader.
+     */
+    private static GLTFAccessorReader.View view(final GLTFBuffers.Source source, final GLTFDocument.BufferView
+            bufferView, final long byteOffset, final int byteStride) {
+<span class="fc" id="L609">        return new GLTFAccessorReader.View(source.start(), source.length(), bufferView.byteOffset(),</span>
+<span class="fc" id="L610">                bufferView.byteLength(), byteOffset, byteStride);</span>
+    }
+
+    /**
+     * Repairs to be made to the values of an attribute.
+     */
+<span class="fc" id="L616">    private enum Fix {</span>
+
+        /**
+         * Positions: a non-finite value is an error.
+         */
+<span class="fc" id="L621">        POSITION(null),</span>
+
+        /**
+         * Normals: they are normalised.
+         */
+<span class="fc" id="L626">        NORMAL(GeometryFeature.NORMALS),</span>
+
+        /**
+         * Texture coordinates: V is flipped.
+         */
+<span class="fc" id="L631">        TEXTURE_COORDINATES(GeometryFeature.TEXTURE_COORDINATES),</span>
+
+        /**
+         * Second texture coordinates: V is flipped.
+         */
+<span class="fc" id="L636">        SECOND_TEXTURE_COORDINATES(GeometryFeature.SECOND_TEXTURE_COORDINATES),</span>
+
+        /**
+         * Float colours: a non-finite value becomes 0.
+         */
+<span class="fc" id="L641">        FLOAT_COLORS(GeometryFeature.FLOAT_COLORS),</span>
+
+        /**
+         * Extra attributes: a non-finite value becomes 0.
+         */
+<span class="fc" id="L646">        EXTRA_ATTRIBUTES(GeometryFeature.EXTRA_ATTRIBUTES);</span>
+
+        /**
+         * Feature that is reported when a value is replaced.
+         */
+        private final GeometryFeature feature;
+
+        /**
+         * Constructor.
+         *
+         * @param feature feature that is reported when a value is replaced.
+         */
+<span class="fc" id="L658">        Fix(final GeometryFeature feature) {</span>
+<span class="fc" id="L659">            this.feature = feature;</span>
+<span class="fc" id="L660">        }</span>
+    }
+
+    /**
+     * Receives blocks of floats.
+     */
+    @FunctionalInterface
+    private interface FloatSink {
+
+        /**
+         * Receives a block.
+         *
+         * @param block  values.
+         * @param length number of valid values.
+         * @throws IOException if an I/O error occurs.
+         */
+        void accept(float[] block, int length) throws IOException;
+    }
+
+    /**
+     * Receives blocks of 8-bit colour components.
+     */
+    @FunctionalInterface
+    private interface ShortSink {
+
+        /**
+         * Receives a block.
+         *
+         * @param block  values.
+         * @param length number of valid values.
+         * @throws IOException if an I/O error occurs.
+         */
+        void accept(short[] block, int length) throws IOException;
+    }
+
+    /**
+     * Description of a primitive.
+     *
+     * @param mode            mode of the primitive.
+     * @param type            type of the primitives of the chunk.
+     * @param count           number of vertices.
+     * @param positions       positions.
+     * @param normals         normals, or null.
+     * @param texCoords       texture coordinates, or null.
+     * @param secondTexCoords second texture coordinates, or null.
+     * @param color           colours, or null.
+     * @param floatColor      true if the colours are floats.
+     * @param extras          extra attributes.
+     * @param indices         indices, or null.
+     * @param indexCount      number of indices or, without them, of vertices.
+     * @param expanded        number of indices once strips, fans and loops are converted.
+     */
+<span class="fc" id="L712">    private record Layout(int mode, PrimitiveType type, long count, GLTFAccessorReader positions,</span>
+                          GLTFAccessorReader normals, GLTFAccessorReader texCoords,
+                          GLTFAccessorReader secondTexCoords, GLTFAccessorReader color, boolean floatColor,
+                          List&lt;Extra&gt; extras, GLTFAccessorReader indices, long indexCount, long expanded) {
+
+        /**
+         * Indicates whether the chunk needs indices.
+         *
+         * @return true if the primitive has indices or is a strip, a fan or a loop.
+         */
+        boolean needsIndices() {
+<span class="fc bfc" id="L723" title="All 4 branches covered.">            return indices != null || !GLTFIndexExpander.isPlain(mode);</span>
+        }
+    }
+
+    /**
+     * Extra attribute of a primitive.
+     *
+     * @param name   name, without the underscore.
+     * @param reader accessor of the values.
+     */
+<span class="fc" id="L733">    private record Extra(String name, GLTFAccessorReader reader) {</span>
+    }
+
+    /**
+     * Sink that copies floats to an array.
+     */
+    private static final class FloatArraySink implements FloatSink {
+
+        /**
+         * Destination.
+         */
+        private final float[] destination;
+
+        /**
+         * Position of the destination where the next value goes.
+         */
+        private int position;
+
+        /**
+         * Constructor.
+         *
+         * @param destination destination, large enough for all the values.
+         */
+<span class="fc" id="L756">        FloatArraySink(final float[] destination) {</span>
+<span class="fc" id="L757">            this.destination = destination;</span>
+<span class="fc" id="L758">        }</span>
+
+        /**
+         * Copies a block.
+         *
+         * @param block  values.
+         * @param length number of valid values.
+         */
+        @Override
+        public void accept(final float[] block, final int length) {
+<span class="fc" id="L768">            System.arraycopy(block, 0, destination, position, length);</span>
+<span class="fc" id="L769">            position += length;</span>
+<span class="fc" id="L770">        }</span>
+    }
+
+    /**
+     * Sink that copies colour components to an array.
+     */
+    private static final class ShortArraySink implements ShortSink {
+
+        /**
+         * Destination.
+         */
+        private final short[] destination;
+
+        /**
+         * Position of the destination where the next value goes.
+         */
+        private int position;
+
+        /**
+         * Constructor.
+         *
+         * @param destination destination, large enough for all the values.
+         */
+<span class="fc" id="L793">        ShortArraySink(final short[] destination) {</span>
+<span class="fc" id="L794">            this.destination = destination;</span>
+<span class="fc" id="L795">        }</span>
+
+        /**
+         * Copies a block.
+         *
+         * @param block  values.
+         * @param length number of valid values.
+         */
+        @Override
+        public void accept(final short[] block, final int length) {
+<span class="fc" id="L805">            System.arraycopy(block, 0, destination, position, length);</span>
+<span class="fc" id="L806">            position += length;</span>
+<span class="fc" id="L807">        }</span>
+    }
+
+    /**
+     * Sink that writes floats to a staging file.
+     */
+    private static final class StagingFloatSink implements FloatSink {
+
+        /**
+         * Staging file.
+         */
+        private final ChunkStaging staging;
+
+        /**
+         * Constructor.
+         *
+         * @param staging staging file.
+         */
+<span class="fc" id="L825">        StagingFloatSink(final ChunkStaging staging) {</span>
+<span class="fc" id="L826">            this.staging = staging;</span>
+<span class="fc" id="L827">        }</span>
+
+        /**
+         * Writes a block.
+         *
+         * @param block  values.
+         * @param length number of valid values.
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void accept(final float[] block, final int length) throws IOException {
+<span class="fc bfc" id="L838" title="All 2 branches covered.">            for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L839">                staging.putFloat(block[i]);</span>
+            }
+<span class="fc" id="L841">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

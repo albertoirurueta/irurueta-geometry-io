@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>3MF Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="3MF support of irurueta-geometry-io: how ThreeMFWriter writes 3MF packages, how ThreeMFReader reads them, units, assemblies, colours, materials and textures, transforms, extensions, sizes and limits, and what is not supported.">
+    <meta name="keywords" content="3MF, 3D Manufacturing Format, ThreeMFWriter, ThreeMFReader, ThreeMFUnit, ThreeMFReaderListener, 3D printing, Materials and Properties extension, production extension, ZIP64, lib3mf">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-3mf.html">3MF</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-3mf.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">3MF Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>3MF is the format of the 3MF Consortium for 3D printing, the modern replacement of STL: a ZIP package with an XML model
+that holds units, colours, materials, textures, several objects and indexed meshes. <code>ThreeMFWriter</code> re-encodes a mesh as a
+<code>.3mf</code> package and <code>ThreeMFReader</code> reads one. They implement the core specification and the Materials and Properties
+extension, using only the JDK (<code>java.util.zip</code> and <code>javax.xml.stream</code>): no library was added.</p>
+</div>
+<div class="paragraph">
+<p>Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
+<a href="#_sizes_and_limits">Sizes and limits</a>). The files written by the library were read with <code>lib3mf</code> 2.5.0 in strict mode (0 errors and 0
+warnings, with equal counts, bounding boxes, colours, textures, unit and transforms), and the sample files of the 3MF
+Consortium that use the supported extensions were read and compared with it (see <a href="#_checks_with_external_tools">Checks with external tools</a>).</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+3MF recommends that a printable object is a closed surface (a manifold). The library does not make a mesh
+closed: an open mesh, or one divided in several chunks (each chunk is an object whose vertices are not joined with those of
+the others, see <a href="#_joined_vertices">Joined vertices</a>), is written as it is and is not the closed surface that slicers expect for printing.
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_3mf_file"><a class="anchor" href="#_writing_a_3mf_file"></a>Writing a 3MF file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>ThreeMFWriter</code> wraps <strong>any</strong> <code>GeometryReader</code> (already pointed at its own source file, in any supported format, 3MF
+included) and drives it internally&#8201;&#8212;&#8201;you do not call <code>reader.read()</code> yourself.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// to a file
+final var writer = new ThreeMFWriter(GeometryReader.create(new File("model.ply")), new File("model.3mf"));
+writer.write();
+
+// to a stream, with another unit (the coordinates are not scaled: this only declares their unit)
+try (final var out = new FileOutputStream("model.3mf")) {
+    final var toStream = new ThreeMFWriter(new OBJReader(new File("model.obj")), out);
+    toStream.setUnit(ThreeMFUnit.CENTIMETER);
+    toStream.write();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>write()</code> throws <code>GeometryDataException</code>, <code>IOException</code>, <code>NotReadyException</code> and <code>LockedException</code>. The setters (<code>setUnit</code>,
+<code>setStrict</code>) throw <code>LockedException</code> while writing, and <code>setUnit(null)</code> is an <code>IllegalArgumentException</code>. <code>getFile()</code> is the
+output file (<code>null</code> for a stream), <code>getUnit()</code> the declared unit and <code>isReady()</code> is <code>true</code> when there is a reader and an
+output. The output is never written over the file of the reader: <code>write()</code> fails before opening it. After a failure the
+output file and the temporary files are deleted, and a stream of the caller is never closed.</p>
+</div>
+<div class="paragraph">
+<p>The writer has the four constructors of <code>GLTFWriter</code> (reader and file or stream, with an optional listener). Without a
+<code>GeometryWriterListener</code>, the material library and the images of an OBJ source are found next to it, and the images embedded
+in a binary or JSON source are kept in temporary files that are deleted once copied.</p>
+</div>
+<div class="sect2">
+<h3 id="_units"><a class="anchor" href="#_units"></a>Units</h3>
+<div class="paragraph">
+<p><code>ThreeMFUnit</code> has <code>MICRON</code>, <code>MILLIMETER</code>, <code>CENTIMETER</code>, <code>INCH</code>, <code>FOOT</code> and <code>METER</code>, and <code>getFileName()</code> returns the name
+written in the <code>unit</code> attribute. The default is <code>ThreeMFWriter.DEFAULT_UNIT</code> (<code>MILLIMETER</code>), the default of the specification.
+Coordinates are <strong>never scaled</strong>: the writer only declares the unit, and <code>ThreeMFReader</code> returns the coordinates as they are
+stored and gives the unit in <code>getUnit()</code> (<code>null</code> before reading). A file with an unknown unit is a <code>GeometryDataException</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_what_is_written"><a class="anchor" href="#_what_is_written"></a>What is written</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Library</th>
+<th class="tableblock halign-left valign-top">3MF</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk of triangles</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">An <code>object</code> of type <code>model</code> with a <code>mesh</code>. Chunks of points or lines, or without triangles, are skipped (and reported as lost).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Several chunks</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A last <code>object</code> with a <code>component</code> for each chunk, and a single <code>item</code> of the build, so that slicers keep the parts together
+(<strong>one assembly</strong>). A single chunk is the <code>item</code> itself.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>name</code> of the object.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Transform</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>transform</code> of the component or of the item: 12 values, row vectors, translation last. It is kept when it is affine, finite
+and has a positive determinant, and applied to the coordinates otherwise (a reflection, a perspective or a degenerate matrix).
+The identity is omitted.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>vertex</code> elements. Equal positions of a chunk are joined, and a coordinate that is not finite is a <code>GeometryDataException</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colours</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>m:colorgroup</code> with the distinct <code>#RRGGBBAA</code> values of the chunk, and <code>p1</code>, <code>p2</code> and <code>p3</code> in each triangle.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Diffuse or base colour, and transparency</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>base</code> of a <code>basematerials</code> (<code>displaycolor</code>, in sRGB with alpha). Its <code>name</code> is that of the <code>OBJMaterial</code> or <code>ThreeDSMaterial</code>, or a
+generated one.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Diffuse map, or base colour map</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>m:texture2d</code> (a PNG or JPEG part in <code>3D/Textures/</code>) and a <code>m:texture2dgroup</code>. V is not flipped: the library and 3MF have the
+origin at the bottom.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Wrap modes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>tilestyleu</code> and <code>tilestylev</code>: <code>wrap</code>, <code>mirror</code> and <code>clamp</code> (<code>none</code> is read as <code>clamp</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Scale and offset of a texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Applied to the texture coordinates.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture that uses the second set</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The second set is written.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>An object with properties has <code>pid</code> and <code>pindex</code>, which 3MF requires, and its triangles use that <code>pid</code>. Each chunk writes
+first the resources that it needs, because 3MF forbids references to later ones, so only identifiers, names and transforms stay
+in memory between chunks.</p>
+</div>
+<div class="paragraph">
+<p><strong>Properties.</strong> The writer never writes multiproperties. Properties belong to the corners of the triangles in 3MF, so it writes
+the texture if there is one, otherwise the colours, otherwise the base material, and reports the rest as lost. 8-bit colours
+are written as they are, and float colours are written as 8-bit sRGB when there are no others (<code>FLOAT_COLORS</code> is reported).
+Base materials and textures are stored once by content.</p>
+</div>
+<div class="paragraph">
+<p><strong>Package.</strong> <code>ZipOutputStream</code> writes the entries in this order: the images of the textures, as they arrive (PNG or JPEG, found
+by their signature, with unique names, each image once), <code>3D/3dmodel.model</code>, its relationships,
+<code>_rels/.rels</code> and <code>[Content_Types].xml</code>. Textures arrive before the first chunk, so no temporary file is needed. Entries have a
+fixed date, so equal meshes give equal files. Names are escaped, and the characters that XML 1.0 forbids (also unpaired
+surrogates) are replaced.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_features_that_are_lost"><a class="anchor" href="#_features_that_are_lost"></a>Features that are lost</h3>
+<div class="paragraph">
+<p><code>NORMALS</code> (3MF has none), <code>POINTS</code>, <code>LINES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>PBR_MATERIALS</code> and <code>FLOAT_COLORS</code> are always reported when
+present. The others depend on what is written:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>TEXTURE_COORDINATES</code> and <code>SECOND_TEXTURE_COORDINATES</code>, unless they are the written set.</p>
+</li>
+<li>
+<p><code>VERTEX_COLORS</code> (and <code>COLOR_ALPHA</code>) when a texture is written instead.</p>
+</li>
+<li>
+<p><code>MATERIALS</code> when there is Phong data other than the diffuse colour and the transparency, or when the base material is not
+written; <code>MATERIAL_NAMES</code> when the base material is not written.</p>
+</li>
+<li>
+<p><code>TEXTURES</code> for any other map, and for an image that is missing or is neither PNG nor JPEG.</p>
+</li>
+<li>
+<p><code>TRANSFORMS</code>, <code>NAMES</code> and the <code>TEXTURE_SAMPLING</code> of the written map are never lost.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>When the source is a 3MF file, its images are always taken from the package. <code>OBJWriter</code> and <code>PLYWriter</code> copy them next to the
+file that they write. When a writer without a listener has nowhere to store them (a stream, <code>BinaryWriter</code>, <code>JsonWriter</code>, or
+<code>setTextureCopyEnabled(false)</code>), <code>TEXTURES</code> is reported as lost.</p>
+</div>
+<div class="paragraph">
+<p>See <a href="conversion.html" class="xref page">Format conversion</a> for the lost features of every conversion, and <code>setStrict(true)</code> to make them an error.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_joined_vertices"><a class="anchor" href="#_joined_vertices"></a>Joined vertices</h3>
+<div class="paragraph">
+<p>Properties belong to the corners of the triangles in 3MF, so joining the vertices that have equal positions loses nothing and
+makes the mesh closer to the closed surface that printing needs. The writer joins equal positions <strong>inside each chunk</strong> (with
+a map of primitive arrays, and <code>-0.0</code> equal to <code>0.0</code>) and drops the triangles that repeat a vertex, because 3MF forbids them. A
+chunk that has no triangle left is skipped. Positions are <strong>not</strong> joined across chunks, because memory would not be bounded. A
+mesh divided in chunks (by material, or by <code>maxVerticesInChunk</code>) is therefore several objects whose borders are not joined.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_3mf_file"><a class="anchor" href="#_reading_a_3mf_file"></a>Reading a 3MF file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new ThreeMFReader(new File("model.3mf"));
+if (reader.isValidFile()) {
+    final var iterator = reader.read();
+    while (iterator.hasNext()) {
+        final var chunk = iterator.next();
+        // chunk.getVerticesCoordinatesData(), chunk.getIndicesData(), chunk.getMaterial()...
+    }
+    final var unit = reader.getUnit();
+    reader.close();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>GeometryReader.create(File)</code> recognises a 3MF file by its content (a ZIP package with a relationship
+of the 3D model type, checked before STL) and by the <code>.3mf</code> extension, and returns a <code>ThreeMFReader</code> (<code>GeometryFormat.THREE_MF</code>).
+<code>ThreeMFReader</code> has the four constructors of <code>GLTFReader</code>, and <code>ThreeMFReaderListener</code> (which extends
+<code>GeometryReaderListener</code>) receives the images used by the textures with <code>onTextureReceived</code> and <code>onTextureDataAvailable</code>,
+once for each image. An image that is not in the package is not delivered, and the <code>Texture</code> of a chunk has the name of the part of
+its image and the identifier that the listener received with it.</p>
+</div>
+<div class="paragraph">
+<p><code>read()</code> reads the structure of the model and stages the data, and each <code>next()</code> returns a chunk with its transform applied,
+so chunks have no transform. The ZIP and the temporary files are released at the end, after a failure, in <code>close()</code> and in
+<code>abandonReading()</code>, and <code>read()</code> works again afterwards.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Objects, items and components.</strong> The meshes of the build items are returned depth first, each with the product of the
+transforms of its components and item, and the name of its object (or of the closest parent that has one). Without items,
+the objects that no other object refers to are returned once. The traversal is lazy and not recursive: nested components can
+describe an exponential number of instances, so they are never put in a list. A cycle or a reference to a missing object is a
+<code>GeometryDataException</code>.</p>
+</li>
+<li>
+<p><strong>Other model parts.</strong> References to other parts of the package (<code>p:path</code>, production extension) are followed, also when the
+extension is required. Part names are absolute or relative, ignoring case, and are searched as they are written
+and, if there is no such part, percent-decoded.</p>
+</li>
+<li>
+<p><strong>Properties.</strong> The <code>pid</code> of the triangle, or of the object, selects a base material, colour group or texture group; a triangle
+without <code>p1</code> has the default property of the object, <code>p1</code> is used for the whole triangle if <code>p2</code> or <code>p3</code> is missing, and a base
+material uses <code>p1</code>. The reader returns a chunk for each material, texture, set of colours
+and for the triangles without property, each with at most <code>maxVerticesInChunk</code> vertices (65535 by default, not unlimited as in
+<code>GLTFReader</code>, because files of other programs usually have a single huge object). A vertex of a chunk is a pair of position
+and property, so a corner with a different colour is a different vertex. Colours have 4 components only if any is not opaque.</p>
+</li>
+<li>
+<p><strong>Multiproperties</strong> are accepted: they give the base material, the first texture and the first set of colours, and the other layers
+are ignored. Missing <code>pindices</code> are zero and extra ones are ignored. Composite materials use the first of their base materials.</p>
+</li>
+<li>
+<p><strong>Names of materials</strong> are not read, because <code>Material</code> has no name.</p>
+</li>
+<li>
+<p><strong>Wrap modes</strong> <code>wrap</code>, <code>mirror</code> and <code>clamp</code> of the texture groups are read.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_extensions"><a class="anchor" href="#_extensions"></a>Extensions</h3>
+<div class="paragraph">
+<p><code>requiredextensions</code> may list the Materials and Properties, production and triangle sets extensions, which are accepted. Any
+other required extension (for example <code>b</code>, the beam lattice, or slices) is a <code>GeometryDataException</code> that names the extension and its
+namespace. Elements of other namespaces that are not required are skipped, and other prefixes of the namespaces are accepted.
+Text in UTF-16 is read. DTDs and external entities are disabled, and a DTD is an error.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_errors"><a class="anchor" href="#_errors"></a>Errors</h3>
+<div class="paragraph">
+<p>A malformed file is a <code>GeometryDataException</code> (or an <code>IOException</code>), with the line of the XML when it applies: an index out of range,
+a value that is not finite, a repeated identifier, a missing resource, an unknown unit, malformed XML, a missing model, a ZIP
+that is truncated or not a 3MF package, and a missing part. The reader is left unlocked so it can be reused.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Bounded memory.</strong> The writer streams the XML into the ZIP without a temporary file, and keeps only identifiers, names and
+transforms plus the arrays of the chunk. The reader stages the positions, triangles, colours and texture coordinates in a
+temporary file (ZIP entries can only be read in order and triangles refer to any vertex), distributes the triangles by material
+while it reads, and shares a fixed memory limit among the blocks of all the materials of a mesh. There is no pass over all the
+triangles for each material: a mesh with 1000 interleaved materials is read in a time close to that of one material. See
+<a href="reference.html#_3mf_memory_and_speed" class="xref page">3MF: memory and speed</a>.</p>
+</li>
+<li>
+<p><strong>Files over 4 GB.</strong> Positions, lengths and counts are <code>long</code>. ZIP64 is left to the JDK: a model part of 8.6 GB and another of
+20.9 GB (uncompressed) were written and read back with equal counts.</p>
+</li>
+<li>
+<p><strong>Compression.</strong> The writer uses the fastest level of the ZIP (<code>Deflater.BEST_SPEED</code>, level 1) by default: on a model of 8.6 GB
+it takes 37% of the time of level 6 (56 against 150 s) for a file 13% larger.</p>
+</li>
+<li>
+<p>The temporary files of the reader need free disk space of about the size of the data of the mesh.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_not_supported"><a class="anchor" href="#_what_is_not_supported"></a>What is not supported</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Writing</strong>: multiproperties, composite materials, the production extension, display properties (metallic, specular,
+translucent), beam lattices, slices, encrypted content, thumbnails, print tickets and names of materials.</p>
+</li>
+<li>
+<p><strong>Reading</strong>: beam lattices are rejected (<code>required extension b not supported</code>), and slices are skipped, so only the
+meshes of a slice file are read. Composite materials use only their first material. Display properties, encrypted content, thumbnails and print tickets are ignored.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_checks_with_external_tools"><a class="anchor" href="#_checks_with_external_tools"></a>Checks with external tools</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The files were checked outside the unit tests, with files kept out of the repository:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>29 sample files of the 3MF Consortium (core, materials, production, slices and beam lattice) were read and compared with <code>lib3mf</code>
+2.5.0: the triangles, the bounding boxes, the units and the colours are equal for the core, production and slices files and the
+seven materials files that are read (24 files). The beam lattice samples fail with the clear error above. Of the multiproperties samples,
+<code>multiprop-opaque</code> is read, and <code>multiprop-metallic</code> and <code>multiprop-translucent</code> are malformed XML (the <code>ms:</code> prefix is not bound),
+which <code>lib3mf</code> also rejects.</p>
+</li>
+<li>
+<p>The <code>MustPass</code> files of the 3MF validation tests (<code>3mf-Verify</code>) of the same extensions: 9 of 11 are read. The other two (<code>3.4.2</code> and
+<code>3.4.3a</code>) have a multiproperties layer that is a texture group, which is invalid for <code>lib3mf</code> too, and fail with a clear error.
+The reader is not a validator: 15 of the 38 <code>MustFail</code> files are read, without crashes or hangs, because only crashes, hangs and
+wrong data are treated as bugs.</p>
+</li>
+<li>
+<p>32 files written from every source of <code>FormatConversionTest</code> and its fixtures (PLY, OBJ, STL, binary, JSON, GLB and glTF, with
+transforms and a mirror, and 3MF round trips) pass <code>lib3mf</code> in strict mode with 0 errors and 0 warnings and equal counts,
+bounding boxes, colours, textures and unit. The only difference is that 24 triangles that repeat a vertex are dropped from one
+of them, as documented. The <code>transform</code> attributes were checked with JSON sources (a shear, a mirror and a translation).</p>
+</li>
+<li>
+<p>Opening the written files in PrusaSlicer or Windows 3D Builder is a manual check.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_examples"><a class="anchor" href="#_examples"></a>Examples</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// Convert any source to 3MF and look at what was lost
+final var writer = new ThreeMFWriter(GeometryReader.create(new File("scan.ply")), new File("scan.3mf"));
+writer.setUnit(ThreeMFUnit.MILLIMETER);
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored in the 3MF file: " + feature);
+}
+
+// Convert a 3MF file to another format
+final var obj = new OBJWriter(new ThreeMFReader(new File("scan.3mf")), new File("scan.obj"));
+obj.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>See <a href="conversion.html" class="xref page">Format conversion</a> for what every conversion keeps and loses.</p>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

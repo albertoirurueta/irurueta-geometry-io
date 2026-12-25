@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADAMaterialBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADAMaterialBuilder.java</span></div><h1>COLLADAMaterialBuilder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Effect;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Property;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Builds the {@link Material} of the materials of a {@link COLLADAModel}, from the common profile of their effects
+ * ({@code phong}, {@code blinn}, {@code lambert} and {@code constant}). Materials are built once and cached.
+ * &lt;ul&gt;
+ *     &lt;li&gt;Ambient, diffuse and specular colors (0 to 1) are stored as colors of 0 to 255, and the emission as the
+ *     emissive color.&lt;/li&gt;
+ *     &lt;li&gt;The shininess is the specular coefficient.&lt;/li&gt;
+ *     &lt;li&gt;The transparency is stored as the percentage of transparency, as the 3DS reader does. With
+ *     {@code opaque=&quot;A_ONE&quot;} (the default) the opacity is the alpha of {@code transparent} times
+ *     {@code transparency}; with {@code RGB_ZERO} it is one minus the luminance of {@code transparent} times
+ *     {@code transparency}.&lt;/li&gt;
+ *     &lt;li&gt;Only the diffuse texture is read: {@code texture} refers to a sampler (or to an image), which refers to a
+ *     surface (COLLADA 1.4) or to an image (1.5), whose {@code init_from} is percent-decoded. A relative path is kept,
+ *     and only the file name of an absolute path or URI is used, because the image is searched next to the
+ *     document.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * This class is not thread safe.
+ */
+final class COLLADAMaterialBuilder {
+
+    /**
+     * Value of {@code opaque} that takes the transparency from the color of {@code transparent}.
+     */
+    static final String RGB_ZERO = &quot;RGB_ZERO&quot;;
+
+    /**
+     * Maximum value of a color component of a material.
+     */
+    private static final float MAX_COLOR = 255.0f;
+
+    /**
+     * Number of components of a color without alpha.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of components of a color with alpha.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Index of the alpha component.
+     */
+    private static final int ALPHA = 3;
+
+    /**
+     * Percentage of a whole.
+     */
+    private static final float PERCENT = 100.0f;
+
+    /**
+     * Weight of red in the luminance.
+     */
+    private static final float LUMA_RED = 0.212671f;
+
+    /**
+     * Weight of green in the luminance.
+     */
+    private static final float LUMA_GREEN = 0.715160f;
+
+    /**
+     * Weight of blue in the luminance.
+     */
+    private static final float LUMA_BLUE = 0.072169f;
+
+    /**
+     * Scheme of the URIs of files.
+     */
+    private static final String FILE_SCHEME = &quot;file:&quot;;
+
+    /**
+     * Limit of the code points of ASCII.
+     */
+    private static final int ASCII_LIMIT = 128;
+
+    /**
+     * Radix of the digits of a percent escape.
+     */
+    private static final int HEX_RADIX = 16;
+
+    /**
+     * Length of a percent escape.
+     */
+    private static final int ESCAPE_LENGTH = 3;
+
+    /**
+     * Document whose materials are built.
+     */
+    private final COLLADAModel model;
+
+    /**
+     * Materials already built, by identifier of the material. A value is null if there is no material.
+     */
+<span class="fc" id="L120">    private final Map&lt;String, Material&gt; built = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Identifier of the next material.
+     */
+    private int nextId;
+
+    /**
+     * Constructor.
+     *
+     * @param model document whose materials are built.
+     */
+<span class="fc" id="L132">    COLLADAMaterialBuilder(final COLLADAModel model) {</span>
+<span class="fc" id="L133">        this.model = model;</span>
+<span class="fc" id="L134">    }</span>
+
+    /**
+     * Gets the material of an identifier.
+     *
+     * @param materialId identifier of a material of the library of materials.
+     * @return the material, which is the same instance every time; or null if the material or its effect do not
+     * exist.
+     */
+    Material build(final String materialId) {
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        if (built.containsKey(materialId)) {</span>
+<span class="fc" id="L145">            return built.get(materialId);</span>
+        }
+<span class="fc" id="L147">        final var effectId = model.getMaterialEffects().get(materialId);</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        final var effect = effectId != null ? model.getEffects().get(effectId) : null;</span>
+<span class="fc" id="L149">        Material material = null;</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        if (effect != null) {</span>
+<span class="fc" id="L151">            material = create(effect);</span>
+        }
+<span class="fc" id="L153">        built.put(materialId, material);</span>
+<span class="fc" id="L154">        return material;</span>
+    }
+
+    /**
+     * Gets the file name of an image reference.
+     *
+     * @param reference text of {@code init_from}.
+     * @return percent-decoded relative path, or the file name of an absolute path or URI; null if there is none.
+     */
+    static String fileNameOf(final String reference) {
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        if (reference == null) {</span>
+<span class="fc" id="L165">            return null;</span>
+        }
+<span class="fc" id="L167">        final var decoded = decode(reference.trim());</span>
+<span class="fc" id="L168">        var name = decoded;</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">        if (isAbsolute(decoded)) {</span>
+<span class="fc" id="L170">            name = decoded.substring(Math.max(Math.max(decoded.lastIndexOf('/'), decoded.lastIndexOf('\\')),</span>
+<span class="fc" id="L171">                    decoded.lastIndexOf(':')) + 1);</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        } else if (decoded.startsWith(&quot;./&quot;)) {</span>
+<span class="fc" id="L173">            name = decoded.substring(2);</span>
+        }
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        return name.isEmpty() ? null : name;</span>
+    }
+
+    /**
+     * Creates the material of an effect.
+     *
+     * @param effect effect.
+     * @return material.
+     */
+    private Material create(final Effect effect) {
+<span class="fc" id="L185">        final var id = nextId++;</span>
+<span class="fc" id="L186">        final var material = new Material();</span>
+<span class="fc" id="L187">        material.setId(id);</span>
+
+<span class="fc" id="L189">        final var ambient = colorOf(effect, COLLADAModel.AMBIENT);</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (ambient != null) {</span>
+<span class="fc" id="L191">            material.setAmbientColor(toByte(ambient[0]), toByte(ambient[1]), toByte(ambient[2]));</span>
+        }
+<span class="fc" id="L193">        final var diffuse = colorOf(effect, COLLADAModel.DIFFUSE);</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        if (diffuse != null) {</span>
+<span class="fc" id="L195">            material.setDiffuseColor(toByte(diffuse[0]), toByte(diffuse[1]), toByte(diffuse[2]));</span>
+        }
+<span class="fc" id="L197">        final var specular = colorOf(effect, COLLADAModel.SPECULAR);</span>
+<span class="fc bfc" id="L198" title="All 2 branches covered.">        if (specular != null) {</span>
+<span class="fc" id="L199">            material.setSpecularColor(toByte(specular[0]), toByte(specular[1]), toByte(specular[2]));</span>
+        }
+<span class="fc" id="L201">        final var emission = colorOf(effect, COLLADAModel.EMISSION);</span>
+<span class="fc bfc" id="L202" title="All 2 branches covered.">        if (emission != null) {</span>
+<span class="fc" id="L203">            material.setEmissiveColor(emission[0], emission[1], emission[2]);</span>
+        }
+<span class="fc" id="L205">        final var shininess = floatOf(effect, COLLADAModel.SHININESS);</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        if (shininess != null) {</span>
+<span class="fc" id="L207">            material.setSpecularCoefficient(shininess);</span>
+        }
+<span class="fc" id="L209">        final var percentage = transparencyOf(effect);</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">        if (percentage &gt;= 0) {</span>
+<span class="fc" id="L211">            material.setTransparency((short) percentage);</span>
+        }
+<span class="fc" id="L213">        final var name = textureNameOf(effect);</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L215">            material.setDiffuseTextureMap(new Texture(name, id));</span>
+        }
+<span class="fc" id="L217">        return material;</span>
+    }
+
+    /**
+     * Computes the percentage of transparency.
+     *
+     * @param effect effect.
+     * @return percentage from 0 to 100, or -1 if the effect says nothing about transparency.
+     */
+    private static int transparencyOf(final Effect effect) {
+<span class="fc" id="L227">        final var transparent = colorOf(effect, COLLADAModel.TRANSPARENT);</span>
+<span class="fc" id="L228">        final var transparency = floatOf(effect, COLLADAModel.TRANSPARENCY);</span>
+<span class="fc bfc" id="L229" title="All 4 branches covered.">        if (transparent == null &amp;&amp; transparency == null) {</span>
+<span class="fc" id="L230">            return -1;</span>
+        }
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        final var amount = transparency != null ? transparency : 1.0f;</span>
+        final float opacity;
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        if (RGB_ZERO.equals(effect.opaque())) {</span>
+<span class="fc bfc" id="L235" title="All 2 branches covered.">            final var luminance = transparent == null ? 0.0f : LUMA_RED * transparent[0]</span>
+<span class="fc" id="L236">                    + LUMA_GREEN * transparent[1] + LUMA_BLUE * transparent[2];</span>
+<span class="fc" id="L237">            opacity = 1.0f - luminance * amount;</span>
+<span class="fc" id="L238">        } else {</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">            final var alpha = transparent == null ? 1.0f : transparent[ALPHA];</span>
+<span class="fc" id="L240">            opacity = alpha * amount;</span>
+        }
+<span class="fc" id="L242">        return Math.round(Math.max(0.0f, Math.min(1.0f, 1.0f - opacity)) * PERCENT);</span>
+    }
+
+    /**
+     * Gets the color of a property.
+     *
+     * @param effect effect.
+     * @param name   name of the property.
+     * @return 4 values (red, green, blue and alpha), or null if the property is not a color.
+     */
+    private static float[] colorOf(final Effect effect, final String name) {
+<span class="fc" id="L253">        final var value = valueOf(effect, effect.properties().get(name));</span>
+<span class="fc bfc" id="L254" title="All 4 branches covered.">        if (value == null || value.length &lt; RGB_COMPONENTS) {</span>
+<span class="fc" id="L255">            return null;</span>
+        }
+<span class="fc" id="L257">        final var result = new float[RGBA_COMPONENTS];</span>
+<span class="fc" id="L258">        result[ALPHA] = 1.0f;</span>
+<span class="fc" id="L259">        System.arraycopy(value, 0, result, 0, Math.min(value.length, RGBA_COMPONENTS));</span>
+<span class="fc" id="L260">        return result;</span>
+    }
+
+    /**
+     * Gets the number of a property.
+     *
+     * @param effect effect.
+     * @param name   name of the property.
+     * @return value, or null if the property is not a number.
+     */
+    private static Float floatOf(final Effect effect, final String name) {
+<span class="fc" id="L271">        final var value = valueOf(effect, effect.properties().get(name));</span>
+<span class="fc bfc" id="L272" title="All 4 branches covered.">        return value != null &amp;&amp; value.length == 1 ? value[0] : null;</span>
+    }
+
+    /**
+     * Gets the numbers of a property, following a reference to a parameter.
+     *
+     * @param effect   effect.
+     * @param property property, or null.
+     * @return numbers, or null if there are none.
+     */
+    private static float[] valueOf(final Effect effect, final Property property) {
+<span class="fc bfc" id="L283" title="All 2 branches covered.">        if (property == null) {</span>
+<span class="fc" id="L284">            return null;</span>
+        }
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        if (property.value() != null) {</span>
+<span class="fc" id="L287">            return property.value();</span>
+        }
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        if (property.param() != null) {</span>
+<span class="fc" id="L290">            final var param = effect.params().get(property.param());</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">            return param != null ? param.value() : null;</span>
+        }
+<span class="fc" id="L293">        return null;</span>
+    }
+
+    /**
+     * Gets the name of the file of the diffuse texture.
+     *
+     * @param effect effect.
+     * @return name of the file, or null if there is no diffuse texture or its image is not known.
+     */
+    private String textureNameOf(final Effect effect) {
+<span class="fc" id="L303">        final var property = effect.properties().get(COLLADAModel.DIFFUSE);</span>
+<span class="fc bfc" id="L304" title="All 4 branches covered.">        if (property == null || property.texture() == null) {</span>
+<span class="fc" id="L305">            return null;</span>
+        }
+<span class="fc" id="L307">        final var image = imageOf(effect, property.texture());</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        return image != null ? fileNameOf(model.getImages().get(image)) : null;</span>
+    }
+
+    /**
+     * Finds the identifier of the image of a texture. A name that is not a parameter is taken as the identifier of an
+     * image, as many exporters write it.
+     *
+     * @param effect  effect.
+     * @param texture value of {@code texture}.
+     * @return identifier of the image.
+     */
+    private static String imageOf(final Effect effect, final String texture) {
+<span class="fc" id="L320">        var param = effect.params().get(texture);</span>
+<span class="fc bfc" id="L321" title="All 2 branches covered.">        if (param == null) {</span>
+<span class="fc" id="L322">            return texture;</span>
+        }
+<span class="fc bfc" id="L324" title="All 2 branches covered.">        if (param.samplerImage() != null) {</span>
+<span class="fc" id="L325">            return param.samplerImage();</span>
+        }
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        if (param.samplerSource() != null) {</span>
+<span class="fc" id="L328">            param = effect.params().get(param.samplerSource());</span>
+        }
+<span class="fc bfc" id="L330" title="All 2 branches covered.">        return param != null ? param.surfaceImage() : null;</span>
+    }
+
+    /**
+     * Converts a color component to a byte.
+     *
+     * @param component value from 0 to 1.
+     * @return value from 0 to 255.
+     */
+    private static short toByte(final float component) {
+<span class="fc" id="L340">        return (short) Math.round(Math.max(0.0f, Math.min(1.0f, component)) * MAX_COLOR);</span>
+    }
+
+    /**
+     * Checks whether a reference is an absolute path or URI.
+     *
+     * @param reference decoded reference.
+     * @return true if it has a scheme, or starts at the root of a drive or a network share.
+     */
+    private static boolean isAbsolute(final String reference) {
+<span class="fc bfc" id="L350" title="All 6 branches covered.">        return reference.startsWith(&quot;/&quot;) || reference.startsWith(&quot;\\&quot;) || reference.contains(&quot;:/&quot;)</span>
+<span class="fc bfc" id="L351" title="All 4 branches covered.">                || reference.contains(&quot;:\\&quot;) || reference.regionMatches(true, 0, FILE_SCHEME, 0, FILE_SCHEME.length());</span>
+    }
+
+    /**
+     * Decodes the percent escapes of a text, which are bytes of UTF-8. Malformed escapes are kept.
+     *
+     * @param text text.
+     * @return decoded text.
+     */
+    private static String decode(final String text) {
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        if (text.indexOf('%') &lt; 0) {</span>
+<span class="fc" id="L362">            return text;</span>
+        }
+<span class="fc" id="L364">        final var out = new ByteArrayOutputStream(text.length());</span>
+<span class="fc" id="L365">        var i = 0;</span>
+<span class="fc bfc" id="L366" title="All 2 branches covered.">        while (i &lt; text.length()) {</span>
+<span class="fc" id="L367">            final var c = text.charAt(i);</span>
+<span class="fc bfc" id="L368" title="All 4 branches covered.">            final var digits = c == '%' &amp;&amp; i + ESCAPE_LENGTH &lt;= text.length()</span>
+<span class="fc" id="L369">                    ? text.substring(i + 1, i + ESCAPE_LENGTH) : null;</span>
+<span class="pc bpc" id="L370" title="1 of 6 branches missed.">            if (digits != null &amp;&amp; isHex(digits.charAt(0)) &amp;&amp; isHex(digits.charAt(1))) {</span>
+<span class="fc" id="L371">                out.write(Integer.parseInt(digits, HEX_RADIX));</span>
+<span class="fc" id="L372">                i += ESCAPE_LENGTH;</span>
+            } else {
+<span class="fc" id="L374">                final var codePoint = text.codePointAt(i);</span>
+<span class="fc" id="L375">                final var bytes = new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc" id="L376">                out.write(bytes, 0, bytes.length);</span>
+<span class="fc" id="L377">                i += Character.charCount(codePoint);</span>
+            }
+<span class="fc" id="L379">        }</span>
+<span class="fc" id="L380">        return out.toString(StandardCharsets.UTF_8);</span>
+    }
+
+    /**
+     * Checks whether a character is a hexadecimal digit.
+     *
+     * @param c character.
+     * @return true if it is one.
+     */
+    private static boolean isHex(final char c) {
+<span class="pc bpc" id="L390" title="1 of 4 branches missed.">        return Character.digit(c, HEX_RADIX) &gt;= 0 &amp;&amp; c &lt; ASCII_LIMIT;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

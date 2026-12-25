@@ -1,0 +1,621 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ThreeMFWriter.java</span></div><h1>ThreeMFWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFFormat;
+import java.io.Closeable;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Writes a mesh as a 3MF file (core specification plus the Materials and Properties extension), either to a file or
+ * to a stream. The mesh is read once from the reader, one chunk at a time, so memory does not depend on the number of
+ * vertices or faces: the XML of the model is streamed into the ZIP package without a temporary file. Every
+ * {@link DataChunk} with triangles becomes an object, and several chunks are joined in a single assembly (see
+ * {@link ThreeMFChunkWriter}).
+ * &lt;p&gt;
+ * The package is written in this order: the images of the textures, as they arrive, the model
+ * ({@code 3D/3dmodel.model}), its relationships, the root relationships and the content types. Textures arrive before
+ * the first chunk, and they must be PNG or JPEG (found by their signature); other images are reported as lost.
+ * Entries have a fixed date, so equal meshes give equal files. Packages over 4 GiB use ZIP64, which is left to the JDK.
+ * &lt;p&gt;
+ * Coordinates are never scaled: {@link #setUnit(ThreeMFUnit)} only declares the unit of the coordinates, which is
+ * {@link #DEFAULT_UNIT} by default.
+ * &lt;p&gt;
+ * Without a listener, the material library and the images of an OBJ source are found next to it, and images embedded
+ * in binary or JSON sources are kept in temporary files that are deleted once copied. The file of the reader is never
+ * overwritten. After a failure, the output file is deleted; a stream of the caller is never closed.
+ */
+public class ThreeMFWriter extends GeometryWriter {
+
+    /**
+     * Unit declared when none is set.
+     */
+<span class="fc" id="L63">    public static final ThreeMFUnit DEFAULT_UNIT = ThreeMFUnit.MILLIMETER;</span>
+
+    /**
+     * Prefix of the temporary files where images embedded in the source are written.
+     */
+    private static final String TEXTURE_PREFIX = &quot;3mf-texture-&quot;;
+
+    /**
+     * Suffix of temporary files.
+     */
+    private static final String TEMPORARY_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Prefix of the names of the images in the package.
+     */
+    private static final String IMAGE_PREFIX = &quot;image_&quot;;
+
+    /**
+     * Year of the fixed date of the entries (the earliest that ZIP can hold).
+     */
+    private static final int ENTRY_YEAR = 1980;
+
+    /**
+     * Size of the blocks used to copy images.
+     */
+    private static final int BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Beginning of the XML of the small parts.
+     */
+    private static final String XML_DECLARATION = &quot;&lt;?xml version=\&quot;1.0\&quot; encoding=\&quot;UTF-8\&quot;?&gt;\n&quot;;
+
+    /**
+     * Start of the namespace declaration of a root element.
+     */
+    private static final String XMLNS = &quot; xmlns=\&quot;&quot;;
+
+    /**
+     * End of a start tag whose last attribute is quoted.
+     */
+    private static final String TAG_END = &quot;\&quot;&gt;\n&quot;;
+
+    /**
+     * Start of the value of an attribute.
+     */
+    private static final String EQUALS_QUOTE = &quot;=\&quot;&quot;;
+
+    /**
+     * End of the value of an attribute that is followed by another.
+     */
+    private static final String QUOTE_SPACE = &quot;\&quot; &quot;;
+
+    /**
+     * End of an empty element whose last attribute is quoted.
+     */
+    private static final String EMPTY_END = &quot;\&quot;/&gt;\n&quot;;
+
+    /**
+     * Start of an end tag.
+     */
+    private static final String END_OPEN = &quot;&lt;/&quot;;
+
+    /**
+     * End of an element tag followed by a new line.
+     */
+    private static final String ELEMENT_END = &quot;&gt;\n&quot;;
+
+    /**
+     * Output file, or null when writing to a stream.
+     */
+    private final File file;
+
+    /**
+     * Unit declared in the model.
+     */
+<span class="fc" id="L138">    private ThreeMFUnit unit = DEFAULT_UNIT;</span>
+
+    /**
+     * Package being written.
+     */
+    private ZipOutputStream zip;
+
+    /**
+     * Writer of the XML of the model.
+     */
+    private ThreeMFChunkWriter chunkWriter;
+
+    /**
+     * Indicates if the model entry has been started, so that no more images can be added.
+     */
+    private boolean modelStarted;
+
+    /**
+     * Indicates if the output file has been opened by this writer.
+     */
+    private boolean fileOpened;
+
+    /**
+     * Indicates if the writing has finished successfully.
+     */
+    private boolean completed;
+
+    /**
+     * Keys of the images written.
+     */
+<span class="fc" id="L168">    private final Set&lt;String&gt; imageKeys = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Names of the parts of the images written, in order.
+     */
+<span class="fc" id="L173">    private final List&lt;String&gt; imageParts = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Indicates if a PNG image has been written.
+     */
+    private boolean hasPng;
+
+    /**
+     * Indicates if a JPEG image has been written.
+     */
+    private boolean hasJpeg;
+
+    /**
+     * Temporary files with images received from the source, which are deleted when no longer needed.
+     */
+<span class="fc" id="L188">    private final List&lt;File&gt; temporaryTextures = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the mesh to be written.
+     * @param file   output file.
+     */
+    public ThreeMFWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L197">        super(reader, null);</span>
+<span class="fc" id="L198">        this.file = file;</span>
+<span class="fc" id="L199">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader of the mesh to be written.
+     * @param file     output file.
+     * @param listener listener to notify events and to provide the images of the textures.
+     */
+    public ThreeMFWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L209">        super(reader, null, listener);</span>
+<span class="fc" id="L210">        this.file = file;</span>
+<span class="fc" id="L211">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the mesh to be written.
+     * @param stream output stream, which is not closed by this writer.
+     */
+    public ThreeMFWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L220">        super(reader, stream);</span>
+<span class="fc" id="L221">        this.file = null;</span>
+<span class="fc" id="L222">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader of the mesh to be written.
+     * @param stream   output stream, which is not closed by this writer.
+     * @param listener listener to notify events and to provide the images of the textures.
+     */
+    public ThreeMFWriter(final GeometryReader reader, final OutputStream stream,
+                         final GeometryWriterListener listener) {
+<span class="fc" id="L233">        super(reader, stream, listener);</span>
+<span class="fc" id="L234">        this.file = null;</span>
+<span class="fc" id="L235">    }</span>
+
+    /**
+     * Gets the output file.
+     *
+     * @return output file, or null if this writer writes to a stream.
+     */
+    public File getFile() {
+<span class="fc" id="L243">        return file;</span>
+    }
+
+    /**
+     * Indicates whether this writer has a reader and a destination.
+     *
+     * @return true if this writer is ready to write.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L253" title="All 6 branches covered.">        return reader != null &amp;&amp; (file != null || stream != null);</span>
+    }
+
+    /**
+     * Gets the unit declared in the model.
+     *
+     * @return unit, which is {@link #DEFAULT_UNIT} unless it has been set.
+     */
+    public ThreeMFUnit getUnit() {
+<span class="fc" id="L262">        return unit;</span>
+    }
+
+    /**
+     * Sets the unit declared in the model. Coordinates are not scaled.
+     *
+     * @param unit unit of the coordinates.
+     * @throws LockedException          if this writer is locked.
+     * @throws IllegalArgumentException if the unit is null.
+     */
+    public void setUnit(final ThreeMFUnit unit) throws LockedException {
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L274">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L276" title="All 2 branches covered.">        if (unit == null) {</span>
+<span class="fc" id="L277">            throw new IllegalArgumentException(&quot;unit&quot;);</span>
+        }
+<span class="fc" id="L279">        this.unit = unit;</span>
+<span class="fc" id="L280">    }</span>
+
+    /**
+     * Writes the mesh of the reader as a 3MF package.
+     *
+     * @throws GeometryDataException if reading or writing fails, including a {@link LostDataException} in strict mode.
+     * @throws IOException           if an I/O error occurs, or the output is the file read by the reader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L292">        checkCanWrite();</span>
+<span class="fc bfc" id="L293" title="All 4 branches covered.">        if (file != null &amp;&amp; isReaderFile(file)) {</span>
+<span class="fc" id="L294">            throw new IOException(&quot;The output file is the file read by the reader&quot;);</span>
+        }
+
+        try {
+<span class="fc" id="L298">            runWriting(this::writePackage);</span>
+        } finally {
+<span class="fc" id="L300">            release();</span>
+        }
+<span class="fc" id="L302">    }</span>
+
+    /**
+     * Adds the image of a texture to the package.
+     *
+     * @param texture     texture of the image.
+     * @param textureFile file containing the image, which is deleted if it was temporary.
+     * @throws IOException if the image cannot be copied.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+        try {
+<span class="pc bpc" id="L314" title="2 of 6 branches missed.">            if (zip != null &amp;&amp; !modelStarted &amp;&amp; textureFile.exists()) {</span>
+<span class="fc" id="L315">                addImage(texture, textureFile);</span>
+            }
+        } finally {
+<span class="fc bfc" id="L318" title="All 2 branches covered.">            if (temporaryTextures.remove(textureFile)) {</span>
+<span class="fc" id="L319">                deleteQuietly(textureFile);</span>
+            }
+        }
+<span class="fc" id="L322">    }</span>
+
+    /**
+     * Gets the reader of the material library of an OBJ source, found next to it.
+     *
+     * @param sourceReader OBJ reader requesting the library.
+     * @param path         path of the library as found in the OBJ file.
+     * @return material reader, or null if the library cannot be resolved.
+     */
+    @Override
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+<span class="fc" id="L333">        return WriterHooks.materialReader(sourceReader.file, path, (MaterialReaderListener) getInternalListeners());</span>
+    }
+
+    /**
+     * Gets the image of a texture, found next to the source.
+     *
+     * @param texture texture to be found.
+     * @return file containing the image, or null if it is not available.
+     */
+    @Override
+    File defaultTextureFile(final Texture texture) {
+<span class="fc" id="L344">        return findSourceImage(texture);</span>
+    }
+
+    /**
+     * Gets the temporary file where an image embedded in the source is written.
+     *
+     * @return temporary file, or null if it cannot be created.
+     */
+    @Override
+    File defaultReceivedTextureFile() {
+<span class="fc" id="L354">        return WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, null, temporaryTextures);</span>
+    }
+
+    /**
+     * Reads the mesh and writes the package.
+     *
+     * @throws GeometryIOException   if reading or writing fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writePackage() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L366">        completed = false;</span>
+<span class="fc bfc" id="L367" title="All 2 branches covered.">        final var target = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);</span>
+<span class="fc" id="L368">        final var out = target.open();</span>
+<span class="fc bfc" id="L369" title="All 2 branches covered.">        fileOpened = file != null;</span>
+<span class="fc" id="L370">        zip = new ZipOutputStream(out);</span>
+        // the fastest level: on a model of 8.6 GB it takes half the time of the default one
+        // and the file is only 13% larger
+<span class="fc" id="L373">        zip.setLevel(Deflater.BEST_SPEED);</span>
+<span class="fc" id="L374">        chunkWriter = new ThreeMFChunkWriter(zip);</span>
+
+<span class="fc" id="L376">        final var iter = readChunks();</span>
+<span class="fc" id="L377">        writeDeclaredTextures();</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        while (iter.hasNext()) {</span>
+<span class="fc" id="L379">            final var chunk = iter.next();</span>
+<span class="fc bfc" id="L380" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L381">                listener.onChunkAvailable(this, chunk);</span>
+            }
+
+            // so that no more textures are written
+<span class="fc" id="L385">            ignoreTextureValidation = true;</span>
+
+<span class="fc" id="L387">            startModel();</span>
+<span class="fc" id="L388">            throwPendingLoss();</span>
+<span class="fc bfc" id="L389" title="All 2 branches covered.">            for (final var feature : chunkWriter.writeChunk(chunk)) {</span>
+<span class="fc" id="L390">                reportLost(feature);</span>
+<span class="fc" id="L391">            }</span>
+<span class="fc" id="L392">        }</span>
+<span class="fc" id="L393">        startModel();</span>
+<span class="fc" id="L394">        chunkWriter.end();</span>
+<span class="fc" id="L395">        zip.closeEntry();</span>
+<span class="fc" id="L396">        writeSmallParts();</span>
+<span class="fc" id="L397">        zip.close();</span>
+<span class="fc" id="L398">        completed = true;</span>
+<span class="fc" id="L399">    }</span>
+
+    /**
+     * Starts the model entry once, after the images, and writes the start of the document.
+     *
+     * @throws IOException if the entry cannot be started.
+     */
+    private void startModel() throws IOException {
+<span class="fc bfc" id="L407" title="All 2 branches covered.">        if (modelStarted) {</span>
+<span class="fc" id="L408">            return;</span>
+        }
+<span class="fc" id="L410">        modelStarted = true;</span>
+<span class="fc" id="L411">        zip.putNextEntry(newEntry(ThreeMFFormat.ENTRY_MODEL));</span>
+<span class="fc" id="L412">        chunkWriter.begin(unit);</span>
+<span class="fc" id="L413">    }</span>
+
+    /**
+     * Writes the relationships of the model, the root relationships and the content types.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeSmallParts() throws IOException {
+<span class="fc bfc" id="L421" title="All 2 branches covered.">        if (!imageParts.isEmpty()) {</span>
+<span class="fc" id="L422">            final var rels = new StringBuilder(XML_DECLARATION).append(relationshipsStart());</span>
+<span class="fc bfc" id="L423" title="All 2 branches covered.">            for (var i = 0; i &lt; imageParts.size(); i++) {</span>
+<span class="fc" id="L424">                rels.append(relationship(&quot;rel&quot; + i, ThreeMFFormat.REL_TYPE_TEXTURE, imageParts.get(i)));</span>
+            }
+<span class="fc" id="L426">            putPart(ThreeMFFormat.ENTRY_MODEL_RELS, rels.append(relationshipsEnd()).toString());</span>
+        }
+
+<span class="fc" id="L429">        putPart(ThreeMFFormat.ENTRY_ROOT_RELS, XML_DECLARATION + relationshipsStart()</span>
+<span class="fc" id="L430">                + relationship(&quot;rel0&quot;, ThreeMFFormat.REL_TYPE_MODEL, ThreeMFFormat.PART_MODEL)</span>
+<span class="fc" id="L431">                + relationshipsEnd());</span>
+
+<span class="fc" id="L433">        final var types = new StringBuilder(XML_DECLARATION).append('&lt;').append(ThreeMFFormat.ELEMENT_TYPES)</span>
+<span class="fc" id="L434">                .append(XMLNS).append(ThreeMFFormat.NS_CONTENT_TYPES).append(TAG_END)</span>
+<span class="fc" id="L435">                .append(defaultType(ThreeMFFormat.EXTENSION_RELS, ThreeMFFormat.CONTENT_TYPE_RELATIONSHIPS));</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">        if (hasPng) {</span>
+<span class="fc" id="L437">            types.append(defaultType(ThreeMFFormat.EXTENSION_PNG, ThreeMFFormat.CONTENT_TYPE_PNG));</span>
+        }
+<span class="fc bfc" id="L439" title="All 2 branches covered.">        if (hasJpeg) {</span>
+<span class="fc" id="L440">            types.append(defaultType(ThreeMFFormat.EXTENSION_JPEG, ThreeMFFormat.CONTENT_TYPE_JPEG));</span>
+        }
+<span class="fc" id="L442">        types.append('&lt;').append(ThreeMFFormat.ELEMENT_OVERRIDE).append(' ').append(ThreeMFFormat.ATTR_PART_NAME)</span>
+<span class="fc" id="L443">                .append(EQUALS_QUOTE).append(ThreeMFFormat.PART_MODEL).append(QUOTE_SPACE)</span>
+<span class="fc" id="L444">                .append(ThreeMFFormat.ATTR_CONTENT_TYPE_TYPES).append(EQUALS_QUOTE)</span>
+<span class="fc" id="L445">                .append(ThreeMFFormat.CONTENT_TYPE_MODEL).append(EMPTY_END).append(END_OPEN)</span>
+<span class="fc" id="L446">                .append(ThreeMFFormat.ELEMENT_TYPES)</span>
+<span class="fc" id="L447">                .append(ELEMENT_END);</span>
+<span class="fc" id="L448">        putPart(ThreeMFFormat.ENTRY_CONTENT_TYPES, types.toString());</span>
+<span class="fc" id="L449">    }</span>
+
+    /**
+     * Writes a part with the given text.
+     *
+     * @param name entry name.
+     * @param text contents, written as UTF-8.
+     * @throws IOException if the data cannot be written.
+     */
+    private void putPart(final String name, final String text) throws IOException {
+<span class="fc" id="L459">        zip.putNextEntry(newEntry(name));</span>
+<span class="fc" id="L460">        zip.write(text.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L461">        zip.closeEntry();</span>
+<span class="fc" id="L462">    }</span>
+
+    /**
+     * Gets the start of a relationships part.
+     *
+     * @return XML of the start of the root element.
+     */
+    private static String relationshipsStart() {
+<span class="fc" id="L470">        return '&lt;' + ThreeMFFormat.ELEMENT_RELATIONSHIPS + XMLNS + ThreeMFFormat.NS_RELATIONSHIPS + TAG_END;</span>
+    }
+
+    /**
+     * Gets the end of a relationships part.
+     *
+     * @return XML of the end of the root element.
+     */
+    private static String relationshipsEnd() {
+<span class="fc" id="L479">        return END_OPEN + ThreeMFFormat.ELEMENT_RELATIONSHIPS + ELEMENT_END;</span>
+    }
+
+    /**
+     * Gets a relationship element.
+     *
+     * @param id     identifier of the relationship.
+     * @param type   type of the relationship.
+     * @param target part name of the target.
+     * @return XML of the element.
+     */
+    private static String relationship(final String id, final String type, final String target) {
+<span class="fc" id="L491">        return '&lt;' + ThreeMFFormat.ELEMENT_RELATIONSHIP + ' ' + ThreeMFFormat.ATTR_TARGET + EQUALS_QUOTE + target</span>
+                + QUOTE_SPACE + ThreeMFFormat.ATTR_ID_RELS + EQUALS_QUOTE + id + QUOTE_SPACE
+                + ThreeMFFormat.ATTR_TYPE_RELS + EQUALS_QUOTE + type + EMPTY_END;
+    }
+
+    /**
+     * Gets a default content type element.
+     *
+     * @param extension   file extension.
+     * @param contentType media type of the files with that extension.
+     * @return XML of the element.
+     */
+    private static String defaultType(final String extension, final String contentType) {
+<span class="fc" id="L504">        return '&lt;' + ThreeMFFormat.ELEMENT_DEFAULT + ' ' + ThreeMFFormat.ATTR_EXTENSION + EQUALS_QUOTE + extension</span>
+                + QUOTE_SPACE
+                + ThreeMFFormat.ATTR_CONTENT_TYPE_TYPES + EQUALS_QUOTE + contentType + EMPTY_END;
+    }
+
+    /**
+     * Creates an entry with the fixed date.
+     *
+     * @param name name of the entry.
+     * @return new entry.
+     */
+    private static ZipEntry newEntry(final String name) {
+<span class="fc" id="L516">        final var entry = new ZipEntry(name);</span>
+<span class="fc" id="L517">        entry.setTimeLocal(LocalDateTime.of(ENTRY_YEAR, 1, 1, 0, 0));</span>
+<span class="fc" id="L518">        return entry;</span>
+    }
+
+    /**
+     * Copies the image of a texture to the package, unless the same image has been copied, and registers it.
+     *
+     * @param texture texture of the image.
+     * @param image   file with the image.
+     * @throws IOException if the image cannot be copied.
+     */
+    private void addImage(final Texture texture, final File image) throws IOException {
+<span class="fc" id="L529">        final var key = GLTFMaterialWriter.imageKeyOf(texture);</span>
+<span class="fc bfc" id="L530" title="All 2 branches covered.">        if (imageKeys.contains(key)) {</span>
+<span class="fc" id="L531">            return;</span>
+        }
+<span class="fc" id="L533">        final var extension = TextureOutput.extensionOf(image);</span>
+        final String contentType;
+        final String partExtension;
+<span class="fc bfc" id="L536" title="All 2 branches covered.">        if (&quot;.png&quot;.equals(extension)) {</span>
+<span class="fc" id="L537">            contentType = ThreeMFFormat.CONTENT_TYPE_PNG;</span>
+<span class="fc" id="L538">            partExtension = ThreeMFFormat.EXTENSION_PNG;</span>
+<span class="fc" id="L539">            hasPng = true;</span>
+<span class="fc bfc" id="L540" title="All 2 branches covered.">        } else if (&quot;.jpg&quot;.equals(extension)) {</span>
+<span class="fc" id="L541">            contentType = ThreeMFFormat.CONTENT_TYPE_JPEG;</span>
+<span class="fc" id="L542">            partExtension = ThreeMFFormat.EXTENSION_JPEG;</span>
+<span class="fc" id="L543">            hasJpeg = true;</span>
+        } else {
+<span class="fc" id="L545">            recordLost(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L546">            return;</span>
+        }
+
+<span class="fc" id="L549">        final var name = IMAGE_PREFIX + imageParts.size() + '.' + partExtension;</span>
+<span class="fc" id="L550">        zip.putNextEntry(newEntry(ThreeMFFormat.TEXTURES_FOLDER + name));</span>
+<span class="fc" id="L551">        try (var input = new FileInputStream(image)) {</span>
+<span class="fc" id="L552">            final var block = new byte[BLOCK_SIZE];</span>
+            int read;
+<span class="fc bfc" id="L554" title="All 2 branches covered.">            while ((read = input.read(block)) &gt; 0) {</span>
+<span class="fc" id="L555">                zip.write(block, 0, read);</span>
+            }
+        }
+<span class="fc" id="L558">        zip.closeEntry();</span>
+
+<span class="fc" id="L560">        final var partName = '/' + ThreeMFFormat.TEXTURES_FOLDER + name;</span>
+<span class="fc" id="L561">        chunkWriter.registerImage(key, partName, contentType);</span>
+<span class="fc" id="L562">        imageKeys.add(key);</span>
+<span class="fc" id="L563">        imageParts.add(partName);</span>
+<span class="fc" id="L564">    }</span>
+
+    /**
+     * Releases the state of the writing: closes the package, deletes the temporary textures and, after a failure, the
+     * output file. A stream of the caller is never closed.
+     */
+    private void release() {
+<span class="fc" id="L571">        closeQuietly(zip);</span>
+<span class="fc bfc" id="L572" title="All 2 branches covered.">        for (final var temporary : temporaryTextures) {</span>
+<span class="fc" id="L573">            deleteQuietly(temporary);</span>
+<span class="fc" id="L574">        }</span>
+<span class="fc bfc" id="L575" title="All 4 branches covered.">        if (!completed &amp;&amp; fileOpened) {</span>
+<span class="fc" id="L576">            deleteQuietly(file);</span>
+        }
+
+<span class="fc" id="L579">        zip = null;</span>
+<span class="fc" id="L580">        chunkWriter = null;</span>
+<span class="fc" id="L581">        modelStarted = false;</span>
+<span class="fc" id="L582">        fileOpened = false;</span>
+<span class="fc" id="L583">        completed = false;</span>
+<span class="fc" id="L584">        hasPng = false;</span>
+<span class="fc" id="L585">        hasJpeg = false;</span>
+<span class="fc" id="L586">        temporaryTextures.clear();</span>
+<span class="fc" id="L587">        imageKeys.clear();</span>
+<span class="fc" id="L588">        imageParts.clear();</span>
+<span class="fc" id="L589">    }</span>
+
+    /**
+     * Closes a resource ignoring failures, because the writing has already failed or finished.
+     *
+     * @param closeable resource to be closed, which can be null.
+     */
+    private static void closeQuietly(final Closeable closeable) {
+<span class="pc bpc" id="L597" title="1 of 2 branches missed.">        if (closeable != null) {</span>
+            try {
+<span class="fc" id="L599">                closeable.close();</span>
+<span class="nc" id="L600">            } catch (final IOException ignored) {</span>
+                // best effort: the writing has already failed or finished
+<span class="fc" id="L602">            }</span>
+        }
+<span class="fc" id="L604">    }</span>
+
+    /**
+     * Deletes a file ignoring failures.
+     *
+     * @param target file to be deleted, which can be null.
+     */
+    private static void deleteQuietly(final File target) {
+<span class="pc bpc" id="L612" title="1 of 2 branches missed.">        if (target != null) {</span>
+            try {
+<span class="fc" id="L614">                Files.deleteIfExists(target.toPath());</span>
+<span class="nc" id="L615">            } catch (final IOException ignored) {</span>
+                // best effort: a file that cannot be deleted stays as a leftover
+<span class="fc" id="L617">            }</span>
+        }
+<span class="fc" id="L619">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>glTF Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.">
+    <meta name="keywords" content="glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, Draco, meshopt, PBR">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-gltf.html">glTF (GLB and gltf)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-gltf.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">glTF Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>glTF 2.0 is the Khronos format used by web viewers, game engines and Blender. <code>GLTFWriter</code> re-encodes a mesh as a <code>.glb</code>
+(one binary file) or a <code>.gltf</code> (JSON text with its <code>.bin</code> and image files, or all embedded), and <code>GLTFReader</code> reads both.
+No library was added for it: the JSON is read with the strict streaming parser of <a href="format-json.html" class="xref page">JsonReader</a> and
+written with plain strings.</p>
+</div>
+<div class="paragraph">
+<p>Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
+<a href="#_sizes_and_limits">Sizes and limits</a>). Files written by the library were checked with the Khronos <code>glTF-Validator</code> (no errors or
+warnings), three.js and Blender, and read back with the same vertices, triangles and bounding boxes.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_gltf_file"><a class="anchor" href="#_writing_a_gltf_file"></a>Writing a glTF file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>GLTFWriter</code> wraps <strong>any</strong> <code>GeometryReader</code> (already pointed at its own source file, in any supported format, glTF included)
+and drives it internally&#8201;&#8212;&#8201;you do not call <code>reader.read()</code> yourself. Every <code>DataChunk</code> becomes one node with one mesh with
+one primitive.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// .glb: a single binary file
+final var writer = new GLTFWriter(GeometryReader.create(new File("model.ply")), new File("model.glb"));
+writer.write();
+
+// .gltf: JSON with model.bin next to it, and the images
+final var separate = new GLTFWriter(new OBJReader(new File("model.obj")), new File("out/model.gltf"));
+separate.write();
+
+// .gltf with everything inside (the buffer is a base64 data URI)
+final var embedded = new GLTFWriter(new PLYReader(new File("model.ply")), new File("model-embedded.gltf"));
+embedded.setStorageMode(GLTFStorageMode.EMBEDDED);
+embedded.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>write()</code> throws <code>GeometryDataException</code>, <code>IOException</code>, <code>NotReadyException</code> and <code>LockedException</code>. The setters
+(<code>setStorageMode</code>, <code>setTemporaryFolder</code>, <code>setStrict</code>) throw <code>LockedException</code> while writing. A <code>File</code> is
+needed, or an <code>OutputStream</code> (see <a href="#_writing_to_a_stream">Writing to a stream</a>). The output is never written over the file read by the reader (nor
+over one of the external buffers of a glTF source): <code>write()</code> fails before opening the output.</p>
+</div>
+<div class="sect2">
+<h3 id="_storage_modes"><a class="anchor" href="#_storage_modes"></a>Storage modes</h3>
+<div class="paragraph">
+<p><code>GLTFStorageMode</code> chooses where the binary data (and the images) go:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 42.8571%;">
+<col style="width: 42.8572%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Mode</th>
+<th class="tableblock halign-left valign-top">Output</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One <code>.glb</code> file: header, JSON and the BIN chunk with the data and the images.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Default for any <code>File</code> that does not end in <code>.gltf</code>, and for streams. The JSON must go before the data, so the data is
+staged in a temporary file of about the size of the mesh (<code>setTemporaryFolder</code> chooses where; it is deleted at the end and
+after a failure). A <code>.glb</code> cannot exceed 4 GiB (32-bit lengths): the writing fails with <code>GeometryDataException</code> as soon as the
+data exceeds it, the partial file is deleted, and the message recommends <code>SEPARATE</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SEPARATE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>&lt;name&gt;.gltf</code> plus <code>&lt;name&gt;.bin</code>, <code>&lt;name&gt;_1.bin</code>&#8230;&#8203; and the images next to it.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Default for a file that ends in <code>.gltf</code> (ignoring case). A new <code>.bin</code> is started before the current one would exceed 1 GiB,
+because viewers cannot load larger buffers, so any mesh can be written. The images are copied with
+unique names, never over existing files, and referenced by percent-encoded relative URIs. The <code>.gltf</code> is written last.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>EMBEDDED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One <code>.gltf</code> whose only buffer is a base64 data URI, and that also contains the images.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The JSON has to be written after the data, so the base64 text is staged in a temporary file. The file is about 1.33 times
+the size of the data.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The mode is read with <code>getStorageMode()</code>; <code>getFile()</code> is the output file, <code>isReady()</code> is <code>true</code> when there is a reader and
+an output, and <code>getTemporaryFolder()</code> is <code>null</code> for the default folder.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_writing_to_a_stream"><a class="anchor" href="#_writing_to_a_stream"></a>Writing to a stream</h3>
+<div class="paragraph">
+<p>With an <code>OutputStream</code> the writer cannot decide where the <code>.bin</code> files and the images go, so <code>GLB</code> and <code>EMBEDDED</code> write
+everything to the stream (an <code>EMBEDDED</code> file is a <code>.gltf</code> document), and <code>SEPARATE</code> needs a <code>GLTFWriterListener</code>, which gives
+the stream of each buffer and each image. Without it, <code>write()</code> throws <code>GeometryDataException</code> before writing anything. The writer
+closes the streams that the listener returns. A stream has no name, so the buffers are called
+<code>GLTFWriter.DEFAULT_STREAM_NAME</code> (<code>model</code>), <code>model_1</code>&#8230;&#8203;</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var listener = new GLTFWriterListener() {
+    @Override
+    public OutputStream onBufferRequested(final GLTFWriter writer, final String name) {
+        try {
+            return new FileOutputStream(new File("out", name));   // "model.bin", "model_1.bin"...
+        } catch (final IOException e) {
+            return null;                                           // makes the writing fail
+        }
+    }
+
+    @Override
+    public OutputStream onTextureRequested(final GLTFWriter writer, final Texture texture, final String name) {
+        return null;                                               // skip the image: the textures that use it are lost
+    }
+
+    // ... the methods of GeometryWriterListener (onWriteStart, onWriteEnd, onFeatureLost...)
+};
+try (final var out = new FileOutputStream("out/model.gltf")) {
+    final var writer = new GLTFWriter(GeometryReader.create(new File("model.ply")), out, listener);
+    writer.setStorageMode(GLTFStorageMode.SEPARATE);
+    writer.write();
+}</code></pre>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_what_is_written"><a class="anchor" href="#_what_is_written"></a>What is written</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Library</th>
+<th class="tableblock halign-left valign-top">glTF</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One node with one mesh with one primitive; the name is the <code>name</code> of the node and of the mesh. Chunks without vertices or
+without primitives are skipped.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POINTS</code>, <code>LINES</code>, <code>TRIANGLES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>mode</code> 0, 1 and 4.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Indices</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>UNSIGNED_SHORT</code> up to 65535 vertices and <code>UNSIGNED_INT</code> over it (65535 is the restart value of the short type and cannot be
+an index).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Coordinates, normals</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POSITION</code> (<code>FLOAT</code>, with the exact <code>min</code> and <code>max</code>) and <code>NORMAL</code> (<code>FLOAT</code>, unit length; a zero normal is written as +Z).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TEXCOORD_0</code> and <code>TEXCOORD_1</code>, with V flipped (see <a href="#_texture_coordinates_and_v">Texture coordinates and V</a>). A chunk with only the second set writes
+<code>TEXCOORD_0</code> as an accessor without data (all zeros), because sets must be consecutive.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colours</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>COLOR_0</code>. Colours from 0 to 255 (sRGB) are written as linear <code>UNSIGNED_SHORT</code> normalised, RGB or RGBA (alpha is kept
+linear); float colours are written as <code>FLOAT</code>. If a chunk has both, the float ones are written and <code>VERTEX_COLORS</code> is
+reported as lost (see <a href="#_colours">Colours</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra attributes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>_NAME</code> with <code>FLOAT</code> and 1 to 4 components. Attributes with more components are lost (<code>EXTRA_ATTRIBUTES</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Transform</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The <code>matrix</code> of the node (column-major) when it is affine, finite and not degenerate and the columns of its 3x3 block are
+orthogonal, so that it can be decomposed into translation, rotation and scale (also with a reflection). It is omitted when
+it is the identity, and otherwise applied to a copy of the coordinates and normals (a perspective, shear or degenerate
+matrix). The elements are written with the precision of <code>double</code>, so a large translation (for instance, a georeferenced
+mesh) is kept.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Materials, textures, extensions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">See <a href="#_materials">Materials</a>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>glTF cannot hold non-finite values. A coordinate that is <code>NaN</code> or infinite is a <code>GeometryDataException</code>, because the geometry would
+change. In the other attributes the value is written as zero (+Z for a whole normal) and the attribute is reported as lost. Data is
+converted by blocks, without copying whole arrays, and <code>getLostFeatures()</code> reports what could not be stored; see <a href="conversion.html" class="xref page">Format conversion</a> for the conversion matrix.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_materials"><a class="anchor" href="#_materials"></a>Materials</h3>
+<div class="paragraph">
+<p>Materials are stored once by content, with their images, samplers and textures:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The PBR fields go to <code>pbrMetallicRoughness</code> (base colour, metallic, roughness and their maps; metallic and roughness maps
+that share the image are one texture, roughness in green and metallic in blue), <code>emissiveFactor</code> and emissive map,
+<code>normalTexture</code>, <code>occlusionTexture</code>, <code>alphaMode</code>, <code>alphaCutoff</code> (only with <code>MASK</code>) and <code>doubleSided</code>. Factors are clamped to 0 to 1.</p>
+</li>
+<li>
+<p>A chunk without a material uses a white material with metallic 0 and roughness 1, shared by all of them. Without it, the
+default material of glTF would apply, which is fully metallic and is drawn almost black by viewers that have no environment map.</p>
+</li>
+<li>
+<p>An emissive colour with a component over 1 is written as <code>emissiveFactor</code> plus <code>KHR_materials_emissive_strength</code>.</p>
+</li>
+<li>
+<p>The scale and offset of a texture are written with <code>KHR_texture_transform</code> (<code>offset</code> and <code>scale</code>, with the V of the offset
+converted, see <a href="#_texture_coordinates_and_v">Texture coordinates and V</a>). The wrap modes go to the <code>sampler</code> (<code>REPEAT</code>, <code>CLAMP_TO_EDGE</code>,
+<code>MIRRORED_REPEAT</code>). <code>extensionsUsed</code> only lists the extensions that were written.</p>
+</li>
+<li>
+<p>A material with Phong data (colours, specular coefficient, transparency, illumination or a diffuse map) is written as PBR:
+the missing fields are computed by <code>MaterialConverter.fillPbr</code> on a temporary copy, so the material of the source is never
+modified, and <code>MATERIALS</code> is reported as lost. The <code>name</code> of an <code>OBJMaterial</code> or <code>ThreeDSMaterial</code> is the <code>name</code> of the glTF
+material.</p>
+</li>
+<li>
+<p>Images must be PNG or JPEG (found by their signature). Ambient, specular and bump maps, an alpha map that is not the
+image of the base colour, metallic and roughness maps with different images, an image that is missing or is neither PNG
+nor JPEG, and a map whose UV set the chunk does not have are reported as lost <code>TEXTURES</code>.</p>
+</li>
+<li>
+<p>In <code>GLB</code> and <code>EMBEDDED</code> the images are copied to the buffer as soon as they arrive, because a <code>GeometryWriterListener</code>
+can delete them afterwards. The images that binary and JSON sources embed are kept in temporary files that are deleted once
+copied. Without a listener the <code>.mtl</code> and the images of an OBJ source, and the external images of a glTF source, are found next to
+it, as <code>OBJWriter</code> does.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_colours"><a class="anchor" href="#_colours"></a>Colours</h3>
+<div class="paragraph">
+<p>glTF holds colours as linear values and the library as sRGB from 0 to 255, so <code>GLTFWriter</code> converts them (a table of
+256 values; alpha is not converted) and <code>GLTFReader</code> converts them back, so the 256 levels of a colour are read back exactly.
+Float colours (<code>DataChunk.getFloatColorData()</code>) are kept as they are in both directions. Only one set (<code>COLOR_0</code>) exists in the file.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_texture_coordinates_and_v"><a class="anchor" href="#_texture_coordinates_and_v"></a>Texture coordinates and V</h3>
+<div class="paragraph">
+<p>The library keeps the origin of V at the <strong>bottom</strong> of the image, as OBJ does, and glTF at the <strong>top</strong>. The writer stores
+<code>1 - v</code> and the reader reads <code>1 - v</code>, also for the offset of <code>KHR_texture_transform</code> (<code>1 - scaleV - offsetV</code>), so a mesh goes
+through glTF and returns with the V of its source within the precision of a <code>float</code>.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_gltf_file"><a class="anchor" href="#_reading_a_gltf_file"></a>Reading a glTF file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>GLTFReader</code> reads a <code>.gltf</code> or a <code>.glb</code> and returns the chunks one at a time:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">try (final var reader = new GLTFReader(new File("model.glb"))) {
+    final var iterator = reader.read();
+    while (iterator.hasNext()) {
+        final var chunk = iterator.next();
+        // chunk.getVerticesCoordinatesData(), chunk.getMaterial(), chunk.getName(), ...
+    }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>It has the four constructors of <code>JsonReader</code> (with or without a <code>File</code> and a <code>GeometryReaderListener</code>), and
+<code>UNLIMITED_VERTICES</code> by default, so the chunks are returned as stored in the file unless you set a lower
+<code>setMaxVerticesInChunk</code>. <code>GeometryReader.create(File)</code> returns a <code>GLTFReader</code> for glTF files.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Scene.</strong> The default scene (or the first one, or the root nodes when there is no scene) is flattened: each node that
+places a mesh gives one chunk for each primitive of the mesh, in depth-first order, so a mesh used by several nodes is
+returned once for each instance. The name of the chunk is that of the node, or of the mesh. Traversal is iterative, so the
+depth of the hierarchy is not limited by the stack. A node reached twice or a cycle is an error. A file without nodes returns
+every mesh once.</p>
+</li>
+<li>
+<p><strong>Transforms.</strong> The matrix of each node (or its translation, rotation and scale, computed with <code>Quaternion</code> of
+irurueta-geometry and <code>Matrix</code> of irurueta-algebra) is multiplied along the path to the root and applied to the data, so
+the chunks that are returned have no transform. The numbers of the nodes are read with the precision of <code>double</code>.</p>
+</li>
+<li>
+<p><strong>Primitives.</strong> Points, lines and triangles are read as they are; line strips and loops, and triangle strips and fans, become
+lines and triangles. Primitives without indices use the vertices in order. Every index is checked against the vertices.
+<code>POSITION</code>, <code>NORMAL</code> (normalised; a zero or non-finite normal becomes +Z), <code>TEXCOORD_0</code>, <code>TEXCOORD_1</code>, <code>COLOR_0</code>
+and the attributes that start with <code>_</code> (which lose the underscore) are read. Other attributes (<code>TANGENT</code>, <code>JOINTS_n</code>,
+<code>WEIGHTS_n</code>, <code>TEXCOORD_2</code>&#8230;&#8203;) are ignored. Non-finite values are replaced by valid ones and reported by the writer as lost
+data.</p>
+</li>
+<li>
+<p><strong>Accessors.</strong> Every component type, normalised or not, <code>byteStride</code> (interleaved data), sparse accessors (indices strictly
+increasing) and accessors without <code>bufferView</code> (zeros) are read by blocks. All the counts and ranges are checked with <code>long</code>
+arithmetic before anything is allocated. <code>KHR_mesh_quantization</code> is therefore supported. The values of a sparse accessor
+must be in the same buffer file as the rest of the accessor.</p>
+</li>
+<li>
+<p><strong>Buffers.</strong> The BIN chunk of a <code>.glb</code> and the external <code>.bin</code> files are read in place with mapped file accesses (see
+<code>setFileSizeLimitToKeepInMemory</code>); a <code>data:</code> URI is decoded by blocks to a temporary file. An external URI is percent-decoded
+and must stay inside the folder of the glTF file. Remote URLs are never downloaded: for a buffer they are an error and a remote
+image is not delivered. File accesses and temporary files are released at the end, on failure, in <code>close()</code> and when the reading is
+abandoned, and <code>read()</code> can be called again.</p>
+</li>
+<li>
+<p><strong>Large primitives.</strong> A primitive with more vertices than <code>getMaxVerticesInChunk()</code> is copied by blocks to a temporary file
+and divided with the same algorithm as <code>BinaryReader</code>, whatever its mode, so the pieces are equal to those of the binary
+reader for the same mesh and limit.</p>
+</li>
+<li>
+<p><strong>Memory.</strong> With the default <code>UNLIMITED_VERTICES</code> a primitive is returned in one chunk, so all of it must fit in the heap. Set
+<code>setMaxVerticesInChunk</code> (e.g. to <code>MAX_VERTICES_16_BIT_INDICES</code>) to read large primitives with bounded memory: a file of 324 MB with
+one primitive of 18 million triangles fails with <code>OutOfMemoryError</code> at <code>-Xmx200m</code> without a limit, and needs about 8 MB with it.</p>
+</li>
+<li>
+<p><strong>Errors.</strong> <code>GeometryDataException</code> with a clear message: version 1 or a <code>minVersion</code> over 2.0, an entry of <code>extensionsRequired</code> that
+is not supported (by name), a truncated or corrupted file, and any out-of-range index.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h3>
+<div class="paragraph">
+<p><code>GeometryReader.create(File)</code> recognises glTF (<code>GeometryFormat.GLTF</code>, the last constant of the
+enum) by content: the <code>glTF</code> magic (<code>0x46546C67</code>) of a <code>.glb</code>, or a JSON object whose <code>asset</code> has a <code>version</code>, within the first
+64 KB. A JSON mesh of this library is recognised first, and the extensions <code>.gltf</code> and <code>.glb</code> (ignoring case) are the last
+resort.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_textures"><a class="anchor" href="#_textures"></a>Textures</h3>
+<div class="paragraph">
+<p>Every image used by a material is delivered once, wherever it is stored (a buffer view, a <code>data:</code> URI or an external file),
+to a <code>GLTFReaderListener</code>, which gives the file where the image is copied. The size is read from the header of the PNG or JPEG
+with <code>javax.imageio</code>, without decoding the image, and is <code>-1</code> when it is not known. The id of the texture is the index of the
+image in the glTF file.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new GLTFReader(new File("model.gltf"), new GLTFReaderListener() {
+    @Override
+    public File onTextureReceived(final GLTFReader reader, final int textureId, final int width, final int height) {
+        return new File("textures", textureId + ".img");   // the image is copied here; null skips it
+    }
+
+    @Override
+    public boolean onTextureDataAvailable(final GLTFReader reader, final File textureFile, final int textureId,
+                                          final int width, final int height) {
+        return true;                                       // false fails the read with GeometryDataException
+    }
+
+    @Override
+    public void onReadStart(final GeometryReader reader) { }
+
+    @Override
+    public void onReadEnd(final GeometryReader reader) { }
+
+    @Override
+    public void onReadProgressChange(final GeometryReader reader, final float progress) { }
+});</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Without a <code>GLTFReaderListener</code>, images are not copied. An image that is not in the file (a remote URL, or a file that does not
+exist or is outside the folder) is not delivered, and the texture keeps its name. Each map of a material has its own <code>Texture</code>
+(its sampling can differ), and the metallic and roughness maps are two textures with the same id.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_materials_and_extensions"><a class="anchor" href="#_materials_and_extensions"></a>Materials and extensions</h3>
+<div class="paragraph">
+<p>Each glTF material is converted once into a <code>Material</code> shared by its chunks, with the defaults of glTF set explicitly (base
+colour 1, 1, 1, 1, metallic and roughness 1, no emission, <code>OPAQUE</code>, cutoff 0.5, single sided).</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Extension</th>
+<th class="tableblock halign-left valign-top">Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_texture_transform</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Scale and offset are read (V converted). <strong>The rotation cannot be held by <code>Texture</code> and is ignored.</strong> The <code>texCoord</code> of the
+extension overrides the one of the texture reference.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_materials_emissive_strength</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The emissive factor is multiplied by the strength.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_materials_unlit</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The illumination is <code>Illumination.COLOR_AND_AMBIENT_OFF</code> (constant colour).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_materials_pbrSpecularGlossiness</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Replaces the base colour (diffuse factor and texture), sets metallic to 0 and roughness to <code>1 - glossiness</code>, and fills the
+Phong fields: diffuse colour and map, specular colour and map, and the specular coefficient (as <code>MaterialConverter</code> does).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_mesh_quantization</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Supported, because every component type is read.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_materials_specular</code>, <code>_ior</code>, <code>_transmission</code>, <code>_volume</code>, <code>_clearcoat</code>, <code>_sheen</code>, <code>_iridescence</code>, <code>_anisotropy</code>,
+<code>_dispersion</code>, <code>_diffuse_transmission</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Accepted and ignored, because <code>Material</code> cannot hold them.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The scale of the normal map and the strength of the occlusion map are ignored too. A map that uses a set of texture
+coordinates other than 0 or 1, or whose texture has no image, is ignored.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_not_supported"><a class="anchor" href="#_what_is_not_supported"></a>What is not supported</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Compression.</strong> Files that require <code>KHR_draco_mesh_compression</code> or <code>EXT_meshopt_compression</code> are <strong>rejected</strong> with a clear
+<code>GeometryDataException</code> that names the extension (for example <code>The file requires Draco compressed data: KHR_draco_mesh_compression
+compression is not supported</code>). Decompressors would need a library, which is not added.</p>
+</li>
+<li>
+<p><strong>Not read and not written:</strong> animations, skins, morph targets, cameras, lights, <code>TANGENT</code>, <code>JOINTS_n</code>, <code>WEIGHTS_n</code>,
+<code>TEXCOORD_2</code> and above, and <code>extras</code>. Any other extension in <code>extensionsRequired</code> is rejected by name.</p>
+</li>
+<li>
+<p><strong>glTF 1.0</strong> (and a <code>minVersion</code> over 2.0) is rejected.</p>
+</li>
+<li>
+<p>Remote buffers and images are never downloaded.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Memory is bounded: the writer converts by blocks and the reader reads by blocks from mapped files, so neither depends on the
+number of vertices. A mesh of 64 million vertices and 128 million triangles (2.43 GB PLY) is written and read with <code>-Xmx200m</code>,
+and also with <code>-Xmx64m</code>. See <a href="reference.html#_gltf_memory_and_speed" class="xref page">glTF: memory and speed</a>.</p>
+</li>
+<li>
+<p>A <code>.glb</code> cannot exceed 4 GiB (2^32 - 1 bytes, because its lengths are 32-bit): use <code>SEPARATE</code> or <code>EMBEDDED</code> for larger
+meshes. A <code>.glb</code> over 2 GB works. The <code>.gltf</code> is not limited by it.</p>
+</li>
+<li>
+<p>Each <code>.bin</code> of the <code>SEPARATE</code> mode has at most 1 GiB, and the writer starts another one, listing all of them in the <code>.gltf</code>.
+A chunk larger than that goes alone in its own buffer.</p>
+</li>
+<li>
+<p>A chunk of more than 65535 vertices uses 32-bit indices.</p>
+</li>
+<li>
+<p>Positions, lengths and counts are <code>long</code> throughout. A single primitive over about 715 million vertices fails when it has to be
+divided (the division keeps its lengths in <code>int</code>, as <code>JsonReader</code> does).</p>
+</li>
+<li>
+<p>The reader of a sparse accessor takes one buffer: sparse data that lies in another buffer file than the base data is rejected.</p>
+</li>
+<li>
+<p>Text is UTF-8 (the JSON of glTF always is), and malformed UTF-8 is an error, as in <code>JsonReader</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_conversion_with_the_other_formats"><a class="anchor" href="#_conversion_with_the_other_formats"></a>Conversion with the other formats</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>glTF is a source and a target of every writer, and its row and column of the conversion matrix are in <a href="conversion.html" class="xref page">Format conversion</a>:
+glTF to glTF in any of the three modes keeps all the data, and binary v3 to glTF and back gives the same data except what this
+page lists (a transform that cannot be stored is applied, only one set of colours, and V within the precision of a <code>float</code>).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFWriterListener.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFWriterListener.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFStorageMode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFStorageMode.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFStorageMode.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFReaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFReaderListener.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFReaderListener.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

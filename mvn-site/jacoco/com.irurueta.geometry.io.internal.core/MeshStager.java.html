@@ -1,0 +1,945 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MeshStager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">MeshStager.java</span></div><h1>MeshStager.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.StagedMesh.ArrayKind;
+import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveGroup;
+import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveType;
+import com.irurueta.geometry.io.internal.core.StagedMesh.StagedArray;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Fills a {@link StagedMesh} for the readers of formats whose data is not in a convenient order (the coordinates
+ * may come after the polygons that use them, and the polygons may have any number of corners). Usage:
+ * &lt;ol&gt;
+ *     &lt;li&gt;{@link #beginMesh(String, int)}.&lt;/li&gt;
+ *     &lt;li&gt;Declare the optional arrays ({@link #useNormals(int)}, {@link #useTextureCoordinates(int)},
+ *     {@link #useColors(int, int)}, {@link #useAttribute(String, int, int)}), then add their elements with the sink
+ *     of each array, in any order and interleaved with the polygons.&lt;/li&gt;
+ *     &lt;li&gt;{@link #addPolygon(Object, int[], int)}, {@link #addLine(Object, int[])} and
+ *     {@link #addPoint(Object, int[])} stage the primitives as they come, in a temporary file, without
+ *     reading any array.&lt;/li&gt;
+ *     &lt;li&gt;{@link #endMesh()} checks every index against the number of elements of its array, triangulates the
+ *     polygons of more than 3 corners with {@link PolygonTriangulator} and distributes the primitives by type and key
+ *     in bounded blocks with {@link TriangleBlocks}. The coordinates of the corners of those polygons are read through
+ *     a small cache of blocks whose size is limited, and triangles never read them.&lt;/li&gt;
+ * &lt;/ol&gt;
+ * Memory does not depend on the size of the mesh. The temporary files of the mesh being filled are deleted by
+ * {@link #close()}, those of a finished mesh by {@link StagedMesh#close()}. Instances can be reused for other
+ * meshes and are not thread safe.
+ *
+ * @param &lt;K&gt; type of the key of the groups of primitives, such as a material. It must implement {@code equals}
+ *            and {@code hashCode}; {@code null} is allowed.
+ */
+public final class MeshStager&lt;K&gt; implements AutoCloseable {
+
+    /**
+     * Maximum number of integers that each corner can have.
+     */
+    static final int MAX_CORNER_INTS = 4;
+
+    /**
+     * Number of positions of a block of the cache of coordinates.
+     */
+    static final int CACHE_BLOCK_VERTICES = 1024;
+
+    /**
+     * Maximum number of blocks of the cache of coordinates.
+     */
+    static final int CACHE_MAX_BLOCKS = 16;
+
+    /**
+     * Number of integers read at once from the staged polygons.
+     */
+    private static final int WINDOW_INTS = 8192;
+
+    /**
+     * Number of components of colors without alpha.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of components of colors with alpha.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Number of components of a position.
+     */
+    private static final int POSITION_COMPONENTS = 3;
+
+    /**
+     * Number of components of a normal.
+     */
+    private static final int NORMAL_COMPONENTS = 3;
+
+    /**
+     * Number of components of a texture coordinate.
+     */
+    private static final int TEXTURE_COMPONENTS = 2;
+
+    /**
+     * Number of integers of the header of a staged primitive: type and key, and number of corners.
+     */
+    private static final int HEADER_INTS = 2;
+
+    /**
+     * Number of bits that the type takes in the first integer of a header.
+     */
+    private static final int TYPE_BITS = 2;
+
+    /**
+     * Mask of the type in the first integer of a header.
+     */
+    private static final int TYPE_MASK = (1 &lt;&lt; TYPE_BITS) - 1;
+
+    /**
+     * Maximum number of integers of the blocks in memory, for each type of primitive.
+     */
+    private final long maxBufferedInts;
+
+    /**
+     * Identifier of each key.
+     */
+<span class="fc" id="L124">    private final Map&lt;K, Integer&gt; keyIds = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Keys, by identifier.
+     */
+<span class="fc" id="L129">    private final List&lt;K&gt; keys = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Named attributes of the mesh being filled, in order of declaration.
+     */
+<span class="fc" id="L134">    private final Map&lt;String, Array&gt; attributes = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Name of the mesh being filled.
+     */
+    private String name;
+
+    /**
+     * Number of integers of each corner of the mesh being filled, or 0 if there is no mesh.
+     */
+    private int cornerInts;
+
+    /**
+     * Positions of the mesh being filled.
+     */
+    private Array positions;
+
+    /**
+     * Normals of the mesh being filled.
+     */
+    private Array normals;
+
+    /**
+     * Texture coordinates of the mesh being filled.
+     */
+    private Array textureCoordinates;
+
+    /**
+     * Colors of the mesh being filled.
+     */
+    private Array colors;
+
+    /**
+     * Staging of the primitives, as they come.
+     */
+    private ChunkStaging polygons;
+
+    /**
+     * Number of integers staged in {@link #polygons}.
+     */
+    private long polygonInts;
+
+    /**
+     * Constructor.
+     *
+     * @param maxBufferedInts limit of the memory of the blocks of primitives of each type, in integers of 4 bytes.
+     * @throws IllegalArgumentException if the limit is not positive.
+     */
+<span class="fc" id="L182">    public MeshStager(final long maxBufferedInts) {</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        if (maxBufferedInts &lt;= 0) {</span>
+<span class="fc" id="L184">            throw new IllegalArgumentException(&quot;the limit of memory must be positive&quot;);</span>
+        }
+<span class="fc" id="L186">        this.maxBufferedInts = maxBufferedInts;</span>
+<span class="fc" id="L187">    }</span>
+
+    /**
+     * Deletes the files of the mesh that is being filled, if any. It can be called any number of times.
+     */
+    @Override
+    public void close() {
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        for (final var array : allArrays()) {</span>
+<span class="fc" id="L195">            array.staging.close();</span>
+<span class="fc" id="L196">        }</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        if (polygons != null) {</span>
+<span class="fc" id="L198">            polygons.close();</span>
+        }
+<span class="fc" id="L200">        release();</span>
+<span class="fc" id="L201">    }</span>
+
+    /**
+     * Starts a mesh. A mesh that was being filled is discarded and its files deleted.
+     *
+     * @param newName       name of the mesh, or {@code null}.
+     * @param newCornerInts number of integers of each corner of the primitives: the index of the position, and then the
+     *                      indices of the arrays that are indexed by corner. From 1 to
+     *                      {@link #MAX_CORNER_INTS}.
+     * @throws IllegalArgumentException if the number of integers is not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void beginMesh(final String newName, final int newCornerInts) throws IOException {
+<span class="fc bfc" id="L214" title="All 4 branches covered.">        if (newCornerInts &lt; 1 || newCornerInts &gt; MAX_CORNER_INTS) {</span>
+<span class="fc" id="L215">            throw new IllegalArgumentException(&quot;the number of integers of a corner must be from 1 to &quot;</span>
+                    + MAX_CORNER_INTS);
+        }
+<span class="fc" id="L218">        close();</span>
+        try {
+<span class="fc" id="L220">            positions = newArray(ArrayKind.POSITIONS, null, POSITION_COMPONENTS, StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L221">            polygons = new ChunkStaging();</span>
+<span class="fc" id="L222">            polygons.begin();</span>
+<span class="nc" id="L223">        } catch (final IOException | RuntimeException e) {</span>
+<span class="nc" id="L224">            close();</span>
+<span class="nc" id="L225">            throw e;</span>
+<span class="fc" id="L226">        }</span>
+<span class="fc" id="L227">        this.name = newName;</span>
+<span class="fc" id="L228">        this.cornerInts = newCornerInts;</span>
+<span class="fc" id="L229">    }</span>
+
+    /**
+     * Declares the normals of the mesh.
+     *
+     * @param slot slot of the index of the normals in a corner: {@link StagedMesh#BY_VERTEX} if they are indexed by
+     *             the position.
+     * @throws IllegalStateException    if there is no mesh, the normals were declared or have elements.
+     * @throws IllegalArgumentException if the slot is not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void useNormals(final int slot) throws IOException {
+<span class="fc" id="L241">        checkDeclarable(normals, slot);</span>
+<span class="fc" id="L242">        normals = newArray(ArrayKind.NORMALS, null, NORMAL_COMPONENTS, slot);</span>
+<span class="fc" id="L243">    }</span>
+
+    /**
+     * Declares the texture coordinates of the mesh.
+     *
+     * @param slot slot of the index of the texture coordinates in a corner.
+     * @throws IllegalStateException    if there is no mesh, the coordinates were declared or have elements.
+     * @throws IllegalArgumentException if the slot is not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void useTextureCoordinates(final int slot) throws IOException {
+<span class="fc" id="L254">        checkDeclarable(textureCoordinates, slot);</span>
+<span class="fc" id="L255">        textureCoordinates = newArray(ArrayKind.TEXTURE_COORDINATES, null, TEXTURE_COMPONENTS, slot);</span>
+<span class="fc" id="L256">    }</span>
+
+    /**
+     * Declares the colors of the mesh, 8 bits for each component.
+     *
+     * @param components number of components, 3 or 4.
+     * @param slot       slot of the index of the colors in a corner.
+     * @throws IllegalStateException    if there is no mesh, the colors were declared or have elements.
+     * @throws IllegalArgumentException if the slot or the number of components are not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void useColors(final int components, final int slot) throws IOException {
+<span class="fc bfc" id="L268" title="All 4 branches covered.">        if (components != RGB_COMPONENTS &amp;&amp; components != RGBA_COMPONENTS) {</span>
+<span class="fc" id="L269">            throw new IllegalArgumentException(&quot;colors have 3 or 4 components&quot;);</span>
+        }
+<span class="fc" id="L271">        checkDeclarable(colors, slot);</span>
+<span class="fc" id="L272">        colors = newArray(ArrayKind.COLORS, null, components, slot);</span>
+<span class="fc" id="L273">    }</span>
+
+    /**
+     * Declares a named attribute of floats.
+     *
+     * @param attributeName name of the attribute.
+     * @param components    number of components of each element, at least 1.
+     * @param slot          slot of the index of the attribute in a corner.
+     * @throws IllegalStateException    if there is no mesh, or the attribute was declared.
+     * @throws IllegalArgumentException if the slot or the number of components are not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void useAttribute(final String attributeName, final int components, final int slot) throws IOException {
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        if (components &lt; 1) {</span>
+<span class="fc" id="L287">            throw new IllegalArgumentException(&quot;an attribute has at least 1 component&quot;);</span>
+        }
+<span class="fc" id="L289">        checkDeclarable(attributes.get(attributeName), slot);</span>
+<span class="fc" id="L290">        attributes.put(attributeName, newArray(ArrayKind.ATTRIBUTE, attributeName, components, slot));</span>
+<span class="fc" id="L291">    }</span>
+
+    /**
+     * Adds a position.
+     *
+     * @param x x coordinate.
+     * @param y y coordinate.
+     * @param z z coordinate.
+     * @throws IllegalStateException if there is no mesh.
+     * @throws IOException           if an I/O error occurs.
+     */
+    public void addPosition(final float x, final float y, final float z) throws IOException {
+<span class="fc" id="L303">        checkMesh();</span>
+<span class="fc" id="L304">        final var staging = positions.staging;</span>
+<span class="fc" id="L305">        staging.putFloat(x);</span>
+<span class="fc" id="L306">        staging.putFloat(y);</span>
+<span class="fc" id="L307">        staging.putFloat(z);</span>
+<span class="fc" id="L308">        positions.count++;</span>
+<span class="fc" id="L309">    }</span>
+
+    /**
+     * Adds a normal.
+     *
+     * @param x x component.
+     * @param y y component.
+     * @param z z component.
+     * @throws IllegalStateException if the normals were not declared.
+     * @throws IOException           if an I/O error occurs.
+     */
+    public void addNormal(final float x, final float y, final float z) throws IOException {
+<span class="fc" id="L321">        checkDeclared(normals);</span>
+<span class="fc" id="L322">        normals.staging.putFloat(x);</span>
+<span class="fc" id="L323">        normals.staging.putFloat(y);</span>
+<span class="fc" id="L324">        normals.staging.putFloat(z);</span>
+<span class="fc" id="L325">        normals.count++;</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Adds a texture coordinate.
+     *
+     * @param u u coordinate.
+     * @param v v coordinate.
+     * @throws IllegalStateException if the texture coordinates were not declared.
+     * @throws IOException           if an I/O error occurs.
+     */
+    public void addTextureCoordinate(final float u, final float v) throws IOException {
+<span class="fc" id="L337">        checkDeclared(textureCoordinates);</span>
+<span class="fc" id="L338">        textureCoordinates.staging.putFloat(u);</span>
+<span class="fc" id="L339">        textureCoordinates.staging.putFloat(v);</span>
+<span class="fc" id="L340">        textureCoordinates.count++;</span>
+<span class="fc" id="L341">    }</span>
+
+    /**
+     * Adds a color.
+     *
+     * @param red   red, 0 to 255.
+     * @param green green, 0 to 255.
+     * @param blue  blue, 0 to 255.
+     * @param alpha alpha, 0 to 255; ignored when the colors have 3 components.
+     * @throws IllegalStateException if the colors were not declared.
+     * @throws IOException           if an I/O error occurs.
+     */
+    public void addColor(final int red, final int green, final int blue, final int alpha) throws IOException {
+<span class="fc" id="L354">        checkDeclared(colors);</span>
+<span class="fc" id="L355">        colors.staging.putByte(red);</span>
+<span class="fc" id="L356">        colors.staging.putByte(green);</span>
+<span class="fc" id="L357">        colors.staging.putByte(blue);</span>
+<span class="fc bfc" id="L358" title="All 2 branches covered.">        if (colors.components == RGBA_COMPONENTS) {</span>
+<span class="fc" id="L359">            colors.staging.putByte(alpha);</span>
+        }
+<span class="fc" id="L361">        colors.count++;</span>
+<span class="fc" id="L362">    }</span>
+
+    /**
+     * Adds an element of a named attribute.
+     *
+     * @param attributeName name of the attribute.
+     * @param values        values, at least as many as the components of the attribute.
+     * @throws IllegalStateException    if the attribute was not declared.
+     * @throws IllegalArgumentException if there are too few values.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public void addAttribute(final String attributeName, final float[] values) throws IOException {
+<span class="fc" id="L374">        final var attribute = attributes.get(attributeName);</span>
+<span class="fc" id="L375">        checkDeclared(attribute);</span>
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        if (values.length &lt; attribute.components) {</span>
+<span class="fc" id="L377">            throw new IllegalArgumentException(&quot;too few values for the attribute &quot; + attributeName);</span>
+        }
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        for (var i = 0; i &lt; attribute.components; i++) {</span>
+<span class="fc" id="L380">            attribute.staging.putFloat(values[i]);</span>
+        }
+<span class="fc" id="L382">        attribute.count++;</span>
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Gets the memory of the blocks that hold values of the mesh being filled that have not been written yet. It
+     * lets a reader that fills many meshes at once share one limit among all of them.
+     *
+     * @return number of bytes, 0 if there is no mesh.
+     */
+    public int bufferedBytes() {
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        var result = polygons == null ? 0 : polygons.bufferLength();</span>
+<span class="fc bfc" id="L393" title="All 2 branches covered.">        for (final var array : allArrays()) {</span>
+<span class="fc" id="L394">            result += array.staging.bufferLength();</span>
+<span class="fc" id="L395">        }</span>
+<span class="fc" id="L396">        return result;</span>
+    }
+
+    /**
+     * Writes the buffered values of the mesh being filled and releases their memory. The mesh can still be filled
+     * afterwards.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    public void releaseBuffers() throws IOException {
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        if (polygons != null) {</span>
+<span class="fc" id="L407">            polygons.releaseBuffer();</span>
+        }
+<span class="fc bfc" id="L409" title="All 2 branches covered.">        for (final var array : allArrays()) {</span>
+<span class="fc" id="L410">            array.staging.releaseBuffer();</span>
+<span class="fc" id="L411">        }</span>
+<span class="fc" id="L412">    }</span>
+
+    /**
+     * Stages a polygon of at least 3 corners. It is triangulated by {@link #endMesh()}.
+     *
+     * @param key     key of the group, such as the material.
+     * @param corners indices of the corners: {@link #beginMesh(String, int) cornerInts} for each corner.
+     * @param count   number of corners.
+     * @throws IllegalStateException    if there is no mesh.
+     * @throws IllegalArgumentException if there are fewer than 3 corners, or the array is too short.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public void addPolygon(final K key, final int[] corners, final int count) throws IOException {
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        if (count &lt; PrimitiveType.TRIANGLE.getCorners()) {</span>
+<span class="fc" id="L426">            throw new IllegalArgumentException(&quot;a polygon has at least 3 corners&quot;);</span>
+        }
+<span class="fc" id="L428">        stage(PrimitiveType.TRIANGLE, key, corners, count);</span>
+<span class="fc" id="L429">    }</span>
+
+    /**
+     * Stages a line.
+     *
+     * @param key     key of the group, such as the material.
+     * @param corners indices of its 2 corners: {@link #beginMesh(String, int) cornerInts} for each corner.
+     * @throws IllegalStateException    if there is no mesh.
+     * @throws IllegalArgumentException if the array is too short.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public void addLine(final K key, final int[] corners) throws IOException {
+<span class="fc" id="L441">        stage(PrimitiveType.LINE, key, corners, PrimitiveType.LINE.getCorners());</span>
+<span class="fc" id="L442">    }</span>
+
+    /**
+     * Stages a point.
+     *
+     * @param key     key of the group, such as the material.
+     * @param corners indices of its corner: {@link #beginMesh(String, int) cornerInts} integers.
+     * @throws IllegalStateException    if there is no mesh.
+     * @throws IllegalArgumentException if the array is too short.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public void addPoint(final K key, final int[] corners) throws IOException {
+<span class="fc" id="L454">        stage(PrimitiveType.POINT, key, corners, PrimitiveType.POINT.getCorners());</span>
+<span class="fc" id="L455">    }</span>
+
+    /**
+     * Finishes the mesh: checks the indices, triangulates the polygons and distributes the primitives. The stager
+     * has no mesh afterwards, and the files belong to the returned mesh, unless this method fails, in which case
+     * they are deleted.
+     *
+     * @return the staged mesh, which the caller must close.
+     * @throws IllegalStateException if there is no mesh.
+     * @throws GeometryDataException if an index is negative or not lower than the number of elements of its array.
+     * @throws IOException           if an I/O error occurs.
+     */
+    public StagedMesh&lt;K&gt; endMesh() throws IOException, GeometryDataException {
+<span class="fc" id="L468">        checkMesh();</span>
+        try {
+<span class="fc" id="L470">            final var mesh = finishMesh();</span>
+<span class="fc" id="L471">            release();</span>
+<span class="fc" id="L472">            return mesh;</span>
+<span class="fc" id="L473">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L474">            close();</span>
+<span class="fc" id="L475">            throw e;</span>
+        }
+    }
+
+    /**
+     * Forgets the mesh being filled without deleting its files.
+     */
+    private void release() {
+<span class="fc" id="L483">        positions = null;</span>
+<span class="fc" id="L484">        normals = null;</span>
+<span class="fc" id="L485">        textureCoordinates = null;</span>
+<span class="fc" id="L486">        colors = null;</span>
+<span class="fc" id="L487">        polygons = null;</span>
+<span class="fc" id="L488">        attributes.clear();</span>
+<span class="fc" id="L489">        keys.clear();</span>
+<span class="fc" id="L490">        keyIds.clear();</span>
+<span class="fc" id="L491">        polygonInts = 0;</span>
+<span class="fc" id="L492">        cornerInts = 0;</span>
+<span class="fc" id="L493">        name = null;</span>
+<span class="fc" id="L494">    }</span>
+
+    /**
+     * Creates an array with its staging started.
+     *
+     * @param kind       kind.
+     * @param arrayName  name, or {@code null}.
+     * @param components number of components.
+     * @param slot       slot.
+     * @return the array.
+     * @throws IOException if the staging cannot be created.
+     */
+    private static Array newArray(final ArrayKind kind, final String arrayName, final int components,
+                                  final int slot) throws IOException {
+<span class="fc" id="L508">        final var array = new Array(kind, arrayName, components, slot);</span>
+<span class="fc" id="L509">        array.staging.begin();</span>
+<span class="fc" id="L510">        return array;</span>
+    }
+
+    /**
+     * Gets all the arrays of the mesh being filled.
+     *
+     * @return arrays.
+     */
+    private List&lt;Array&gt; allArrays() {
+<span class="fc" id="L519">        final var result = new ArrayList&lt;Array&gt;(4 + attributes.size());</span>
+<span class="fc bfc" id="L520" title="All 2 branches covered.">        for (final var array : new Array[]{positions, normals, textureCoordinates, colors}) {</span>
+<span class="fc bfc" id="L521" title="All 2 branches covered.">            if (array != null) {</span>
+<span class="fc" id="L522">                result.add(array);</span>
+            }
+        }
+<span class="fc" id="L525">        result.addAll(attributes.values());</span>
+<span class="fc" id="L526">        return result;</span>
+    }
+
+    /**
+     * Checks that there is a mesh.
+     */
+    private void checkMesh() {
+<span class="fc bfc" id="L533" title="All 2 branches covered.">        if (positions == null) {</span>
+<span class="fc" id="L534">            throw new IllegalStateException(&quot;there is no mesh: call beginMesh&quot;);</span>
+        }
+<span class="fc" id="L536">    }</span>
+
+    /**
+     * Checks that an array can be declared.
+     *
+     * @param existing array that is already declared, or {@code null}.
+     * @param slot     slot.
+     */
+    private void checkDeclarable(final Array existing, final int slot) {
+<span class="fc" id="L545">        checkMesh();</span>
+<span class="fc bfc" id="L546" title="All 2 branches covered.">        if (existing != null) {</span>
+<span class="fc" id="L547">            throw new IllegalStateException(&quot;the array was already declared&quot;);</span>
+        }
+<span class="fc bfc" id="L549" title="All 4 branches covered.">        if (slot &lt; 0 || slot &gt;= cornerInts) {</span>
+<span class="fc" id="L550">            throw new IllegalArgumentException(&quot;the slot must be from 0 to &quot; + (cornerInts - 1));</span>
+        }
+<span class="fc" id="L552">    }</span>
+
+    /**
+     * Checks that an array was declared.
+     *
+     * @param array array, or {@code null}.
+     */
+    private void checkDeclared(final Array array) {
+<span class="fc" id="L560">        checkMesh();</span>
+<span class="fc bfc" id="L561" title="All 2 branches covered.">        if (array == null) {</span>
+<span class="fc" id="L562">            throw new IllegalStateException(&quot;the array was not declared&quot;);</span>
+        }
+<span class="fc" id="L564">    }</span>
+
+    /**
+     * Stages a primitive.
+     *
+     * @param type    type.
+     * @param key     key.
+     * @param corners indices of the corners.
+     * @param count   number of corners.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void stage(final PrimitiveType type, final K key, final int[] corners, final int count)
+            throws IOException {
+<span class="fc" id="L577">        checkMesh();</span>
+<span class="fc" id="L578">        final var length = count * cornerInts;</span>
+<span class="fc bfc" id="L579" title="All 2 branches covered.">        if (corners.length &lt; length) {</span>
+<span class="fc" id="L580">            throw new IllegalArgumentException(&quot;too few indices for the corners&quot;);</span>
+        }
+<span class="fc" id="L582">        var id = keyIds.get(key);</span>
+<span class="fc bfc" id="L583" title="All 2 branches covered.">        if (id == null) {</span>
+<span class="fc" id="L584">            id = keys.size();</span>
+<span class="fc" id="L585">            keys.add(key);</span>
+<span class="fc" id="L586">            keyIds.put(key, id);</span>
+        }
+<span class="fc" id="L588">        polygons.putInt((id &lt;&lt; TYPE_BITS) | type.ordinal());</span>
+<span class="fc" id="L589">        polygons.putInt(count);</span>
+<span class="fc bfc" id="L590" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L591">            polygons.putInt(corners[i]);</span>
+        }
+<span class="fc" id="L593">        polygonInts += HEADER_INTS + length;</span>
+<span class="fc" id="L594">    }</span>
+
+    /**
+     * Does the work of {@link #endMesh()}.
+     *
+     * @return the mesh.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is not valid.
+     */
+    private StagedMesh&lt;K&gt; finishMesh() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L604" title="All 2 branches covered.">        for (final var array : allArrays()) {</span>
+<span class="fc" id="L605">            array.staging.end();</span>
+<span class="fc" id="L606">        }</span>
+<span class="fc" id="L607">        polygons.end();</span>
+<span class="fc" id="L608">        final var output = new ChunkStaging();</span>
+        try {
+<span class="fc" id="L610">            output.begin();</span>
+<span class="fc" id="L611">            final var groups = distribute(output);</span>
+<span class="fc" id="L612">            output.end();</span>
+<span class="fc" id="L613">            polygons.close();</span>
+<span class="fc" id="L614">            return new StagedMesh&lt;&gt;(name, cornerInts, stagedArrays(), output, groups);</span>
+<span class="fc" id="L615">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L616">            output.close();</span>
+<span class="fc" id="L617">            throw e;</span>
+        }
+    }
+
+    /**
+     * Reads the staged primitives, checks them, and writes triangles, lines and points by key.
+     *
+     * @param output staging of the result.
+     * @return groups of primitives.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is not valid.
+     */
+    private List&lt;PrimitiveGroup&lt;K&gt;&gt; distribute(final ChunkStaging output) throws IOException, GeometryDataException {
+<span class="fc" id="L630">        final var types = PrimitiveType.values();</span>
+<span class="fc" id="L631">        final var blocks = new ArrayList&lt;TriangleBlocks&lt;Integer&gt;&gt;(types.length);</span>
+<span class="fc bfc" id="L632" title="All 2 branches covered.">        for (final var type : types) {</span>
+<span class="fc" id="L633">            blocks.add(new TriangleBlocks&lt;&gt;(output, type.getCorners() * cornerInts, maxBufferedInts));</span>
+        }
+<span class="fc" id="L635">        final var limits = limits();</span>
+<span class="fc bfc" id="L636" title="All 2 branches covered.">        if (polygonInts &gt; 0) {</span>
+<span class="fc" id="L637">            final var reader = new PolygonReader();</span>
+<span class="fc" id="L638">            final var cache = new CoordinatesCache();</span>
+<span class="fc" id="L639">            final var triangulator = new PolygonTriangulator();</span>
+<span class="fc" id="L640">            var current = new int[0];</span>
+<span class="fc" id="L641">            var coordinates = new float[0];</span>
+<span class="fc" id="L642">            var triangles = new int[0];</span>
+<span class="fc" id="L643">            var triangle = new int[PrimitiveType.TRIANGLE.getCorners() * cornerInts];</span>
+<span class="fc" id="L644">            var primitive = 0L;</span>
+<span class="fc bfc" id="L645" title="All 2 branches covered.">            while (reader.hasMore()) {</span>
+<span class="fc" id="L646">                final var header = reader.next();</span>
+<span class="fc" id="L647">                final var count = reader.next();</span>
+<span class="fc" id="L648">                final var type = types[header &amp; TYPE_MASK];</span>
+<span class="fc" id="L649">                final var id = header &gt;&gt;&gt; TYPE_BITS;</span>
+<span class="fc" id="L650">                final var length = count * cornerInts;</span>
+<span class="fc bfc" id="L651" title="All 2 branches covered.">                if (current.length &lt; length) {</span>
+<span class="fc" id="L652">                    current = new int[length];</span>
+                }
+<span class="fc" id="L654">                reader.read(current, length);</span>
+<span class="fc" id="L655">                check(current, count, limits, primitive);</span>
+<span class="fc" id="L656">                primitive++;</span>
+<span class="fc" id="L657">                final var block = blocks.get(type.ordinal());</span>
+<span class="fc bfc" id="L658" title="All 4 branches covered.">                if (type != PrimitiveType.TRIANGLE || count == PrimitiveType.TRIANGLE.getCorners()) {</span>
+<span class="fc" id="L659">                    block.add(id, current);</span>
+<span class="fc" id="L660">                    continue;</span>
+                }
+<span class="fc bfc" id="L662" title="All 2 branches covered.">                if (coordinates.length &lt; count * POSITION_COMPONENTS) {</span>
+<span class="fc" id="L663">                    coordinates = new float[count * POSITION_COMPONENTS];</span>
+<span class="fc" id="L664">                    triangles = new int[(count - 2) * PrimitiveType.TRIANGLE.getCorners()];</span>
+                }
+<span class="fc bfc" id="L666" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L667">                    cache.read(current[i * cornerInts], coordinates, i * POSITION_COMPONENTS);</span>
+                }
+<span class="fc" id="L669">                final var n = triangulator.triangulate(coordinates, count, triangles);</span>
+<span class="fc bfc" id="L670" title="All 2 branches covered.">                for (var t = 0; t &lt; n; t++) {</span>
+<span class="fc bfc" id="L671" title="All 2 branches covered.">                    for (var c = 0; c &lt; PrimitiveType.TRIANGLE.getCorners(); c++) {</span>
+<span class="fc" id="L672">                        System.arraycopy(current, triangles[t * PrimitiveType.TRIANGLE.getCorners() + c] * cornerInts,</span>
+                                triangle, c * cornerInts, cornerInts);
+                    }
+<span class="fc" id="L675">                    block.add(id, triangle);</span>
+                }
+<span class="fc" id="L677">            }</span>
+<span class="fc" id="L678">            cache.close();</span>
+        }
+<span class="fc" id="L680">        final var result = new ArrayList&lt;PrimitiveGroup&lt;K&gt;&gt;();</span>
+<span class="fc bfc" id="L681" title="All 2 branches covered.">        for (var i = types.length - 1; i &gt;= 0; i--) {</span>
+<span class="fc bfc" id="L682" title="All 2 branches covered.">            for (final var group : blocks.get(i).finish()) {</span>
+<span class="fc" id="L683">                result.add(new PrimitiveGroup&lt;&gt;(types[i], keys.get(group.key()), group.positions(), group.counts()));</span>
+<span class="fc" id="L684">            }</span>
+        }
+<span class="fc" id="L686">        return result;</span>
+    }
+
+    /**
+     * Gets the number of elements that the index of each slot of a corner must be lower than.
+     *
+     * @return limits by slot.
+     */
+    private long[] limits() {
+<span class="fc" id="L695">        final var result = new long[cornerInts];</span>
+<span class="fc" id="L696">        Arrays.fill(result, Long.MAX_VALUE);</span>
+<span class="fc bfc" id="L697" title="All 2 branches covered.">        for (final var array : allArrays()) {</span>
+<span class="fc" id="L698">            result[array.slot] = Math.min(result[array.slot], array.count);</span>
+<span class="fc" id="L699">        }</span>
+<span class="fc" id="L700">        return result;</span>
+    }
+
+    /**
+     * Checks the indices of a primitive.
+     *
+     * @param indices   indices of its corners.
+     * @param count     number of corners.
+     * @param limits    limit of each slot.
+     * @param primitive number of the primitive, for the message.
+     * @throws GeometryDataException if an index is not valid.
+     */
+    private void check(final int[] indices, final int count, final long[] limits, final long primitive)
+            throws GeometryDataException {
+<span class="fc bfc" id="L714" title="All 2 branches covered.">        for (var corner = 0; corner &lt; count; corner++) {</span>
+<span class="fc bfc" id="L715" title="All 2 branches covered.">            for (var slot = 0; slot &lt; cornerInts; slot++) {</span>
+<span class="fc" id="L716">                final var index = indices[corner * cornerInts + slot];</span>
+<span class="fc bfc" id="L717" title="All 4 branches covered.">                if (index &lt; 0 || index &gt;= limits[slot]) {</span>
+<span class="fc" id="L718">                    throw new GeometryDataException(&quot;Index &quot; + index + &quot; out of range (&quot; + limits[slot]</span>
+                            + &quot; elements) in corner &quot; + corner + &quot; of primitive &quot; + primitive);
+                }
+            }
+        }
+<span class="fc" id="L723">    }</span>
+
+    /**
+     * Gets the immutable description of all the arrays.
+     *
+     * @return descriptions.
+     */
+    private List&lt;StagedArray&gt; stagedArrays() {
+<span class="fc" id="L731">        final var result = new ArrayList&lt;StagedArray&gt;();</span>
+<span class="fc bfc" id="L732" title="All 2 branches covered.">        for (final var array : allArrays()) {</span>
+<span class="fc" id="L733">            result.add(new StagedArray(array.kind, array.name, array.staging, 0, array.count, array.components,</span>
+                    array.slot));
+<span class="fc" id="L735">        }</span>
+<span class="fc" id="L736">        return result;</span>
+    }
+
+    /**
+     * Array being filled.
+     */
+    private static final class Array {
+
+        /**
+         * Kind.
+         */
+        private final ArrayKind kind;
+
+        /**
+         * Name, or {@code null}.
+         */
+        private final String name;
+
+        /**
+         * Number of components of each element.
+         */
+        private final int components;
+
+        /**
+         * Slot of its index in a corner.
+         */
+        private final int slot;
+
+        /**
+         * Staging of the values.
+         */
+<span class="fc" id="L767">        private final ChunkStaging staging = new ChunkStaging();</span>
+
+        /**
+         * Number of elements.
+         */
+        private long count;
+
+        /**
+         * Constructor.
+         *
+         * @param kind       kind.
+         * @param name       name, or {@code null}.
+         * @param components number of components.
+         * @param slot       slot.
+         */
+<span class="fc" id="L782">        private Array(final ArrayKind kind, final String name, final int components, final int slot) {</span>
+<span class="fc" id="L783">            this.kind = kind;</span>
+<span class="fc" id="L784">            this.name = name;</span>
+<span class="fc" id="L785">            this.components = components;</span>
+<span class="fc" id="L786">            this.slot = slot;</span>
+<span class="fc" id="L787">        }</span>
+    }
+
+    /**
+     * Sequential reader of the staged primitives, by windows.
+     */
+    private final class PolygonReader {
+
+        /**
+         * Window of integers.
+         */
+<span class="fc" id="L798">        private int[] window = new int[0];</span>
+
+        /**
+         * Position in the window.
+         */
+        private int cursor;
+
+        /**
+         * Number of integers that were read from the staging.
+         */
+        private long consumed;
+
+        /**
+         * Constructor.
+         *
+         * @throws IOException if the staging cannot be opened.
+         */
+<span class="fc" id="L815">        private PolygonReader() throws IOException {</span>
+<span class="fc" id="L816">            polygons.openFileAccess();</span>
+<span class="fc" id="L817">        }</span>
+
+        /**
+         * Gets whether there are more integers.
+         *
+         * @return true if there are more.
+         */
+        private boolean hasMore() {
+<span class="fc bfc" id="L825" title="All 4 branches covered.">            return cursor &lt; window.length || consumed &lt; polygonInts;</span>
+        }
+
+        /**
+         * Reads the next integer.
+         *
+         * @return the integer.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the staging is shorter than expected.
+         */
+        private int next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L836" title="All 2 branches covered.">            if (cursor == window.length) {</span>
+<span class="fc" id="L837">                final var n = (int) Math.min(WINDOW_INTS, polygonInts - consumed);</span>
+<span class="fc" id="L838">                window = polygons.readInts(consumed * Integer.BYTES, Integer.BYTES, n);</span>
+<span class="fc" id="L839">                consumed += n;</span>
+<span class="fc" id="L840">                cursor = 0;</span>
+            }
+<span class="fc" id="L842">            return window[cursor++];</span>
+        }
+
+        /**
+         * Reads several integers.
+         *
+         * @param target array where they are written.
+         * @param length number of integers.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the staging is shorter than expected.
+         */
+        private void read(final int[] target, final int length) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L854" title="All 2 branches covered.">            for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L855">                target[i] = next();</span>
+            }
+<span class="fc" id="L857">        }</span>
+    }
+
+    /**
+     * Map of blocks of positions by number, in access order, that evicts the least recently used one when it has more
+     * than {@link #CACHE_MAX_BLOCKS}.
+     */
+    private static final class BlockMap extends LinkedHashMap&lt;Integer, float[]&gt; {
+
+        /**
+         * Serial version.
+         */
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * Read factor of the map.
+         */
+        private static final float LOAD_FACTOR = 0.75f;
+
+        /**
+         * Constructor, with access order so that the least recently used block is evicted.
+         */
+        BlockMap() {
+<span class="fc" id="L880">            super(CACHE_MAX_BLOCKS * 2, LOAD_FACTOR, true);</span>
+<span class="fc" id="L881">        }</span>
+
+        @Override
+        protected boolean removeEldestEntry(final Map.Entry&lt;Integer, float[]&gt; eldest) {
+<span class="fc bfc" id="L885" title="All 2 branches covered.">            return size() &gt; CACHE_MAX_BLOCKS;</span>
+        }
+    }
+
+    /**
+     * Cache of blocks of positions, with a maximum size, so that polygons can be triangulated whatever the order of
+     * their vertices without reading the whole file.
+     */
+<span class="fc" id="L893">    private final class CoordinatesCache {</span>
+
+        /**
+         * Blocks by number, from the least to the most recently used.
+         */
+<span class="fc" id="L898">        private final BlockMap blocks = new BlockMap();</span>
+
+        /**
+         * Whether the file access to the positions is open.
+         */
+        private boolean open;
+
+        /**
+         * Reads a position.
+         *
+         * @param index  index of the position, already checked.
+         * @param target array where x, y and z are written.
+         * @param offset position of x in the array.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is shorter than expected.
+         */
+        private void read(final int index, final float[] target, final int offset)
+                throws IOException, GeometryDataException {
+<span class="fc" id="L916">            final var number = index / CACHE_BLOCK_VERTICES;</span>
+<span class="fc" id="L917">            var block = blocks.get(number);</span>
+<span class="fc bfc" id="L918" title="All 2 branches covered.">            if (block == null) {</span>
+<span class="fc bfc" id="L919" title="All 2 branches covered.">                if (!open) {</span>
+<span class="fc" id="L920">                    positions.staging.openFileAccess();</span>
+<span class="fc" id="L921">                    open = true;</span>
+                }
+<span class="fc" id="L923">                final var first = (long) number * CACHE_BLOCK_VERTICES;</span>
+<span class="fc" id="L924">                final var n = (int) Math.min(CACHE_BLOCK_VERTICES, positions.count - first);</span>
+<span class="fc" id="L925">                block = positions.staging.readFloats(first * POSITION_COMPONENTS * Float.BYTES,</span>
+                        n * POSITION_COMPONENTS);
+<span class="fc" id="L927">                blocks.put(number, block);</span>
+            }
+<span class="fc" id="L929">            System.arraycopy(block, (index - number * CACHE_BLOCK_VERTICES) * POSITION_COMPONENTS, target, offset,</span>
+                    POSITION_COMPONENTS);
+<span class="fc" id="L931">        }</span>
+
+        /**
+         * Releases the cache and the file access.
+         */
+        private void close() {
+<span class="fc" id="L937">            blocks.clear();</span>
+<span class="fc bfc" id="L938" title="All 2 branches covered.">            if (open) {</span>
+<span class="fc" id="L939">                positions.staging.closeFileAccess();</span>
+<span class="fc" id="L940">                open = false;</span>
+            }
+<span class="fc" id="L942">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

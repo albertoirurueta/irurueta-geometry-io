@@ -1,0 +1,497 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OBJMaterialWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.obj</a> &gt; <span class="el_source">OBJMaterialWriter.java</span></div><h1>OBJMaterialWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.obj;
+
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.GeometryWriter;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MaterialConverter;
+import com.irurueta.geometry.io.OBJMaterial;
+import com.irurueta.geometry.io.OBJMaterialReader;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.ThreeDSMaterial;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * Collects the materials used by the chunks of a mesh and writes them as the text of an OBJ material (MTL) file.
+ * &lt;p&gt;
+ * Materials are registered one by one: {@link #register(Material)} returns the name to be used by &lt;code&gt;usemtl&lt;/code&gt;,
+ * and registering an equal material again returns the same name. Two materials are equal if their names and their
+ * MTL statements are equal (ids are not compared, because custom readers can leave all of them at 0). Materials with
+ * equal names but different statements get a numeric suffix.
+ * &lt;p&gt;
+ * Colors are written so that {@link OBJMaterialReader} reads back exactly the same values, even though it truncates
+ * them. The names of the texture images are given by a function, because they depend on where the images are
+ * written; by default the file name of each texture is used.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ */
+public final class OBJMaterialWriter {
+
+    /**
+     * Maximum value of a color component.
+     */
+    private static final short MAX_COLOR = 255;
+
+    /**
+     * Maximum value of the transparency of a material.
+     */
+    private static final float MAX_TRANSPARENCY = 100.0f;
+
+    /**
+     * Prefix of the names of materials that do not have one.
+     */
+    private static final String NAME_PREFIX = &quot;material_&quot;;
+
+    /**
+     * Name of the material without statements.
+     */
+    private static final String EMPTY_NAME = &quot;material_empty&quot;;
+
+    /**
+     * Line ending of the text.
+     */
+    private static final String LINE_ENDING = &quot;\n&quot;;
+
+    /**
+     * Separator of the values of a statement.
+     */
+    private static final String SPACE = &quot; &quot;;
+
+    /**
+     * Character that replaces the ones that cannot be part of a name.
+     */
+    private static final char REPLACEMENT = '_';
+
+    /**
+     * Function returning the name to be written for a texture.
+     */
+    private final Function&lt;Texture, String&gt; textureNamer;
+
+    /**
+     * Statements of each registered material, by its final name, in registration order.
+     */
+<span class="fc" id="L99">    private final Map&lt;String, List&lt;String&gt;&gt; statementsByName = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Final names assigned to each pair of original name and statements.
+     */
+<span class="fc" id="L104">    private final Map&lt;NameAndStatements, String&gt; assigned = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Names of the textures referenced by the registered materials.
+     */
+<span class="fc" id="L109">    private final Set&lt;String&gt; usedTextureNames = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param textureNamer function that returns the name to be written for a texture, or null if the texture
+     *                     cannot be referenced (it is then not written and reported as lost).
+     */
+<span class="fc" id="L117">    public OBJMaterialWriter(final Function&lt;Texture, String&gt; textureNamer) {</span>
+<span class="fc" id="L118">        this.textureNamer = textureNamer;</span>
+<span class="fc" id="L119">    }</span>
+
+    /**
+     * Constructor. Texture names are the file names of the textures.
+     */
+    OBJMaterialWriter() {
+<span class="fc" id="L125">        this(OBJMaterialWriter::defaultTextureName);</span>
+<span class="fc" id="L126">    }</span>
+
+    /**
+     * Registers a material, if it has not been registered yet, and gets the name to be used by &lt;code&gt;usemtl&lt;/code&gt;.
+     * &lt;p&gt;
+     * If the material has a base color or a base color map and lacks the Phong diffuse color or map, it is first
+     * completed with {@link MaterialConverter#fillPhong(Material)}. That call modifies the provided material, which
+     * is the one of the reader, as {@link GeometryWriter} already does when writing PLY textures.
+     *
+     * @param material material to be registered.
+     * @return name of the material in the MTL text.
+     */
+    public String register(final Material material) {
+<span class="fc" id="L139">        prepare(material);</span>
+
+        final String baseName;
+<span class="pc bpc" id="L142" title="1 of 4 branches missed.">        if (material instanceof OBJMaterial obj &amp;&amp; obj.isMaterialNameAvailable()) {</span>
+<span class="fc" id="L143">            baseName = sanitize(obj.getMaterialName(), material.getId());</span>
+<span class="fc bfc" id="L144" title="All 4 branches covered.">        } else if (material instanceof ThreeDSMaterial m3ds &amp;&amp; m3ds.isMaterialNameAvailable()) {</span>
+<span class="fc" id="L145">            baseName = sanitize(m3ds.getMaterialName(), material.getId());</span>
+        } else {
+<span class="fc" id="L147">            baseName = NAME_PREFIX + material.getId();</span>
+        }
+<span class="fc bfc" id="L149" title="All 2 branches covered.">        for (final var map : mapsOf(material)) {</span>
+<span class="fc" id="L150">            final var textureName = nameOf(map.texture());</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">            if (textureName != null) {</span>
+<span class="fc" id="L152">                usedTextureNames.add(textureName);</span>
+            }
+<span class="fc" id="L154">        }</span>
+<span class="fc" id="L155">        return registerStatements(baseName, statementsOf(material));</span>
+    }
+
+    /**
+     * Gets the names of the textures referenced by the registered materials, so that the images that no material
+     * uses can be discarded.
+     *
+     * @return names of the textures in use.
+     */
+    public Set&lt;String&gt; usedTextureNames() {
+<span class="fc" id="L165">        return Set.copyOf(usedTextureNames);</span>
+    }
+
+    /**
+     * Indicates whether any material has been registered.
+     *
+     * @return true if the text has at least one material.
+     */
+    public boolean hasMaterials() {
+<span class="pc bpc" id="L174" title="1 of 2 branches missed.">        return !statementsByName.isEmpty();</span>
+    }
+
+    /**
+     * Registers (if needed) and gets the name of a material without statements, to be used by chunks without
+     * material that follow chunks that have one.
+     *
+     * @return name of the material without statements.
+     */
+    public String emptyMaterial() {
+<span class="fc" id="L184">        return registerStatements(EMPTY_NAME, List.of());</span>
+    }
+
+    /**
+     * Gets the features that cannot be written to the MTL text for a material: {@link GeometryFeature#PBR_MATERIALS},
+     * {@link GeometryFeature#TEXTURE_SAMPLING} and {@link GeometryFeature#TEXTURES}.
+     * As {@link #register(Material)}, it may complete the Phong fields of the material.
+     *
+     * @param material material to be inspected.
+     * @return features of the material that are lost.
+     */
+    public EnumSet&lt;GeometryFeature&gt; lostFeatures(final Material material) {
+<span class="fc" id="L196">        prepare(material);</span>
+
+<span class="fc" id="L198">        final var result = EnumSet.noneOf(GeometryFeature.class);</span>
+
+        // anything but metallic, roughness, emissive, their maps and the normal map
+<span class="pc bpc" id="L201" title="1 of 4 branches missed.">        if (material.isBaseColorRedAvailable() || material.isBaseColorGreenAvailable()</span>
+<span class="pc bpc" id="L202" title="1 of 4 branches missed.">                || material.isBaseColorBlueAvailable() || material.isBaseColorAlphaAvailable()</span>
+<span class="fc bfc" id="L203" title="All 6 branches covered.">                || material.isAlphaCutoffAvailable() || material.isAlphaModeAvailable() || material.isDoubleSided()</span>
+<span class="pc bpc" id="L204" title="1 of 4 branches missed.">                || material.isBaseColorTextureMapAvailable() || material.isOcclusionTextureMapAvailable()) {</span>
+<span class="fc" id="L205">            result.add(GeometryFeature.PBR_MATERIALS);</span>
+        }
+
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (material.isOcclusionTextureMapAvailable()) {</span>
+<span class="fc" id="L209">            result.add(GeometryFeature.TEXTURES);</span>
+        }
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        for (final var map : mapsOf(material)) {</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">            if (nameOf(map.texture()) == null) {</span>
+<span class="fc" id="L213">                result.add(GeometryFeature.TEXTURES);</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">            } else if (!isSamplingWritable(map.texture())) {</span>
+<span class="fc" id="L215">                result.add(GeometryFeature.TEXTURE_SAMPLING);</span>
+            }
+<span class="fc" id="L217">        }</span>
+<span class="fc" id="L218">        return result;</span>
+    }
+
+    /**
+     * Writes all the registered materials as UTF-8 text with &lt;code&gt;\n&lt;/code&gt; line endings. The stream is flushed
+     * but not closed.
+     *
+     * @param out stream where text is written.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void write(final OutputStream out) throws IOException {
+<span class="fc" id="L229">        final var builder = new StringBuilder();</span>
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        for (final var entry : statementsByName.entrySet()) {</span>
+<span class="fc" id="L231">            builder.append(&quot;newmtl &quot;).append(entry.getKey()).append(LINE_ENDING);</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">            for (final var statement : entry.getValue()) {</span>
+<span class="fc" id="L233">                builder.append(statement).append(LINE_ENDING);</span>
+<span class="fc" id="L234">            }</span>
+<span class="fc" id="L235">            builder.append(LINE_ENDING);</span>
+<span class="fc" id="L236">        }</span>
+<span class="fc" id="L237">        out.write(builder.toString().getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L238">        out.flush();</span>
+<span class="fc" id="L239">    }</span>
+
+    /**
+     * Registers a pair of name and statements.
+     *
+     * @param baseName   name before making it unique.
+     * @param statements statements of the material.
+     * @return final name of the material.
+     */
+    private String registerStatements(final String baseName, final List&lt;String&gt; statements) {
+<span class="fc" id="L249">        final var key = new NameAndStatements(baseName, statements);</span>
+<span class="fc" id="L250">        final var existing = assigned.get(key);</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (existing != null) {</span>
+<span class="fc" id="L252">            return existing;</span>
+        }
+
+<span class="fc" id="L255">        var name = baseName;</span>
+<span class="fc" id="L256">        var suffix = 0;</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">        while (statementsByName.containsKey(name)) {</span>
+<span class="fc" id="L258">            suffix++;</span>
+<span class="fc" id="L259">            name = baseName + REPLACEMENT + suffix;</span>
+        }
+<span class="fc" id="L261">        assigned.put(key, name);</span>
+<span class="fc" id="L262">        statementsByName.put(name, statements);</span>
+<span class="fc" id="L263">        return name;</span>
+    }
+
+    /**
+     * Builds the MTL statements of a material.
+     *
+     * @param material material to be converted.
+     * @return list of statements.
+     */
+    private List&lt;String&gt; statementsOf(final Material material) {
+<span class="fc" id="L273">        final var statements = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (material.isAmbientColorAvailable()) {</span>
+<span class="fc" id="L275">            statements.add(colorStatement(&quot;Ka&quot;, material.getAmbientRedColor(), material.getAmbientGreenColor(),</span>
+<span class="fc" id="L276">                    material.getAmbientBlueColor()));</span>
+        }
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        if (material.isDiffuseColorAvailable()) {</span>
+<span class="fc" id="L279">            statements.add(colorStatement(&quot;Kd&quot;, material.getDiffuseRedColor(), material.getDiffuseGreenColor(),</span>
+<span class="fc" id="L280">                    material.getDiffuseBlueColor()));</span>
+        }
+<span class="fc bfc" id="L282" title="All 2 branches covered.">        if (material.isSpecularColorAvailable()) {</span>
+<span class="fc" id="L283">            statements.add(colorStatement(&quot;Ks&quot;, material.getSpecularRedColor(), material.getSpecularGreenColor(),</span>
+<span class="fc" id="L284">                    material.getSpecularBlueColor()));</span>
+        }
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        if (material.isSpecularCoefficientAvailable()) {</span>
+<span class="fc" id="L287">            statements.add(&quot;Ns &quot; + material.getSpecularCoefficient());</span>
+        }
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        if (material.isTransparencyAvailable()) {</span>
+<span class="fc" id="L290">            statements.add(&quot;d &quot; + (1.0f - material.getTransparency() / MAX_TRANSPARENCY));</span>
+        }
+<span class="fc bfc" id="L292" title="All 2 branches covered.">        if (material.isIlluminationAvailable()) {</span>
+<span class="fc" id="L293">            statements.add(&quot;illum &quot; + material.getIllumination().value());</span>
+        }
+<span class="fc" id="L295">        addPbrStatements(material, statements);</span>
+<span class="fc bfc" id="L296" title="All 2 branches covered.">        for (final var map : mapsOf(material)) {</span>
+<span class="fc" id="L297">            final var name = nameOf(map.texture());</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">            if (name != null) {</span>
+<span class="fc" id="L299">                statements.add(map.keyword() + SPACE + optionsOf(map.texture()) + name);</span>
+            }
+<span class="fc" id="L301">        }</span>
+<span class="fc" id="L302">        return List.copyOf(statements);</span>
+    }
+
+    /**
+     * Adds the statements of the metallic factor, roughness factor and emissive color.
+     *
+     * @param material   material to be converted.
+     * @param statements list where statements are added.
+     */
+    private static void addPbrStatements(final Material material, final List&lt;String&gt; statements) {
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        if (material.isMetallicFactorAvailable()) {</span>
+<span class="fc" id="L313">            statements.add(&quot;Pm &quot; + material.getMetallicFactor());</span>
+        }
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        if (material.isRoughnessFactorAvailable()) {</span>
+<span class="fc" id="L316">            statements.add(&quot;Pr &quot; + material.getRoughnessFactor());</span>
+        }
+<span class="fc" id="L318">        final var emissive = MaterialColors.emissiveColorToWrite(material);</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">        if (emissive != null) {</span>
+<span class="fc" id="L320">            statements.add(&quot;Ke &quot; + emissive[0] + SPACE + emissive[1] + SPACE + emissive[2]);</span>
+        }
+<span class="fc" id="L322">    }</span>
+
+    /**
+     * Gets the texture maps that are written, in the order of the statements.
+     *
+     * @param material material to be inspected.
+     * @return maps that the material has.
+     */
+    private static List&lt;TextureMap&gt; mapsOf(final Material material) {
+<span class="fc" id="L331">        final var maps = new ArrayList&lt;TextureMap&gt;();</span>
+<span class="fc" id="L332">        addMap(maps, &quot;map_Ka&quot;, material.getAmbientTextureMap());</span>
+<span class="fc" id="L333">        addMap(maps, &quot;map_Kd&quot;, material.getDiffuseTextureMap());</span>
+<span class="fc" id="L334">        addMap(maps, &quot;map_Ks&quot;, material.getSpecularTextureMap());</span>
+<span class="fc" id="L335">        addMap(maps, &quot;map_d&quot;, material.getAlphaTextureMap());</span>
+<span class="fc" id="L336">        addMap(maps, &quot;map_bump&quot;, material.getBumpTextureMap());</span>
+<span class="fc" id="L337">        addMap(maps, &quot;map_Pm&quot;, material.getMetallicTextureMap());</span>
+<span class="fc" id="L338">        addMap(maps, &quot;map_Pr&quot;, material.getRoughnessTextureMap());</span>
+<span class="fc" id="L339">        addMap(maps, &quot;map_Ke&quot;, material.getEmissiveTextureMap());</span>
+<span class="fc" id="L340">        addMap(maps, &quot;norm&quot;, material.getNormalTextureMap());</span>
+<span class="fc" id="L341">        return maps;</span>
+    }
+
+    /**
+     * Adds a map to a list when the texture is not null.
+     *
+     * @param maps    list where the map is added.
+     * @param keyword MTL keyword of the map.
+     * @param texture texture of the map, may be null.
+     */
+    private static void addMap(final List&lt;TextureMap&gt; maps, final String keyword, final Texture texture) {
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        if (texture != null) {</span>
+<span class="fc" id="L353">            maps.add(new TextureMap(keyword, texture));</span>
+        }
+<span class="fc" id="L355">    }</span>
+
+    /**
+     * Gets the name to be written for a texture.
+     *
+     * @param texture texture to be named.
+     * @return sanitized name or null if there is none.
+     */
+    private String nameOf(final Texture texture) {
+<span class="fc" id="L364">        final var name = textureNamer.apply(texture);</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">        if (name == null) {</span>
+<span class="fc" id="L366">            return null;</span>
+        }
+<span class="fc" id="L368">        final var clean = sanitize(name, -1);</span>
+<span class="fc bfc" id="L369" title="All 2 branches covered.">        return clean.isEmpty() ? null : clean;</span>
+    }
+
+    /**
+     * Builds the options of a texture that are not the default ones, each followed by a space.
+     *
+     * @param texture texture to be inspected.
+     * @return options, which is empty if all of them have their default value.
+     */
+    private static String optionsOf(final Texture texture) {
+<span class="fc" id="L379">        final var builder = new StringBuilder();</span>
+<span class="pc bpc" id="L380" title="1 of 4 branches missed.">        if (texture.getScaleU() != 1.0f || texture.getScaleV() != 1.0f) {</span>
+<span class="fc" id="L381">            builder.append(&quot;-s &quot;).append(texture.getScaleU()).append(' ').append(texture.getScaleV()).append(' ');</span>
+        }
+<span class="pc bpc" id="L383" title="1 of 4 branches missed.">        if (texture.getOffsetU() != 0.0f || texture.getOffsetV() != 0.0f) {</span>
+<span class="fc" id="L384">            builder.append(&quot;-o &quot;).append(texture.getOffsetU()).append(' ').append(texture.getOffsetV()).append(' ');</span>
+        }
+<span class="fc bfc" id="L386" title="All 2 branches covered.">        if (texture.getWrapModeU() == TextureWrapMode.CLAMP_TO_EDGE</span>
+<span class="pc bpc" id="L387" title="1 of 2 branches missed.">                &amp;&amp; texture.getWrapModeV() == TextureWrapMode.CLAMP_TO_EDGE) {</span>
+<span class="fc" id="L388">            builder.append(&quot;-clamp on &quot;);</span>
+        }
+<span class="fc" id="L390">        return builder.toString();</span>
+    }
+
+    /**
+     * Indicates whether the sampling parameters of a texture can be written: wrap modes both repeat or both clamp
+     * to edge, and the first set of texture coordinates.
+     *
+     * @param texture texture to be checked.
+     * @return true if nothing is lost.
+     */
+    private static boolean isSamplingWritable(final Texture texture) {
+<span class="fc" id="L401">        final var u = texture.getWrapModeU();</span>
+<span class="fc" id="L402">        final var v = texture.getWrapModeV();</span>
+<span class="pc bpc" id="L403" title="1 of 10 branches missed.">        return texture.getTextureCoordinatesSet() == 0</span>
+                &amp;&amp; (u == TextureWrapMode.REPEAT &amp;&amp; v == TextureWrapMode.REPEAT
+                || u == TextureWrapMode.CLAMP_TO_EDGE &amp;&amp; v == TextureWrapMode.CLAMP_TO_EDGE);
+    }
+
+    /**
+     * Completes the Phong diffuse color or map from the base color or its map when they are missing.
+     *
+     * @param material material to be completed.
+     */
+    private static void prepare(final Material material) {
+<span class="fc bfc" id="L414" title="All 2 branches covered.">        final var baseColor = MaterialColors.baseColorToWrite(material) != null;</span>
+<span class="fc" id="L415">        final var baseMap = material.isBaseColorTextureMapAvailable();</span>
+<span class="fc bfc" id="L416" title="All 8 branches covered.">        if (baseColor &amp;&amp; !material.isDiffuseColorAvailable() || baseMap &amp;&amp; !material.isDiffuseTextureMapAvailable()) {</span>
+<span class="fc" id="L417">            MaterialConverter.fillPhong(material);</span>
+        }
+<span class="fc" id="L419">    }</span>
+
+    /**
+     * Builds the statement of a color so that it is read back exactly, since the reader truncates
+     * &lt;code&gt;value * 255&lt;/code&gt;.
+     *
+     * @param keyword keyword of the statement.
+     * @param red     red component from 0 to 255.
+     * @param green   green component from 0 to 255.
+     * @param blue    blue component from 0 to 255.
+     * @return statement.
+     */
+    private static String colorStatement(final String keyword, final short red, final short green,
+                                         final short blue) {
+<span class="fc" id="L433">        return keyword + SPACE + exact(red) + SPACE + exact(green) + SPACE + exact(blue);</span>
+    }
+
+    /**
+     * Gets the smallest float that the reader reads back as the provided color component.
+     *
+     * @param component component from 0 to 255 (values out of range are clamped).
+     * @return value from 0 to 1.
+     */
+    private static float exact(final short component) {
+<span class="fc" id="L443">        final var c = Math.clamp(component, (short) 0, MAX_COLOR);</span>
+<span class="fc" id="L444">        var value = c / (float) MAX_COLOR;</span>
+<span class="pc bpc" id="L445" title="1 of 2 branches missed.">        while ((short) (value * MAX_COLOR) &lt; c) {</span>
+<span class="nc" id="L446">            value = Math.nextUp(value);</span>
+        }
+<span class="fc" id="L448">        return value;</span>
+    }
+
+    /**
+     * Makes a name safe for the MTL text: control characters and a trailing backslash become underscores, and
+     * surrounding spaces are removed.
+     *
+     * @param name name to be cleaned.
+     * @param id   id used to build a name when the cleaned one is empty, or negative to return an empty name.
+     * @return clean name.
+     */
+    private static String sanitize(final String name, final int id) {
+<span class="fc" id="L460">        final var builder = new StringBuilder(name.length());</span>
+<span class="fc bfc" id="L461" title="All 2 branches covered.">        name.codePoints().forEach(cp -&gt; builder.appendCodePoint(Character.isISOControl(cp) ? REPLACEMENT : cp));</span>
+<span class="fc" id="L462">        var clean = builder.toString().strip();</span>
+<span class="fc bfc" id="L463" title="All 2 branches covered.">        if (clean.endsWith(&quot;\\&quot;)) {</span>
+<span class="fc" id="L464">            clean = clean.substring(0, clean.length() - 1) + REPLACEMENT;</span>
+        }
+<span class="fc bfc" id="L466" title="All 4 branches covered.">        return clean.isEmpty() &amp;&amp; id &gt;= 0 ? NAME_PREFIX + id : clean;</span>
+    }
+
+    /**
+     * Gets the file name of a texture, if any.
+     *
+     * @param texture texture to be named.
+     * @return file name or null if the texture does not have one.
+     */
+    private static String defaultTextureName(final Texture texture) {
+<span class="fc bfc" id="L476" title="All 2 branches covered.">        return texture.isFileNameAvailable() ? texture.getFileName() : null;</span>
+    }
+
+    /**
+     * Texture with the MTL keyword of its map.
+     *
+     * @param keyword MTL keyword.
+     * @param texture texture of the map.
+     */
+<span class="fc" id="L485">    private record TextureMap(String keyword, Texture texture) {</span>
+    }
+
+    /**
+     * Original name of a material and its statements, which identify it.
+     *
+     * @param name       name before making it unique.
+     * @param statements MTL statements.
+     */
+<span class="fc" id="L494">    private record NameAndStatements(String name, List&lt;String&gt; statements) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

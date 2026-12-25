@@ -1,0 +1,1006 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFChunkWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">GLTFChunkWriter.java</span></div><h1>GLTFChunkWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
+import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Writes the chunks of a mesh as the binary data and the JSON of a glTF 2.0 document. Each chunk becomes one node
+ * with one mesh with one primitive. Arrays are converted by blocks while they are written to a
+ * {@link GLTFBufferOutput}, so memory does not depend on the size of the chunk (only the chunks whose transform has
+ * to be applied are copied).
+ * &lt;p&gt;
+ * The mapping is:
+ * &lt;ul&gt;
+ * &lt;li&gt;coordinates are {@code POSITION}, with the exact minimum and maximum of the stored values, and normals are
+ * {@code NORMAL} with unit length (a zero normal is written as +Z);&lt;/li&gt;
+ * &lt;li&gt;a chunk without a material uses a white and rough material that is not metallic, because the default one of glTF
+ * is fully metallic;&lt;/li&gt;
+ * &lt;li&gt;texture coordinates are {@code TEXCOORD_0} and {@code TEXCOORD_1} with V flipped. If only the second set is
+ * present, {@code TEXCOORD_0} is an accessor without data (all zeros) because sets must be consecutive;&lt;/li&gt;
+ * &lt;li&gt;colours are {@code COLOR_0}: 8-bit sRGB colours become linear normalised {@code UNSIGNED_SHORT} values (alpha
+ * is kept linear), with a stride of 8 bytes; floating point colours are written as they are, clamped to 0 to 1. If a
+ * chunk has both, floating point colours are written;&lt;/li&gt;
+ * &lt;li&gt;extra attributes of 1 to 4 components are written as {@code _NAME} {@code FLOAT}; those with more components
+ * are lost ({@link GeometryFeature#EXTRA_ATTRIBUTES});&lt;/li&gt;
+ * &lt;li&gt;indices are {@code UNSIGNED_SHORT} up to 65535 vertices and {@code UNSIGNED_INT} over it, because 65535 is the
+ * restart value of the short type and cannot be an index;&lt;/li&gt;
+ * &lt;li&gt;the transform of a chunk is the {@code matrix} of the node when it is affine, finite and not degenerate and the
+ * columns of its 3x3 block are orthogonal (so it can be decomposed into translation, rotation and scale, with
+ * possibly a reflection); it is omitted when it is the identity, and otherwise it is applied to the coordinates.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * glTF cannot hold non-finite values: in the coordinates they are an error, because the geometry would change, and in
+ * the other attributes they are written as zero and the feature is lost. The matrix is written with the precision of
+ * {@code double}. Chunks without vertices or without primitives are skipped.
+ */
+class GLTFChunkWriter {
+
+    /**
+     * Largest number of vertices whose indices fit in an {@code UNSIGNED_SHORT}.
+     */
+    static final int MAX_SHORT_INDEX_VERTICES = 65535;
+
+    /**
+     * Tolerance used to decide that a matrix is the identity.
+     */
+    static final double IDENTITY_TOLERANCE = 1e-9;
+
+    /**
+     * Relative tolerance used to decide that two columns of the 3x3 block of a matrix are orthogonal, and that the
+     * last row of the matrix is that of an affine transformation.
+     */
+    static final double ORTHOGONALITY_TOLERANCE = 1e-6;
+
+    /**
+     * Smallest length of a column of the 3x3 block of a matrix; shorter columns make the matrix degenerate.
+     */
+    static final double MIN_COLUMN_LENGTH = 1e-9;
+
+    /**
+     * Buffers without a URI, as in a {@code .glb}.
+     */
+<span class="fc" id="L90">    static final BufferUris NO_URIS = new BufferUris() {</span>
+        /**
+         * Indicates that the buffer has no URI.
+         *
+         * @param bufferIndex index of the buffer.
+         * @return always false.
+         */
+        @Override
+        public boolean hasUri(final int bufferIndex) {
+<span class="fc" id="L99">            return false;</span>
+        }
+
+        /**
+         * Never called, because there are no URIs.
+         *
+         * @param bufferIndex index of the buffer.
+         * @param out         destination.
+         */
+        @Override
+        public void writeUri(final int bufferIndex, final OutputStream out) {
+            // there is nothing to write
+<span class="fc" id="L111">        }</span>
+    };
+
+    /**
+     * Separator of the items of a JSON array or object.
+     */
+    private static final String COMMA = &quot;,&quot;;
+
+    /**
+     * Start of a JSON object.
+     */
+    private static final String OPEN_BRACE = &quot;{&quot;;
+
+    /**
+     * End of a JSON object.
+     */
+    private static final String CLOSE_BRACE = &quot;}&quot;;
+
+    /**
+     * End of a JSON array.
+     */
+    private static final String CLOSE_BRACKET = &quot;]&quot;;
+
+    /**
+     * Number of vertices converted at once.
+     */
+    private static final int VERTICES_PER_BLOCK = 4096;
+
+    /**
+     * Largest number of components of a vector.
+     */
+    private static final int MAX_COMPONENTS = 4;
+
+    /**
+     * Number of coordinates of a vertex or a normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of bytes of a float.
+     */
+    private static final int FLOAT_BYTES = 4;
+
+    /**
+     * Number of bytes of a short.
+     */
+    private static final int SHORT_BYTES = 2;
+
+    /**
+     * Number of bytes of an int.
+     */
+    private static final int INT_BYTES = 4;
+
+    /**
+     * Number of shorts of each colour, whatever its components, so that the stride is a multiple of 4 bytes.
+     */
+    private static final int SHORTS_PER_COLOR = 4;
+
+    /**
+     * Number of levels of an 8-bit colour component.
+     */
+    private static final int LEVELS = 256;
+
+    /**
+     * Largest value of an 8-bit colour component.
+     */
+    private static final int MAX_LEVEL = 255;
+
+    /**
+     * Largest value of an {@code UNSIGNED_SHORT}.
+     */
+    private static final int MAX_UNSIGNED_SHORT = 65535;
+
+    /**
+     * Factor that converts an 8-bit linear value into an {@code UNSIGNED_SHORT} (65535 = 255 * 257).
+     */
+    private static final int LINEAR_ALPHA_FACTOR = 257;
+
+    /**
+     * Number of rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Last row or column of a matrix.
+     */
+    private static final int LAST = 3;
+
+    /**
+     * Linear value, as an {@code UNSIGNED_SHORT}, of each of the 256 levels of an sRGB component.
+     */
+<span class="fc" id="L207">    private static final short[] SRGB_TO_LINEAR = new short[LEVELS];</span>
+
+    static {
+<span class="fc bfc" id="L210" title="All 2 branches covered.">        for (var i = 0; i &lt; LEVELS; i++) {</span>
+<span class="fc" id="L211">            SRGB_TO_LINEAR[i] = (short) Math.round(SRGBColors.toLinear((short) i) * MAX_UNSIGNED_SHORT);</span>
+        }
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Destination of the binary data.
+     */
+    private final GLTFBufferOutput output;
+
+    /**
+     * Writer of the materials, textures, samplers and images.
+     */
+    private final GLTFMaterialWriter materials;
+
+    /**
+     * JSON of the accessors.
+     */
+<span class="fc" id="L228">    private final List&lt;String&gt; accessors = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * JSON of the buffer views.
+     */
+<span class="fc" id="L233">    private final List&lt;String&gt; bufferViews = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * JSON of the meshes.
+     */
+<span class="fc" id="L238">    private final List&lt;String&gt; meshes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * JSON of the nodes.
+     */
+<span class="fc" id="L243">    private final List&lt;String&gt; nodes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Number of bytes used of each buffer.
+     */
+<span class="fc" id="L248">    private final List&lt;Long&gt; bufferLengths = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Block where floats are converted.
+     */
+<span class="fc" id="L253">    private final float[] floatBlock = new float[VERTICES_PER_BLOCK * MAX_COMPONENTS];</span>
+
+    /**
+     * Block where shorts are converted.
+     */
+<span class="fc" id="L258">    private final short[] shortBlock = new short[VERTICES_PER_BLOCK * MAX_COMPONENTS];</span>
+
+    /**
+     * Constructor.
+     *
+     * @param output    destination of the binary data, which is not closed by this writer.
+     * @param materials writer of the materials, which receives the materials of the chunks.
+     */
+<span class="fc" id="L266">    GLTFChunkWriter(final GLTFBufferOutput output, final GLTFMaterialWriter materials) {</span>
+<span class="fc" id="L267">        this.output = output;</span>
+<span class="fc" id="L268">        this.materials = materials;</span>
+<span class="fc" id="L269">    }</span>
+
+    /**
+     * Writes a chunk: validates it, writes its arrays and keeps the JSON of its accessors, buffer views, mesh and node.
+     *
+     * @param chunk chunk to write.
+     * @return features of the chunk that glTF cannot hold, which is empty if nothing is lost or the chunk is skipped.
+     * @throws GeometryDataException if the arrays of the chunk are not consistent or a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
+     */
+    Set&lt;GeometryFeature&gt; writeChunk(final DataChunk chunk) throws GeometryDataException, IOException {
+<span class="fc" id="L280">        final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L281">        final var lost = EnumSet.noneOf(GeometryFeature.class);</span>
+<span class="fc" id="L282">        final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L283" title="All 6 branches covered.">        if (vertexCount == 0 || indices != null &amp;&amp; indices.length == 0) {</span>
+<span class="fc" id="L284">            return lost;</span>
+        }
+
+<span class="fc" id="L287">        var source = chunk;</span>
+<span class="fc" id="L288">        double[] matrix = null;</span>
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        if (chunk.isTransformAvailable()) {</span>
+<span class="fc" id="L290">            final var normalised = normalisedMatrix(chunk.getTransform());</span>
+<span class="fc bfc" id="L291" title="All 4 branches covered.">            if (normalised != null &amp;&amp; isNodeMatrix(normalised)) {</span>
+<span class="fc bfc" id="L292" title="All 2 branches covered.">                matrix = isIdentity(normalised) ? null : toColumnMajor(normalised);</span>
+            } else {
+<span class="fc" id="L294">                source = chunk.withTransformApplied();</span>
+<span class="pc bpc" id="L295" title="1 of 4 branches missed.">                if (chunk.isNormalsDataAvailable() &amp;&amp; !source.isNormalsDataAvailable()) {</span>
+<span class="fc" id="L296">                    lost.add(GeometryFeature.NORMALS);</span>
+                }
+            }
+        }
+
+<span class="fc" id="L301">        final var attributes = new LinkedHashMap&lt;String, Integer&gt;();</span>
+<span class="fc" id="L302">        final var sourceIndices = source.getIndicesData();</span>
+<span class="fc" id="L303">        writeAttributes(source, vertexCount, attributes, lost);</span>
+<span class="fc" id="L304">        final var primitive = new StringBuilder(&quot;{\&quot;attributes\&quot;:{&quot;);</span>
+<span class="fc" id="L305">        var first = true;</span>
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        for (final var entry : attributes.entrySet()) {</span>
+<span class="fc bfc" id="L307" title="All 2 branches covered.">            primitive.append(first ? &quot;&quot; : COMMA).append(GLTFMaterialWriter.quote(entry.getKey())).append(':')</span>
+<span class="fc" id="L308">                    .append(entry.getValue());</span>
+<span class="fc" id="L309">            first = false;</span>
+<span class="fc" id="L310">        }</span>
+<span class="fc" id="L311">        primitive.append('}');</span>
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        if (sourceIndices != null) {</span>
+<span class="fc" id="L313">            primitive.append(&quot;,\&quot;indices\&quot;:&quot;).append(writeIndices(sourceIndices, vertexCount));</span>
+        }
+<span class="fc" id="L315">        primitive.append(&quot;,\&quot;mode\&quot;:&quot;).append(source.getPrimitiveType().value());</span>
+        final int material;
+<span class="fc bfc" id="L317" title="All 2 branches covered.">        if (chunk.isMaterialAvailable()) {</span>
+<span class="fc" id="L318">            final var registration = materials.register(chunk.getMaterial(),</span>
+<span class="fc" id="L319">                    chunk.isTextureCoordinatesDataAvailable(), chunk.isSecondTextureCoordinatesDataAvailable());</span>
+<span class="fc" id="L320">            lost.addAll(registration.lostFeatures());</span>
+<span class="fc" id="L321">            material = registration.index();</span>
+<span class="fc" id="L322">        } else {</span>
+<span class="fc" id="L323">            material = materials.registerDefault();</span>
+        }
+<span class="fc" id="L325">        primitive.append(&quot;,\&quot;material\&quot;:&quot;).append(material);</span>
+<span class="fc" id="L326">        primitive.append('}');</span>
+
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        final var name = chunk.isNameAvailable() ? &quot;\&quot;name\&quot;:&quot; + GLTFMaterialWriter.quote(chunk.getName()) + COMMA : &quot;&quot;;</span>
+<span class="fc" id="L329">        final var meshIndex = meshes.size();</span>
+<span class="fc" id="L330">        meshes.add(OPEN_BRACE + name + &quot;\&quot;primitives\&quot;:[&quot; + primitive + &quot;]}&quot;);</span>
+<span class="fc" id="L331">        final var node = new StringBuilder(OPEN_BRACE).append(name).append(&quot;\&quot;mesh\&quot;:&quot;).append(meshIndex);</span>
+<span class="fc bfc" id="L332" title="All 2 branches covered.">        if (matrix != null) {</span>
+<span class="fc" id="L333">            node.append(&quot;,\&quot;matrix\&quot;:[&quot;);</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">            for (var i = 0; i &lt; matrix.length; i++) {</span>
+<span class="fc bfc" id="L335" title="All 2 branches covered.">                node.append(i &gt; 0 ? COMMA : &quot;&quot;).append(matrix[i]);</span>
+            }
+<span class="fc" id="L337">            node.append(']');</span>
+        }
+<span class="fc" id="L339">        nodes.add(node.append('}').toString());</span>
+<span class="fc" id="L340">        return lost;</span>
+    }
+
+    /**
+     * Registers a buffer view over data that was written directly to the output, such as an image.
+     *
+     * @param location location of the data.
+     * @return index of the buffer view.
+     */
+    int registerBufferView(final GLTFBufferOutput.Location location) {
+<span class="fc" id="L350">        return addBufferView(location, 0, 0);</span>
+    }
+
+    /**
+     * Rounds the length of every buffer up to a multiple of 4 bytes, which is the size of the data once the output has
+     * been aligned. It is needed so that the declared length of a buffer with a URI is exactly its size.
+     */
+    void alignBufferLengths() {
+<span class="fc" id="L358">        bufferLengths.replaceAll(length -&gt; (length + GLTFFormat.GLB_ALIGNMENT - 1) / GLTFFormat.GLB_ALIGNMENT</span>
+                * GLTFFormat.GLB_ALIGNMENT);
+<span class="fc" id="L360">    }</span>
+
+    /**
+     * Writes the JSON of the document without buffers that have a URI (as in the JSON chunk of a {@code .glb}).
+     *
+     * @param out stream where the JSON is written, as UTF-8. It is not closed.
+     * @throws IOException if the JSON cannot be written.
+     */
+    void writeDocument(final OutputStream out) throws IOException {
+<span class="fc" id="L369">        writeDocument(out, NO_URIS);</span>
+<span class="fc" id="L370">    }</span>
+
+    /**
+     * Writes the JSON of the document: {@code asset} with the version and the generator, the scene and only the
+     * arrays that are not empty, because glTF forbids empty ones.
+     *
+     * @param out  stream where the JSON is written, as UTF-8. It is not closed.
+     * @param uris gives the URI of each buffer.
+     * @throws IOException if the JSON cannot be written.
+     */
+    void writeDocument(final OutputStream out, final BufferUris uris) throws IOException {
+<span class="fc" id="L381">        emit(out, &quot;{\&quot;asset\&quot;:{\&quot;version\&quot;:\&quot;&quot; + GLTFFormat.GLTF_VERSION + &quot;\&quot;,\&quot;generator\&quot;:\&quot;&quot;</span>
+                + GLTFFormat.GENERATOR + &quot;\&quot;},\&quot;scene\&quot;:0,\&quot;scenes\&quot;:[{&quot;);
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        if (!nodes.isEmpty()) {</span>
+<span class="fc" id="L384">            final var indices = new StringBuilder(&quot;\&quot;nodes\&quot;:[&quot;);</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">            for (var i = 0; i &lt; nodes.size(); i++) {</span>
+<span class="fc bfc" id="L386" title="All 2 branches covered.">                indices.append(i &gt; 0 ? COMMA : &quot;&quot;).append(i);</span>
+            }
+<span class="fc" id="L388">            emit(out, indices.append(']').toString());</span>
+        }
+<span class="fc" id="L390">        emit(out, &quot;}]&quot;);</span>
+<span class="fc" id="L391">        writeList(out, &quot;nodes&quot;, nodes);</span>
+<span class="fc" id="L392">        writeList(out, &quot;meshes&quot;, meshes);</span>
+<span class="fc" id="L393">        writeList(out, &quot;materials&quot;, materials.getMaterials());</span>
+<span class="fc" id="L394">        writeList(out, &quot;textures&quot;, materials.getTextures());</span>
+<span class="fc" id="L395">        writeList(out, &quot;samplers&quot;, materials.getSamplers());</span>
+<span class="fc" id="L396">        writeList(out, &quot;images&quot;, materials.getImages());</span>
+<span class="fc" id="L397">        writeList(out, &quot;accessors&quot;, accessors);</span>
+<span class="fc" id="L398">        writeList(out, &quot;bufferViews&quot;, bufferViews);</span>
+<span class="fc bfc" id="L399" title="All 2 branches covered.">        if (!bufferLengths.isEmpty()) {</span>
+<span class="fc" id="L400">            emit(out, &quot;,\&quot;buffers\&quot;:[&quot;);</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">            for (var i = 0; i &lt; bufferLengths.size(); i++) {</span>
+<span class="fc bfc" id="L402" title="All 2 branches covered.">                emit(out, (i &gt; 0 ? COMMA : &quot;&quot;) + &quot;{\&quot;byteLength\&quot;:&quot; + bufferLengths.get(i));</span>
+<span class="fc bfc" id="L403" title="All 2 branches covered.">                if (uris.hasUri(i)) {</span>
+<span class="fc" id="L404">                    emit(out, &quot;,\&quot;uri\&quot;:\&quot;&quot;);</span>
+<span class="fc" id="L405">                    uris.writeUri(i, out);</span>
+<span class="fc" id="L406">                    emit(out, &quot;\&quot;&quot;);</span>
+                }
+<span class="fc" id="L408">                emit(out, CLOSE_BRACE);</span>
+            }
+<span class="fc" id="L410">            emit(out, CLOSE_BRACKET);</span>
+        }
+<span class="fc" id="L412">        final var extensions = materials.getExtensionsUsed();</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">        if (!extensions.isEmpty()) {</span>
+<span class="fc" id="L414">            final var names = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L415" title="All 2 branches covered.">            for (final var extension : extensions) {</span>
+<span class="fc" id="L416">                names.add(GLTFMaterialWriter.quote(extension));</span>
+<span class="fc" id="L417">            }</span>
+<span class="fc" id="L418">            writeList(out, &quot;extensionsUsed&quot;, names);</span>
+        }
+<span class="fc" id="L420">        emit(out, CLOSE_BRACE);</span>
+<span class="fc" id="L421">    }</span>
+
+    /**
+     * Writes the attributes of a chunk.
+     *
+     * @param chunk       chunk to write, without a transform that has to be applied.
+     * @param vertexCount number of vertices.
+     * @param attributes  receives the accessor of each attribute.
+     * @param lost        receives the features that cannot be written.
+     * @throws GeometryDataException if a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
+     */
+    private void writeAttributes(final DataChunk chunk, final int vertexCount,
+                                 final Map&lt;String, Integer&gt; attributes, final Set&lt;GeometryFeature&gt; lost)
+            throws GeometryDataException, IOException {
+<span class="fc" id="L436">        final var min = new float[XYZ];</span>
+<span class="fc" id="L437">        final var max = new float[XYZ];</span>
+<span class="fc" id="L438">        Arrays.fill(min, Float.POSITIVE_INFINITY);</span>
+<span class="fc" id="L439">        Arrays.fill(max, Float.NEGATIVE_INFINITY);</span>
+<span class="fc" id="L440">        final var positions = writePositions(chunk.getVerticesCoordinatesData(), min, max);</span>
+<span class="fc" id="L441">        attributes.put(GLTFFormat.ATTRIBUTE_POSITION, addAccessor(</span>
+<span class="fc" id="L442">                addBufferView(positions, GLTFFormat.TARGET_ARRAY_BUFFER, 0), GLTFFormat.COMPONENT_TYPE_FLOAT,</span>
+                vertexCount, GLTFFormat.TYPE_VEC3, false, min, max));
+
+<span class="fc bfc" id="L445" title="All 2 branches covered.">        if (chunk.isNormalsDataAvailable()) {</span>
+<span class="fc" id="L446">            attributes.put(GLTFFormat.ATTRIBUTE_NORMAL, addFloatAccessor(</span>
+<span class="fc" id="L447">                    writeFloatArray(chunk.getNormalsData(), XYZ, Kind.NORMAL, GeometryFeature.NORMALS, lost),</span>
+                    vertexCount, GLTFFormat.TYPE_VEC3));
+        }
+<span class="fc bfc" id="L450" title="All 2 branches covered.">        if (chunk.isTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L451">            attributes.put(GLTFFormat.ATTRIBUTE_TEXCOORD_0, addFloatAccessor(</span>
+<span class="fc" id="L452">                    writeFloatArray(chunk.getTextureCoordinatesData(), UV, Kind.UV,</span>
+                            GeometryFeature.TEXTURE_COORDINATES, lost), vertexCount, GLTFFormat.TYPE_VEC2));
+<span class="fc bfc" id="L454" title="All 2 branches covered.">        } else if (chunk.isSecondTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L455">            attributes.put(GLTFFormat.ATTRIBUTE_TEXCOORD_0, addAccessor(-1, GLTFFormat.COMPONENT_TYPE_FLOAT,</span>
+                    vertexCount, GLTFFormat.TYPE_VEC2, false, null, null));
+        }
+<span class="fc bfc" id="L458" title="All 2 branches covered.">        if (chunk.isSecondTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L459">            attributes.put(GLTFFormat.ATTRIBUTE_TEXCOORD_1, addFloatAccessor(</span>
+<span class="fc" id="L460">                    writeFloatArray(chunk.getSecondTextureCoordinatesData(), UV, Kind.UV,</span>
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, lost), vertexCount, GLTFFormat.TYPE_VEC2));
+        }
+<span class="fc bfc" id="L463" title="All 2 branches covered.">        if (chunk.isFloatColorDataAvailable()) {</span>
+<span class="fc" id="L464">            writeFloatColors(chunk, vertexCount, attributes, lost);</span>
+<span class="fc bfc" id="L465" title="All 2 branches covered.">            if (chunk.isColorDataAvailable()) {</span>
+                // glTF has a single set of colors: the colors from 0 to 255 are not written
+<span class="fc" id="L467">                lost.add(GeometryFeature.VERTEX_COLORS);</span>
+            }
+<span class="fc bfc" id="L469" title="All 2 branches covered.">        } else if (chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L470">            writeShortColors(chunk, vertexCount, attributes);</span>
+        }
+<span class="fc bfc" id="L472" title="All 2 branches covered.">        for (final var extra : chunk.getVertexAttributes()) {</span>
+<span class="fc bfc" id="L473" title="All 2 branches covered.">            if (extra.getComponents() &gt; MAX_COMPONENTS) {</span>
+<span class="fc" id="L474">                lost.add(GeometryFeature.EXTRA_ATTRIBUTES);</span>
+            } else {
+<span class="fc" id="L476">                attributes.put(&quot;_&quot; + extra.getName(), addFloatAccessor(</span>
+<span class="fc" id="L477">                        writeFloatArray(extra.getValues(), extra.getComponents(), Kind.PLAIN,</span>
+                                GeometryFeature.EXTRA_ATTRIBUTES, lost),
+<span class="fc" id="L479">                        vertexCount, typeOf(extra.getComponents())));</span>
+            }
+<span class="fc" id="L481">        }</span>
+<span class="fc" id="L482">    }</span>
+
+    /**
+     * Writes the coordinates by blocks.
+     *
+     * @param values coordinates to write.
+     * @param min    receives the minimum of each coordinate.
+     * @param max    receives the maximum of each coordinate.
+     * @return location of the data.
+     * @throws GeometryDataException if a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
+     */
+    private GLTFBufferOutput.Location writePositions(final float[] values, final float[] min, final float[] max)
+            throws GeometryDataException, IOException {
+<span class="fc bfc" id="L496" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L497" title="All 2 branches covered.">            if (!Float.isFinite(values[i])) {</span>
+<span class="fc" id="L498">                throw new GeometryDataException(&quot;The coordinates of the vertex &quot; + i / XYZ</span>
+                        + &quot; of a chunk are not finite, and glTF cannot hold them&quot;);
+            }
+<span class="fc" id="L501">            min[i % XYZ] = Math.min(min[i % XYZ], values[i]);</span>
+<span class="fc" id="L502">            max[i % XYZ] = Math.max(max[i % XYZ], values[i]);</span>
+        }
+<span class="fc" id="L504">        return output.writeFloats(values, 0, values.length);</span>
+    }
+
+    /**
+     * Writes an array of floats converting it by blocks.
+     *
+     * @param values     values to write.
+     * @param components number of values of each vertex.
+     * @param kind       conversion applied to each block.
+     * @param feature    feature that is lost if a value is not finite.
+     * @param lost       receives the feature if a value is not finite.
+     * @return location of the data.
+     * @throws IOException if the data cannot be written.
+     */
+    private GLTFBufferOutput.Location writeFloatArray(final float[] values, final int components, final Kind kind,
+                                                      final GeometryFeature feature,
+                                                      final Set&lt;GeometryFeature&gt; lost) throws IOException {
+<span class="fc" id="L521">        final var bytes = (long) values.length * FLOAT_BYTES;</span>
+<span class="fc" id="L522">        final var start = output.beginArray(bytes);</span>
+<span class="fc" id="L523">        final var perBlock = VERTICES_PER_BLOCK * components;</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">        for (var from = 0; from &lt; values.length; from += perBlock) {</span>
+<span class="fc" id="L525">            final var count = Math.min(perBlock, values.length - from);</span>
+<span class="fc bfc" id="L526" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L527">                floatBlock[i] = finite(values[from + i], feature, lost);</span>
+            }
+<span class="fc bfc" id="L529" title="All 3 branches covered.">            switch (kind) {</span>
+<span class="fc" id="L530">                case NORMAL -&gt; normalise(count);</span>
+<span class="fc" id="L531">                case UV -&gt; flipV(count);</span>
+                default -&gt; {
+                    // written as they are
+                }
+            }
+<span class="fc" id="L536">            output.appendFloats(floatBlock, 0, count);</span>
+        }
+<span class="fc" id="L538">        return output.endArray(start, bytes);</span>
+    }
+
+    /**
+     * Gives unit length to the normals of the block; a normal without length is written as +Z.
+     *
+     * @param count number of values of the block.
+     */
+    private void normalise(final int count) {
+<span class="fc bfc" id="L547" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i += XYZ) {</span>
+<span class="fc" id="L548">            final double x = floatBlock[i];</span>
+<span class="fc" id="L549">            final double y = floatBlock[i + 1];</span>
+<span class="fc" id="L550">            final double z = floatBlock[i + 2];</span>
+<span class="fc" id="L551">            final var length = Math.sqrt(x * x + y * y + z * z);</span>
+<span class="pc bpc" id="L552" title="1 of 4 branches missed.">            if (length &gt; 0.0 &amp;&amp; Double.isFinite(length)) {</span>
+<span class="fc" id="L553">                floatBlock[i] = (float) (x / length);</span>
+<span class="fc" id="L554">                floatBlock[i + 1] = (float) (y / length);</span>
+<span class="fc" id="L555">                floatBlock[i + 2] = (float) (z / length);</span>
+            } else {
+<span class="fc" id="L557">                floatBlock[i] = 0.0f;</span>
+<span class="fc" id="L558">                floatBlock[i + 1] = 0.0f;</span>
+<span class="fc" id="L559">                floatBlock[i + 2] = 1.0f;</span>
+            }
+        }
+<span class="fc" id="L562">    }</span>
+
+    /**
+     * Flips the V coordinate of the block, because glTF has the origin of images at the top left.
+     *
+     * @param count number of values of the block.
+     */
+    private void flipV(final int count) {
+<span class="fc bfc" id="L570" title="All 2 branches covered.">        for (var i = 1; i &lt; count; i += UV) {</span>
+<span class="fc" id="L571">            floatBlock[i] = 1.0f - floatBlock[i];</span>
+        }
+<span class="fc" id="L573">    }</span>
+
+    /**
+     * Writes 8-bit sRGB colours as linear normalised {@code UNSIGNED_SHORT} values.
+     *
+     * @param chunk       chunk with colours.
+     * @param vertexCount number of vertices.
+     * @param attributes  receives the accessor.
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeShortColors(final DataChunk chunk, final int vertexCount,
+                                  final Map&lt;String, Integer&gt; attributes) throws IOException {
+<span class="fc" id="L585">        final var colors = chunk.getColorData();</span>
+<span class="fc" id="L586">        final var components = chunk.getColorComponents();</span>
+<span class="fc" id="L587">        final var alpha = hasAlpha(components);</span>
+<span class="fc bfc" id="L588" title="All 2 branches covered.">        final var green = components &gt;= XYZ ? 1 : 0;</span>
+<span class="fc bfc" id="L589" title="All 2 branches covered.">        final var blue = components &gt;= XYZ ? 2 : 0;</span>
+<span class="fc bfc" id="L590" title="All 2 branches covered.">        final var alphaIndex = components == UV ? 1 : XYZ;</span>
+<span class="fc" id="L591">        final var bytes = (long) vertexCount * SHORTS_PER_COLOR * SHORT_BYTES;</span>
+<span class="fc" id="L592">        final var start = output.beginArray(bytes);</span>
+<span class="fc bfc" id="L593" title="All 2 branches covered.">        for (var from = 0; from &lt; vertexCount; from += VERTICES_PER_BLOCK) {</span>
+<span class="fc" id="L594">            final var count = Math.min(VERTICES_PER_BLOCK, vertexCount - from);</span>
+<span class="fc bfc" id="L595" title="All 2 branches covered.">            for (var v = 0; v &lt; count; v++) {</span>
+<span class="fc" id="L596">                final var base = (from + v) * components;</span>
+<span class="fc" id="L597">                final var target = v * SHORTS_PER_COLOR;</span>
+<span class="fc" id="L598">                shortBlock[target] = SRGB_TO_LINEAR[level(colors[base])];</span>
+<span class="fc" id="L599">                shortBlock[target + 1] = SRGB_TO_LINEAR[level(colors[base + green])];</span>
+<span class="fc" id="L600">                shortBlock[target + 2] = SRGB_TO_LINEAR[level(colors[base + blue])];</span>
+<span class="fc bfc" id="L601" title="All 2 branches covered.">                shortBlock[target + XYZ] = alpha ? (short) (level(colors[base + alphaIndex]) * LINEAR_ALPHA_FACTOR)</span>
+<span class="fc" id="L602">                        : 0;</span>
+            }
+<span class="fc" id="L604">            output.appendShorts(shortBlock, 0, count * SHORTS_PER_COLOR);</span>
+        }
+<span class="fc" id="L606">        final var location = output.endArray(start, bytes);</span>
+<span class="fc" id="L607">        attributes.put(GLTFFormat.ATTRIBUTE_COLOR_0, addAccessor(</span>
+<span class="fc" id="L608">                addBufferView(location, GLTFFormat.TARGET_ARRAY_BUFFER, SHORTS_PER_COLOR * SHORT_BYTES),</span>
+<span class="fc bfc" id="L609" title="All 2 branches covered.">                GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT, vertexCount, alpha ? GLTFFormat.TYPE_VEC4</span>
+<span class="fc" id="L610">                        : GLTFFormat.TYPE_VEC3, true, null, null));</span>
+<span class="fc" id="L611">    }</span>
+
+    /**
+     * Writes floating point colours clamped to 0 to 1.
+     *
+     * @param chunk       chunk with colours.
+     * @param vertexCount number of vertices.
+     * @param attributes  receives the accessor.
+     * @param lost        receives the feature if a component is not finite.
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeFloatColors(final DataChunk chunk, final int vertexCount,
+                                  final Map&lt;String, Integer&gt; attributes, final Set&lt;GeometryFeature&gt; lost)
+            throws IOException {
+<span class="fc" id="L625">        final var colors = chunk.getFloatColorData();</span>
+<span class="fc" id="L626">        final var components = chunk.getColorComponents();</span>
+<span class="fc" id="L627">        final var alpha = hasAlpha(components);</span>
+<span class="fc bfc" id="L628" title="All 2 branches covered.">        final var outComponents = alpha ? MAX_COMPONENTS : XYZ;</span>
+<span class="pc bpc" id="L629" title="1 of 2 branches missed.">        final var green = components &gt;= XYZ ? 1 : 0;</span>
+<span class="pc bpc" id="L630" title="1 of 2 branches missed.">        final var blue = components &gt;= XYZ ? 2 : 0;</span>
+<span class="pc bpc" id="L631" title="1 of 2 branches missed.">        final var alphaIndex = components == UV ? 1 : XYZ;</span>
+<span class="fc" id="L632">        final var bytes = (long) vertexCount * outComponents * FLOAT_BYTES;</span>
+<span class="fc" id="L633">        final var start = output.beginArray(bytes);</span>
+<span class="fc bfc" id="L634" title="All 2 branches covered.">        for (var from = 0; from &lt; vertexCount; from += VERTICES_PER_BLOCK) {</span>
+<span class="fc" id="L635">            final var count = Math.min(VERTICES_PER_BLOCK, vertexCount - from);</span>
+<span class="fc bfc" id="L636" title="All 2 branches covered.">            for (var v = 0; v &lt; count; v++) {</span>
+<span class="fc" id="L637">                final var base = (from + v) * components;</span>
+<span class="fc" id="L638">                final var target = v * outComponents;</span>
+<span class="fc" id="L639">                floatBlock[target] = unit(colors[base], lost);</span>
+<span class="fc" id="L640">                floatBlock[target + 1] = unit(colors[base + green], lost);</span>
+<span class="fc" id="L641">                floatBlock[target + 2] = unit(colors[base + blue], lost);</span>
+<span class="fc bfc" id="L642" title="All 2 branches covered.">                if (alpha) {</span>
+<span class="fc" id="L643">                    floatBlock[target + XYZ] = unit(colors[base + alphaIndex], lost);</span>
+                }
+            }
+<span class="fc" id="L646">            output.appendFloats(floatBlock, 0, count * outComponents);</span>
+        }
+<span class="fc" id="L648">        attributes.put(GLTFFormat.ATTRIBUTE_COLOR_0, addFloatAccessor(output.endArray(start, bytes), vertexCount,</span>
+<span class="fc bfc" id="L649" title="All 2 branches covered.">                alpha ? GLTFFormat.TYPE_VEC4 : GLTFFormat.TYPE_VEC3));</span>
+<span class="fc" id="L650">    }</span>
+
+    /**
+     * Writes the indices, as shorts when the vertices allow it.
+     *
+     * @param indices     indices to write.
+     * @param vertexCount number of vertices.
+     * @return index of the accessor.
+     * @throws IOException if the data cannot be written.
+     */
+    private int writeIndices(final int[] indices, final int vertexCount) throws IOException {
+        final GLTFBufferOutput.Location location;
+        final int componentType;
+<span class="fc bfc" id="L663" title="All 2 branches covered.">        if (vertexCount &lt;= MAX_SHORT_INDEX_VERTICES) {</span>
+<span class="fc" id="L664">            final var bytes = (long) indices.length * SHORT_BYTES;</span>
+<span class="fc" id="L665">            final var start = output.beginArray(bytes);</span>
+<span class="fc bfc" id="L666" title="All 2 branches covered.">            for (var from = 0; from &lt; indices.length; from += shortBlock.length) {</span>
+<span class="fc" id="L667">                final var count = Math.min(shortBlock.length, indices.length - from);</span>
+<span class="fc bfc" id="L668" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L669">                    shortBlock[i] = (short) indices[from + i];</span>
+                }
+<span class="fc" id="L671">                output.appendShorts(shortBlock, 0, count);</span>
+            }
+<span class="fc" id="L673">            location = output.endArray(start, bytes);</span>
+<span class="fc" id="L674">            componentType = GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT;</span>
+<span class="fc" id="L675">        } else {</span>
+<span class="fc" id="L676">            final var bytes = (long) indices.length * INT_BYTES;</span>
+<span class="fc" id="L677">            final var start = output.beginArray(bytes);</span>
+<span class="fc" id="L678">            output.appendInts(indices, 0, indices.length);</span>
+<span class="fc" id="L679">            location = output.endArray(start, bytes);</span>
+<span class="fc" id="L680">            componentType = GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT;</span>
+        }
+<span class="fc" id="L682">        return addAccessor(addBufferView(location, GLTFFormat.TARGET_ELEMENT_ARRAY_BUFFER, 0), componentType,</span>
+                indices.length, GLTFFormat.TYPE_SCALAR, false, null, null);
+    }
+
+    /**
+     * Adds the buffer view of an array of floats and the accessor that describes it.
+     *
+     * @param location location of the data.
+     * @param count    number of elements.
+     * @param type     type of the elements.
+     * @return index of the accessor.
+     */
+    private int addFloatAccessor(final GLTFBufferOutput.Location location, final long count, final String type) {
+<span class="fc" id="L695">        return addAccessor(addBufferView(location, GLTFFormat.TARGET_ARRAY_BUFFER, 0),</span>
+                GLTFFormat.COMPONENT_TYPE_FLOAT, count, type, false, null, null);
+    }
+
+    /**
+     * Adds a buffer view.
+     *
+     * @param location location of the data.
+     * @param target   target of the view, or 0 for none.
+     * @param stride   stride in bytes, or 0 for tightly packed data.
+     * @return index of the buffer view.
+     */
+    private int addBufferView(final GLTFBufferOutput.Location location, final int target, final int stride) {
+<span class="fc bfc" id="L708" title="All 2 branches covered.">        while (bufferLengths.size() &lt;= location.bufferIndex()) {</span>
+<span class="fc" id="L709">            bufferLengths.add(0L);</span>
+        }
+<span class="fc" id="L711">        final var end = location.offset() + location.length();</span>
+<span class="pc bpc" id="L712" title="1 of 2 branches missed.">        if (end &gt; bufferLengths.get(location.bufferIndex())) {</span>
+<span class="fc" id="L713">            bufferLengths.set(location.bufferIndex(), end);</span>
+        }
+<span class="fc" id="L715">        final var json = new StringBuilder(&quot;{\&quot;buffer\&quot;:&quot;).append(location.bufferIndex())</span>
+<span class="fc" id="L716">                .append(&quot;,\&quot;byteOffset\&quot;:&quot;).append(location.offset())</span>
+<span class="fc" id="L717">                .append(&quot;,\&quot;byteLength\&quot;:&quot;).append(location.length());</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">        if (stride &gt; 0) {</span>
+<span class="fc" id="L719">            json.append(&quot;,\&quot;byteStride\&quot;:&quot;).append(stride);</span>
+        }
+<span class="fc bfc" id="L721" title="All 2 branches covered.">        if (target &gt; 0) {</span>
+<span class="fc" id="L722">            json.append(&quot;,\&quot;target\&quot;:&quot;).append(target);</span>
+        }
+<span class="fc" id="L724">        bufferViews.add(json.append('}').toString());</span>
+<span class="fc" id="L725">        return bufferViews.size() - 1;</span>
+    }
+
+    /**
+     * Adds an accessor.
+     *
+     * @param view          index of the buffer view, or a negative value for an accessor without data (all zeros).
+     * @param componentType type of the components.
+     * @param count         number of elements.
+     * @param type          type of the elements.
+     * @param normalized    true if integers are normalised.
+     * @param min           minimum of each component, or null.
+     * @param max           maximum of each component, or null.
+     * @return index of the accessor.
+     */
+    private int addAccessor(final int view, final int componentType, final long count, final String type,
+                            final boolean normalized, final float[] min, final float[] max) {
+<span class="fc" id="L742">        final var json = new StringBuilder(OPEN_BRACE);</span>
+<span class="fc bfc" id="L743" title="All 2 branches covered.">        if (view &gt;= 0) {</span>
+<span class="fc" id="L744">            json.append(&quot;\&quot;bufferView\&quot;:&quot;).append(view).append(',');</span>
+        }
+<span class="fc" id="L746">        json.append(&quot;\&quot;componentType\&quot;:&quot;).append(componentType).append(&quot;,\&quot;count\&quot;:&quot;).append(count)</span>
+<span class="fc" id="L747">                .append(&quot;,\&quot;type\&quot;:\&quot;&quot;).append(type).append('&quot;');</span>
+<span class="fc bfc" id="L748" title="All 2 branches covered.">        if (normalized) {</span>
+<span class="fc" id="L749">            json.append(&quot;,\&quot;normalized\&quot;:true&quot;);</span>
+        }
+<span class="fc bfc" id="L751" title="All 2 branches covered.">        if (min != null) {</span>
+<span class="fc" id="L752">            json.append(&quot;,\&quot;min\&quot;:&quot;).append(array(min)).append(&quot;,\&quot;max\&quot;:&quot;).append(array(max));</span>
+        }
+<span class="fc" id="L754">        accessors.add(json.append('}').toString());</span>
+<span class="fc" id="L755">        return accessors.size() - 1;</span>
+    }
+
+    /**
+     * Gets the JSON of an array of numbers.
+     *
+     * @param values values.
+     * @return JSON array.
+     */
+    private static String array(final float[] values) {
+<span class="fc" id="L765">        final var json = new StringBuilder(&quot;[&quot;);</span>
+<span class="fc bfc" id="L766" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L767" title="All 2 branches covered.">            json.append(i &gt; 0 ? COMMA : &quot;&quot;).append(GLTFMaterialWriter.number(values[i]));</span>
+        }
+<span class="fc" id="L769">        return json.append(']').toString();</span>
+    }
+
+    /**
+     * Gets the glTF type of a vector.
+     *
+     * @param components number of components, from 1 to 4.
+     * @return glTF type.
+     */
+    private static String typeOf(final int components) {
+<span class="fc bfc" id="L779" title="All 4 branches covered.">        return switch (components) {</span>
+<span class="fc" id="L780">            case 1 -&gt; GLTFFormat.TYPE_SCALAR;</span>
+<span class="fc" id="L781">            case UV -&gt; GLTFFormat.TYPE_VEC2;</span>
+<span class="fc" id="L782">            case XYZ -&gt; GLTFFormat.TYPE_VEC3;</span>
+<span class="fc" id="L783">            default -&gt; GLTFFormat.TYPE_VEC4;</span>
+        };
+    }
+
+    /**
+     * Indicates if colours with a number of components have alpha: 2 components are grey and alpha, 4 or more are RGBA.
+     *
+     * @param components number of components of a colour.
+     * @return true if there is alpha.
+     */
+    private static boolean hasAlpha(final int components) {
+<span class="fc bfc" id="L794" title="All 4 branches covered.">        return components == UV || components &gt;= MAX_COMPONENTS;</span>
+    }
+
+    /**
+     * Limits an 8-bit colour component to its range.
+     *
+     * @param value component.
+     * @return component from 0 to 255.
+     */
+    private static int level(final short value) {
+<span class="fc" id="L804">        return Math.min(Math.max(value, 0), MAX_LEVEL);</span>
+    }
+
+    /**
+     * Limits a floating point colour component to 0 to 1, with zero for non finite values.
+     *
+     * @param value component.
+     * @param lost  receives {@link GeometryFeature#FLOAT_COLORS} if the component is not finite.
+     * @return component from 0 to 1.
+     */
+    private static float unit(final float value, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L815">        return Math.min(Math.max(finite(value, GeometryFeature.FLOAT_COLORS, lost), 0.0f), 1.0f);</span>
+    }
+
+    /**
+     * Replaces a non-finite value by zero, and reports it.
+     *
+     * @param value   value to be written.
+     * @param feature feature that the value belongs to.
+     * @param lost    receives the feature if the value is not finite.
+     * @return the value, or zero if it is not finite.
+     */
+    private static float finite(final float value, final GeometryFeature feature, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L827" title="All 2 branches covered.">        if (Float.isFinite(value)) {</span>
+<span class="fc" id="L828">            return value;</span>
+        }
+<span class="fc" id="L830">        lost.add(feature);</span>
+<span class="fc" id="L831">        return 0.0f;</span>
+    }
+
+    /**
+     * Gets the matrix of a transformation divided by its last element.
+     *
+     * @param transformation transformation.
+     * @return matrix in row-major order, or null if it has a non finite value or its last element is zero.
+     */
+    private static double[][] normalisedMatrix(final ProjectiveTransformation3D transformation) {
+<span class="fc" id="L841">        final var matrix = transformation.asMatrix();</span>
+<span class="fc" id="L842">        final var scale = matrix.getElementAt(LAST, LAST);</span>
+<span class="pc bpc" id="L843" title="1 of 4 branches missed.">        if (scale == 0.0 || !Double.isFinite(scale)) {</span>
+<span class="fc" id="L844">            return null;</span>
+        }
+<span class="fc" id="L846">        final var result = new double[MATRIX_SIZE][MATRIX_SIZE];</span>
+<span class="fc bfc" id="L847" title="All 2 branches covered.">        for (var r = 0; r &lt; MATRIX_SIZE; r++) {</span>
+<span class="fc bfc" id="L848" title="All 2 branches covered.">            for (var c = 0; c &lt; MATRIX_SIZE; c++) {</span>
+<span class="fc" id="L849">                result[r][c] = matrix.getElementAt(r, c) / scale;</span>
+<span class="pc bpc" id="L850" title="1 of 2 branches missed.">                if (!Double.isFinite(result[r][c])) {</span>
+<span class="nc" id="L851">                    return null;</span>
+                }
+            }
+        }
+<span class="fc" id="L855">        return result;</span>
+    }
+
+    /**
+     * Indicates if a matrix can be the matrix of a node: it is affine and its 3x3 block has orthogonal columns that
+     * are not degenerate, so that it can be decomposed into translation, rotation and scale.
+     *
+     * @param m normalised matrix in row-major order.
+     * @return true if it can be kept as a matrix.
+     */
+    private static boolean isNodeMatrix(final double[][] m) {
+<span class="fc bfc" id="L866" title="All 2 branches covered.">        for (var c = 0; c &lt; XYZ; c++) {</span>
+<span class="fc bfc" id="L867" title="All 2 branches covered.">            if (Math.abs(m[LAST][c]) &gt; ORTHOGONALITY_TOLERANCE) {</span>
+<span class="fc" id="L868">                return false;</span>
+            }
+        }
+<span class="fc" id="L871">        final var lengths = new double[XYZ];</span>
+<span class="fc bfc" id="L872" title="All 2 branches covered.">        for (var c = 0; c &lt; XYZ; c++) {</span>
+<span class="fc" id="L873">            lengths[c] = Math.sqrt(dot(m, c, c));</span>
+<span class="fc bfc" id="L874" title="All 2 branches covered.">            if (lengths[c] &lt; MIN_COLUMN_LENGTH) {</span>
+<span class="fc" id="L875">                return false;</span>
+            }
+        }
+<span class="fc bfc" id="L878" title="All 2 branches covered.">        for (var a = 0; a &lt; XYZ; a++) {</span>
+<span class="fc bfc" id="L879" title="All 2 branches covered.">            for (var b = a + 1; b &lt; XYZ; b++) {</span>
+<span class="fc bfc" id="L880" title="All 2 branches covered.">                if (Math.abs(dot(m, a, b)) &gt; ORTHOGONALITY_TOLERANCE * lengths[a] * lengths[b]) {</span>
+<span class="fc" id="L881">                    return false;</span>
+                }
+            }
+        }
+<span class="fc" id="L885">        return true;</span>
+    }
+
+    /**
+     * Dot product of two columns of the 3x3 block of a matrix.
+     *
+     * @param m matrix in row-major order.
+     * @param a first column.
+     * @param b second column.
+     * @return dot product.
+     */
+    private static double dot(final double[][] m, final int a, final int b) {
+<span class="fc" id="L897">        return m[0][a] * m[0][b] + m[1][a] * m[1][b] + m[2][a] * m[2][b];</span>
+    }
+
+    /**
+     * Indicates if a matrix is the identity.
+     *
+     * @param m matrix in row-major order.
+     * @return true if it is the identity.
+     */
+    private static boolean isIdentity(final double[][] m) {
+<span class="fc bfc" id="L907" title="All 2 branches covered.">        for (var r = 0; r &lt; MATRIX_SIZE; r++) {</span>
+<span class="fc bfc" id="L908" title="All 2 branches covered.">            for (var c = 0; c &lt; MATRIX_SIZE; c++) {</span>
+<span class="fc bfc" id="L909" title="All 4 branches covered.">                if (Math.abs(m[r][c] - (r == c ? 1.0 : 0.0)) &gt; IDENTITY_TOLERANCE) {</span>
+<span class="fc" id="L910">                    return false;</span>
+                }
+            }
+        }
+<span class="fc" id="L914">        return true;</span>
+    }
+
+    /**
+     * Gets the values of a matrix in column-major order, as glTF stores them.
+     *
+     * @param m matrix in row-major order.
+     * @return 16 values.
+     */
+    private static double[] toColumnMajor(final double[][] m) {
+<span class="fc" id="L924">        final var result = new double[MATRIX_SIZE * MATRIX_SIZE];</span>
+<span class="fc bfc" id="L925" title="All 2 branches covered.">        for (var c = 0; c &lt; MATRIX_SIZE; c++) {</span>
+<span class="fc bfc" id="L926" title="All 2 branches covered.">            for (var r = 0; r &lt; MATRIX_SIZE; r++) {</span>
+<span class="fc" id="L927">                result[c * MATRIX_SIZE + r] = m[r][c];</span>
+            }
+        }
+<span class="fc" id="L930">        return result;</span>
+    }
+
+    /**
+     * Writes a list as a member of the document, if it is not empty.
+     *
+     * @param out   destination.
+     * @param key   name of the member.
+     * @param items JSON of each item.
+     * @throws IOException if it cannot be written.
+     */
+    private static void writeList(final OutputStream out, final String key, final List&lt;String&gt; items)
+            throws IOException {
+<span class="fc bfc" id="L943" title="All 2 branches covered.">        if (items.isEmpty()) {</span>
+<span class="fc" id="L944">            return;</span>
+        }
+<span class="fc" id="L946">        emit(out, &quot;,\&quot;&quot; + key + &quot;\&quot;:[&quot;);</span>
+<span class="fc bfc" id="L947" title="All 2 branches covered.">        for (var i = 0; i &lt; items.size(); i++) {</span>
+<span class="fc bfc" id="L948" title="All 2 branches covered.">            emit(out, (i &gt; 0 ? COMMA : &quot;&quot;) + items.get(i));</span>
+        }
+<span class="fc" id="L950">        emit(out, CLOSE_BRACKET);</span>
+<span class="fc" id="L951">    }</span>
+
+    /**
+     * Writes text as UTF-8.
+     *
+     * @param out  destination.
+     * @param text text to write.
+     * @throws IOException if it cannot be written.
+     */
+    private static void emit(final OutputStream out, final String text) throws IOException {
+<span class="fc" id="L961">        out.write(text.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L962">    }</span>
+
+    /**
+     * Gives the URI of the buffers of a document, which can be a file name or a data URI that is streamed so that it
+     * is never kept in memory.
+     */
+    interface BufferUris {
+
+        /**
+         * Indicates if a buffer has a URI.
+         *
+         * @param bufferIndex index of the buffer.
+         * @return true if it has a URI.
+         */
+        boolean hasUri(int bufferIndex);
+
+        /**
+         * Writes the URI of a buffer, already escaped for a JSON string and without quotes.
+         *
+         * @param bufferIndex index of the buffer.
+         * @param out         destination.
+         * @throws IOException if it cannot be written.
+         */
+        void writeUri(int bufferIndex, OutputStream out) throws IOException;
+    }
+
+    /**
+     * Conversion applied to the blocks of floats.
+     */
+<span class="fc" id="L991">    private enum Kind {</span>
+        /**
+         * Written as they are.
+         */
+<span class="fc" id="L995">        PLAIN,</span>
+        /**
+         * Normals, which get unit length.
+         */
+<span class="fc" id="L999">        NORMAL,</span>
+        /**
+         * Texture coordinates, whose V is flipped.
+         */
+<span class="fc" id="L1003">        UV</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

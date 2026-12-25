@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>What&#8217;s New :: Irurueta Geometry I/O</title>
+    <meta name="description" content="Changelog of new features, improvements, and changes in each release of irurueta-geometry-io, starting with the 1.6.0 documentation and tooling updates.">
+    <meta name="keywords" content="irurueta-geometry-io changelog, release notes, what's new, version history">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li><a href="whats-new.html">What&#8217;s New</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/whats-new.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">What&#8217;s New</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_unreleased"><a class="anchor" href="#_unreleased"></a>Unreleased</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>⚡ Faster reading with less garbage: the OBJ, ASCII PLY, ASCII STL, XYZ and binary PLY readers, and files streamed with <code>FileAccess</code> (when a size limit is set), are much faster and allocate much less. Results and the public API do not change. Data appended to a file by others is still found by <code>FileAccess</code>, but bytes already held in one of its pages do not reflect external changes until the page is replaced. See <a href="reference.html#_text_readers_memory_and_speed" class="xref page">Text readers: memory and speed</a>.</p>
+</li>
+<li>
+<p>✨ Mesh simplification: the new <code>ChunkSimplifier</code> reduces the triangles of a list of chunks (target ratio or number of triangles, maximum error), and <code>GeometryWriter.setSimplifier</code> applies it while a file is converted. Borders between chunks are collapsed on both sides, and materials, names, transformations and attributes are kept. Without the option, writers write the same data as before. See <a href="simplification.html" class="xref page">Mesh simplification</a>.</p>
+</li>
+<li>
+<p>⚠️ With a simplifier the whole mesh is held in the heap, and with faces in random order the default <code>maxVerticesInChunk</code> leaves almost every triangle: use <code>GeometryReader.UNLIMITED_VERTICES</code>.</p>
+</li>
+<li>
+<p>♻️ Breaking: the types and members that read a format are now called readers, not loaders, and <code>load()</code> is now <code>read()</code>, with no deprecated aliases, to pair with "Writer" (a reader streams <code>DataChunk</code> objects, it does not load the file into memory). The listener callbacks are now <code>onReadStart</code>, <code>onReadEnd</code>, <code>onReadProgressChange</code> and <code>onMaterialReaderRequested</code>, the exception is <code>GeometryDataException</code>, the iterator is <code>DataChunkIterator</code> and the file access types are <code>AbstractFileAccess</code>, <code>FileAccess</code> and <code>MappedFileAccess</code>. It is a pure rename: behaviour, written files, performance and memory use do not change. See <a href="#_migrating_from_1_7_1">Migrating from 1.7.1</a>.</p>
+</li>
+<li>
+<p>♻️ Internal: the helper classes are moved from <code>com.irurueta.geometry.io</code> to <code>com.irurueta.geometry.io.internal.*</code> (one package for each format and <code>internal.core</code> for the shared ones), which is not part of the public API and can change without notice. The public types, their imports and their behaviour do not change. The published Javadoc (the <code>-javadoc.jar</code> and the site) shows only the public API.</p>
+</li>
+<li>
+<p>✨ Scientific and legacy formats: <code>OFFReader</code> and <code>OFFWriter</code> (OFF with normals and colours; texture coordinates are read, not written), <code>VTKReader</code> and <code>VTKWriter</code> (legacy <code>.vtk</code>, ASCII and binary, and XML <code>.vtp</code> PolyData with ASCII, base64 and raw data, and zlib compression when reading), <code>COLLADAReader</code> (<code>.dae</code> 1.4 and 1.5, with the scene graph flattened and <code>getMetersPerUnit()</code> and <code>getUpAxis()</code>), <code>DXFReader</code> (text and binary: <code>3DFACE</code>, polyface <code>POLYLINE</code>, <code>MESH</code> and <code>INSERT</code>), <code>X3DReader</code> (VRML 2.0 and X3D in <code>.wrl</code>, <code>.x3dv</code>, <code>.x3d</code> and gzipped) and the Gaussian splats <code>SPLATReader</code>, <code>SPLATWriter</code>, <code>SPZReader</code> (versions 1 to 3) and <code>SPZWriter</code> (versions 2 and 3), with the values of the 3DGS PLY convention. <code>GeometryFormat</code> grows with <code>OFF</code>, <code>VTK</code>, <code>COLLADA</code>, <code>DXF</code>, <code>X3D</code>, <code>SPLAT</code> and <code>SPZ</code> (after <code>THREE_DS</code>, so no ordinal changes), and <code>GeometryReader.create(File)</code> recognises them by content and extension (a <code>.splat</code> file by its extension and a length multiple of 32). COLLADA, DXF and VRML and X3D are sources of every writer. Polygons are triangulated, none is dropped. VTK strings of binary files are length-prefixed and skipped; the emissive colour of VRML and X3D is stored only when it is not black. The public API only grows and <code>pom.xml</code> does not change. See <a href="format-off.html" class="xref page">OFF Format</a>, <a href="format-vtk.html" class="xref page">VTK Format</a>, <a href="format-collada.html" class="xref page">COLLADA Format</a>, <a href="format-dxf.html" class="xref page">DXF Format</a>, <a href="format-x3d.html" class="xref page">VRML and X3D Format</a>, <a href="format-splats.html" class="xref page">Gaussian Splat Formats (PLY, SPLAT and SPZ)</a> and <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>⚡ <code>OBJReader</code> and <code>PLYReader</code> no longer appear to hang with a face of thousands of vertices: over 512 vertices ear clipping (cubic time) is replaced by constrained Delaunay, which keeps the boundary, and over 8192 vertices the face becomes a fan. See <a href="format-obj.html#_triangulating_polygon_faces" class="xref page">Triangulating polygon faces</a>.</p>
+</li>
+<li>
+<p>✨ 3DS support: <code>ThreeDSReader</code> reads the meshes and materials of 3DS files (Autodesk 3D Studio): triangles, texture coordinates, material groups, smoothing groups (normals are computed from them), colours, shininess, transparency, the two-sided flag and the diffuse texture by file name. <code>GeometryFormat.THREE_DS</code> is new, <code>GeometryReader.create(File)</code> recognises the format by content and by the <code>.3ds</code> extension, and 3DS is a source of every writer. The keyframer, cameras, lights and other maps are skipped, and there is no 3DS writer. See <a href="format-3ds.html" class="xref page">3DS Format</a> and <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>⚡ Measured with <code>-Xmx200m</code> on a file of 2.45 GB: the heap stays flat and the time is linear. The public API only grows (<code>ThreeDSReader</code> and <code>GeometryFormat.THREE_DS</code>) and <code>pom.xml</code> does not change.</p>
+</li>
+<li>
+<p>✨ Structure-from-Motion support: <code>COLMAPReader</code> (sparse model <code>cameras</code>, <code>images</code> and <code>points3D</code>, text and binary, a directory or any of its files), <code>NVMReader</code> (VisualSfM <code>NVM_V3</code>, <code>FixedK</code>, several models), <code>BundlerReader</code> (<code>bundle.out</code> with <code>list.txt</code>) and <code>MeshroomReader</code> (AliceVision <code>.sfm</code> and <code>.json</code>, on the strict JSON parser), with <code>GeometryFormat.COLMAP</code>, <code>NVM</code>, <code>BUNDLER</code> and <code>MESHROOM</code>. They extend the new public abstract class <code>SfMReader</code>: the sparse points come through <code>read()</code> as points chunks with colour and the attributes <code>error</code> and <code>track_length</code>, cameras through <code>getCameras()</code> and images and tracks, streamed, through <code>images()</code> and <code>tracks()</code> (<code>SfMCamera</code>, <code>SfMImage</code>, <code>SfMTrack</code>, <code>SfMImageIterator</code> and <code>SfMTrackIterator</code>). <code>GeometryReader.create(File)</code> recognises them by content and extension (a COLMAP directory before XYZ, and Meshroom before JSON v2). See <a href="format-sfm.html" class="xref page">Structure from Motion: COLMAP, NVM, Bundler and Meshroom</a>.</p>
+</li>
+<li>
+<p>✨ <code>COLMAPWriter</code> writes a COLMAP model (text or binary, <code>COLMAPStorageMode</code>) from any <code>SfMReader</code>, so NVM, Bundler, Meshroom and E57 convert to COLMAP, with a counting sort on disk for sources that store observations per point. The new values <code>GeometryFeature.CAMERAS</code> (reported by every other writer when the source has cameras) and <code>LENS_DISTORTION</code> (a distortion that COLMAP cannot hold, such as the inverse distortion of NVM, is approximated) are in the conversion page. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>✨ <code>E57Reader</code> is now an <code>SfMReader</code>: the <code>images2D</code> of an E57 file are cameras and images (pinhole intrinsics and pose; spherical and cylindrical representations keep their raw values). See <a href="format-e57.html" class="xref page">E57 Format</a>.</p>
+</li>
+<li>
+<p>✨ The lens distortion is the one of <code>irurueta-geometry</code> (<code>com.irurueta.geometry.distortion</code>), with no local class, which closes #56. Camera models that it cannot represent (COLMAP <code>RAD_TAN_THIN_PRISM_FISHEYE</code> and unknown models, Meshroom <code>equidistant</code>, <code>equidistant_r3</code> and <code>3deanamorphic4</code>, E57 spherical and cylindrical) keep their raw parameters and <code>SfMCamera.isRepresentable()</code> is false.</p>
+</li>
+<li>
+<p>⚠️ Rules found with real data (COLMAP South Building and its NVM and Bundler exports with <code>pycolmap</code>, Kermit and other public NVM and Bundler files, and Meshroom <code>cameras.sfm</code> files): NVM files exported by COLMAP store absolute pixels (detected from non-negative measurements), Bundler files have negative focal lengths (read as the absolute value with the camera turned 180 degrees), the Meshroom rotation is column-major, and the Meshroom <code>principalPoint</code> is an offset from the centre except when it is larger than a quarter of the image. Counts equal those of <code>pycolmap</code>, the mean reprojection error is below 0.6 px, and the models written by <code>COLMAPWriter</code> are read back by <code>pycolmap</code>. The reprojection of a real Meshroom <code>structure</code> and the pinhole axes of E57 images remain manual checks. Not in scope: writers of NVM, Bundler and Meshroom, COLMAP databases, decoding E57 image blobs. No new dependency.</p>
+</li>
+<li>
+<p>⚡ Measured with <code>-Xmx200m</code>: memory stays flat and time linear reading a COLMAP binary model of over 2 GB and writing an NVM with millions of observations to COLMAP. The public API only grows (<code>E57Reader</code> has a new superclass) and <code>pom.xml</code> does not change.</p>
+</li>
+<li>
+<p>✨ Point cloud support: <code>XYZReader</code> and <code>XYZWriter</code> (XYZ, PTS, ASC and TXT text tables with <code>x y z</code> plus optional normals, colours and intensity, columns and separators that can be set or are detected), <code>PCDReader</code> (ASCII, binary and <code>binary_compressed</code>) and <code>PCDWriter</code> (ASCII and binary), <code>LASReader</code> (LAS 1.0 to 1.4, record formats 0 to 10) and <code>LASWriter</code> (1.2 and 1.4), and <code>E57Reader</code> (Cartesian and spherical points, colour, intensity and the pose of each scan, with the CRC of every page verified) and <code>E57Writer</code>, with <code>GeometryFormat.XYZ</code>, <code>PCD</code>, <code>E57</code> and <code>LAS</code>. <code>GeometryReader.create(File)</code> recognises them by content (PCD, E57 and LAS after PLY, and text tables as the last check, after OBJ) and by extension. LAZ is rejected with a clear error. Only the JDK is used (no new dependency). See <a href="format-xyz.html" class="xref page">XYZ Format (XYZ, PTS, ASC and TXT)</a>, <a href="format-pcd.html" class="xref page">PCD Format</a>, <a href="format-las.html" class="xref page">LAS Format</a> and <a href="format-e57.html" class="xref page">E57 Format</a>.</p>
+</li>
+<li>
+<p>✨ The new abstract classes <code>PointCloudReader</code> and <code>PointCloudWriter</code> share the origin. Coordinates of LAS, E57, PCD and survey text files are <code>double</code> with large values (UTM), while <code>DataChunk</code> holds <code>float</code>, so the readers subtract an origin by default (automatic: 0 for an axis whose first coordinate is below 10 000 in magnitude, otherwise that coordinate rounded down to a whole number) and give it in <code>getOrigin()</code>; <code>setOrigin</code>, <code>clearOrigin</code> and <code>setOriginSubtracted(false)</code> change it. The writers add the origin of their source back. See <a href="index.html#_point_clouds_and_the_origin" class="xref page">Point clouds and the origin</a>.</p>
+</li>
+<li>
+<p>✨ The new public value <code>GeometryFeature.TRIANGLES</code>: the writers of the point cloud formats write the vertices of a mesh and report <code>TRIANGLES</code> (and <code>LINES</code>) as lost (<code>LostDataException</code> in strict mode). The other writers do not report it, and their output does not change. The XYZ, PCD, LAS and E57 rows and columns are in the conversion matrix. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>⚠️ Attributes (<code>intensity</code>, <code>classification</code>, <code>gps_time</code>&#8230;&#8203;) are <code>float</code> values, so the GPS time and integers above 2^24 lose precision. LAS 16-bit colours are converted to 8 bits (<code>LASColorDepth.AUTO</code> takes the values as 8-bit when none of the first 65 536 points that have a colour exceeds 255). <code>PCDWriter</code> does not write <code>binary_compressed</code>, <code>E57Writer</code> writes one scan with no names, and <code>LASWriter</code> writes 1.2 unless <code>LASVersion.V1_4</code> is set or the data needs it. Not supported: LAZ, LAS waveform packets, extra bytes and coordinate reference systems, E57 images, grouping and codecs other than bit packing, and text files with a decimal comma.</p>
+</li>
+<li>
+<p>⚡ Measured with <code>-Xmx200m</code> from a PLY of 100 million points with colours and intensity (1.9 GB): binary PCD is written in 8.5 s (2.00 GB) and read in 2.4 s, LAS in 9.1 s (2.60 GB) and 2.7 s, E57 in 9.6 s (1.91 GB) and 4.4 s, and XYZ text in 31 s (7.25 GB) and 66 s, all with a heap peak under 200 MB; a <code>binary_compressed</code> PCD of 2 GB is read in 10 s. Files written by the library and 166 of 196 public samples give the same counts and bounding boxes as <code>laspy</code>, <code>pye57</code> and <code>pypcd4</code> (see <a href="reference.html#_point_clouds_checks_with_external_tools" class="xref page">Point clouds: checks with external tools</a>). See <a href="reference.html#_point_clouds_memory_and_speed" class="xref page">Point clouds: memory and speed</a>.</p>
+</li>
+<li>
+<p>♻️ Internal: <code>ThreeMFPackage.NoDtdReader</code> is moved to the package-private <code>XmlReaders</code>, which the E57 reader shares. There is no change in the existing public API: the public types only grow, and the other writers write the same bytes as before.</p>
+</li>
+<li>
+<p>✨ USD support: <code>USDZWriter</code> writes a USDZ package (an uncompressed ZIP with files aligned to 64 bytes, the layer first) or a plain layer, in the text encoding (USDA) or in the binary crate encoding (USDC, version 0.8.0), selected with <code>setLayerEncoding(USDLayerEncoding)</code> and <code>setPackaged(boolean)</code> (a <code>.usdz</code> is a package with a USDC layer by default, <code>.usda</code> a text layer, <code>.usdc</code> and <code>.usd</code> a crate layer). Chunks of triangles, points and lines are written as <code>Mesh</code>, <code>Points</code> and linear <code>BasisCurves</code> prims, and materials as <code>UsdPreviewSurface</code> networks with PNG and JPEG textures. <code>USDZReader</code> (with <code>USDZReaderListener</code> and <code>GeometryFormat.USDZ</code>) reads back the USDA subset that the writer produces. Only the JDK is used (no new dependency, and the USDC encoder and its LZ4 blocks are written in Java). See <a href="format-usdz.html" class="xref page">USD, USDA, USDC and USDZ Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>USDUpAxis</code> (<code>Y</code> by default, and <code>Z</code>) and <code>setMetersPerUnit</code> (1 by default) only declare the up axis and the unit, and <code>setWidth</code> sets the width of points and lines: coordinates are never scaled or rotated.</p>
+</li>
+<li>
+<p>⚠️ A USDZ package cannot exceed 4 GiB or 65535 files (USD has no ZIP64): <code>write()</code> fails with a clear error and leaves nothing behind. Write a plain <code>.usdc</code> or <code>.usda</code> layer for bigger meshes. <code>faceVertexIndices</code> is written compressed in USDC layers (up to 4M elements), which makes the file 23% to 42% smaller.</p>
+</li>
+<li>
+<p>⚠️ The files pass <code>usdchecker --arkit --strict</code> (Apple USD Tools 0.25.11), open in <code>usd-core</code> 26.8 and import in Blender 5.3.1 with equal counts. Opening a package in AR Quick Look, including one whose root layer is USDA, <strong>could not be verified</strong> (Quick Look cannot be run headless) and is a manual check. The reader rejects USDC layers, references, variants, time samples and non-triangular faces with a clear error.</p>
+</li>
+<li>
+<p>✨ USD is a source (USDA) and a target of the conversion matrix, whose tables have the USD row and the USDC and USDA columns. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>⚡ Measured with <code>-Xmx200m</code> from a PLY mesh of 64 million vertices and 128 million triangles (2.43 GB): a USDC layer is written in 32 to 43 s (1.42 GB with compressed indices), a USDA layer in 50 s (5.2 GB, read back in 20 s), with a peak memory footprint of 235 to 279 MB, also with the faces in random order. See <a href="reference.html#_usd_memory_and_speed" class="xref page">USD: memory and speed</a>.</p>
+</li>
+<li>
+<p>♻️ Internal: <code>GeometryWriter.Listeners</code> also implements <code>USDZReaderListener</code>, and <code>ChunkTransforms</code> is shared by the writers. There is no change in the existing public API: the public types only grow.</p>
+</li>
+<li>
+<p>✨ 3MF support: <code>ThreeMFWriter</code> writes a <code>.3mf</code> package (core specification plus the Materials and Properties extension: colours, base materials and textures) to a <code>File</code> or an <code>OutputStream</code>, and <code>ThreeMFReader</code> (with <code>ThreeMFReaderListener</code> and <code>GeometryFormat.THREE_MF</code>) reads it, also with the production extension (objects in other parts of the package). Each chunk is an object and several chunks are joined as the components of one assembly with a single build item. <code>GeometryReader.create(File)</code> recognises 3MF by content (before STL) and by the <code>.3mf</code> extension. No new dependency: only <code>java.util.zip</code> and <code>javax.xml.stream</code>. See <a href="format-3mf.html" class="xref page">3MF Format</a>.</p>
+</li>
+<li>
+<p>✨ The new public enum <code>ThreeMFUnit</code> (<code>MICRON</code>, <code>MILLIMETER</code>, <code>CENTIMETER</code>, <code>INCH</code>, <code>FOOT</code>, <code>METER</code>): <code>ThreeMFWriter</code> declares millimetres by default and <code>setUnit</code> changes only the declared unit, and <code>ThreeMFReader.getUnit()</code> gives the unit of the file. Coordinates are never scaled.</p>
+</li>
+<li>
+<p>⚠️ <code>ThreeMFWriter</code> never writes multiproperties: it writes the texture if there is one, otherwise the colours, otherwise the base material, and reports the rest as lost. Equal positions are joined inside each chunk and triangles that repeat a vertex are dropped; positions are not joined across chunks. An open mesh, or one divided in chunks, is not the closed surface that 3MF recommends for printing. The reader rejects beam lattices and other required extensions that it does not support with a clear error, and reads slices as their meshes.</p>
+</li>
+<li>
+<p>✨ 3MF is a source of every writer and the conversion matrix has the 3MF row and column. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>⚡ Measured with <code>-Xmx200m</code> from a PLY mesh of 64 million vertices and 128 million triangles (2.43 GB): 3MF is written in 56 s with the default ZIP level 1 (<code>Deflater.BEST_SPEED</code>; level 6 takes 150 s for a file 13% smaller), a model part over 4 GB uses ZIP64 and is read back with the same triangles, and the heap peak stays under 200 MB, also with the faces in random order. See <a href="reference.html#_3mf_memory_and_speed" class="xref page">3MF: memory and speed</a>.</p>
+</li>
+<li>
+<p>♻️ Internal: <code>GLTFImageSize</code> is renamed <code>ImageSize</code> (package-private) and <code>WriterHooks</code> is shared by <code>GLTFWriter</code> and <code>ThreeMFWriter</code>. There is no change in the public API: the public types only grow.</p>
+</li>
+<li>
+<p>✨ glTF 2.0 support: <code>GLTFWriter</code> writes a <code>.glb</code> (default), or a <code>.gltf</code> with <code>.bin</code> files (<code>GLTFStorageMode.SEPARATE</code>, a new <code>.bin</code> before 1 GiB) or with the buffer embedded as a base64 data URI (<code>EMBEDDED</code>), to a <code>File</code> or an <code>OutputStream</code> (<code>GLTFWriterListener</code> gives the streams of <code>SEPARATE</code>), and <code>GLTFReader</code> (with <code>GLTFReaderListener</code> and <code>GeometryFormat.GLTF</code>) reads both. Each chunk is a node with a mesh with one primitive; the node hierarchy is flattened and its transforms applied to the data. <code>GeometryReader.create(File)</code> recognises <code>.glb</code> by its magic, <code>.gltf</code> by its <code>asset</code> and both by extension. No new dependency: the JSON uses the strict parser of <code>JsonReader</code>. See <a href="format-gltf.html" class="xref page">glTF Format</a>.</p>
+</li>
+<li>
+<p>✨ Materials are written as PBR with <code>KHR_texture_transform</code> and <code>KHR_materials_emissive_strength</code>, and read with those extensions and <code>KHR_materials_unlit</code> and <code>KHR_materials_pbrSpecularGlossiness</code>; the other <code>KHR_materials_*</code> are accepted and ignored, and the rotation of <code>KHR_texture_transform</code> is ignored. Files that require Draco or meshopt compression are rejected with a clear <code>GeometryDataException</code>.</p>
+</li>
+<li>
+<p>⚠️ V of the texture coordinates keeps its origin at the bottom, as in OBJ, and glTF has it at the top, so the reader and the writer flip it (also in the offset of <code>KHR_texture_transform</code>). 8-bit colours are converted from sRGB to the linear values of glTF and back; float colours are kept as they are.</p>
+</li>
+<li>
+<p>✨ glTF is a source of every writer and the conversion matrix has the glTF row and column. A <code>.glb</code> over 4 GiB cannot be written (use <code>SEPARATE</code> or <code>EMBEDDED</code>). See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>⚡ Measured with <code>-Xmx200m</code> from a PLY mesh of 64 million vertices and 128 million triangles (2.43 GB): <code>GLB</code> and <code>SEPARATE</code> are written in 0.95 to 1.15 times the time of binary v3 and read back in 4 s, with a heap peak under 200 MB, also with the faces in random order (5.38 GB files in <code>SEPARATE</code>). See <a href="reference.html#_gltf_memory_and_speed" class="xref page">glTF: memory and speed</a>.</p>
+</li>
+<li>
+<p>♻️ Internal: <code>JsonStaging</code> is renamed <code>ChunkStaging</code> (package-private) because glTF shares it. There is no public API change.</p>
+</li>
+<li>
+<p>⚠️ <strong>Behaviour change:</strong> <code>JsonWriter</code> now writes JSON <strong>version 2</strong> by default. The document has other keys (<code>positions</code> instead of <code>vertexPositions</code>, <code>materialIndex</code> and a <code>materials</code> array instead of a material in each chunk, counts, <code>format</code>, <code>version</code> and <code>footerOffset</code>), so code that reads the old document directly must be updated. To keep the previous output, call <code>writer.setVersion(JsonWriter.VERSION_1)</code>: it writes the same bytes as before, except for the changes of version 1 listed below. See <a href="format-json.html" class="xref page">JSON Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>JsonReader</code> (and <code>JsonReaderListener</code>, <code>GeometryFormat.JSON</code>) reads JSON versions 2 and 1, and <code>GeometryReader.create(File)</code> recognises JSON files. Its own strict streaming parser needs no new library, rejects malformed UTF-8, and keeps memory bounded with files of any size. Chunks over <code>maxVerticesInChunk</code> are divided as in <code>BinaryReader</code>. Remote textures are never downloaded: the listener receives their URL and id.</p>
+</li>
+<li>
+<p>✨ JSON version 2 has the data model of binary v3 (binary v3 to JSON v2 and back gives the same bytes), <code>JsonWriter.setBase64ArraysEnabled(true)</code> writes the numeric arrays as base64 (half the size, 10 times faster to write, every float kept), and non-finite values are written as <code>null</code> and read as <code>NaN</code> instead of <code>Float.MAX_VALUE</code>. The shared materials, the counts, the global bounding box and <code>footerOffset</code> go at the end, so the writer needs no temporary file. A JSON Schema is published with the documentation.</p>
+</li>
+<li>
+<p>✨ JSON is a source of every writer, and the conversion matrix has the JSON v2 and JSON v1 rows and columns. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>♻️ With version 2, <code>JsonWriter.write()</code> throws <code>GeometryDataException</code> if the charset is not UTF-8 (version 2 is always UTF-8). Remote URLs and ids are now escaped, and material colours limited to 0 to 255, in version 1 too.</p>
+</li>
+<li>
+<p>⚡ Measured with <code>-Xmx200m</code>: JSON files from 54 MB to 7.2 GB are written and read with a heap peak under 200 MB, and opening a file takes about 20 ms thanks to <code>footerOffset</code>. See <a href="reference.html#_json_memory_and_speed" class="xref page">JSON: memory and speed</a>.</p>
+</li>
+<li>
+<p>✨ <code>OBJWriter</code>, <code>PLYWriter</code> and <code>STLWriter</code> write a mesh to a <code>File</code> or an <code>OutputStream</code>: OBJ with its <code>.mtl</code> and textures (or an <code>OBJWriterListener</code> that supplies their streams), PLY as little-endian (default), big-endian or ASCII, and STL as binary (default) or ASCII. See <a href="format-obj.html#_writing_an_obj_file" class="xref page">OBJ</a>, <a href="format-ply.html#_writing_a_ply_file" class="xref page">PLY</a> and <a href="format-stl.html#_writing_an_stl_file" class="xref page">STL</a>.</p>
+</li>
+<li>
+<p>✨ Every writer, also <code>BinaryWriter</code> and <code>JsonWriter</code>, reports the data that its format cannot hold (<code>GeometryWriter.getLostFeatures()</code>, <code>GeometryWriterListener.onFeatureLost</code>, <code>GeometryFeature</code>), and <code>GeometryWriter.setStrict(true)</code> makes <code>write()</code> throw <code>LostDataException</code> instead. The files that <code>BinaryWriter</code> and <code>JsonWriter</code> write do not change. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>✨ New page <a href="conversion.html" class="xref page">Format conversion</a> with what each format holds and what every conversion between OBJ, PLY, STL, binary and JSON keeps and loses.</p>
+</li>
+<li>
+<p>⚠️ Vertex colours in OBJ and facet colours in binary STL are non-standard extensions and are off by default (<code>setVertexColorsEnabled</code>, <code>setFacetColorsEnabled</code>): they are reported as lost unless enabled. <code>PLYWriter</code> needs free disk space of about the size of the mesh for a temporary file.</p>
+</li>
+<li>
+<p>⚠️ <strong>Breaking change:</strong> the types are renamed, with no deprecated aliases. The file format is now always a prefix (<code>PLYReader</code>, <code>JsonWriter</code>), and the types shared by all formats start with <code>Geometry</code> (<code>GeometryReader</code>, <code>GeometryFormat</code>). Behaviour and written files do not change. See <a href="#_migrating_from_1_7_1">Migrating from 1.7.1</a>.</p>
+</li>
+<li>
+<p>✨ Extended data model: <code>DataChunk</code> has a primitive type (<code>PrimitiveType</code> points, lines or triangles), a name, a second set of texture coordinates, float colours, extra per-vertex attributes (<code>VertexAttribute</code>, <code>float</code> values only) and an optional node transform (<code>ProjectiveTransformation3D</code>) with <code>applyTransform()</code>. <code>Material</code> has PBR fields (base colour, metallic, roughness, emissive colour, alpha mode and cutoff, double-sided and six texture maps), and <code>Texture</code> stores scale, offset, wrap modes and the UV set. <code>MaterialConverter</code> converts between Phong and PBR. See <a href="index.html#_data_model" class="xref page">Data model</a>.</p>
+</li>
+<li>
+<p>✨ Binary v3 and <code>JsonWriter</code> store all the new fields, with the same bytes as before for meshes that do not use them. Binary v2 drops them, and its writer throws <code>GeometryDataException</code> for chunks of lines (use v3). See <a href="format-binary.html#_binary_v3_additions" class="xref page">Additions to v3</a> and <a href="format-json.html" class="xref page">JSON Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>OBJReader</code> reads object and group names (<code>splitByNameEnabled</code>, off by default, starts a new chunk for each name), lines and points (<code>linesAndPointsEnabled</code>, off by default, the file is read once more for each kind) and the MTL statements <code>Pm</code>, <code>Pr</code>, <code>Ke</code>, <code>map_Pm</code>, <code>map_Pr</code>, <code>map_Ke</code> and <code>norm</code> and the texture options <code>-s</code>, <code>-o</code> and <code>-clamp</code>. See <a href="format-obj.html" class="xref page">OBJ Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>PLYReader</code> returns extra scalar vertex properties as <code>VertexAttribute</code> values (<code>extraAttributesEnabled</code>, on by default), edges as chunks of lines (<code>edgesEnabled</code>, off by default) and face colours (<code>faceColorsEnabled</code>, off by default). See <a href="format-ply.html" class="xref page">PLY Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>STLReader</code> sets the name of each chunk to the name of its solid. See <a href="format-stl.html" class="xref page">STL Format</a>.</p>
+</li>
+<li>
+<p>⚠️ PLY extra attributes are on by default and cost time and memory on files with many unknown vertex properties (a Gaussian splat with 59 extra properties and 1 million vertices: 565 ms and 81 MB, against 216 ms and no extra memory). Call <code>setExtraAttributesEnabled(false)</code> to keep the previous speed.</p>
+</li>
+<li>
+<p>♻️ <code>OBJMaterialReader</code> calls <code>onValidateTexture</code> also for the PBR maps (<code>map_Pm</code>, <code>map_Pr</code>, <code>map_Ke</code>, <code>norm</code>), so listeners can get more calls than before for the same file. A PBR map that the listener rejects is dropped instead of failing the read.</p>
+</li>
+<li>
+<p>♻️ Declared <code>irurueta-algebra</code> 1.7.0 (compile scope) in <code>pom.xml</code>, which already came with <code>irurueta-geometry</code> at that version, so no new jar is added.</p>
+</li>
+<li>
+<p>✨ Binary v3 format, written by default by <code>BinaryWriter</code> and read by <code>BinaryReader</code>: 16 or 32-bit indices chosen for each chunk (chunks can have more than 65535 vertices), little-endian by default, aligned arrays, materials and textures stored once, a table of contents and an optional CRC32 for each section. <code>BinaryWriter</code> can still write v2, and v2 files can still be read. See <a href="format-binary.html" class="xref page">Binary Format (v3 and v2)</a>.</p>
+</li>
+<li>
+<p>✨ <code>maxVerticesInChunk</code> moves to the <code>GeometryReader</code> base class, with the named limits <code>MAX_VERTICES_16_BIT_INDICES</code> (default), <code>MAX_VERTICES_24_BIT_INDICES</code> and <code>UNLIMITED_VERTICES</code>. <code>BinaryReader</code> returns chunks as stored unless a lower limit is set, and then splits them with bounded memory. See <a href="reference.html#_chunk_size_limits" class="xref page">Chunk size limits</a>.</p>
+</li>
+<li>
+<p>♻️ The <code>BinaryWriter</code> constructors that took an <code>OutputStream</code> are replaced by constructors that take a <code>File</code> (source-incompatible), and the default version is now 3.</p>
+</li>
+<li>
+<p>🐛 Writing a binary v2 file with a chunk of more than 65535 vertices silently corrupted it, because indices were written in 16 bits. The v2 writer now throws <code>GeometryDataException</code>; use v3 for such meshes.</p>
+</li>
+<li>
+<p>🐛 <code>isValidFile()</code> followed by <code>read()</code> on the same <code>BinaryReader</code> now works, and <code>BinaryWriter</code> always unlocks and closes the output after a failure.</p>
+</li>
+<li>
+<p>✨ <code>GeometryReader.create(File)</code> and <code>GeometryReader.create(File, GeometryReaderListener)</code> pick the right reader from the file content, or from the extension when the content is not recognised. See <a href="index.html" class="xref page">Overview</a>.</p>
+</li>
+<li>
+<p>✨ <code>STLReader</code> can merge vertices with the same position and colour (<code>setMergeVerticesEnabled</code>), reads facet colours and the Materialise <code>COLOR=</code> and <code>MATERIAL=</code> header tokens, and reads every solid of an ASCII file, one chunk each. See <a href="format-stl.html" class="xref page">STL Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>PLYReader</code> reads point clouds (files without faces, or <code>element face 0</code>), reads <code>texcoord</code> face coordinates, <code>u</code>/<code>v</code>, <code>s</code>/<code>t</code> and <code>texture_u</code>/<code>texture_v</code> vertex coordinates, <code>TextureFile</code> comments as materials, <code>texnumber</code>, and <code>diffuse_*</code> and <code>alpha</code> colours. See <a href="format-ply.html" class="xref page">PLY Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>OBJReader</code> reads vertex colours (<code>v x y z r g b</code>), resolves <code>mtllib</code> against the folder of the OBJ file and handles tabs, indentation and line continuations. Each format page now has a "What is read" table. See <a href="format-obj.html" class="xref page">OBJ Format</a>.</p>
+</li>
+<li>
+<p>♻️ <code>Ni</code> in MTL files is ignored (it used to overwrite <code>Ns</code>) and <code>d</code> and <code>Tr</code> are stored as a transparency from 0 (opaque) to 100, like in STL files (<code>d</code> was stored as an opacity from 0 to 255). OBJ texture coordinate arrays have 2 values per vertex, and vertex reuse with duplicates disallowed now compares position, normal and texture coordinates.</p>
+</li>
+<li>
+<p>⚡ Files of any size are memory-mapped by default, so large files are read much faster, also OBJ and ASCII PLY files with millions of vertices whose faces are in any order, with bounded memory. See <a href="reference.html#_memory_and_size_limits" class="xref page">Memory and size limits</a>.</p>
+</li>
+<li>
+<p>🐛 <code>STLReader</code> no longer returns an empty chunk when the last facet of an ASCII solid fills a chunk.</p>
+</li>
+<li>
+<p>🐛 <code>PLYReader</code> reads files with elements in any order, and OBJ faces before the first <code>usemtl</code> no longer get its material. OBJ vertex colours from 0 to 255 are supported. See <a href="format-ply.html" class="xref page">PLY Format</a> and <a href="format-obj.html" class="xref page">OBJ Format</a>.</p>
+</li>
+<li>
+<p>♻️ PLY faces use only the <code>vertex_indices</code> or <code>vertex_index</code> list, and <code>isValidFile()</code> of the OBJ, STL and PLY readers is stricter and checks the content. See <a href="format-stl.html" class="xref page">STL Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>OBJReader</code> and <code>PLYReader</code> can choose the <code>TriangulatorMethod</code> used for polygon faces (<code>setTriangulatorMethod</code>), including <code>AUTOMATIC_TRIANGULATOR</code>, and can turn triangulation off (<code>setTriangulationEnabled</code>). <code>getSkippedFaces()</code> reports skipped faces and <code>PLYReader</code> gets <code>continueIfTriangulationError</code>. The default behaviour is unchanged. See <a href="format-obj.html" class="xref page">OBJ Format</a> and <a href="format-ply.html" class="xref page">PLY Format</a>.</p>
+</li>
+<li>
+<p>♻️ <code>OBJReader.setContinueIfTriangulationError</code> now throws <code>LockedException</code> (source-incompatible), and the OBJ triangle order is now deterministic.</p>
+</li>
+<li>
+<p>🐛 PLY polygon faces could overflow a chunk when <code>allowDuplicateVerticesInChunk</code> was on.</p>
+</li>
+<li>
+<p>♻️ Updated <code>irurueta-geometry</code> to 1.7.0-SNAPSHOT and <code>irurueta-statistics</code> (test scope) to 1.4.2.</p>
+</li>
+<li>
+<p>🐛 Text is now read as UTF-8 by both file readers, so non-ASCII text (for example material names in OBJ and MTL files) is no longer corrupted. Other encodings are not supported. See <a href="format-obj.html" class="xref page">OBJ Format</a>, <a href="format-ply.html" class="xref page">PLY Format</a> and <a href="format-stl.html" class="xref page">STL Format</a>.</p>
+</li>
+<li>
+<p>🐛 <code>GeometryWriterListener.onTextureDataProcessed</code> now receives the texture width instead of the texture identifier.</p>
+</li>
+<li>
+<p>🐛 PLY files with Windows (CRLF) line endings are now read correctly. See <a href="format-ply.html" class="xref page">PLY Format</a>.</p>
+</li>
+<li>
+<p>♻️ Internal clean-up: static analysis (Checkstyle, PMD, CPD and SpotBugs) reports no findings and duplicated reader and writer code was removed. There is no public API change.</p>
+</li>
+<li>
+<p>♻️ Internal clean-up: code and test conventions were unified, and Checkstyle now checks most of them (report-only). There is no public API change.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_migrating_from_1_7_1"><a class="anchor" href="#_migrating_from_1_7_1"></a>Migrating from 1.7.1</h3>
+<div class="paragraph">
+<p>Replace the old names in your code and imports. The first table lists every renamed type, from the names of 1.7.1 to the final ones.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 25%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">1.7.1</th>
+<th class="tableblock halign-left valign-top">Now</th>
+<th class="tableblock halign-left valign-top">Group</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Loader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderIterator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunkIterator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderIteratorListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunkIteratorListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialLoaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialReaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AbstractFileReaderAndWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AbstractFileAccess</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">File access</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>FileReaderAndWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>FileAccess</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">File access</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MappedFileReaderAndWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MappedFileAccess</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">File access</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderBinary</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderListenerBinary</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryReaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriterBinary</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriterJson</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JsonWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriterJsonListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JsonWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderListenerOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJReaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJMaterial</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialLoaderOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJMaterialReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VertexOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJVertex</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderSTL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">STL</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderPLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HeaderPLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYHeader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ElementPLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYElement</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PropertyPLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYProperty</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PropertyTypePLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYPropertyType</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataTypePLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYDataType</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Chunk3DS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ThreeDSChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3DS</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Material3DS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ThreeDSMaterial</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3DS</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The members renamed with them:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">1.7.1</th>
+<th class="tableblock halign-left valign-top">Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getMeshFormat()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getGeometryFormat()</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat.MESH_FORMAT_PLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat.PLY</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat.MESH_FORMAT_OBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat.OBJ</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat.MESH_FORMAT_STL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat.STL</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat.MESH_FORMAT_BINARY2</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat.BINARY2</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Loader.load()</code> and <code>MaterialLoader.load()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader.read()</code> and <code>MaterialReader.read()</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Chunk3DS.load(reader)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ThreeDSChunk.read(fileAccess)</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderListener.onLoadStart</code>, <code>onLoadEnd</code> and <code>onLoadProgressChange</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReaderListener.onReadStart</code>, <code>onReadEnd</code> and <code>onReadProgressChange</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialLoaderListener.onLoadStart</code> and <code>onLoadEnd</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialReaderListener.onReadStart</code> and <code>onReadEnd</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderListenerOBJ.onMaterialLoaderRequested</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJReaderListener.onMaterialReaderRequested</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The protected members, which only affect subclasses:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">1.7.1</th>
+<th class="tableblock halign-left valign-top">Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Loader.reader</code> and <code>MaterialLoader.reader</code> (field)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fileAccess</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriter.loader</code> (field)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryWriter.reader</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Loader.loadReleasingLockOnFailure</code> and <code>MaterialLoader.loadReleasingLockOnFailure</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>readReleasingLockOnFailure</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Loader.LoadOperation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader.ReadOperation</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Loader.readReleasingLockOnFailure</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader.readChunkReleasingLockOnFailure</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Loader.ReadOperation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader.ReadChunkOperation</code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_7_1"><a class="anchor" href="#_1_7_1"></a>1.7.1</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>♻️ Updated <code>irurueta-geometry</code> to 1.6.2.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_7_0"><a class="anchor" href="#_1_7_0"></a>1.7.0</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>🐛 Hardened the reading of STL, PLY, OBJ, MTL and binary files against malformed and truncated input: it now fails with <code>GeometryDataException</code> or <code>IOException</code> instead of <code>NullPointerException</code>, <code>BufferUnderflowException</code> or hangs, and files over 2 GB are handled explicitly. See <a href="reference.html#_robustness_and_file_size_limits" class="xref page">Robustness and file size limits</a>.</p>
+</li>
+<li>
+<p>🐛 PLY <code>int</code> blue color values are now read correctly.</p>
+</li>
+<li>
+<p>🐛 Readers are no longer left locked after a failed read, so they can be reused after a bad file.</p>
+</li>
+<li>
+<p>♻️ Updated <code>irurueta-geometry</code> to 1.6.1 and <code>irurueta-statistics</code> (test scope) to 1.4.1.</p>
+</li>
+<li>
+<p>🔒 Updated <code>commons-codec</code> to 1.23.0 to address CVE-2026-119078 reported on 1.19.0.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_6_0"><a class="anchor" href="#_1_6_0"></a>1.6.0</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>✨ Added an Antora-based documentation site, including a dedicated page for each supported file format (OBJ,
+STL, PLY, binary v2, JSON) with load/write examples.</p>
+</li>
+<li>
+<p>✨ Added <code>CHANGELOG.md</code>.</p>
+</li>
+<li>
+<p>♻️ Raised the minimum/target JDK to 21.</p>
+</li>
+<li>
+<p>♻️ Migrated SonarCloud analysis from a standalone <code>sonar-scanner</code> GitHub Action to the <code>sonar-maven-plugin</code>,
+configured directly in <code>pom.xml</code>.</p>
+</li>
+<li>
+<p>♻️ Expanded <code>README.md</code> with a project status table, documentation links, and a usage example.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

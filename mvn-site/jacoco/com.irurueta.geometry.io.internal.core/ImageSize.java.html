@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ImageSize.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">ImageSize.java</span></div><h1>ImageSize.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
+import java.io.File;
+import java.io.IOException;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
+
+/**
+ * Reads the size of an image from its header, without decoding it, with {@code javax.imageio}. The image is any
+ * {@link ImageInputStream}, so images stored in a range of a file access (see {@link GLTFBuffers.RangeInputStream}), in
+ * a ZIP entry or in a plain {@link java.io.InputStream} are served by the same code. Only the bytes that the decoder
+ * needs to read the header are read.
+ */
+public final class ImageSize {
+
+    /**
+     * Value of a size that is not known.
+     */
+    static final int UNKNOWN = -1;
+
+    /**
+     * Not instantiable.
+     */
+    private ImageSize() {
+    }
+
+    /**
+     * Reads the size of an image.
+     *
+     * @param input stream positioned at the start of the image. It is not closed.
+     * @return width and height, or {@link #UNKNOWN} twice if the format is not known to {@code javax.imageio} or the
+     * header cannot be read.
+     */
+    public static int[] read(final ImageInputStream input) {
+        try {
+<span class="fc" id="L53">            final var readers = ImageIO.getImageReaders(input);</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">            while (readers.hasNext()) {</span>
+<span class="fc" id="L55">                final var size = sizeWith(readers.next(), input);</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">                if (size != null) {</span>
+<span class="fc" id="L57">                    return size;</span>
+                }
+<span class="fc" id="L59">            }</span>
+<span class="nc" id="L60">        } catch (final RuntimeException e) {</span>
+<span class="nc" id="L61">            return unknown();</span>
+<span class="fc" id="L62">        }</span>
+<span class="fc" id="L63">        return unknown();</span>
+    }
+
+    /**
+     * Reads the size of an image stored next to a model file: the name as stored, or its last segment, in the
+     * directory of the model.
+     *
+     * @param modelFile file of the model.
+     * @param name      name of the image as stored in the model.
+     * @return width and height, or zeros when the image is not found or its size cannot be read.
+     */
+    public static int[] readNextTo(final File modelFile, final String name) {
+<span class="fc" id="L75">        final var directory = modelFile.getAbsoluteFile().getParentFile();</span>
+<span class="fc" id="L76">        final var candidates = new File[]{new File(directory, name), new File(directory, new File(name).getName())};</span>
+<span class="fc bfc" id="L77" title="All 2 branches covered.">        for (final var candidate : candidates) {</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            if (candidate.isFile()) {</span>
+<span class="fc" id="L79">                try (var input = ImageIO.createImageInputStream(candidate)) {</span>
+<span class="pc bpc" id="L80" title="1 of 2 branches missed.">                    final var size = input != null ? read(input) : null;</span>
+<span class="pc bpc" id="L81" title="2 of 6 branches missed.">                    if (size != null &amp;&amp; size[0] &gt; 0 &amp;&amp; size[1] &gt; 0) {</span>
+<span class="fc" id="L82">                        return size;</span>
+                    }
+<span class="pc bpc" id="L84" title="1 of 2 branches missed.">                } catch (final IOException e) {</span>
+                    // the size of this image is not known
+<span class="nc" id="L86">                    return new int[]{0, 0};</span>
+<span class="fc" id="L87">                }</span>
+            }
+        }
+<span class="fc" id="L90">        return new int[]{0, 0};</span>
+    }
+
+    /**
+     * Reads the size of an image with a decoder, which is disposed afterwards.
+     *
+     * @param imageReader decoder.
+     * @param input       stream over the image.
+     * @return width and height, or null if the decoder cannot read them.
+     */
+    private static int[] sizeWith(final ImageReader imageReader, final ImageInputStream input) {
+        try {
+<span class="fc" id="L102">            input.seek(0);</span>
+<span class="fc" id="L103">            imageReader.setInput(input, true, true);</span>
+<span class="fc" id="L104">            return new int[]{imageReader.getWidth(0), imageReader.getHeight(0)};</span>
+<span class="fc" id="L105">        } catch (final IOException | RuntimeException e) {</span>
+<span class="fc" id="L106">            return null;</span>
+        } finally {
+<span class="fc" id="L108">            imageReader.dispose();</span>
+        }
+    }
+
+    /**
+     * Gets the value of a size that is not known.
+     *
+     * @return width and height, both {@link #UNKNOWN}.
+     */
+    private static int[] unknown() {
+<span class="fc" id="L118">        return new int[]{UNKNOWN, UNKNOWN};</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

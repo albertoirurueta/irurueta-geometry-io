@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFPackage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threemf</a> &gt; <span class="el_source">ThreeMFPackage.java</span></div><h1>ThreeMFPackage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threemf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.XmlReaders;
+import java.io.Closeable;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+
+/**
+ * Open 3MF package (an OPC container, which is a ZIP file).
+ * It is backed by a {@link ZipFile}, so entries are never loaded into memory: they are streamed on demand, which
+ * allows very large packages. Parts are found by name, either absolute (starting with &quot;/&quot;) or relative to the part
+ * that refers to them, ignoring case and decoding percent escapes.
+ */
+public final class ThreeMFPackage implements Closeable {
+
+    /**
+     * Signature of ZIP files with entries.
+     */
+<span class="fc" id="L48">    private static final byte[] SIGNATURE_LOCAL = {'P', 'K', 3, 4};</span>
+
+    /**
+     * Signature of empty ZIP files.
+     */
+<span class="fc" id="L53">    private static final byte[] SIGNATURE_EMPTY = {'P', 'K', 5, 6};</span>
+
+    /**
+     * Length of the ZIP signature.
+     */
+    private static final int SIGNATURE_LENGTH = 4;
+
+    /**
+     * Separator of the segments of a part name.
+     */
+    private static final char SEPARATOR = '/';
+
+    /**
+     * Separator of the segments of a part name, as text.
+     */
+    private static final String SEPARATOR_TEXT = &quot;/&quot;;
+
+    /**
+     * Segment that refers to the current folder.
+     */
+    private static final String CURRENT = &quot;.&quot;;
+
+    /**
+     * Segment that refers to the parent folder.
+     */
+    private static final String PARENT = &quot;..&quot;;
+
+    /**
+     * Underlying ZIP file.
+     */
+    private final ZipFile zip;
+
+    /**
+     * Name of the file, used in messages.
+     */
+    private final String fileName;
+
+    /**
+     * Name of the ZIP entry of the model, once found.
+     */
+    private String modelEntryName;
+
+    /**
+     * Entries by their name in lower case, or null until a name is not found as it is written. It avoids going through
+     * all the entries for each reference to a part.
+     */
+    private Map&lt;String, ZipEntry&gt; entriesIgnoringCase;
+
+    /**
+     * Constructor.
+     *
+     * @param file file of the package.
+     * @throws GeometryDataException if the file is missing, is not a ZIP file or is corrupted.
+     */
+<span class="fc" id="L107">    public ThreeMFPackage(final File file) throws GeometryDataException {</span>
+<span class="fc" id="L108">        fileName = file.getName();</span>
+        try {
+<span class="fc" id="L110">            zip = new ZipFile(file);</span>
+<span class="fc" id="L111">        } catch (final IOException e) {</span>
+<span class="fc" id="L112">            throw new GeometryDataException(&quot;Cannot open the 3MF package &quot; + fileName, e);</span>
+<span class="fc" id="L113">        }</span>
+<span class="fc" id="L114">    }</span>
+
+    /**
+     * Closes the package.
+     *
+     * @throws IOException if the file cannot be closed.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L123">        zip.close();</span>
+<span class="fc" id="L124">    }</span>
+
+    /**
+     * Indicates whether a part exists.
+     *
+     * @param entryName name of the ZIP entry, as returned by {@link #resolve(String, String)}.
+     * @return true if the part exists, false otherwise.
+     */
+    public boolean hasPart(final String entryName) {
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        return find(entryName) != null;</span>
+    }
+
+    /**
+     * Opens a part. The caller must close the returned stream.
+     *
+     * @param entryName name of the ZIP entry.
+     * @return stream of the uncompressed data of the part.
+     * @throws GeometryDataException if the part is missing or cannot be read.
+     */
+    public InputStream open(final String entryName) throws GeometryDataException {
+<span class="fc" id="L144">        final var entry = require(entryName);</span>
+        try {
+<span class="fc" id="L146">            return zip.getInputStream(entry);</span>
+<span class="nc" id="L147">        } catch (final IOException e) {</span>
+<span class="nc" id="L148">            throw new GeometryDataException(&quot;Cannot read the part &quot; + entryName + &quot; of &quot; + fileName, e);</span>
+        }
+    }
+
+    /**
+     * Indicates whether a file is a 3MF package: a ZIP file whose root relationships have a 3D model.
+     * It never throws: any other kind of file just returns false.
+     *
+     * @param file file to check.
+     * @return true if the file looks like a 3MF package, false otherwise.
+     */
+    public static boolean isThreeMF(final File file) {
+<span class="fc bfc" id="L160" title="All 4 branches covered.">        if (file == null || !hasZipSignature(file)) {</span>
+<span class="fc" id="L161">            return false;</span>
+        }
+<span class="fc" id="L163">        try (var pkg = new ThreeMFPackage(file)) {</span>
+<span class="fc" id="L164">            pkg.getModelEntryName();</span>
+<span class="fc" id="L165">            return true;</span>
+<span class="fc" id="L166">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L167">            return false;</span>
+        }
+    }
+
+    /**
+     * Gets the name of the ZIP entry of the 3D model, found through the root relationships.
+     *
+     * @return name of the ZIP entry of the model.
+     * @throws GeometryDataException if the relationships are missing or have no model, or if the model is missing.
+     */
+    String getModelEntryName() throws GeometryDataException {
+<span class="fc bfc" id="L178" title="All 2 branches covered.">        if (modelEntryName == null) {</span>
+<span class="fc" id="L179">            modelEntryName = findModelEntryName();</span>
+        }
+<span class="fc" id="L181">        return modelEntryName;</span>
+    }
+
+    /**
+     * Resolves the name of the ZIP entry of a part referred to by another one.
+     * A target starting with &quot;/&quot; is absolute and any other one is relative to the folder of the referring part.
+     * Segments &quot;.&quot; and &quot;..&quot; are normalised. Packages store the names of the entries with their percent escapes, so the
+     * name is first searched as it is written, and only decoded if there is no such entry.
+     *
+     * @param referringEntryName name of the ZIP entry of the part that refers to the target, or null if the
+     *                           target is absolute.
+     * @param target             target as written in the file.
+     * @return name of the ZIP entry, without leading &quot;/&quot;.
+     */
+    String resolve(final String referringEntryName, final String target) {
+<span class="fc" id="L196">        final var written = normalize(referringEntryName, target);</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        return hasPart(written) ? written : normalize(referringEntryName, decode(target));</span>
+    }
+
+    /**
+     * Gets the uncompressed size of a part.
+     *
+     * @param entryName name of the ZIP entry.
+     * @return size in bytes, or -1 if it is unknown.
+     * @throws GeometryDataException if the part is missing.
+     */
+    long getSize(final String entryName) throws GeometryDataException {
+<span class="fc" id="L208">        return require(entryName).getSize();</span>
+    }
+
+    /**
+     * Finds the name of the ZIP entry of the model.
+     *
+     * @return name of the entry.
+     * @throws GeometryDataException if it cannot be found.
+     */
+    private String findModelEntryName() throws GeometryDataException {
+<span class="fc" id="L218">        final var rels = require(ThreeMFFormat.ENTRY_ROOT_RELS);</span>
+<span class="fc" id="L219">        try (var in = zip.getInputStream(rels)) {</span>
+<span class="fc" id="L220">            final var reader = XmlReaders.newReader(in);</span>
+            try {
+<span class="fc bfc" id="L222" title="All 2 branches covered.">                while (reader.hasNext()) {</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">                    if (reader.next() == XMLStreamConstants.START_ELEMENT</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">                            &amp;&amp; ThreeMFFormat.ELEMENT_RELATIONSHIP.equals(reader.getLocalName())</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">                            &amp;&amp; ThreeMFFormat.REL_TYPE_MODEL.equals(</span>
+<span class="fc" id="L226">                            reader.getAttributeValue(null, ThreeMFFormat.ATTR_TYPE_RELS))) {</span>
+<span class="fc" id="L227">                        final var target = reader.getAttributeValue(null, ThreeMFFormat.ATTR_TARGET);</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">                        if (target != null) {</span>
+<span class="fc" id="L229">                            final var name = resolve(null, target);</span>
+<span class="fc" id="L230">                            final var entry = find(name);</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">                            if (entry == null) {</span>
+<span class="fc" id="L232">                                throw new GeometryDataException(&quot;The model part &quot; + name + &quot; is missing in &quot;</span>
+                                        + fileName);
+                            }
+<span class="fc" id="L235">                            return entry.getName();</span>
+                        }
+<span class="fc" id="L237">                    }</span>
+                }
+            } finally {
+<span class="fc" id="L240">                reader.close();</span>
+            }
+<span class="pc bpc" id="L242" title="1 of 2 branches missed.">        } catch (final IOException | XMLStreamException e) {</span>
+<span class="fc" id="L243">            throw new GeometryDataException(&quot;Cannot read the relationships of &quot; + fileName, e);</span>
+<span class="fc" id="L244">        }</span>
+<span class="fc" id="L245">        throw new GeometryDataException(&quot;No 3D model relationship found in &quot; + fileName);</span>
+    }
+
+    /**
+     * Gets a part or fails if it is missing.
+     *
+     * @param entryName name of the ZIP entry.
+     * @return entry.
+     * @throws GeometryDataException if the part is missing.
+     */
+    private ZipEntry require(final String entryName) throws GeometryDataException {
+<span class="fc" id="L256">        final var entry = find(entryName);</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">        if (entry == null) {</span>
+<span class="fc" id="L258">            throw new GeometryDataException(&quot;Missing part &quot; + entryName + &quot; in &quot; + fileName);</span>
+        }
+<span class="fc" id="L260">        return entry;</span>
+    }
+
+    /**
+     * Finds an entry by name, ignoring case. The exact name is tried first and the entries are only scanned
+     * when it is not found.
+     *
+     * @param entryName name of the ZIP entry.
+     * @return entry or null if there is none.
+     */
+    private ZipEntry find(final String entryName) {
+<span class="fc" id="L271">        final var exact = zip.getEntry(entryName);</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        if (exact != null) {</span>
+<span class="fc" id="L273">            return exact;</span>
+        }
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        if (entriesIgnoringCase == null) {</span>
+<span class="fc" id="L276">            entriesIgnoringCase = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L277">            final var entries = zip.entries();</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">            while (entries.hasMoreElements()) {</span>
+<span class="fc" id="L279">                final var entry = entries.nextElement();</span>
+<span class="fc" id="L280">                entriesIgnoringCase.putIfAbsent(entry.getName().toLowerCase(Locale.ROOT), entry);</span>
+<span class="fc" id="L281">            }</span>
+        }
+<span class="fc" id="L283">        return entriesIgnoringCase.get(entryName.toLowerCase(Locale.ROOT));</span>
+    }
+
+    /**
+     * Joins a target with the folder of the part that refers to it, and normalises its segments.
+     *
+     * @param referringEntryName name of the ZIP entry of the part that refers to the target, or null if the
+     *                           target is absolute.
+     * @param target             target, already decoded if needed.
+     * @return name of the ZIP entry, without leading &quot;/&quot;.
+     */
+    private static String normalize(final String referringEntryName, final String target) {
+        final String joined;
+<span class="fc bfc" id="L296" title="All 4 branches covered.">        if (target.startsWith(SEPARATOR_TEXT) || referringEntryName == null) {</span>
+<span class="fc" id="L297">            joined = target;</span>
+        } else {
+<span class="fc" id="L299">            final var slash = referringEntryName.lastIndexOf(SEPARATOR);</span>
+<span class="fc" id="L300">            joined = referringEntryName.substring(0, slash + 1) + target;</span>
+        }
+
+<span class="fc" id="L303">        final var segments = new ArrayDeque&lt;String&gt;();</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        for (final var segment : joined.split(SEPARATOR_TEXT)) {</span>
+<span class="fc bfc" id="L305" title="All 4 branches covered.">            if (segment.isEmpty() || CURRENT.equals(segment)) {</span>
+<span class="fc" id="L306">                continue;</span>
+            }
+<span class="fc bfc" id="L308" title="All 2 branches covered.">            if (PARENT.equals(segment)) {</span>
+<span class="fc bfc" id="L309" title="All 2 branches covered.">                if (!segments.isEmpty()) {</span>
+<span class="fc" id="L310">                    segments.removeLast();</span>
+                }
+            } else {
+<span class="fc" id="L313">                segments.addLast(segment);</span>
+            }
+        }
+<span class="fc" id="L316">        return String.join(SEPARATOR_TEXT, segments);</span>
+    }
+
+    /**
+     * Decodes the percent escapes of a target. A malformed target is returned as is.
+     *
+     * @param target target as written in the file.
+     * @return decoded target.
+     */
+    private static String decode(final String target) {
+        try {
+<span class="fc" id="L327">            final var path = new URI(target).getPath();</span>
+<span class="pc bpc" id="L328" title="1 of 2 branches missed.">            return path != null ? path : target;</span>
+<span class="fc" id="L329">        } catch (final URISyntaxException e) {</span>
+<span class="fc" id="L330">            return target;</span>
+        }
+    }
+
+    /**
+     * Checks the ZIP signature at the start of a file.
+     *
+     * @param file file to check.
+     * @return true if the signature is a ZIP one.
+     */
+    private static boolean hasZipSignature(final File file) {
+<span class="fc" id="L341">        try (var in = new FileInputStream(file)) {</span>
+<span class="fc" id="L342">            final var header = in.readNBytes(SIGNATURE_LENGTH);</span>
+<span class="fc bfc" id="L343" title="All 4 branches covered.">            return Arrays.equals(header, SIGNATURE_LOCAL) || Arrays.equals(header, SIGNATURE_EMPTY);</span>
+<span class="fc" id="L344">        } catch (final IOException e) {</span>
+<span class="fc" id="L345">            return false;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

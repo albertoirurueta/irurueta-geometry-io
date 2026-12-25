@@ -1,0 +1,729 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDChunkWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">USDChunkWriter.java</span></div><h1>USDChunkWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.ChunkTransforms;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.usd.USDFormat;
+import com.irurueta.geometry.io.internal.usd.USDLayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDNames;
+import java.io.IOException;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Writes the chunks of a mesh as prims of a USD layer, through a {@link USDLayerWriter}, so that the text and the
+ * crate encodings hold the same scene. Each chunk becomes one prim, a child of the prim that is open when
+ * {@link #writeChunk(DataChunk, String, boolean, float[])} is called (the root of the layer).
+ * &lt;p&gt;
+ * The mapping is:
+ * &lt;ul&gt;
+ * &lt;li&gt;a chunk of triangles is a {@code Mesh} with {@code points}, {@code faceVertexCounts} (all 3),
+ * {@code faceVertexIndices} (the indices, or 0 to n-1 without them) and {@code subdivisionScheme = &quot;none&quot;};&lt;/li&gt;
+ * &lt;li&gt;a chunk of points is a {@code Points} prim with {@code points} and a constant {@code widths};&lt;/li&gt;
+ * &lt;li&gt;a chunk of lines is a linear {@code BasisCurves} prim with two points for each segment,
+ * {@code curveVertexCounts} (all 2) and a constant {@code widths}; its normals are lost
+ * ({@link GeometryFeature#NORMALS}). Points and lines whose indices are not {@code 0..n-1} are gathered through
+ * them, with the rest of the per-vertex arrays;&lt;/li&gt;
+ * &lt;li&gt;every prim has an {@code extent} computed from its points;&lt;/li&gt;
+ * &lt;li&gt;the name is a valid and unique identifier, and the original goes to {@code displayName} when it differs;&lt;/li&gt;
+ * &lt;li&gt;the transform is {@code xformOp:transform} (row vectors) with {@code xformOpOrder} when it is affine, finite
+ * and has a positive determinant (it is omitted when it is the identity, see {@link ChunkTransforms}), and it is
+ * applied to the data otherwise;&lt;/li&gt;
+ * &lt;li&gt;normals are {@code normals}, texture coordinates are {@code primvars:st} and {@code primvars:st1} (V is not
+ * flipped, as USD and the chunks have the origin at the bottom), colours are {@code primvars:displayColor} (linear)
+ * and {@code primvars:displayOpacity} (alpha), and the extra attributes of 1 to 4 components are
+ * {@code primvars:&lt;name&gt;}, all of them {@code vertex} primvars. Extra attributes with more components are lost
+ * ({@link GeometryFeature#EXTRA_ATTRIBUTES});&lt;/li&gt;
+ * &lt;li&gt;8-bit colours are converted from sRGB to linear; floating point colours are clamped to 0 to 1 and, when a chunk
+ * has both kinds, the 8-bit ones are lost ({@link GeometryFeature#VERTEX_COLORS}), as in glTF. Non-finite values of
+ * the attributes are written as zero and the feature is lost.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Coordinates that are not finite are a {@link GeometryDataException}. Arrays are written from those of the chunk, and
+ * only the arrays that have to be gathered or converted are copied, so memory is bounded by the size of a chunk. Chunks
+ * without vertices or without primitives are skipped.
+ */
+class USDChunkWriter {
+
+    /**
+     * Width of the points and lines by default, in units of the scene.
+     */
+    static final float DEFAULT_WIDTH = 0.01f;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Largest number of components of an extra attribute that can be written.
+     */
+    private static final int MAX_COMPONENTS = 4;
+
+    /**
+     * Number of vertices of a triangle.
+     */
+    private static final int TRIANGLE_SIZE = 3;
+
+    /**
+     * Number of vertices of a segment.
+     */
+    private static final int SEGMENT_SIZE = 2;
+
+    /**
+     * Number of values of the matrix of a transform.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Number of rows and columns of the matrix of a transform.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Number of levels of an 8-bit colour component.
+     */
+    private static final int LEVELS = 256;
+
+    /**
+     * Highest level of an 8-bit colour component.
+     */
+    private static final int MAX_LEVEL = LEVELS - 1;
+
+    /**
+     * Name of the primvars that the chunk writer gives to its own arrays, so extra attributes do not use them.
+     */
+<span class="fc" id="L116">    private static final List&lt;String&gt; RESERVED = List.of(USDFormat.ST, USDFormat.ST1, USDFormat.DISPLAY_COLOR,</span>
+            USDFormat.DISPLAY_OPACITY);
+
+    /**
+     * Base name of the prims of triangles.
+     */
+    private static final String MESH_NAME = &quot;Mesh&quot;;
+
+    /**
+     * Base name of the prims of points.
+     */
+    private static final String POINTS_NAME = &quot;Points&quot;;
+
+    /**
+     * Base name of the prims of lines.
+     */
+    private static final String LINES_NAME = &quot;Lines&quot;;
+
+    /**
+     * Base name of the primvars of extra attributes.
+     */
+    private static final String ATTRIBUTE_NAME = &quot;attribute&quot;;
+
+    /**
+     * Linear value of each of the 256 levels of an sRGB component.
+     */
+<span class="fc" id="L142">    private static final float[] SRGB_TO_LINEAR = new float[LEVELS];</span>
+
+    static {
+<span class="fc bfc" id="L145" title="All 2 branches covered.">        for (var i = 0; i &lt; LEVELS; i++) {</span>
+<span class="fc" id="L146">            SRGB_TO_LINEAR[i] = SRGBColors.toLinear((short) i);</span>
+        }
+<span class="fc" id="L148">    }</span>
+
+    /**
+     * Destination of the scene.
+     */
+    private final USDLayerWriter layer;
+
+    /**
+     * Names of the prims that have been written, which are siblings.
+     */
+    private final USDNames.Unique names;
+
+    /**
+     * Width of points and lines.
+     */
+<span class="fc" id="L163">    private float width = DEFAULT_WIDTH;</span>
+
+    /**
+     * Constructor.
+     *
+     * @param layer destination of the scene, which is not closed by this writer. Its layer and the prim that contains
+     *              the chunks must have been started.
+     */
+    USDChunkWriter(final USDLayerWriter layer) {
+<span class="fc" id="L172">        this(layer, new USDNames.Unique());</span>
+<span class="fc" id="L173">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param layer destination of the scene, which is not closed by this writer. Its layer and the prim that contains
+     *              the chunks must have been started.
+     * @param names names used by the siblings of the prims, shared with the writer of materials (which are siblings of
+     *              the chunks) so that no name repeats.
+     */
+<span class="fc" id="L183">    USDChunkWriter(final USDLayerWriter layer, final USDNames.Unique names) {</span>
+<span class="fc" id="L184">        this.layer = layer;</span>
+<span class="fc" id="L185">        this.names = names;</span>
+<span class="fc" id="L186">    }</span>
+
+    /**
+     * Gets the width of points and lines.
+     *
+     * @return width in units of the scene.
+     */
+    float getWidth() {
+<span class="fc" id="L194">        return width;</span>
+    }
+
+    /**
+     * Sets the width of points and lines.
+     *
+     * @param width width in units of the scene, positive and finite.
+     * @throws IllegalArgumentException if the width is not positive and finite.
+     */
+    void setWidth(final float width) {
+<span class="fc bfc" id="L204" title="All 4 branches covered.">        if (!(width &gt; 0.0f) || !Float.isFinite(width)) {</span>
+<span class="fc" id="L205">            throw new IllegalArgumentException(&quot;The width must be positive and finite&quot;);</span>
+        }
+<span class="fc" id="L207">        this.width = width;</span>
+<span class="fc" id="L208">    }</span>
+
+    /**
+     * Indicates if the colours that are written for a chunk have an alpha that is not opaque.
+     *
+     * @param chunk chunk to check.
+     * @return true if any vertex is not opaque, false if all of them are or the colours have no alpha.
+     */
+    static boolean hasTranslucentColors(final DataChunk chunk) {
+<span class="fc" id="L217">        final var components = chunk.getColorComponents();</span>
+<span class="fc bfc" id="L218" title="All 2 branches covered.">        if (!hasAlpha(components)) {</span>
+<span class="fc" id="L219">            return false;</span>
+        }
+<span class="fc bfc" id="L221" title="All 2 branches covered.">        if (chunk.isFloatColorDataAvailable()) {</span>
+<span class="fc" id="L222">            final var floats = chunk.getFloatColorData();</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">            for (var i = alphaIndexOf(components); i &lt; floats.length; i += components) {</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">                if (!(floats[i] &gt;= 1.0f)) {</span>
+<span class="fc" id="L225">                    return true;</span>
+                }
+            }
+<span class="pc bpc" id="L228" title="1 of 2 branches missed.">        } else if (chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L229">            final var shorts = chunk.getColorData();</span>
+<span class="fc bfc" id="L230" title="All 2 branches covered.">            for (var i = alphaIndexOf(components); i &lt; shorts.length; i += components) {</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">                if (shorts[i] &lt; MAX_LEVEL) {</span>
+<span class="fc" id="L232">                    return true;</span>
+                }
+            }
+        }
+<span class="fc" id="L236">        return false;</span>
+    }
+
+    /**
+     * Writes a chunk as a prim.
+     *
+     * @param chunk        chunk to write.
+     * @param materialPath path of the material that the prim is bound to, or {@code null} for none.
+     * @param doubleSided  true to mark the prim as double sided.
+     * @param colorFactor  red, green, blue and alpha factors applied to the colours, or {@code null} for none.
+     * @return features of the chunk that cannot be written, which is empty if nothing is lost or the chunk is skipped.
+     * @throws GeometryDataException if the arrays of the chunk are not consistent or a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
+     */
+    Set&lt;GeometryFeature&gt; writeChunk(final DataChunk chunk, final String materialPath, final boolean doubleSided,
+                                    final float[] colorFactor) throws GeometryDataException, IOException {
+<span class="fc" id="L252">        final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L253">        final var lost = EnumSet.noneOf(GeometryFeature.class);</span>
+<span class="fc" id="L254">        final var originalIndices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L255" title="All 6 branches covered.">        if (vertexCount == 0 || originalIndices != null &amp;&amp; originalIndices.length == 0) {</span>
+<span class="fc" id="L256">            return lost;</span>
+        }
+
+<span class="fc" id="L259">        var source = chunk;</span>
+<span class="fc" id="L260">        double[][] kept = null;</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        if (chunk.isTransformAvailable()) {</span>
+<span class="fc" id="L262">            kept = ChunkTransforms.keptMatrix(chunk.getTransform());</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">            if (kept == null) {</span>
+<span class="fc" id="L264">                source = chunk.withTransformApplied();</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            } else if (ChunkTransforms.isIdentity(kept)) {</span>
+<span class="fc" id="L266">                kept = null;</span>
+            }
+        }
+
+<span class="fc" id="L270">        final var type = source.getPrimitiveType();</span>
+<span class="fc" id="L271">        final var indices = source.getIndicesData();</span>
+<span class="fc bfc" id="L272" title="All 6 branches covered.">        final var order = type != PrimitiveType.TRIANGLES &amp;&amp; indices != null &amp;&amp; !isSequence(indices, vertexCount)</span>
+<span class="fc" id="L273">                ? indices : null;</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        final var count = order != null ? order.length : vertexCount;</span>
+<span class="fc bfc" id="L275" title="All 4 branches covered.">        if (type == PrimitiveType.LINES &amp;&amp; source.isNormalsDataAvailable()) {</span>
+<span class="fc" id="L276">            lost.add(GeometryFeature.NORMALS);</span>
+        }
+
+<span class="fc" id="L279">        final var points = gather(source.getVerticesCoordinatesData(), XYZ, order, count);</span>
+<span class="fc" id="L280">        final var extent = extentOf(points, count);</span>
+<span class="fc" id="L281">        beginPrim(chunk, type, materialPath);</span>
+<span class="fc" id="L282">        writeTopology(type, indices, count, vertexCount);</span>
+<span class="fc" id="L283">        layer.floatArray(USDFormat.TYPE_POINT3F_ARRAY, USDFormat.ATTR_POINTS, XYZ, points, count * XYZ, null);</span>
+<span class="fc" id="L284">        layer.attribute(USDFormat.TYPE_FLOAT3_ARRAY, USDFormat.ATTR_EXTENT, false, extent);</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">        if (type != PrimitiveType.TRIANGLES) {</span>
+<span class="fc" id="L286">            layer.floatArray(USDFormat.TYPE_FLOAT_ARRAY, USDFormat.ATTR_WIDTHS, 1, new float[]{width}, 1,</span>
+                    USDFormat.INTERPOLATION_CONSTANT);
+        }
+<span class="fc" id="L289">        writeAttributes(source, type, new Gathering(order, count, colorFactor), lost);</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        if (doubleSided) {</span>
+<span class="fc" id="L291">            layer.attribute(USDFormat.TYPE_BOOL, USDFormat.ATTR_DOUBLE_SIDED, true, Boolean.TRUE);</span>
+        }
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (materialPath != null) {</span>
+<span class="fc" id="L294">            layer.relationship(USDFormat.REL_MATERIAL_BINDING, materialPath);</span>
+        }
+<span class="fc bfc" id="L296" title="All 2 branches covered.">        if (kept != null) {</span>
+<span class="fc" id="L297">            writeTransform(kept);</span>
+        }
+<span class="fc" id="L299">        layer.endPrim();</span>
+<span class="fc" id="L300">        return lost;</span>
+    }
+
+    /**
+     * Writes what describes how the points are joined.
+     *
+     * @param type        type of the primitives.
+     * @param indices     indices of the chunk, or null.
+     * @param count       number of points written.
+     * @param vertexCount number of vertices of the chunk.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value cannot be written.
+     */
+    private void writeTopology(final PrimitiveType type, final int[] indices, final int count, final int vertexCount)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L315" title="All 3 branches covered.">        switch (type) {</span>
+            case TRIANGLES -&gt; {
+<span class="fc bfc" id="L317" title="All 2 branches covered.">                final var corners = indices != null ? indices.length : vertexCount;</span>
+<span class="fc" id="L318">                layer.constantIntArray(USDFormat.ATTR_FACE_VERTEX_COUNTS, TRIANGLE_SIZE, corners / TRIANGLE_SIZE);</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">                layer.intArray(USDFormat.ATTR_FACE_VERTEX_INDICES, indices != null ? indices : sequence(vertexCount),</span>
+                        corners);
+<span class="fc" id="L321">                layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.ATTR_SUBDIVISION_SCHEME, true,</span>
+                        USDFormat.SUBDIVISION_NONE);
+<span class="fc" id="L323">            }</span>
+            case LINES -&gt; {
+<span class="fc" id="L325">                layer.constantIntArray(USDFormat.ATTR_CURVE_VERTEX_COUNTS, SEGMENT_SIZE, count / SEGMENT_SIZE);</span>
+<span class="fc" id="L326">                layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.ATTR_CURVE_TYPE, true, USDFormat.CURVE_LINEAR);</span>
+<span class="fc" id="L327">            }</span>
+            default -&gt; {
+                // points need nothing more than their positions
+            }
+        }
+<span class="fc" id="L332">    }</span>
+
+    /**
+     * Writes normals, texture coordinates, colours and extra attributes.
+     *
+     * @param chunk     chunk with the data, without a transform that has to be applied.
+     * @param type      type of the primitives.
+     * @param gathering vertices that are written, and factors applied to their colours.
+     * @param lost      receives the features that cannot be written.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value cannot be written.
+     */
+    private void writeAttributes(final DataChunk chunk, final PrimitiveType type, final Gathering gathering,
+                                 final Set&lt;GeometryFeature&gt; lost) throws IOException, GeometryDataException {
+<span class="fc" id="L346">        final var order = gathering.order();</span>
+<span class="fc" id="L347">        final var count = gathering.count();</span>
+<span class="fc bfc" id="L348" title="All 4 branches covered.">        if (chunk.isNormalsDataAvailable() &amp;&amp; type != PrimitiveType.LINES) {</span>
+<span class="fc" id="L349">            writeVertexArray(new ArrayTarget(USDFormat.TYPE_NORMAL3F_ARRAY, USDFormat.ATTR_NORMALS), XYZ,</span>
+<span class="fc" id="L350">                    chunk.getNormalsData(), order, count, GeometryFeature.NORMALS, lost);</span>
+        }
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        if (chunk.isTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L353">            writeVertexArray(new ArrayTarget(USDFormat.TYPE_TEXCOORD2F_ARRAY, USDFormat.PRIMVAR_ST), UV,</span>
+<span class="fc" id="L354">                    chunk.getTextureCoordinatesData(), order, count, GeometryFeature.TEXTURE_COORDINATES, lost);</span>
+        }
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (chunk.isSecondTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L357">            writeVertexArray(new ArrayTarget(USDFormat.TYPE_TEXCOORD2F_ARRAY, USDFormat.PRIMVAR_ST1), UV,</span>
+<span class="fc" id="L358">                    chunk.getSecondTextureCoordinatesData(), order, count,</span>
+                    GeometryFeature.SECOND_TEXTURE_COORDINATES, lost);
+        }
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        if (chunk.isFloatColorDataAvailable()) {</span>
+<span class="fc" id="L362">            writeColors(chunk.getFloatColorData(), null, chunk.getColorComponents(), gathering, lost);</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">            if (chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L364">                lost.add(GeometryFeature.VERTEX_COLORS);</span>
+            }
+<span class="fc bfc" id="L366" title="All 2 branches covered.">        } else if (chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L367">            writeColors(null, chunk.getColorData(), chunk.getColorComponents(), gathering, lost);</span>
+        }
+<span class="fc" id="L369">        final var primvars = new USDNames.Unique();</span>
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        for (final var reserved : RESERVED) {</span>
+<span class="fc" id="L371">            primvars.next(reserved);</span>
+<span class="fc" id="L372">        }</span>
+<span class="fc bfc" id="L373" title="All 2 branches covered.">        for (final var extra : chunk.getVertexAttributes()) {</span>
+<span class="fc bfc" id="L374" title="All 2 branches covered.">            if (extra.getComponents() &gt; MAX_COMPONENTS) {</span>
+<span class="fc" id="L375">                lost.add(GeometryFeature.EXTRA_ATTRIBUTES);</span>
+            } else {
+<span class="fc" id="L377">                writeVertexArray(new ArrayTarget(extraTypeOf(extra.getComponents()),</span>
+<span class="fc" id="L378">                        USDFormat.PRIMVAR_PREFIX + primvars.next(extra.getName(), ATTRIBUTE_NAME)),</span>
+<span class="fc" id="L379">                        extra.getComponents(), extra.getValues(), order, count, GeometryFeature.EXTRA_ATTRIBUTES,</span>
+                        lost);
+            }
+<span class="fc" id="L382">        }</span>
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Writes an array with one tuple per vertex, as a primvar of vertex interpolation (or the normals).
+     *
+     * @param target    type and name of the attribute.
+     * @param tupleSize number of floats of each vertex.
+     * @param values    values of the chunk.
+     * @param order     indices through which the values are gathered, or null.
+     * @param count     number of vertices written.
+     * @param feature   feature reported as lost when a value is not finite.
+     * @param lost      receives the feature when a value is not finite.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value cannot be written.
+     */
+    private void writeVertexArray(final ArrayTarget target, final int tupleSize, final float[] values,
+                                  final int[] order, final int count, final GeometryFeature feature,
+                                  final Set&lt;GeometryFeature&gt; lost) throws IOException, GeometryDataException {
+<span class="fc" id="L401">        final var gathered = gather(values, tupleSize, order, count);</span>
+<span class="fc" id="L402">        layer.floatArray(target.type(), target.name(), tupleSize, finite(gathered, count * tupleSize, feature, lost),</span>
+                count * tupleSize, USDFormat.INTERPOLATION_VERTEX);
+<span class="fc" id="L404">    }</span>
+
+    /**
+     * Writes the colours as {@code displayColor} and, when they have alpha, {@code displayOpacity}.
+     *
+     * @param floats     floating point colours, or null.
+     * @param shorts     8-bit sRGB colours, or null.
+     * @param components number of components of each colour: 1 (grey), 2 (grey and alpha), 3 or 4.
+     * @param gathering  vertices that are written, and factors applied to their colours.
+     * @param lost       receives the features that cannot be written.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value cannot be written.
+     */
+    private void writeColors(final float[] floats, final short[] shorts, final int components,
+                             final Gathering gathering, final Set&lt;GeometryFeature&gt; lost)
+            throws IOException, GeometryDataException {
+<span class="pc bpc" id="L420" title="1 of 2 branches missed.">        if (components &lt; 1) {</span>
+<span class="nc" id="L421">            return;</span>
+        }
+<span class="fc" id="L423">        final var order = gathering.order();</span>
+<span class="fc" id="L424">        final var count = gathering.count();</span>
+<span class="fc" id="L425">        final var alpha = hasAlpha(components);</span>
+<span class="fc bfc" id="L426" title="All 2 branches covered.">        final var green = components &gt;= XYZ ? 1 : 0;</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        final var blue = components &gt;= XYZ ? 2 : 0;</span>
+<span class="fc" id="L428">        final var alphaIndex = alphaIndexOf(components);</span>
+<span class="fc" id="L429">        final var rgb = new float[count * XYZ];</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">        final var opacity = alpha ? new float[count] : null;</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L432" title="All 2 branches covered.">            final var base = (order != null ? order[i] : i) * components;</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">            if (floats != null) {</span>
+<span class="fc" id="L434">                rgb[i * XYZ] = unit(floats[base], lost);</span>
+<span class="fc" id="L435">                rgb[i * XYZ + 1] = unit(floats[base + green], lost);</span>
+<span class="fc" id="L436">                rgb[i * XYZ + 2] = unit(floats[base + blue], lost);</span>
+<span class="fc bfc" id="L437" title="All 2 branches covered.">                if (alpha) {</span>
+<span class="fc" id="L438">                    opacity[i] = unit(floats[base + alphaIndex], lost);</span>
+                }
+            } else {
+<span class="fc" id="L441">                rgb[i * XYZ] = SRGB_TO_LINEAR[level(shorts[base])];</span>
+<span class="fc" id="L442">                rgb[i * XYZ + 1] = SRGB_TO_LINEAR[level(shorts[base + green])];</span>
+<span class="fc" id="L443">                rgb[i * XYZ + 2] = SRGB_TO_LINEAR[level(shorts[base + blue])];</span>
+<span class="fc bfc" id="L444" title="All 2 branches covered.">                if (alpha) {</span>
+<span class="fc" id="L445">                    opacity[i] = level(shorts[base + alphaIndex]) / (float) MAX_LEVEL;</span>
+                }
+            }
+        }
+<span class="fc" id="L449">        applyFactor(gathering.colorFactor(), rgb, opacity);</span>
+<span class="fc" id="L450">        layer.floatArray(USDFormat.TYPE_COLOR3F_ARRAY, USDFormat.PRIMVAR_DISPLAY_COLOR, XYZ, rgb, count * XYZ,</span>
+                USDFormat.INTERPOLATION_VERTEX);
+<span class="fc bfc" id="L452" title="All 2 branches covered.">        if (alpha) {</span>
+<span class="fc" id="L453">            layer.floatArray(USDFormat.TYPE_FLOAT_ARRAY, USDFormat.PRIMVAR_DISPLAY_OPACITY, 1, opacity, count,</span>
+                    USDFormat.INTERPOLATION_VERTEX);
+        }
+<span class="fc" id="L456">    }</span>
+
+    /**
+     * Multiplies colours and opacities by the factors of their material.
+     *
+     * @param factor  red, green, blue and alpha factors, or null to keep the colours as they are.
+     * @param rgb     colours, which are modified.
+     * @param opacity opacities, which are modified, or null if there are none.
+     */
+    private static void applyFactor(final float[] factor, final float[] rgb, final float[] opacity) {
+<span class="fc bfc" id="L466" title="All 2 branches covered.">        if (factor == null) {</span>
+<span class="fc" id="L467">            return;</span>
+        }
+<span class="fc bfc" id="L469" title="All 2 branches covered.">        for (var i = 0; i &lt; rgb.length; i++) {</span>
+<span class="fc" id="L470">            rgb[i] *= factor[i % XYZ];</span>
+        }
+<span class="fc bfc" id="L472" title="All 2 branches covered.">        if (opacity != null) {</span>
+<span class="fc bfc" id="L473" title="All 2 branches covered.">            for (var i = 0; i &lt; opacity.length; i++) {</span>
+<span class="fc" id="L474">                opacity[i] *= factor[XYZ];</span>
+            }
+        }
+<span class="fc" id="L477">    }</span>
+
+    /**
+     * Indicates if colours have alpha.
+     *
+     * @param components number of components of each colour.
+     * @return true for 2 components (grey and alpha), and for 4 or more.
+     */
+    private static boolean hasAlpha(final int components) {
+<span class="fc bfc" id="L486" title="All 4 branches covered.">        return components == UV || components &gt;= MAX_COMPONENTS;</span>
+    }
+
+    /**
+     * Gets the position of the alpha of a colour.
+     *
+     * @param components number of components of each colour, which has alpha.
+     * @return position of the alpha among the components.
+     */
+    private static int alphaIndexOf(final int components) {
+<span class="fc bfc" id="L496" title="All 2 branches covered.">        return components == UV ? 1 : XYZ;</span>
+    }
+
+    /**
+     * Writes the transform that is kept in the prim.
+     *
+     * @param matrix 4x4 matrix with column vectors.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not finite.
+     */
+    private void writeTransform(final double[][] matrix) throws IOException, GeometryDataException {
+<span class="fc" id="L507">        final var values = new double[MATRIX_VALUES];</span>
+<span class="fc bfc" id="L508" title="All 2 branches covered.">        for (var r = 0; r &lt; MATRIX_SIZE; r++) {</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">            for (var c = 0; c &lt; MATRIX_SIZE; c++) {</span>
+<span class="fc" id="L510">                values[r * MATRIX_SIZE + c] = matrix[c][r];</span>
+            }
+        }
+<span class="fc" id="L513">        layer.attribute(USDFormat.TYPE_MATRIX4D, USDFormat.ATTR_XFORM_OP_TRANSFORM, false, values);</span>
+<span class="fc" id="L514">        layer.attribute(USDFormat.TYPE_TOKEN_ARRAY, USDFormat.ATTR_XFORM_OP_ORDER, true,</span>
+                new String[]{USDFormat.ATTR_XFORM_OP_TRANSFORM});
+<span class="fc" id="L516">    }</span>
+
+    /**
+     * Starts the prim of a chunk, with a unique name and the original one as display name when it differs.
+     *
+     * @param chunk        chunk to write.
+     * @param type         type of the primitives.
+     * @param materialPath path of the material, or null.
+     * @throws IOException if the data cannot be written.
+     */
+    private void beginPrim(final DataChunk chunk, final PrimitiveType type, final String materialPath)
+            throws IOException {
+<span class="fc bfc" id="L528" title="All 2 branches covered.">        final var original = chunk.isNameAvailable() ? chunk.getName() : null;</span>
+<span class="fc" id="L529">        final var name = names.next(original, baseNameOf(type));</span>
+<span class="pc bpc" id="L530" title="1 of 6 branches missed.">        final var displayName = original != null &amp;&amp; !original.isEmpty() &amp;&amp; !original.equals(name) ? original : null;</span>
+<span class="fc bfc" id="L531" title="All 2 branches covered.">        final var schemas = materialPath != null ? List.of(USDFormat.API_MATERIAL_BINDING) : List.&lt;String&gt;of();</span>
+<span class="fc" id="L532">        layer.beginPrim(typeNameOf(type), name, new USDLayerWriter.PrimOptions(null, displayName, schemas));</span>
+<span class="fc" id="L533">    }</span>
+
+    /**
+     * Gets the name of the type of prim of some primitives.
+     *
+     * @param type type of the primitives.
+     * @return name of the type.
+     */
+    private static String typeNameOf(final PrimitiveType type) {
+<span class="fc bfc" id="L542" title="All 3 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L543">            case TRIANGLES -&gt; USDFormat.TYPE_MESH;</span>
+<span class="fc" id="L544">            case LINES -&gt; USDFormat.TYPE_BASIS_CURVES;</span>
+<span class="fc" id="L545">            case POINTS -&gt; USDFormat.TYPE_POINTS;</span>
+        };
+    }
+
+    /**
+     * Gets the name of a prim that has no name.
+     *
+     * @param type type of the primitives.
+     * @return base name.
+     */
+    private static String baseNameOf(final PrimitiveType type) {
+<span class="fc bfc" id="L556" title="All 3 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L557">            case TRIANGLES -&gt; MESH_NAME;</span>
+<span class="fc" id="L558">            case LINES -&gt; LINES_NAME;</span>
+<span class="fc" id="L559">            case POINTS -&gt; POINTS_NAME;</span>
+        };
+    }
+
+    /**
+     * Gets the type of the primvar of an extra attribute.
+     *
+     * @param components number of components, from 1 to 4.
+     * @return type of the array.
+     */
+    private static String extraTypeOf(final int components) {
+<span class="fc bfc" id="L570" title="All 4 branches covered.">        return switch (components) {</span>
+<span class="fc" id="L571">            case 1 -&gt; USDFormat.TYPE_FLOAT_ARRAY;</span>
+<span class="fc" id="L572">            case UV -&gt; USDFormat.TYPE_FLOAT2_ARRAY;</span>
+<span class="fc" id="L573">            case XYZ -&gt; USDFormat.TYPE_FLOAT3_ARRAY;</span>
+<span class="fc" id="L574">            default -&gt; USDFormat.TYPE_FLOAT4_ARRAY;</span>
+        };
+    }
+
+    /**
+     * Indicates if indices are {@code 0..n-1}, one for each vertex.
+     *
+     * @param indices     indices.
+     * @param vertexCount number of vertices.
+     * @return true if the indices are the sequence of the vertices.
+     */
+    private static boolean isSequence(final int[] indices, final int vertexCount) {
+<span class="fc bfc" id="L586" title="All 2 branches covered.">        if (indices.length != vertexCount) {</span>
+<span class="fc" id="L587">            return false;</span>
+        }
+<span class="fc bfc" id="L589" title="All 2 branches covered.">        for (var i = 0; i &lt; indices.length; i++) {</span>
+<span class="fc bfc" id="L590" title="All 2 branches covered.">            if (indices[i] != i) {</span>
+<span class="fc" id="L591">                return false;</span>
+            }
+        }
+<span class="fc" id="L594">        return true;</span>
+    }
+
+    /**
+     * Builds the indices {@code 0..n-1}.
+     *
+     * @param n number of indices.
+     * @return the indices.
+     */
+    private static int[] sequence(final int n) {
+<span class="fc" id="L604">        final var result = new int[n];</span>
+<span class="fc bfc" id="L605" title="All 2 branches covered.">        for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L606">            result[i] = i;</span>
+        }
+<span class="fc" id="L608">        return result;</span>
+    }
+
+    /**
+     * Gathers the tuples of some vertices.
+     *
+     * @param values    values of the chunk, with {@code tupleSize} per vertex.
+     * @param tupleSize number of values of a vertex.
+     * @param order     indices of the vertices to take, or null to take all of them.
+     * @param count     number of vertices to take.
+     * @return {@code values} when there is no order, or a new array with the tuples of the vertices in the order.
+     */
+    private static float[] gather(final float[] values, final int tupleSize, final int[] order, final int count) {
+<span class="fc bfc" id="L621" title="All 2 branches covered.">        if (order == null) {</span>
+<span class="fc" id="L622">            return values;</span>
+        }
+<span class="fc" id="L624">        final var result = new float[count * tupleSize];</span>
+<span class="fc bfc" id="L625" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L626">            System.arraycopy(values, order[i] * tupleSize, result, i * tupleSize, tupleSize);</span>
+        }
+<span class="fc" id="L628">        return result;</span>
+    }
+
+    /**
+     * Replaces the values that are not finite by zero.
+     *
+     * @param values  values.
+     * @param length  number of values to check.
+     * @param feature feature reported when a value is not finite.
+     * @param lost    receives the feature when a value is not finite.
+     * @return {@code values} if all of them are finite, or a copy with zeros in their place.
+     */
+    private static float[] finite(final float[] values, final int length, final GeometryFeature feature,
+                                  final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L642" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L643" title="All 2 branches covered.">            if (!Float.isFinite(values[i])) {</span>
+<span class="fc" id="L644">                final var result = new float[length];</span>
+<span class="fc" id="L645">                System.arraycopy(values, 0, result, 0, length);</span>
+<span class="fc bfc" id="L646" title="All 2 branches covered.">                for (var j = i; j &lt; length; j++) {</span>
+<span class="fc bfc" id="L647" title="All 2 branches covered.">                    if (!Float.isFinite(result[j])) {</span>
+<span class="fc" id="L648">                        result[j] = 0.0f;</span>
+                    }
+                }
+<span class="fc" id="L651">                lost.add(feature);</span>
+<span class="fc" id="L652">                return result;</span>
+            }
+        }
+<span class="fc" id="L655">        return values;</span>
+    }
+
+    /**
+     * Computes the extent of some points.
+     *
+     * @param points coordinates.
+     * @param count  number of points.
+     * @return minimum and maximum of each coordinate, 6 values.
+     * @throws GeometryDataException if a coordinate is not finite.
+     */
+    private static float[] extentOf(final float[] points, final int count) throws GeometryDataException {
+<span class="fc" id="L667">        final var extent = new float[2 * XYZ];</span>
+<span class="fc bfc" id="L668" title="All 2 branches covered.">        for (var c = 0; c &lt; XYZ; c++) {</span>
+<span class="fc" id="L669">            extent[c] = Float.POSITIVE_INFINITY;</span>
+<span class="fc" id="L670">            extent[XYZ + c] = Float.NEGATIVE_INFINITY;</span>
+        }
+<span class="fc bfc" id="L672" title="All 2 branches covered.">        for (var i = 0; i &lt; count * XYZ; i++) {</span>
+<span class="fc" id="L673">            final var value = points[i];</span>
+<span class="fc bfc" id="L674" title="All 2 branches covered.">            if (!Float.isFinite(value)) {</span>
+<span class="fc" id="L675">                throw new GeometryDataException(&quot;The coordinates of the vertex &quot; + i / XYZ</span>
+                        + &quot; of a chunk are not finite, and USD cannot hold them&quot;);
+            }
+<span class="fc" id="L678">            final var c = i % XYZ;</span>
+<span class="fc" id="L679">            extent[c] = Math.min(extent[c], value);</span>
+<span class="fc" id="L680">            extent[XYZ + c] = Math.max(extent[XYZ + c], value);</span>
+        }
+<span class="fc" id="L682">        return extent;</span>
+    }
+
+    /**
+     * Limits a floating point colour component to 0 to 1, with zero for non finite values.
+     *
+     * @param value component.
+     * @param lost  receives {@link GeometryFeature#FLOAT_COLORS} if the component is not finite.
+     * @return component from 0 to 1.
+     */
+    private static float unit(final float value, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L693" title="All 2 branches covered.">        if (!Float.isFinite(value)) {</span>
+<span class="fc" id="L694">            lost.add(GeometryFeature.FLOAT_COLORS);</span>
+<span class="fc" id="L695">            return 0.0f;</span>
+        }
+<span class="fc" id="L697">        return Math.min(Math.max(value, 0.0f), 1.0f);</span>
+    }
+
+    /**
+     * Limits an 8-bit colour component to its range.
+     *
+     * @param value component.
+     * @return level from 0 to 255.
+     */
+    private static int level(final short value) {
+<span class="fc" id="L707">        return Math.min(Math.max(value, 0), MAX_LEVEL);</span>
+    }
+
+    /**
+     * Type and name of an array attribute that is written.
+     *
+     * @param type USD type of the array.
+     * @param name name of the attribute.
+     */
+<span class="fc" id="L716">    private record ArrayTarget(String type, String name) {</span>
+    }
+
+    /**
+     * Vertices of a chunk that are written.
+     *
+     * @param order       indices through which the arrays are gathered, or null.
+     * @param count       number of vertices written.
+     * @param colorFactor red, green, blue and alpha factors applied to the colours, or null.
+     */
+<span class="fc" id="L726">    private record Gathering(int[] order, int count, float[] colorFactor) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

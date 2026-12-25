@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>PCD Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="PCD (Point Cloud Library) point cloud files in Java with PCDReader and PCDWriter: ASCII, binary and binary_compressed data, fields and types, colours, normals and attributes, the origin and precision, and what is not supported.">
+    <meta name="keywords" content="PCD format, Point Cloud Library, PCL, PCDReader, PCDWriter, PCDStorageMode, binary_compressed, LZF, point cloud, rgb, rgba, organised point cloud, Java point cloud reader">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-pcd.html">PCD</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-pcd.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">PCD Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>PCD is the file format of the Point Cloud Library (PCL). A text header declares the fields of each point, and the data is
+ASCII, binary or <code>binary_compressed</code>. <code>PCDReader</code> reads the three kinds of data (versions 0.5 to 0.7 of the header) and
+<code>PCDWriter</code> writes ASCII and binary files. Both work in chunks, so memory does not depend on the number of points (see
+<a href="#_sizes_and_limits">Sizes and limits</a>). Only the JDK is used (the LZF decompressor of <code>binary_compressed</code> is written in Java). What each
+conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_pcd_file"><a class="anchor" href="#_reading_a_pcd_file"></a>Reading a PCD file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new PCDReader(new File("cloud.pcd"));
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] points = chunk.getVerticesCoordinatesData();
+    final short[] colors = chunk.getColorData();            // null if the file has no rgb or rgba
+    final int components = chunk.getColorComponents();      // 3 for rgb, 4 for rgba
+    final float[] normals = chunk.getNormalsData();         // null without normal_x, normal_y and normal_z
+    final var curvature = chunk.getVertexAttribute("curvature");   // null if missing
+}
+final double[] origin = reader.getOrigin();   // add it back to get the coordinates of the file</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>PCDReader(File)</code> constructor throws <code>IOException</code>; <code>read()</code> throws <code>LockedException</code>, <code>NotReadyException</code>,
+<code>IOException</code> and <code>GeometryDataException</code>; <code>DataChunkIterator.next()</code> throws <code>NotAvailableException</code>, <code>GeometryDataException</code>
+and <code>IOException</code> (omitted above for brevity). <code>GeometryReader.create(File)</code> returns a <code>PCDReader</code> for a <code>.pcd</code> file: the
+content is recognised when the first line starts with <code># .PCD</code>, or when the first line that is not a comment starts with
+<code>VERSION</code>, <code>FIELDS</code> or <code>COLUMNS</code>.</p>
+</div>
+<div class="paragraph">
+<p>Every chunk has <code>PrimitiveType.POINTS</code> and no indices. Points whose coordinates are not finite are skipped: organised
+clouds (<code>HEIGHT</code> above 1) use NaN for the pixels without a measurement. The <code>VIEWPOINT</code> is ignored and not applied to the
+points (PCL does not apply it either). A file with fewer points than <code>POINTS</code> declares, or a truncated one, fails with a
+<code>GeometryDataException</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Header item</th>
+<th class="tableblock halign-left valign-top">Status</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VERSION</code>, <code>FIELDS</code> (or <code>COLUMNS</code>), <code>SIZE</code>, <code>TYPE</code>, <code>COUNT</code>, <code>WIDTH</code>, <code>HEIGHT</code>, <code>POINTS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>COUNT</code> is 1 when missing, and <code>POINTS</code> is <code>WIDTH * HEIGHT</code> when missing. <code>TYPE</code> is <code>I</code>, <code>U</code> or <code>F</code> with 1, 2, 4 or 8 bytes.
+<code>COUNT</code> is at least 1 and a record holds up to 1 MiB (1 048 576 bytes); other headers fail with a <code>GeometryDataException</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VIEWPOINT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not applied to the points.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DATA ascii</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One line for each point.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DATA binary</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Little endian, one record for each point, decoded in blocks.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DATA binary_compressed</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Two 32-bit sizes (compressed and uncompressed) and one LZF block with all the values of the first field, then all those of
+the second, and so on. It is decoded to a temporary file (see <a href="#_sizes_and_limits">Sizes and limits</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Fields <code>x</code>, <code>y</code>, <code>z</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required, with a count of 1, in any numeric type.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Fields <code>normal_x</code>, <code>normal_y</code>, <code>normal_z</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normals.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Field <code>rgb</code> (3 components) and <code>rgba</code> (4)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0 to 255 colours (see below).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Field <code>intensity</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The attribute <code>intensity</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Other fields</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Each one is an attribute with the name of the field and <code>COUNT</code> components (<code>curvature</code>, <code>label</code>&#8230;&#8203;), unless
+<code>setExtraAttributesEnabled(false)</code> (default <code>true</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Fields named <code>_</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Padding.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Names of chunks</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not available</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><strong>Colours.</strong> An <code>rgb</code> field of type <code>F</code> holds the bits <code>0x00RRGGBB</code> as a <code>float</code>, and <code>rgba</code> of type <code>U</code> holds <code>0xAARRGGBB</code>. In
+ASCII files the token of <code>rgb</code> is that number as a whole number (current PCL), as a decimal of that number (<code>4.2108e+06</code>) or
+as the <code>float</code> with those bits (below 1): a whole value of 1 or more is the number, and anything else is
+<code>Float.floatToRawIntBits</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_origin_and_precision"><a class="anchor" href="#_origin_and_precision"></a>Origin and precision</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>x</code>, <code>y</code> and <code>z</code> are read as <code>double</code> (fields of 4 or 8 bytes), an origin is subtracted and the result is cast to <code>float</code>,
+because <code>DataChunk</code> holds <code>float</code> coordinates (which resolve only about 0.5 m at 4 500 000 m). The origin is automatic by
+default, as in <a href="format-xyz.html#_origin_and_precision" class="xref page">XYZ</a>: 0 for an axis whose first coordinate is below 10 000 in
+magnitude, otherwise that coordinate rounded down to a whole number. <code>getOrigin()</code>, <code>setOrigin(x, y, z)</code>, <code>clearOrigin()</code> and
+<code>setOriginSubtracted(false)</code> are those of <code>PointCloudReader</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_pcd_file"><a class="anchor" href="#_writing_a_pcd_file"></a>Writing a PCD file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new PCDWriter(GeometryReader.create(new File("scan.las")), new File("scan.pcd"));
+writer.setStorageMode(PCDStorageMode.ASCII);   // BINARY by default
+writer.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>PCDWriter</code> writes a version 0.7 header with <code>VIEWPOINT 0 0 0 1 0 0 0</code> and these fields:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>x y z</code> as 4-byte floats, or as 8-byte floats when the origin is not zero (so that the global coordinates keep their
+precision).</p>
+</li>
+<li>
+<p><code>normal_x normal_y normal_z</code> when any chunk has normals.</p>
+</li>
+<li>
+<p><code>rgb</code> (<code>F</code> of 4 bytes), or <code>rgba</code> (<code>U</code> of 4 bytes) when some alpha is not opaque. ASCII files write <code>rgb</code> as a whole number.</p>
+</li>
+<li>
+<p>Each attribute (<code>intensity</code>&#8230;&#8203;) as a 4-byte float with its components in <code>COUNT</code>. White space in a name becomes <code>_</code>, and
+a name that repeats after that fails with a <code>GeometryDataException</code>.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><code>WIDTH</code> is the number of points and <code>HEIGHT</code> is 1. It does not write <code>binary_compressed</code>. Coordinates are written as
+<code>(double) value + origin</code>: when the source is a <code>PointCloudReader</code> the writer adds the origin of that reader, and
+<code>setOrigin(x, y, z)</code> / <code>clearOrigin()</code> override it. As in the other point cloud writers, the source is read once and staged
+in a temporary binary v3 file (<code>setTemporaryFolder(File)</code>; <strong>free disk space of about the size of the cloud is needed</strong>).</p>
+</div>
+<div class="paragraph">
+<p><code>PCDWriter</code> holds normals, colours with alpha and every attribute, and reports names, materials and textures as lost. A chunk of
+triangles or lines is written as its vertices and <code>TRIANGLES</code> (or <code>LINES</code>) is reported as lost; in strict mode <code>write()</code>
+throws <code>LostDataException</code>. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>ASCII and binary files are read in a stream (or mapped, below the limit of <code>setFileSizeLimitToKeepInMemory</code>), in blocks of
+whole records, so memory does not depend on the size of the file. With <code>-Xmx200m</code>, a binary file of 100 million points with
+colours and intensity (2.00 GB) is written in 8.5 s and read in 2.4 s with a heap peak under 200 MB. See
+<a href="reference.html#_point_clouds_memory_and_speed" class="xref page">Point clouds: memory and speed</a>.</p>
+</li>
+<li>
+<p><code>binary_compressed</code> data is decoded with LZF to a <strong>temporary file</strong> as big as the uncompressed data (the fields are stored
+one after the other, so a point is not contiguous), which is mapped to read each field at its position. A cloud of 100
+million points (2.0 GB of data) is read in 10 s. <code>setTemporaryFolder(File)</code> chooses the folder (by default, the system one).
+The file is deleted when the iterator finishes, when reading is abandoned and by <code>close()</code>: use try-with-resources or call
+<code>close()</code>.</p>
+</li>
+<li>
+<p>Attributes are <code>float</code> values: 8-byte integers and <code>double</code> fields lose precision.</p>
+</li>
+<li>
+<p>Not supported: <code>binary_compressed</code> writing, and the viewpoint is not applied.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PCDReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PCDReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PCDReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PCDWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PCDWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PCDWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PCDStorageMode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PCDStorageMode.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PCDStorageMode.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PointCloudReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PointCloudWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

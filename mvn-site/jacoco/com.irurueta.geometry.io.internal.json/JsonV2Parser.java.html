@@ -1,0 +1,464 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonV2Parser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">JsonV2Parser.java</span></div><h1>JsonV2Parser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Texture;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * Reads a JSON v2 document (see {@link JsonV2Format}) through a {@link JsonParser}.
+ * &lt;p&gt;
+ * The document is read in the order that a reader needs: {@link #readStructure()} checks the format and the version
+ * and finds where the textures, the chunks and the materials are, {@link #readTextures(TextureHandler)} and
+ * {@link #readMaterials()} read them, and {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time.
+ * The materials, the counts and the global bounding box are written after the chunks, so the structure uses the
+ * {@code footerOffset} member, which is the position of the key of the materials: the last bytes of the file are
+ * read, the position is checked (the key must be exactly there and after the start of the chunks) and the document
+ * continues from it, so the chunks are not scanned. When the member is missing or any check fails, for instance in a
+ * document that has been formatted or written by hand, the chunks are skipped with the parser instead.
+ * &lt;p&gt;
+ * The parser accepts any order and white space, ignores unknown keys, rejects repeated known keys and accepts each
+ * numeric array as a JSON array or as base64. The scalars of a chunk should go before its arrays so that each array
+ * is allocated once with its expected length; otherwise the length is deduced and checked at the end of the chunk.
+ * Declared lengths are checked against the bytes left in the document before any array is allocated, and every
+ * violation is reported as a {@link GeometryDataException}. {@code null} is only valid as a value of a float array and
+ * of a float property, and is read as {@code NaN}.
+ * &lt;p&gt;
+ * Members between the end of the chunks and the materials are not accepted when the footer is used, because they
+ * would have been skipped. Instances are not thread safe, and the textures, materials and chunks must not be read
+ * while chunks are being iterated.
+ */
+public final class JsonV2Parser extends AbstractJsonGeometryParser {
+
+    /**
+     * Number of bytes at the end of the document that are read to find {@code footerOffset}.
+     */
+    private static final int FOOTER_TAIL_SIZE = 64;
+
+    /**
+     * Maximum number of digits of {@code footerOffset}, so that it fits in a {@code long}.
+     */
+    private static final int MAX_FOOTER_DIGITS = 18;
+
+    /**
+     * End of a quoted key: the closing quote and the colon.
+     */
+    private static final String KEY_END = &quot;\&quot;:&quot;;
+
+    /**
+     * Text that must be found at the footer position.
+     */
+<span class="fc" id="L73">    private static final byte[] MATERIALS_KEY = ('&quot;' + JsonV2Format.KEY_MATERIALS + KEY_END)</span>
+<span class="fc" id="L74">            .getBytes(StandardCharsets.US_ASCII);</span>
+
+    /**
+     * Text before the number of the footer.
+     */
+<span class="fc" id="L79">    private static final byte[] FOOTER_KEY = ('&quot;' + JsonV2Format.KEY_FOOTER_OFFSET + KEY_END)</span>
+<span class="fc" id="L80">            .getBytes(StandardCharsets.US_ASCII);</span>
+
+    /**
+     * Decimal base.
+     */
+    private static final long DECIMAL_BASE = 10;
+
+    /**
+     * Keys of the top object that cannot be repeated.
+     */
+<span class="fc" id="L90">    private static final Set&lt;String&gt; TOP_KEYS = Set.of(JsonV2Format.KEY_FORMAT, JsonV2Format.KEY_VERSION,</span>
+            JsonV2Format.KEY_TEXTURES, JsonV2Format.KEY_CHUNKS, JsonV2Format.KEY_MATERIALS,
+            JsonV2Format.KEY_CHUNK_COUNT, JsonV2Format.KEY_MATERIAL_COUNT, JsonV2Format.KEY_TEXTURE_COUNT,
+            JsonV2Format.KEY_MIN_CORNER, JsonV2Format.KEY_MAX_CORNER, JsonV2Format.KEY_FOOTER_OFFSET);
+
+    /**
+     * Keys of a material that cannot be repeated.
+     */
+<span class="fc" id="L98">    private static final Set&lt;String&gt; MATERIAL_KEYS = Stream.concat(COMMON_MATERIAL_KEYS.stream(),</span>
+<span class="fc" id="L99">            Stream.of(JsonV2Format.KEY_MATERIAL_TEXTURES)).collect(Collectors.toUnmodifiableSet());</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fileAccess file access to the bytes of the document. It is moved by this parser but not closed.
+     * @param start      position of the first byte of the document.
+     * @param end        position after the last byte of the document.
+     * @throws IllegalArgumentException if the file access is null or the range is not valid.
+     */
+    public JsonV2Parser(final AbstractFileAccess fileAccess, final long start, final long end) {
+<span class="fc" id="L110">        super(fileAccess, start, end);</span>
+<span class="fc" id="L111">    }</span>
+
+    /**
+     * Checks the format and the version, and finds the textures, chunks and materials, keeping their positions.
+     * Counts and bounding box are read when they are found. The chunks are not read.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
+     */
+    @Override
+    void readDocumentStructure() throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L123">            readMembers(true);</span>
+<span class="fc" id="L124">        } catch (final GeometryDataException e) {</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">            if (footerPosition &lt; 0) {</span>
+<span class="fc" id="L126">                throw e;</span>
+            }
+<span class="fc" id="L128">            readMembers(false);</span>
+<span class="fc" id="L129">        }</span>
+<span class="fc" id="L130">    }</span>
+
+    /**
+     * Checks that the materials follow the chunks when the footer was used.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document does not match its footer.
+     */
+    @Override
+    void finishDocument() throws IOException, GeometryDataException {
+<span class="pc bpc" id="L140" title="1 of 4 branches missed.">        if (footerPosition &gt;= 0 &amp;&amp; (parser.peek() != JsonParser.Token.NAME</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">                || parser.getPosition() != footerPosition)) {</span>
+<span class="fc" id="L142">            throw new GeometryDataException(&quot;The members after the chunks do not match footerOffset&quot;);</span>
+        }
+<span class="fc" id="L144">    }</span>
+
+    /**
+     * Gets the keys of a material that cannot be repeated.
+     *
+     * @return known keys of a material, including the references to textures.
+     */
+    @Override
+    Set&lt;String&gt; materialKeys() {
+<span class="fc" id="L153">        return MATERIAL_KEYS;</span>
+    }
+
+    /**
+     * Reads the references of a material to textures, and skips unknown members.
+     *
+     * @param name     name of the member, already consumed.
+     * @param material material to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    @Override
+    void readMaterialExtra(final String name, final Material material) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L166" title="All 2 branches covered.">        if (JsonV2Format.KEY_MATERIAL_TEXTURES.equals(name)) {</span>
+<span class="fc" id="L167">            readMaterialTextures(material);</span>
+        } else {
+<span class="fc" id="L169">            parser.skipValue();</span>
+        }
+<span class="fc" id="L171">    }</span>
+
+    /**
+     * Does nothing, because everything has been set while reading the members.
+     *
+     * @param material material that has been read.
+     */
+    @Override
+    void completeMaterial(final Material material) {
+        // everything has been set while reading the members
+<span class="fc" id="L181">    }</span>
+
+    /**
+     * Does nothing, because the sizes are stored in the references of the materials.
+     *
+     * @param id     id of the texture.
+     * @param width  width of the texture, or -1 if it is not known.
+     * @param height height of the texture, or -1 if it is not known.
+     */
+    @Override
+    void textureRead(final int id, final int width, final int height) {
+        // sizes are stored in the references of the materials
+<span class="fc" id="L193">    }</span>
+
+    /**
+     * Gets the key of a member of a chunk, which is the same as in this version.
+     *
+     * @param name name of the member of the chunk, as it is in the document.
+     * @return the name, or null if it is not a known key.
+     */
+    @Override
+    String chunkKey(final String name) {
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        return CHUNK_KEYS.contains(name) ? name : null;</span>
+    }
+
+    /**
+     * Reads the index of the material of a chunk.
+     *
+     * @return the material, which is shared by the chunks that have the same index.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the index is not valid.
+     */
+    @Override
+    Material readChunkMaterial() throws IOException, GeometryDataException {
+<span class="fc" id="L215">        final var index = parser.nextInt();</span>
+<span class="fc bfc" id="L216" title="All 4 branches covered.">        if (index &lt; 0 || index &gt;= materials.length) {</span>
+<span class="fc" id="L217">            throw new GeometryDataException(&quot;Invalid material index &quot; + index);</span>
+        }
+<span class="fc" id="L219">        return materials[index];</span>
+    }
+
+    /**
+     * Indicates that arrays can be written as base64 in this version.
+     *
+     * @return true.
+     */
+    @Override
+    boolean isBase64Allowed() {
+<span class="fc" id="L229">        return true;</span>
+    }
+
+    /**
+     * Resets what has been found, and reads the members of the top object.
+     *
+     * @param allowFooter true to use the footer to avoid scanning the chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
+     */
+    private void readMembers(final boolean allowFooter) throws IOException, GeometryDataException {
+<span class="fc" id="L240">        texturesPosition = -1;</span>
+<span class="fc" id="L241">        chunksPosition = -1;</span>
+<span class="fc" id="L242">        materialsPosition = -1;</span>
+<span class="fc" id="L243">        footerPosition = -1;</span>
+<span class="fc" id="L244">        chunkCount = -1;</span>
+<span class="fc" id="L245">        materialCount = -1;</span>
+<span class="fc" id="L246">        textureCount = -1;</span>
+<span class="fc" id="L247">        minCorner = null;</span>
+<span class="fc" id="L248">        maxCorner = null;</span>
+<span class="fc" id="L249">        parser.seek(start, 0);</span>
+
+<span class="fc" id="L251">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L252">        parser.beginObject();</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L254">            final var name = parser.nextName();</span>
+<span class="fc" id="L255">            checkRepeated(TOP_KEYS, seen, name);</span>
+<span class="fc" id="L256">            readTopMember(name, allowFooter);</span>
+<span class="fc" id="L257">        }</span>
+<span class="fc" id="L258">        parser.endObject();</span>
+<span class="fc" id="L259">        parser.endDocument();</span>
+<span class="fc bfc" id="L260" title="All 4 branches covered.">        if (!seen.contains(JsonV2Format.KEY_FORMAT) || !seen.contains(JsonV2Format.KEY_VERSION)) {</span>
+<span class="fc" id="L261">            throw new GeometryDataException(&quot;The format or the version are missing&quot;);</span>
+        }
+<span class="fc" id="L263">    }</span>
+
+    /**
+     * Reads the value of a member of the top object.
+     *
+     * @param name        name of the member, already consumed.
+     * @param allowFooter true to use the footer to avoid scanning the chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    private void readTopMember(final String name, final boolean allowFooter) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L274" title="All 11 branches covered.">        switch (name) {</span>
+            case JsonV2Format.KEY_FORMAT -&gt; {
+<span class="fc bfc" id="L276" title="All 2 branches covered.">                if (!JsonV2Format.FORMAT_NAME.equals(parser.nextString())) {</span>
+<span class="fc" id="L277">                    throw new GeometryDataException(&quot;Unsupported format&quot;);</span>
+                }
+            }
+            case JsonV2Format.KEY_VERSION -&gt; {
+<span class="fc" id="L281">                final var version = parser.nextInt();</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">                if (version != JsonV2Format.VERSION) {</span>
+<span class="fc" id="L283">                    throw new GeometryDataException(&quot;Unsupported version &quot; + version);</span>
+                }
+<span class="fc" id="L285">            }</span>
+            case JsonV2Format.KEY_TEXTURES -&gt; {
+<span class="fc" id="L287">                texturesPosition = parser.getPosition();</span>
+<span class="fc" id="L288">                parser.skipValue();</span>
+<span class="fc" id="L289">            }</span>
+            case JsonV2Format.KEY_MATERIALS -&gt; {
+<span class="fc" id="L291">                materialsPosition = parser.getPosition();</span>
+<span class="fc" id="L292">                parser.skipValue();</span>
+<span class="fc" id="L293">            }</span>
+<span class="fc" id="L294">            case JsonV2Format.KEY_CHUNKS -&gt; skipChunks(allowFooter);</span>
+<span class="fc" id="L295">            case JsonV2Format.KEY_CHUNK_COUNT -&gt; chunkCount = readCount(name);</span>
+<span class="fc" id="L296">            case JsonV2Format.KEY_MATERIAL_COUNT -&gt; materialCount = readCount(name);</span>
+<span class="fc" id="L297">            case JsonV2Format.KEY_TEXTURE_COUNT -&gt; textureCount = readCount(name);</span>
+<span class="fc" id="L298">            case JsonV2Format.KEY_MIN_CORNER -&gt; minCorner = parser.nextFloats(XYZ);</span>
+<span class="fc" id="L299">            case JsonV2Format.KEY_MAX_CORNER -&gt; maxCorner = parser.nextFloats(XYZ);</span>
+<span class="fc" id="L300">            default -&gt; parser.skipValue();</span>
+        }
+<span class="fc" id="L302">    }</span>
+
+    /**
+     * Keeps the position of the chunks and moves the parser after them: to the materials when the footer is valid,
+     * or skipping all the chunks.
+     *
+     * @param allowFooter true to use the footer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
+     */
+    private void skipChunks(final boolean allowFooter) throws IOException, GeometryDataException {
+<span class="fc" id="L313">        chunksPosition = parser.getPosition();</span>
+<span class="fc bfc" id="L314" title="All 4 branches covered.">        final var footer = allowFooter &amp;&amp; materialsPosition &lt; 0 ? findFooter() : -1L;</span>
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        if (footer &lt; 0) {</span>
+<span class="fc" id="L316">            parser.skipValue();</span>
+<span class="fc" id="L317">            return;</span>
+        }
+<span class="fc" id="L319">        footerPosition = footer;</span>
+<span class="fc" id="L320">        parser.seek(footer + MATERIALS_KEY.length, TOP_DEPTH);</span>
+<span class="fc" id="L321">        materialsPosition = parser.getPosition();</span>
+<span class="fc" id="L322">        parser.skipValue();</span>
+<span class="fc" id="L323">    }</span>
+
+    /**
+     * Finds the position of the key of the materials using {@code footerOffset}, which is read from the last bytes
+     * of the document.
+     *
+     * @return position of the key of the materials, or -1 if there is no valid footer.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long findFooter() throws IOException {
+<span class="fc" id="L333">        final var tailSize = (int) Math.min(FOOTER_TAIL_SIZE, end - start);</span>
+<span class="fc" id="L334">        final var tail = new byte[tailSize];</span>
+<span class="pc bpc" id="L335" title="1 of 2 branches missed.">        if (!readBytes(end - tailSize, tail)) {</span>
+<span class="nc" id="L336">            return -1;</span>
+        }
+<span class="fc" id="L338">        var last = tailSize - 1;</span>
+<span class="pc bpc" id="L339" title="1 of 4 branches missed.">        while (last &gt;= 0 &amp;&amp; isWhiteSpace(tail[last])) {</span>
+<span class="fc" id="L340">            last--;</span>
+        }
+<span class="pc bpc" id="L342" title="1 of 4 branches missed.">        if (last &lt; 0 || tail[last] != '}') {</span>
+<span class="fc" id="L343">            return -1;</span>
+        }
+<span class="fc" id="L345">        var digitsStart = last;</span>
+<span class="pc bpc" id="L346" title="1 of 6 branches missed.">        while (digitsStart &gt; 0 &amp;&amp; tail[digitsStart - 1] &gt;= '0' &amp;&amp; tail[digitsStart - 1] &lt;= '9') {</span>
+<span class="fc" id="L347">            digitsStart--;</span>
+        }
+<span class="fc" id="L349">        final var digits = last - digitsStart;</span>
+<span class="fc" id="L350">        final var keyStart = digitsStart - FOOTER_KEY.length;</span>
+<span class="pc bpc" id="L351" title="2 of 6 branches missed.">        if (digits &lt; 1 || digits &gt; MAX_FOOTER_DIGITS || keyStart &lt; 0</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">                || !Arrays.equals(tail, keyStart, digitsStart, FOOTER_KEY, 0, FOOTER_KEY.length)) {</span>
+<span class="fc" id="L353">            return -1;</span>
+        }
+<span class="fc" id="L355">        var offset = 0L;</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        for (var i = digitsStart; i &lt; last; i++) {</span>
+<span class="fc" id="L357">            offset = offset * DECIMAL_BASE + tail[i] - '0';</span>
+        }
+<span class="fc bfc" id="L359" title="All 2 branches covered.">        if (offset &gt; end - start - MATERIALS_KEY.length) {</span>
+<span class="fc" id="L360">            return -1;</span>
+        }
+<span class="fc" id="L362">        final var position = start + offset;</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">        if (position &lt;= chunksPosition) {</span>
+<span class="fc" id="L364">            return -1;</span>
+        }
+<span class="fc" id="L366">        final var key = new byte[MATERIALS_KEY.length];</span>
+<span class="pc bpc" id="L367" title="1 of 4 branches missed.">        return readBytes(position, key) &amp;&amp; Arrays.equals(key, MATERIALS_KEY) ? position : -1;</span>
+    }
+
+    /**
+     * Reads bytes from a position.
+     *
+     * @param position position of the first byte.
+     * @param bytes    array to fill.
+     * @return true if the array has been completely filled.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean readBytes(final long position, final byte[] bytes) throws IOException {
+<span class="fc" id="L379">        fileAccess.seek(position);</span>
+<span class="fc" id="L380">        var done = 0;</span>
+<span class="fc bfc" id="L381" title="All 2 branches covered.">        while (done &lt; bytes.length) {</span>
+<span class="fc" id="L382">            final var n = fileAccess.read(bytes, done, bytes.length - done);</span>
+<span class="pc bpc" id="L383" title="1 of 2 branches missed.">            if (n &lt;= 0) {</span>
+<span class="nc" id="L384">                return false;</span>
+            }
+<span class="fc" id="L386">            done += n;</span>
+<span class="fc" id="L387">        }</span>
+<span class="fc" id="L388">        return true;</span>
+    }
+
+    /**
+     * Checks whether a byte is white space of JSON.
+     *
+     * @param value byte to check.
+     * @return true if it is white space.
+     */
+    private static boolean isWhiteSpace(final byte value) {
+<span class="fc bfc" id="L398" title="All 8 branches covered.">        return value == ' ' || value == '\t' || value == '\n' || value == '\r';</span>
+    }
+
+    /**
+     * Reads a count.
+     *
+     * @param name name of the member, for messages.
+     * @return the count, which is not negative.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an integer or is negative.
+     */
+    private long readCount(final String name) throws IOException, GeometryDataException {
+<span class="fc" id="L410">        final var value = parser.nextLong();</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        if (value &lt; 0) {</span>
+<span class="fc" id="L412">            throw new GeometryDataException(NEGATIVE_VALUE + name);</span>
+        }
+<span class="fc" id="L414">        return value;</span>
+    }
+
+    /**
+     * Reads the texture references of a material.
+     *
+     * @param material material to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a reference is not valid.
+     */
+    private void readMaterialTextures(final Material material) throws IOException, GeometryDataException {
+<span class="fc" id="L425">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L426">        parser.beginObject();</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L428">            final var map = parser.nextName();</span>
+<span class="fc" id="L429">            checkRepeated(MAP_KEYS, seen, map);</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">            if (MAP_KEYS.contains(map)) {</span>
+<span class="fc" id="L431">                setTextureMap(map, material, readTextureReference());</span>
+            } else {
+<span class="fc" id="L433">                parser.skipValue();</span>
+            }
+<span class="fc" id="L435">        }</span>
+<span class="fc" id="L436">        parser.endObject();</span>
+<span class="fc" id="L437">    }</span>
+
+    /**
+     * Reads the reference of a material to a texture, with its sampling.
+     *
+     * @return the texture.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the reference is not valid.
+     */
+    private Texture readTextureReference() throws IOException, GeometryDataException {
+<span class="fc" id="L447">        final var reference = new TextureReference();</span>
+<span class="fc" id="L448">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L449">        parser.beginObject();</span>
+<span class="fc bfc" id="L450" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L451">            final var name = parser.nextName();</span>
+<span class="fc" id="L452">            checkRepeated(REFERENCE_KEYS, seen, name);</span>
+<span class="fc bfc" id="L453" title="All 2 branches covered.">            if (!readReferenceMember(name, reference)) {</span>
+<span class="fc" id="L454">                parser.skipValue();</span>
+            }
+<span class="fc" id="L456">        }</span>
+<span class="fc" id="L457">        parser.endObject();</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">        if (!reference.hasId()) {</span>
+<span class="fc" id="L459">            throw new GeometryDataException(&quot;Texture reference without id&quot;);</span>
+        }
+<span class="fc" id="L461">        return reference.toTexture();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

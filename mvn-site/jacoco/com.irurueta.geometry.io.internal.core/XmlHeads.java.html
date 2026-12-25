@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>XmlHeads.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">XmlHeads.java</span></div><h1>XmlHeads.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+/**
+ * Finds the root element of an XML document from its first bytes, without parsing it. It is used to tell
+ * XML based formats apart (COLLADA, X3D, VTK, 3MF...).
+ */
+public final class XmlHeads {
+
+    /**
+     * Mask to read a byte as unsigned.
+     */
+    private static final int BYTE_MASK = 0xff;
+
+    /**
+     * First byte of the big endian UTF-16 byte order mark (second of the little endian one).
+     */
+    private static final int BOM_FE = 0xfe;
+
+    /**
+     * First byte of the UTF-8 byte order mark.
+     */
+    private static final int UTF8_BOM_0 = 0xef;
+
+    /**
+     * Second byte of the UTF-8 byte order mark.
+     */
+    private static final int UTF8_BOM_1 = 0xbb;
+
+    /**
+     * Third byte of the UTF-8 byte order mark.
+     */
+    private static final int UTF8_BOM_2 = 0xbf;
+
+    /**
+     * Length of the UTF-8 byte order mark.
+     */
+    private static final int UTF8_BOM_LENGTH = 3;
+
+    /**
+     * Number of bits in a byte.
+     */
+    private static final int BITS_PER_BYTE = 8;
+
+    /**
+     * First character code that is not ASCII.
+     */
+    private static final int NON_ASCII = 0x80;
+
+    /**
+     * Start of a comment.
+     */
+    private static final String COMMENT_OPEN = &quot;&lt;!--&quot;;
+
+    /**
+     * End of a comment.
+     */
+    private static final String COMMENT_CLOSE = &quot;--&gt;&quot;;
+
+    /**
+     * Start of a DOCTYPE.
+     */
+    private static final String DOCTYPE_OPEN = &quot;&lt;!DOCTYPE&quot;;
+
+    /**
+     * Constructor. Not instantiable.
+     */
+    private XmlHeads() {
+    }
+
+    /**
+     * Gets the local name of the root element.
+     * &lt;p&gt;
+     * A byte order mark (UTF-8, UTF-16), the XML declaration, processing instructions, comments and the DOCTYPE
+     * (with its internal subset) before the root element are skipped. UTF-16 is also detected without a mark when
+     * the text starts with {@code &lt;}. Bytes of UTF-8 text are looked at one by one, so only ASCII is interpreted.
+     *
+     * @param head first bytes of the file.
+     * @return local name of the root element (without namespace prefix), or null if the bytes are not XML or are
+     * too few to reach the root element.
+     */
+    public static String rootName(final byte[] head) {
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        if (head == null) {</span>
+<span class="fc" id="L98">            return null;</span>
+        }
+<span class="fc" id="L100">        final var text = decode(head);</span>
+<span class="fc" id="L101">        final var n = text.length;</span>
+<span class="fc" id="L102">        var i = 0;</span>
+        while (true) {
+<span class="fc bfc" id="L104" title="All 4 branches covered.">            while (i &lt; n &amp;&amp; isSpace(text[i])) {</span>
+<span class="fc" id="L105">                i++;</span>
+            }
+<span class="fc bfc" id="L107" title="All 4 branches covered.">            if (i &gt;= n || text[i] != '&lt;') {</span>
+<span class="fc" id="L108">                return null;</span>
+            }
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            if (startsWith(text, i, &quot;&lt;?&quot;)) {</span>
+<span class="fc" id="L111">                i = skipTo(text, i + 2, &quot;?&gt;&quot;);</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">            } else if (startsWith(text, i, COMMENT_OPEN)) {</span>
+<span class="fc" id="L113">                i = skipTo(text, i + COMMENT_OPEN.length(), COMMENT_CLOSE);</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">            } else if (startsWith(text, i, DOCTYPE_OPEN)) {</span>
+<span class="fc" id="L115">                i = skipDoctype(text, i + DOCTYPE_OPEN.length());</span>
+            } else {
+<span class="fc" id="L117">                return nameAt(text, i + 1);</span>
+            }
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            if (i &lt; 0) {</span>
+<span class="fc" id="L120">                return null;</span>
+            }
+        }
+    }
+
+    /**
+     * Converts the bytes to characters according to the byte order mark.
+     *
+     * @param head bytes.
+     * @return characters (bytes are not decoded in UTF-8, as only ASCII matters).
+     */
+    private static char[] decode(final byte[] head) {
+<span class="fc" id="L132">        final var n = head.length;</span>
+<span class="pc bpc" id="L133" title="1 of 6 branches missed.">        if (n &gt;= 2 &amp;&amp; (head[0] &amp; BYTE_MASK) == BOM_FE &amp;&amp; (head[1] &amp; BYTE_MASK) == BYTE_MASK) {</span>
+<span class="fc" id="L134">            return utf16(head, 2, true);</span>
+        }
+<span class="pc bpc" id="L136" title="1 of 6 branches missed.">        if (n &gt;= 2 &amp;&amp; (head[0] &amp; BYTE_MASK) == BYTE_MASK &amp;&amp; (head[1] &amp; BYTE_MASK) == BOM_FE) {</span>
+<span class="fc" id="L137">            return utf16(head, 2, false);</span>
+        }
+<span class="fc bfc" id="L139" title="All 6 branches covered.">        if (n &gt;= 2 &amp;&amp; head[0] == 0 &amp;&amp; head[1] == '&lt;') {</span>
+<span class="fc" id="L140">            return utf16(head, 0, true);</span>
+        }
+<span class="fc bfc" id="L142" title="All 6 branches covered.">        if (n &gt;= 2 &amp;&amp; head[0] == '&lt;' &amp;&amp; head[1] == 0) {</span>
+<span class="fc" id="L143">            return utf16(head, 0, false);</span>
+        }
+        final var start = n &gt;= UTF8_BOM_LENGTH &amp;&amp; (head[0] &amp; BYTE_MASK) == UTF8_BOM_0
+<span class="pc bpc" id="L146" title="2 of 8 branches missed.">                &amp;&amp; (head[1] &amp; BYTE_MASK) == UTF8_BOM_1 &amp;&amp; (head[2] &amp; BYTE_MASK) == UTF8_BOM_2 ? UTF8_BOM_LENGTH : 0;</span>
+<span class="fc" id="L147">        final var chars = new char[n - start];</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        for (var i = 0; i &lt; chars.length; i++) {</span>
+<span class="fc" id="L149">            chars[i] = (char) (head[start + i] &amp; BYTE_MASK);</span>
+        }
+<span class="fc" id="L151">        return chars;</span>
+    }
+
+    /**
+     * Converts UTF-16 bytes to characters.
+     *
+     * @param head      bytes.
+     * @param start     index of the first byte.
+     * @param bigEndian true for big endian.
+     * @return characters.
+     */
+    private static char[] utf16(final byte[] head, final int start, final boolean bigEndian) {
+<span class="fc" id="L163">        final var chars = new char[(head.length - start) / 2];</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        for (var i = 0; i &lt; chars.length; i++) {</span>
+<span class="fc" id="L165">            final var a = head[start + 2 * i] &amp; BYTE_MASK;</span>
+<span class="fc" id="L166">            final var b = head[start + 2 * i + 1] &amp; BYTE_MASK;</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">            chars[i] = (char) (bigEndian ? (a &lt;&lt; BITS_PER_BYTE) | b : (b &lt;&lt; BITS_PER_BYTE) | a);</span>
+        }
+<span class="fc" id="L169">        return chars;</span>
+    }
+
+    /**
+     * Skips to the end of a construct.
+     *
+     * @param text  text.
+     * @param from  index to start searching at.
+     * @param close closing sequence.
+     * @return index after the closing sequence, or -1 if not found.
+     */
+    private static int skipTo(final char[] text, final int from, final String close) {
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        for (var i = from; i + close.length() &lt;= text.length; i++) {</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">            if (startsWith(text, i, close)) {</span>
+<span class="fc" id="L183">                return i + close.length();</span>
+            }
+        }
+<span class="fc" id="L186">        return -1;</span>
+    }
+
+    /**
+     * Skips a DOCTYPE, including quoted strings and the internal subset.
+     *
+     * @param text text.
+     * @param from index after {@code &lt;!DOCTYPE}.
+     * @return index after the closing {@code &gt;}, or -1 if not found.
+     */
+    private static int skipDoctype(final char[] text, final int from) {
+<span class="fc" id="L197">        var depth = 0;</span>
+<span class="fc" id="L198">        var quote = 0;</span>
+<span class="fc" id="L199">        var i = from;</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">        while (i &lt; text.length) {</span>
+<span class="fc" id="L201">            final var c = text[i];</span>
+<span class="fc bfc" id="L202" title="All 2 branches covered.">            if (quote != 0) {</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">                if (c == quote) {</span>
+<span class="fc" id="L204">                    quote = 0;</span>
+                }
+<span class="pc bpc" id="L206" title="1 of 4 branches missed.">            } else if (c == '&quot;' || c == '\'') {</span>
+<span class="fc" id="L207">                quote = c;</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">            } else if (c == '[') {</span>
+<span class="fc" id="L209">                depth++;</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">            } else if (c == ']') {</span>
+<span class="fc" id="L211">                depth--;</span>
+<span class="fc bfc" id="L212" title="All 4 branches covered.">            } else if (depth &gt; 0 &amp;&amp; startsWith(text, i, COMMENT_OPEN)) {</span>
+<span class="fc" id="L213">                final var end = skipTo(text, i + COMMENT_OPEN.length(), COMMENT_CLOSE);</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">                if (end &lt; 0) {</span>
+<span class="fc" id="L215">                    return -1;</span>
+                }
+<span class="fc" id="L217">                i = end - 1;</span>
+<span class="fc bfc" id="L218" title="All 4 branches covered.">            } else if (c == '&gt;' &amp;&amp; depth &lt;= 0) {</span>
+<span class="fc" id="L219">                return i + 1;</span>
+            }
+<span class="fc" id="L221">            i++;</span>
+<span class="fc" id="L222">        }</span>
+<span class="fc" id="L223">        return -1;</span>
+    }
+
+    /**
+     * Reads the local name of an element.
+     *
+     * @param text text.
+     * @param from index after {@code &lt;}.
+     * @return local name, or null if there is no valid name or it may be cut.
+     */
+    private static String nameAt(final char[] text, final int from) {
+<span class="fc" id="L234">        var i = from;</span>
+<span class="fc bfc" id="L235" title="All 4 branches covered.">        if (i &gt;= text.length || !isNameStart(text[i])) {</span>
+<span class="fc" id="L236">            return null;</span>
+        }
+<span class="fc" id="L238">        var localStart = i;</span>
+<span class="fc bfc" id="L239" title="All 8 branches covered.">        while (i &lt; text.length &amp;&amp; !isSpace(text[i]) &amp;&amp; text[i] != '&gt;' &amp;&amp; text[i] != '/') {</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">            if (text[i] == ':') {</span>
+<span class="fc" id="L241">                localStart = i + 1;</span>
+            }
+<span class="fc" id="L243">            i++;</span>
+        }
+<span class="pc bpc" id="L245" title="1 of 4 branches missed.">        if (i &gt;= text.length || localStart == i) {</span>
+<span class="fc" id="L246">            return null;</span>
+        }
+<span class="fc" id="L248">        return new String(text, localStart, i - localStart);</span>
+    }
+
+    /**
+     * Checks whether the text has a prefix at an index.
+     *
+     * @param text   text.
+     * @param index  index.
+     * @param prefix prefix.
+     * @return true if it matches.
+     */
+    private static boolean startsWith(final char[] text, final int index, final String prefix) {
+<span class="fc bfc" id="L260" title="All 2 branches covered.">        if (index + prefix.length() &gt; text.length) {</span>
+<span class="fc" id="L261">            return false;</span>
+        }
+<span class="fc bfc" id="L263" title="All 2 branches covered.">        for (var i = 0; i &lt; prefix.length(); i++) {</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">            if (text[index + i] != prefix.charAt(i)) {</span>
+<span class="fc" id="L265">                return false;</span>
+            }
+        }
+<span class="fc" id="L268">        return true;</span>
+    }
+
+    /**
+     * Checks whether a character is XML white space.
+     *
+     * @param c character.
+     * @return true if it is white space.
+     */
+    private static boolean isSpace(final char c) {
+<span class="pc bpc" id="L278" title="2 of 8 branches missed.">        return c == ' ' || c == '\t' || c == '\n' || c == '\r';</span>
+    }
+
+    /**
+     * Checks whether a character can start an element name.
+     *
+     * @param c character.
+     * @return true if it can.
+     */
+    private static boolean isNameStart(final char c) {
+<span class="pc bpc" id="L288" title="5 of 14 branches missed.">        return (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z') || c == '_' || c == ':' || c &gt;= NON_ASCII;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

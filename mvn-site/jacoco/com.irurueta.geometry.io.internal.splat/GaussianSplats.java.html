@@ -1,0 +1,731 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GaussianSplats.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.splat</a> &gt; <span class="el_source">GaussianSplats.java</span></div><h1>GaussianSplats.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.splat;
+
+/**
+ * Names of the attributes and conversions of Gaussian splats between the encodings of the formats (3DGS PLY, {@code .splat}
+ * and SPZ). The convention of the library is that of the 3DGS PLY: log scales, {@code f_dc} colours, logit opacities,
+ * quaternions as {@code w, x, y, z} and harmonics as {@code f_rest} (all of red, then green, then blue).
+ * All the methods work over primitives, because readers and writers call them for every splat.
+ * &lt;p&gt;
+ * The quaternion helpers are written here instead of using {@code Quaternion} (irurueta-geometry): that class holds
+ * {@code double} values, so each splat would need an object and conversions from and to {@code float} in a hot path,
+ * and it has none of the byte encodings of {@code .splat} and SPZ (first three and smallest three components).
+ */
+public final class GaussianSplats {
+
+    /**
+     * Zeroth degree spherical harmonic constant, used to convert {@code f_dc} to a colour.
+     */
+    public static final double C0 = 0.28209479177387814;
+
+    /**
+     * Name of the opacity attribute (logit).
+     */
+    public static final String OPACITY = &quot;opacity&quot;;
+
+    /**
+     * Number of components of a scale.
+     */
+    public static final int SCALE_COMPONENTS = 3;
+
+    /**
+     * Number of components of a quaternion.
+     */
+    public static final int QUATERNION_COMPONENTS = 4;
+
+    /**
+     * Number of colour channels.
+     */
+    public static final int CHANNELS = 3;
+
+    /**
+     * Maximum degree of the harmonics.
+     */
+    public static final int MAX_DEGREE = 4;
+
+    /**
+     * Alpha (0 to 1) read for a stored byte of 0, which would give an infinite logit. Written back it gives byte 0.
+     */
+    static final double MIN_ALPHA = 0.25 / 255.0;
+
+    /**
+     * Alpha (0 to 1) read for a stored byte of 255, which would give an infinite logit. Written back it gives byte 255.
+     */
+    static final double MAX_ALPHA = 254.75 / 255.0;
+
+    /**
+     * Prefix of the names of the {@code f_dc} attributes.
+     */
+    private static final String DC_PREFIX = &quot;f_dc_&quot;;
+
+    /**
+     * Prefix of the names of the {@code f_rest} attributes.
+     */
+    private static final String REST_PREFIX = &quot;f_rest_&quot;;
+
+    /**
+     * Prefix of the names of the scale attributes.
+     */
+    private static final String SCALE_PREFIX = &quot;scale_&quot;;
+
+    /**
+     * Prefix of the names of the rotation attributes.
+     */
+    private static final String ROT_PREFIX = &quot;rot_&quot;;
+
+    /**
+     * One half.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * Index of the z component of a quaternion stored as w, x, y, z.
+     */
+    private static final int QZ = 3;
+
+    /**
+     * Largest value of a byte.
+     */
+    private static final int BYTE_MAX = 255;
+
+    /**
+     * Half of the range of a byte, used by the symmetric encodings.
+     */
+    private static final int BYTE_HALF = 128;
+
+    /**
+     * Scale that maps the range of the first three components of a quaternion to a byte.
+     */
+    private static final double FIRST_THREE_SCALE = 127.5;
+
+    /**
+     * Offset of the SPZ scales.
+     */
+    private static final double SPZ_SCALE_OFFSET = 10.0;
+
+    /**
+     * Resolution of the SPZ scales (values for each unit of the logarithm).
+     */
+    private static final double SPZ_SCALE_STEPS = 16.0;
+
+    /**
+     * Factor of the SPZ colours.
+     */
+    private static final double SPZ_COLOR_SCALE = 0.15;
+
+    /**
+     * Number of bits of a component of the smallest three encoding.
+     */
+    private static final int COMPONENT_BITS = 10;
+
+    /**
+     * Mask of the magnitude of a component of the smallest three encoding.
+     */
+    private static final int MAGNITUDE_MASK = (1 &lt;&lt; (COMPONENT_BITS - 1)) - 1;
+
+    /**
+     * Position of the sign bit inside a component of the smallest three encoding.
+     */
+    private static final int SIGN_BIT = COMPONENT_BITS - 1;
+
+    /**
+     * Position of the index of the largest component in the smallest three encoding.
+     */
+    private static final int INDEX_SHIFT = 30;
+
+    /**
+     * Number of values of the SPZ quaternion order (x, y, z, w).
+     */
+    private static final int SPZ_ORDER = 4;
+
+    /**
+     * Bits of the harmonics of degree 1.
+     */
+    private static final int DEGREE_1_BITS = 5;
+
+    /**
+     * Bits of the harmonics of degrees above 1.
+     */
+    private static final int OTHER_DEGREE_BITS = 4;
+
+    /**
+     * Bits of a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Number of bits of a fixed point position.
+     */
+    private static final int FIXED_BITS = 24;
+
+    /**
+     * Largest magnitude of a fixed point position.
+     */
+    private static final int FIXED_MAX = (1 &lt;&lt; (FIXED_BITS - 1)) - 1;
+
+    /**
+     * Largest number of fractional bits the writer uses.
+     */
+    private static final int MAX_FRACTIONAL_BITS = 12;
+
+    /**
+     * Mask of the 16 bits of a half float.
+     */
+    private static final int HALF_MASK = 0xFFFF;
+
+    /**
+     * Sign factors that change the harmonics from RUB to RDF, by the index of the coefficient inside a channel.
+     */
+<span class="fc" id="L193">    private static final float[] HARMONIC_SIGNS = {</span>
+        -1, -1, 1,
+        -1, 1, 1, -1, 1,
+        -1, 1, -1, -1, 1, -1, 1,
+        -1, 1, -1, 1, 1, -1, 1, -1, -1};
+
+    /**
+     * Constructor.
+     */
+    private GaussianSplats() {
+    }
+
+    /**
+     * Gets the name of an {@code f_dc} attribute.
+     *
+     * @param index channel, 0 to 2.
+     * @return name.
+     */
+    public static String dcName(final int index) {
+<span class="fc" id="L212">        return DC_PREFIX + index;</span>
+    }
+
+    /**
+     * Gets the name of an {@code f_rest} attribute.
+     *
+     * @param index index, 0 to 71 at most.
+     * @return name.
+     */
+    public static String restName(final int index) {
+<span class="fc" id="L222">        return REST_PREFIX + index;</span>
+    }
+
+    /**
+     * Gets the name of a scale attribute.
+     *
+     * @param index axis, 0 to 2.
+     * @return name.
+     */
+    public static String scaleName(final int index) {
+<span class="fc" id="L232">        return SCALE_PREFIX + index;</span>
+    }
+
+    /**
+     * Gets the name of a rotation attribute.
+     *
+     * @param index component, 0 to 3 (w, x, y, z).
+     * @return name.
+     */
+    public static String rotName(final int index) {
+<span class="fc" id="L242">        return ROT_PREFIX + index;</span>
+    }
+
+    /**
+     * Computes the sigmoid.
+     *
+     * @param x value.
+     * @return {@code 1 / (1 + exp(-x))}.
+     */
+    public static double sigmoid(final double x) {
+<span class="fc" id="L252">        return 1.0 / (1.0 + Math.exp(-x));</span>
+    }
+
+    /**
+     * Converts a stored byte alpha to a logit. The values 0 and 255 are read as {@link #MIN_ALPHA} and
+     * {@link #MAX_ALPHA}, because their logit is infinite.
+     *
+     * @param value byte, 0 to 255.
+     * @return logit.
+     */
+    public static float alphaToLogit(final int value) {
+<span class="fc bfc" id="L263" title="All 2 branches covered.">        if (value &lt;= 0) {</span>
+<span class="fc" id="L264">            return logit(MIN_ALPHA);</span>
+        }
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        if (value &gt;= BYTE_MAX) {</span>
+<span class="fc" id="L267">            return logit(MAX_ALPHA);</span>
+        }
+<span class="fc" id="L269">        return logit(value / (double) BYTE_MAX);</span>
+    }
+
+    /**
+     * Converts a logit to a stored byte alpha.
+     *
+     * @param logit logit.
+     * @return byte, 0 to 255.
+     */
+    public static int logitToAlpha(final float logit) {
+<span class="fc" id="L279">        return clampByte(sigmoid(logit) * BYTE_MAX);</span>
+    }
+
+    /**
+     * Converts a {@code .splat} linear scale to the logarithm stored in the 3DGS PLY.
+     *
+     * @param scale linear scale.
+     * @return natural logarithm, with the scale limited to the smallest positive normal float.
+     */
+    public static float scaleToLog(final float scale) {
+<span class="fc" id="L289">        return (float) Math.log(Math.max(scale, Float.MIN_NORMAL));</span>
+    }
+
+    /**
+     * Converts a logarithmic scale of the 3DGS PLY to a linear scale of {@code .splat}.
+     *
+     * @param log natural logarithm of the scale.
+     * @return linear scale.
+     */
+    public static float logToScale(final float log) {
+<span class="fc" id="L299">        return (float) Math.exp(log);</span>
+    }
+
+    /**
+     * Converts a SPZ scale byte to the logarithm of the scale.
+     *
+     * @param value byte, 0 to 255.
+     * @return {@code value / 16 - 10}.
+     */
+    public static float spzScaleToLog(final int value) {
+<span class="fc" id="L309">        return (float) (value / SPZ_SCALE_STEPS - SPZ_SCALE_OFFSET);</span>
+    }
+
+    /**
+     * Converts the logarithm of a scale to a SPZ scale byte.
+     *
+     * @param log natural logarithm of the scale.
+     * @return byte, 0 to 255 (the value is clamped).
+     */
+    public static int logToSpzScale(final float log) {
+<span class="fc" id="L319">        return clampByte((log + SPZ_SCALE_OFFSET) * SPZ_SCALE_STEPS);</span>
+    }
+
+    /**
+     * Converts a {@code .splat} colour byte to {@code f_dc}.
+     *
+     * @param value byte, 0 to 255.
+     * @return {@code (value / 255 - 0.5) / C0}.
+     */
+    public static float splatColorToDc(final int value) {
+<span class="fc" id="L329">        return (float) ((value / (double) BYTE_MAX - HALF) / C0);</span>
+    }
+
+    /**
+     * Converts {@code f_dc} to a {@code .splat} colour byte.
+     *
+     * @param dc {@code f_dc} value.
+     * @return byte, 0 to 255 (the value is clamped).
+     */
+    public static int dcToSplatColor(final float dc) {
+<span class="fc" id="L339">        return clampByte((HALF + C0 * dc) * BYTE_MAX);</span>
+    }
+
+    /**
+     * Converts a SPZ colour byte to {@code f_dc}.
+     *
+     * @param value byte, 0 to 255.
+     * @return {@code (value / 255 - 0.5) / 0.15}.
+     */
+    public static float spzColorToDc(final int value) {
+<span class="fc" id="L349">        return (float) ((value / (double) BYTE_MAX - HALF) / SPZ_COLOR_SCALE);</span>
+    }
+
+    /**
+     * Converts {@code f_dc} to a SPZ colour byte.
+     *
+     * @param dc {@code f_dc} value.
+     * @return byte, 0 to 255 (the value is clamped).
+     */
+    public static int dcToSpzColor(final float dc) {
+<span class="fc" id="L359">        return clampByte((dc * SPZ_COLOR_SCALE + HALF) * BYTE_MAX);</span>
+    }
+
+    /**
+     * Normalises a quaternion in place. A quaternion of zero length (or not finite) becomes the identity.
+     * &lt;p&gt;
+     * {@code Quaternion.normalize()} (irurueta-geometry) is not used: it needs a {@code Quaternion} of
+     * {@code double} values for each splat and does not replace a degenerate quaternion with the identity.
+     *
+     * @param q quaternion as w, x, y, z. It must have 4 elements.
+     */
+    public static void normalize(final float[] q) {
+<span class="fc" id="L371">        final var norm = Math.sqrt((double) q[0] * q[0] + (double) q[1] * q[1] + (double) q[2] * q[2]</span>
+                + (double) q[QZ] * q[QZ]);
+<span class="pc bpc" id="L373" title="1 of 4 branches missed.">        if (!(norm &gt; 0.0) || Double.isInfinite(norm)) {</span>
+<span class="fc" id="L374">            q[0] = 1.0f;</span>
+<span class="fc" id="L375">            q[1] = 0.0f;</span>
+<span class="fc" id="L376">            q[2] = 0.0f;</span>
+<span class="fc" id="L377">            q[QZ] = 0.0f;</span>
+<span class="fc" id="L378">            return;</span>
+        }
+<span class="fc bfc" id="L380" title="All 2 branches covered.">        for (var i = 0; i &lt; QUATERNION_COMPONENTS; i++) {</span>
+<span class="fc" id="L381">            q[i] = (float) (q[i] / norm);</span>
+        }
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Converts a {@code .splat} rotation byte to a quaternion component (not normalised).
+     *
+     * @param value byte, 0 to 255.
+     * @return {@code (value - 128) / 128}.
+     */
+    public static float splatRotationToComponent(final int value) {
+<span class="fc" id="L392">        return (value - BYTE_HALF) / (float) BYTE_HALF;</span>
+    }
+
+    /**
+     * Converts a quaternion component to a {@code .splat} rotation byte.
+     *
+     * @param component component of a normalised quaternion.
+     * @return byte, 0 to 255 (the value is clamped).
+     */
+    public static int componentToSplatRotation(final float component) {
+<span class="fc" id="L402">        return clampByte(component * (double) BYTE_HALF + BYTE_HALF);</span>
+    }
+
+    /**
+     * Decodes a SPZ rotation of versions 1 and 2: x, y, z are stored and w is recovered as the positive root.
+     *
+     * @param x   byte of x.
+     * @param y   byte of y.
+     * @param z   byte of z.
+     * @param out array of 4 elements that receives the normalised quaternion as w, x, y, z.
+     */
+    public static void decodeFirstThree(final int x, final int y, final int z, final float[] out) {
+<span class="fc" id="L414">        final var qx = firstThreeToComponent(x);</span>
+<span class="fc" id="L415">        final var qy = firstThreeToComponent(y);</span>
+<span class="fc" id="L416">        final var qz = firstThreeToComponent(z);</span>
+<span class="fc" id="L417">        out[0] = (float) Math.sqrt(Math.max(0.0, 1.0 - (double) qx * qx - (double) qy * qy - (double) qz * qz));</span>
+<span class="fc" id="L418">        out[1] = qx;</span>
+<span class="fc" id="L419">        out[2] = qy;</span>
+<span class="fc" id="L420">        out[QZ] = qz;</span>
+<span class="fc" id="L421">    }</span>
+
+    /**
+     * Encodes a quaternion as the 3 bytes of the SPZ versions 1 and 2. The quaternion is normalised (a copy), and
+     * negated when w is negative.
+     *
+     * @param q   quaternion as w, x, y, z.
+     * @param out array of 3 elements that receives the bytes of x, y, z.
+     */
+    public static void encodeFirstThree(final float[] q, final int[] out) {
+<span class="fc" id="L431">        final var n = q.clone();</span>
+<span class="fc" id="L432">        normalize(n);</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">        final var sign = n[0] &lt; 0.0f ? -1.0f : 1.0f;</span>
+<span class="fc bfc" id="L434" title="All 2 branches covered.">        for (var i = 0; i &lt; CHANNELS; i++) {</span>
+<span class="fc" id="L435">            out[i] = componentToFirstThree(n[i + 1] * sign);</span>
+        }
+<span class="fc" id="L437">    }</span>
+
+    /**
+     * Decodes a SPZ rotation of version 3 (smallest three). This packing is specific to SPZ, and irurueta-geometry
+     * has no equivalent.
+     *
+     * @param packed 32 bits: the index (x, y, z, w) of the largest component in the 2 high bits, then 3 components
+     *               of a sign bit and 9 bits each, scaled by {@code sqrt(1/2)}; the last stored is in the low bits.
+     * @param out    array of 4 elements that receives the quaternion as w, x, y, z.
+     */
+    public static void decodeSmallestThree(final int packed, final float[] out) {
+<span class="fc" id="L448">        final var largest = packed &gt;&gt;&gt; INDEX_SHIFT;</span>
+<span class="fc" id="L449">        var comp = packed;</span>
+<span class="fc" id="L450">        var sumSquares = 0.0;</span>
+<span class="fc bfc" id="L451" title="All 2 branches covered.">        for (var i = SPZ_ORDER - 1; i &gt;= 0; i--) {</span>
+<span class="fc bfc" id="L452" title="All 2 branches covered.">            if (i == largest) {</span>
+<span class="fc" id="L453">                continue;</span>
+            }
+<span class="fc" id="L455">            final var magnitude = comp &amp; MAGNITUDE_MASK;</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">            final var negative = ((comp &gt;&gt;&gt; SIGN_BIT) &amp; 1) != 0;</span>
+<span class="fc" id="L457">            comp &gt;&gt;&gt;= COMPONENT_BITS;</span>
+<span class="fc" id="L458">            var value = Math.sqrt(HALF) * magnitude / MAGNITUDE_MASK;</span>
+<span class="fc bfc" id="L459" title="All 2 branches covered.">            if (negative) {</span>
+<span class="fc" id="L460">                value = -value;</span>
+            }
+<span class="fc" id="L462">            out[arrayIndex(i)] = (float) value;</span>
+<span class="fc" id="L463">            sumSquares += value * value;</span>
+        }
+<span class="fc" id="L465">        out[arrayIndex(largest)] = (float) Math.sqrt(Math.max(0.0, 1.0 - sumSquares));</span>
+<span class="fc" id="L466">    }</span>
+
+    /**
+     * Encodes a quaternion with the smallest three encoding of SPZ version 3. The quaternion is normalised (a copy),
+     * and negated when its largest component is negative. This packing is specific to SPZ, and irurueta-geometry has
+     * no equivalent.
+     *
+     * @param q quaternion as w, x, y, z.
+     * @return the 32 bits, see {@link #decodeSmallestThree(int, float[])}.
+     */
+    public static int encodeSmallestThree(final float[] q) {
+<span class="fc" id="L477">        final var n = q.clone();</span>
+<span class="fc" id="L478">        normalize(n);</span>
+<span class="fc" id="L479">        var largest = 0;</span>
+<span class="fc" id="L480">        var largestAbs = -1.0f;</span>
+<span class="fc bfc" id="L481" title="All 2 branches covered.">        for (var i = 0; i &lt; SPZ_ORDER; i++) {</span>
+<span class="fc" id="L482">            final var abs = Math.abs(n[arrayIndex(i)]);</span>
+<span class="fc bfc" id="L483" title="All 2 branches covered.">            if (abs &gt; largestAbs) {</span>
+<span class="fc" id="L484">                largestAbs = abs;</span>
+<span class="fc" id="L485">                largest = i;</span>
+            }
+        }
+<span class="fc bfc" id="L488" title="All 2 branches covered.">        final var negate = n[arrayIndex(largest)] &lt; 0.0f;</span>
+<span class="fc" id="L489">        var comp = largest;</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">        for (var i = 0; i &lt; SPZ_ORDER; i++) {</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">            if (i == largest) {</span>
+<span class="fc" id="L492">                continue;</span>
+            }
+<span class="fc" id="L494">            final var value = n[arrayIndex(i)];</span>
+<span class="fc bfc" id="L495" title="All 4 branches covered.">            final var negative = (value &lt; 0.0f) != negate;</span>
+<span class="fc" id="L496">            final var magnitude = (int) Math.min(MAGNITUDE_MASK,</span>
+<span class="fc" id="L497">                    Math.round(MAGNITUDE_MASK * (Math.abs(value) / Math.sqrt(0.5))));</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">            comp = (comp &lt;&lt; COMPONENT_BITS) | ((negative ? 1 : 0) &lt;&lt; SIGN_BIT) | magnitude;</span>
+        }
+<span class="fc" id="L500">        return comp;</span>
+    }
+
+    /**
+     * Changes a quaternion in place between RUB (SPZ) and RDF (3DGS PLY and {@code .splat}): y and z change sign.
+     * Applied twice it gives the original quaternion. It works on the {@code float} array of the splat, so that no
+     * {@code Quaternion} (irurueta-geometry) is created in this hot path.
+     *
+     * @param q quaternion as w, x, y, z.
+     */
+    public static void flipQuaternionAxes(final float[] q) {
+<span class="fc" id="L511">        q[2] = -q[2];</span>
+<span class="fc" id="L512">        q[QZ] = -q[QZ];</span>
+<span class="fc" id="L513">    }</span>
+
+    /**
+     * Gets the number of harmonics (the number of {@code f_rest} attributes) of a degree.
+     *
+     * @param degree degree, 0 to 4.
+     * @return 0, 9, 24, 45 or 72.
+     * @throws IllegalArgumentException if the degree is not between 0 and 4.
+     */
+    public static int harmonicsOf(final int degree) {
+<span class="fc bfc" id="L523" title="All 4 branches covered.">        if (degree &lt; 0 || degree &gt; MAX_DEGREE) {</span>
+<span class="fc" id="L524">            throw new IllegalArgumentException(&quot;Unsupported degree of the harmonics: &quot; + degree);</span>
+        }
+<span class="fc" id="L526">        return CHANNELS * ((degree + 1) * (degree + 1) - 1);</span>
+    }
+
+    /**
+     * Gets the degree of the harmonics that has a number of values.
+     *
+     * @param count number of harmonics.
+     * @return degree, 0 to 4, or -1 when the count is not 0, 9, 24, 45 or 72.
+     */
+    public static int degreeOf(final int count) {
+<span class="fc bfc" id="L536" title="All 2 branches covered.">        for (var degree = 0; degree &lt;= MAX_DEGREE; degree++) {</span>
+<span class="fc bfc" id="L537" title="All 2 branches covered.">            if (harmonicsOf(degree) == count) {</span>
+<span class="fc" id="L538">                return degree;</span>
+            }
+        }
+<span class="fc" id="L541">        return -1;</span>
+    }
+
+    /**
+     * Gets the number of bits that SPZ keeps of a harmonic when writing.
+     *
+     * @param degree degree of the harmonics, 1 to 4.
+     * @return 5 for degree 1 and 4 for the others.
+     */
+    public static int harmonicBits(final int degree) {
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        return degree == 1 ? DEGREE_1_BITS : OTHER_DEGREE_BITS;</span>
+    }
+
+    /**
+     * Converts a SPZ harmonic byte to a value.
+     *
+     * @param value byte, 0 to 255.
+     * @return {@code (value - 128) / 128}.
+     */
+    public static float harmonicToValue(final int value) {
+<span class="fc" id="L561">        return (value - BYTE_HALF) / (float) BYTE_HALF;</span>
+    }
+
+    /**
+     * Quantises a harmonic to a SPZ byte that keeps only some bits.
+     *
+     * @param value harmonic.
+     * @param bits  number of bits that are kept, 1 to 8.
+     * @return byte, 0 to 255, a multiple of {@code 2^(8 - bits)}.
+     */
+    public static int valueToHarmonic(final float value, final int bits) {
+<span class="fc" id="L572">        final var bucket = 1 &lt;&lt; (BYTE_BITS - bits);</span>
+<span class="fc" id="L573">        final var q = (int) (roundHalfAwayFromZero(value * (double) BYTE_HALF) + BYTE_HALF);</span>
+<span class="fc" id="L574">        final var rounded = (q + bucket / 2) / bucket * bucket;</span>
+<span class="fc" id="L575">        return Math.max(0, Math.min(BYTE_MAX, rounded));</span>
+    }
+
+    /**
+     * Gets the index in the {@code f_rest} order of a value of the SPZ order.
+     *
+     * @param spzIndex   index in the SPZ order.
+     * @param perChannel number of coefficients of each channel.
+     * @return index in the {@code f_rest} order.
+     */
+    public static int spzToPlyIndex(final int spzIndex, final int perChannel) {
+<span class="fc" id="L586">        return spzIndex % CHANNELS * perChannel + spzIndex / CHANNELS;</span>
+    }
+
+    /**
+     * Gets the factor that changes a coefficient of the harmonics between RUB and RDF. It is its own inverse.
+     *
+     * @param coefficient index of the coefficient inside a channel, 0 to 23.
+     * @return 1 or -1.
+     */
+    public static float harmonicSign(final int coefficient) {
+<span class="fc" id="L596">        return HARMONIC_SIGNS[coefficient];</span>
+    }
+
+    /**
+     * Converts a half float to a float.
+     *
+     * @param bits 16 bits of the half float.
+     * @return value.
+     */
+    public static float halfToFloat(final int bits) {
+<span class="fc" id="L606">        return Float.float16ToFloat((short) bits);</span>
+    }
+
+    /**
+     * Converts a 24 bit fixed point number of SPZ to a float.
+     *
+     * @param bits           the 24 bits (two's complement) in the low bits.
+     * @param fractionalBits number of fractional bits.
+     * @return value.
+     */
+    public static float fixedToFloat(final int bits, final int fractionalBits) {
+<span class="fc" id="L617">        final var signed = bits &lt;&lt; (Integer.SIZE - FIXED_BITS) &gt;&gt; (Integer.SIZE - FIXED_BITS);</span>
+<span class="fc" id="L618">        return (float) (signed / (double) (1 &lt;&lt; fractionalBits));</span>
+    }
+
+    /**
+     * Converts a float to a 24 bit fixed point number of SPZ.
+     *
+     * @param value          value.
+     * @param fractionalBits number of fractional bits.
+     * @return the 24 bits (two's complement) in the low bits, clamped to the range.
+     */
+    public static int floatToFixed(final float value, final int fractionalBits) {
+<span class="fc" id="L629">        final var scaled = roundHalfAwayFromZero(value * (double) (1 &lt;&lt; fractionalBits));</span>
+<span class="fc" id="L630">        final var clamped = (int) Math.max(-FIXED_MAX - 1L, Math.min(FIXED_MAX, scaled));</span>
+<span class="fc" id="L631">        return clamped &amp; ((1 &lt;&lt; FIXED_BITS) - 1);</span>
+    }
+
+    /**
+     * Gets the number of fractional bits to write positions: 12, or fewer when the largest magnitude would not fit.
+     *
+     * @param maxAbs largest magnitude of any coordinate.
+     * @return number of fractional bits, 0 to 12.
+     */
+    public static int fractionalBitsFor(final double maxAbs) {
+<span class="fc" id="L641">        var bits = MAX_FRACTIONAL_BITS;</span>
+<span class="fc bfc" id="L642" title="All 4 branches covered.">        while (bits &gt; 0 &amp;&amp; maxAbs * (1 &lt;&lt; bits) &gt; FIXED_MAX) {</span>
+<span class="fc" id="L643">            bits--;</span>
+        }
+<span class="fc" id="L645">        return bits;</span>
+    }
+
+    /**
+     * Computes the logit.
+     *
+     * @param p probability, greater than 0 and less than 1.
+     * @return {@code ln(p / (1 - p))}.
+     */
+    static float logit(final double p) {
+<span class="fc" id="L655">        return (float) Math.log(p / (1.0 - p));</span>
+    }
+
+    /**
+     * Converts a SPZ rotation byte (versions 1 and 2) to a quaternion component.
+     *
+     * @param value byte, 0 to 255.
+     * @return {@code value / 127.5 - 1}.
+     */
+    static float firstThreeToComponent(final int value) {
+<span class="fc" id="L665">        return (float) (value / FIRST_THREE_SCALE - 1.0);</span>
+    }
+
+    /**
+     * Converts a quaternion component to a SPZ rotation byte (versions 1 and 2).
+     *
+     * @param component component of a quaternion of positive w.
+     * @return byte, 0 to 255 (the value is clamped).
+     */
+    static int componentToFirstThree(final float component) {
+<span class="fc" id="L675">        return clampByte((component + 1.0) * FIRST_THREE_SCALE);</span>
+    }
+
+    /**
+     * Gets the index inside a SPZ array of harmonics of a splat, where the colour channel varies fastest, of a
+     * value of the {@code f_rest} order, where all of red go first, then green, then blue.
+     *
+     * @param plyIndex      index in the {@code f_rest} order.
+     * @param perChannel    number of coefficients of each channel.
+     * @return index in the SPZ order.
+     */
+    static int plyToSpzIndex(final int plyIndex, final int perChannel) {
+<span class="fc" id="L687">        return plyIndex % perChannel * CHANNELS + plyIndex / perChannel;</span>
+    }
+
+    /**
+     * Converts a float to a half float.
+     *
+     * @param value value.
+     * @return the 16 bits of the half float, in the low bits.
+     */
+    static int floatToHalf(final float value) {
+<span class="fc" id="L697">        return Float.floatToFloat16(value) &amp; HALF_MASK;</span>
+    }
+
+    /**
+     * Gets the index in a {@code w, x, y, z} array of a component in the SPZ order (x, y, z, w).
+     *
+     * @param spzIndex index, 0 to 3 (x, y, z, w).
+     * @return index in the array.
+     */
+    private static int arrayIndex(final int spzIndex) {
+<span class="fc" id="L707">        return (spzIndex + 1) % SPZ_ORDER;</span>
+    }
+
+    /**
+     * Rounds and clamps to a byte.
+     *
+     * @param value value.
+     * @return 0 to 255.
+     */
+    private static int clampByte(final double value) {
+<span class="fc" id="L717">        return (int) Math.max(0L, Math.min(BYTE_MAX, Math.round(value)));</span>
+    }
+
+    /**
+     * Rounds to the nearest integer, with ties away from zero, as {@code std::round} of the reference SPZ library
+     * (and not towards positive infinity as {@link Math#round(double)}).
+     *
+     * @param value value to be rounded.
+     * @return rounded value.
+     */
+    private static long roundHalfAwayFromZero(final double value) {
+<span class="fc" id="L728">        return (long) Math.copySign(Math.floor(Math.abs(value) + HALF), value);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

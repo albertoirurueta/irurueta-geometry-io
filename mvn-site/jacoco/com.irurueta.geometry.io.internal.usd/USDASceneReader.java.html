@@ -1,0 +1,1334 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDASceneReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDASceneReader.java</span></div><h1>USDASceneReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.USDUpAxis;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PushbackInputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * Reads the structure of a USDA layer written by {@link USDALayerWriter} (and the usual layers around that subset) into
+ * a {@link USDAModel}, without building chunks: that is done later from the model.
+ * &lt;p&gt;
+ * It is a handler of {@link USDAParser}. The numeric arrays of {@code Mesh}, {@code Points} and linear
+ * {@code BasisCurves} prims ({@code points}, {@code normals}, {@code primvars:st}, {@code primvars:st1},
+ * {@code primvars:displayColor}, {@code primvars:displayOpacity}, any other float primvar and
+ * {@code faceVertexIndices}) are staged, value by value, in one {@link ChunkStaging}; {@code faceVertexCounts} and
+ * {@code curveVertexCounts} are checked while they are read and never kept. The heap only holds the structure: one
+ * small record for each prim.
+ * &lt;p&gt;
+ * {@code Xform}, {@code Scope} and typeless prims are traversed, and the {@code xformOp:transform} of each of them is
+ * composed with the one of its ancestors (matrices with row vectors in the file, as {@code USDChunkWriter} writes them)
+ * with {@link GLTFScene#multiply(double[], double[])}. Prims of any other type, with their descendants, and
+ * {@code over} and {@code class} prims are skipped. A {@code Material} prim and the {@code Shader} prims in it are read
+ * as a network, and {@link USDAMaterialBuilder} turns the networks that geometry prims are bound to into
+ * {@link Material}s, one for each network, shared by its prims.
+ * &lt;p&gt;
+ * The reader fails with a {@link GeometryDataException} that tells the path of the prim and the line, and that names
+ * what is not supported, on: USDC layers, {@code faceVarying} and {@code uniform} primvars, indexed primvars, faces
+ * that are not triangles, curves that are not linear or whose segments have more than two points, transform operations
+ * other than {@code xformOp:transform}, and (through {@link USDAParser}) references, payloads, variants, time samples
+ * and the other composition arcs. {@code interpolation = &quot;constant&quot;} is accepted: the array has one element and is
+ * flagged {@linkplain USDAModel.StagedArray#constant() constant}, to be expanded when the chunk is built. The units and
+ * the up axis that the layer does not declare are the fallbacks of USD ({@value #FALLBACK_METERS_PER_UNIT} and
+ * {@code Y}).
+ * &lt;p&gt;
+ * Instances read one layer: {@link #read(InputStream)} is called once.
+ */
+<span class="fc" id="L69">public final class USDASceneReader implements USDAParser.Handler {</span>
+
+    /**
+     * Unit that USD assumes when a layer declares none (centimeters).
+     */
+    public static final double FALLBACK_METERS_PER_UNIT = 0.01;
+
+    /**
+     * Number of elements of an array that is constant.
+     */
+    private static final long CONSTANT_ELEMENTS = 1;
+
+    /**
+     * Number of vertices of a face.
+     */
+    private static final int TRIANGLE_SIZE = 3;
+
+    /**
+     * Number of points of a segment.
+     */
+    private static final int SEGMENT_SIZE = 2;
+
+    /**
+     * Components of a scalar.
+     */
+    private static final int SCALAR = 1;
+
+    /**
+     * Components of texture coordinates.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Components of positions, normals and colors.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Components of the largest tuple of an extra attribute.
+     */
+    private static final int XYZW = 4;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Type of a vector.
+     */
+    private static final String VECTOR3F_ARRAY = &quot;vector3f[]&quot;;
+
+    /**
+     * Type of a color with alpha.
+     */
+    private static final String COLOR4F_ARRAY = &quot;color4f[]&quot;;
+
+    /**
+     * Suffix of the name of the indices of an indexed primvar.
+     */
+    private static final String INDICES_SUFFIX = &quot;:indices&quot;;
+
+    /**
+     * Prefix of the transform operations.
+     */
+    private static final String XFORM_OP_PREFIX = &quot;xformOp:&quot;;
+
+    /**
+     * Prefix of the location of an error.
+     */
+    private static final String LINE_PREFIX = &quot;Line &quot;;
+
+    /**
+     * Text between the line and the path of the prim in the location of an error.
+     */
+    private static final String PRIM_INFIX = &quot;, prim &quot;;
+
+    /**
+     * Separator between the location of an error and its message.
+     */
+    private static final String MESSAGE_SEPARATOR = &quot;: &quot;;
+
+    /**
+     * Value of a boolean attribute that is true.
+     */
+    private static final String TRUE = &quot;true&quot;;
+
+    /**
+     * Separator of the names of prims in a path.
+     */
+    private static final String PATH_SEPARATOR = &quot;/&quot;;
+
+    /**
+     * Fallback of the interpolation of a primvar.
+     */
+    private static final String VARYING = &quot;varying&quot;;
+
+    /**
+     * Prefix of the description of an array in messages.
+     */
+    private static final String ARRAY_PREFIX = &quot;Array '&quot;;
+
+    /**
+     * Text between the description of an array and what is wrong with it.
+     */
+    private static final String HAS = &quot;' has &quot;;
+
+    /**
+     * Message about a value that is not an integer, after the description of an array.
+     */
+    private static final String NOT_INTEGER = &quot;' has a value that is not an integer: &quot;;
+
+    /**
+     * Message about an array of the wrong type, after the description of the array.
+     */
+    private static final String MUST_BE_OF_TYPE = &quot;' must be of type &quot;;
+
+    /**
+     * Start of the message about something that is missing.
+     */
+    private static final String MISSING = &quot;Missing &quot;;
+
+    /**
+     * Closing parenthesis.
+     */
+    private static final String CLOSE = &quot;)&quot;;
+
+    /**
+     * Components of each type of array of floats.
+     */
+<span class="fc" id="L199">    private static final Map&lt;String, Integer&gt; FLOAT_TYPES = Map.of(</span>
+<span class="fc" id="L200">            USDFormat.TYPE_FLOAT_ARRAY, SCALAR,</span>
+<span class="fc" id="L201">            USDFormat.TYPE_FLOAT2_ARRAY, UV,</span>
+<span class="fc" id="L202">            USDFormat.TYPE_TEXCOORD2F_ARRAY, UV,</span>
+<span class="fc" id="L203">            USDFormat.TYPE_FLOAT3_ARRAY, XYZ,</span>
+<span class="fc" id="L204">            USDFormat.TYPE_POINT3F_ARRAY, XYZ,</span>
+<span class="fc" id="L205">            USDFormat.TYPE_NORMAL3F_ARRAY, XYZ,</span>
+<span class="fc" id="L206">            USDFormat.TYPE_COLOR3F_ARRAY, XYZ,</span>
+<span class="fc" id="L207">            VECTOR3F_ARRAY, XYZ,</span>
+<span class="fc" id="L208">            USDFormat.TYPE_FLOAT4_ARRAY, XYZW,</span>
+<span class="fc" id="L209">            COLOR4F_ARRAY, XYZW);</span>
+
+    /**
+     * Staging where the arrays are written.
+     */
+<span class="fc" id="L214">    private final ChunkStaging staging = new ChunkStaging();</span>
+
+    /**
+     * Prims that are open.
+     */
+<span class="fc" id="L219">    private final Deque&lt;Node&gt; stack = new ArrayDeque&lt;&gt;();</span>
+
+    /**
+     * Geometry prims found.
+     */
+<span class="fc" id="L224">    private final List&lt;Geometry&gt; geometries = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Networks of the material prims found.
+     */
+<span class="fc" id="L229">    private final List&lt;USDAModel.Network&gt; networks = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Parser that calls this handler, to tell the line of an error.
+     */
+    private USDAParser parser;
+
+    /**
+     * Unit of the coordinates.
+     */
+<span class="fc" id="L239">    private double metersPerUnit = FALLBACK_METERS_PER_UNIT;</span>
+
+    /**
+     * Axis that points up.
+     */
+<span class="fc" id="L244">    private USDUpAxis upAxis = USDUpAxis.Y;</span>
+
+    /**
+     * Number of open prims that are skipped (the first one and its descendants).
+     */
+    private int skipped;
+
+    /**
+     * Exception created by this reader, which already tells the path and the line.
+     */
+    private GeometryDataException own;
+
+    @Override
+    public void layerMetadata(final String name, final Object value) throws GeometryDataException {
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        if (USDFormat.META_METERS_PER_UNIT.equals(name)) {</span>
+<span class="fc bfc" id="L259" title="All 4 branches covered.">            if (!(value instanceof Number number) || !(number.doubleValue() &gt; 0.0)</span>
+<span class="pc bpc" id="L260" title="1 of 2 branches missed.">                    || !Double.isFinite(number.doubleValue())) {</span>
+<span class="fc" id="L261">                throw invalid(USDFormat.META_METERS_PER_UNIT, value);</span>
+            }
+<span class="fc" id="L263">            metersPerUnit = number.doubleValue();</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        } else if (USDFormat.META_UP_AXIS.equals(name)) {</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            if (USDUpAxis.Y.getToken().equals(value)) {</span>
+<span class="fc" id="L266">                upAxis = USDUpAxis.Y;</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">            } else if (USDUpAxis.Z.getToken().equals(value)) {</span>
+<span class="fc" id="L268">                upAxis = USDUpAxis.Z;</span>
+            } else {
+<span class="fc" id="L270">                throw invalid(USDFormat.META_UP_AXIS, value);</span>
+            }
+        }
+<span class="fc" id="L273">    }</span>
+
+    @Override
+    public void beginPrim(final String specifier, final String typeName, final String name,
+                          final Map&lt;String, Object&gt; metadata) throws GeometryDataException {
+<span class="fc" id="L278">        final var parent = stack.peek();</span>
+<span class="fc bfc" id="L279" title="All 4 branches covered.">        final var kind = USDFormat.SPECIFIER_DEF.equals(specifier) &amp;&amp; skipped == 0 ? kindOf(typeName, parent) : null;</span>
+<span class="fc bfc" id="L280" title="All 2 branches covered.">        if (kind == null) {</span>
+<span class="fc" id="L281">            skipped++;</span>
+<span class="fc" id="L282">            return;</span>
+        }
+<span class="fc bfc" id="L284" title="All 2 branches covered.">        final var node = new Node(parent, (parent != null ? parent.path : &quot;&quot;) + PATH_SEPARATOR + name, kind);</span>
+<span class="fc bfc" id="L285" title="All 3 branches covered.">        switch (kind) {</span>
+            case GEOMETRY -&gt; {
+<span class="fc bfc" id="L287" title="All 3 branches covered.">                final var type = switch (typeName) {</span>
+<span class="fc" id="L288">                    case USDFormat.TYPE_POINTS -&gt; PrimitiveType.POINTS;</span>
+<span class="fc" id="L289">                    case USDFormat.TYPE_BASIS_CURVES -&gt; PrimitiveType.LINES;</span>
+<span class="fc" id="L290">                    default -&gt; PrimitiveType.TRIANGLES;</span>
+                };
+<span class="fc" id="L292">                final var display = metadata.get(USDFormat.META_DISPLAY_NAME);</span>
+<span class="pc bpc" id="L293" title="1 of 4 branches missed.">                node.geometry = new Geometry(type, node, display instanceof String text &amp;&amp; !text.isEmpty() ? text</span>
+<span class="fc" id="L294">                        : name);</span>
+<span class="fc" id="L295">            }</span>
+<span class="fc" id="L296">            case MATERIAL -&gt; node.shaders = new LinkedHashMap&lt;&gt;();</span>
+            default -&gt; {
+                // containers and shaders have no more to prepare
+            }
+        }
+<span class="fc" id="L301">        stack.push(node);</span>
+<span class="fc" id="L302">    }</span>
+
+    @Override
+    public void attribute(final String type, final String name, final boolean uniform, final Object value,
+                          final Map&lt;String, Object&gt; metadata) throws GeometryDataException {
+<span class="fc" id="L307">        final var node = stack.peek();</span>
+<span class="pc bpc" id="L308" title="2 of 6 branches missed.">        if (skipped &gt; 0 || node == null || node.kind == Kind.MATERIAL) {</span>
+<span class="fc" id="L309">            return;</span>
+        }
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        if (node.kind == Kind.SHADER) {</span>
+<span class="fc bfc" id="L312" title="All 2 branches covered.">            if (USDFormat.INFO_ID.equals(name)) {</span>
+<span class="pc bpc" id="L313" title="1 of 2 branches missed.">                node.shaderId = value instanceof String text ? text : null;</span>
+<span class="pc bpc" id="L314" title="1 of 4 branches missed.">            } else if (name.startsWith(USDFormat.INPUTS_PREFIX) &amp;&amp; value != null) {</span>
+<span class="fc" id="L315">                node.inputs.put(name.substring(USDFormat.INPUTS_PREFIX.length()), value);</span>
+            }
+<span class="fc" id="L317">            return;</span>
+        }
+<span class="fc bfc" id="L319" title="All 4 branches covered.">        if (name.startsWith(XFORM_OP_PREFIX) || USDFormat.ATTR_XFORM_OP_ORDER.equals(name)) {</span>
+<span class="fc" id="L320">            readTransformAttribute(node, name, value);</span>
+<span class="pc bpc" id="L321" title="1 of 2 branches missed.">        } else if (node.kind == Kind.GEOMETRY) {</span>
+<span class="fc" id="L322">            final var geometry = node.geometry;</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">            if (USDFormat.ATTR_DOUBLE_SIDED.equals(name)) {</span>
+<span class="fc" id="L324">                geometry.doubleSided = isTrue(value);</span>
+<span class="pc bpc" id="L325" title="1 of 4 branches missed.">            } else if (USDFormat.ATTR_CURVE_TYPE.equals(name) &amp;&amp; geometry.type == PrimitiveType.LINES) {</span>
+<span class="pc bpc" id="L326" title="1 of 2 branches missed.">                geometry.curveType = value instanceof String text ? text : null;</span>
+            } else {
+<span class="fc" id="L328">                checkNotIndexed(name);</span>
+            }
+        }
+<span class="fc" id="L331">    }</span>
+
+    @Override
+    public USDAParser.ArraySink arrayAttribute(final String type, final String name, final boolean uniform)
+            throws GeometryDataException {
+<span class="fc" id="L336">        final var node = stack.peek();</span>
+<span class="pc bpc" id="L337" title="2 of 6 branches missed.">        if (skipped &gt; 0 || node == null || node.kind != Kind.GEOMETRY) {</span>
+<span class="fc" id="L338">            return null;</span>
+        }
+<span class="fc" id="L340">        final var geometry = node.geometry;</span>
+<span class="fc" id="L341">        checkNotIndexed(name);</span>
+<span class="fc bfc" id="L342" title="All 10 branches covered.">        return switch (name) {</span>
+<span class="fc" id="L343">            case USDFormat.ATTR_POINTS -&gt; floats(type, name, XYZ, null, array -&gt; geometry.points = array);</span>
+<span class="fc" id="L344">            case USDFormat.ATTR_NORMALS -&gt; floats(type, name, XYZ, USDFormat.INTERPOLATION_VERTEX,</span>
+<span class="fc" id="L345">                    array -&gt; geometry.normals = array);</span>
+<span class="fc" id="L346">            case USDFormat.PRIMVAR_ST -&gt; floats(type, name, UV, USDFormat.INTERPOLATION_CONSTANT,</span>
+<span class="fc" id="L347">                    array -&gt; geometry.textureCoordinates = array);</span>
+<span class="fc" id="L348">            case USDFormat.PRIMVAR_ST1 -&gt; floats(type, name, UV, USDFormat.INTERPOLATION_CONSTANT,</span>
+<span class="fc" id="L349">                    array -&gt; geometry.secondTextureCoordinates = array);</span>
+<span class="fc" id="L350">            case USDFormat.PRIMVAR_DISPLAY_COLOR -&gt; floats(type, name, XYZ, USDFormat.INTERPOLATION_CONSTANT,</span>
+<span class="fc" id="L351">                    array -&gt; geometry.colors = array);</span>
+<span class="fc" id="L352">            case USDFormat.PRIMVAR_DISPLAY_OPACITY -&gt; floats(type, name, SCALAR, USDFormat.INTERPOLATION_CONSTANT,</span>
+<span class="fc" id="L353">                    array -&gt; geometry.opacities = array);</span>
+<span class="pc bpc" id="L354" title="1 of 2 branches missed.">            case USDFormat.ATTR_FACE_VERTEX_INDICES -&gt; geometry.type == PrimitiveType.TRIANGLES</span>
+<span class="pc" id="L355">                    ? indices(type, geometry) : null;</span>
+<span class="pc bpc" id="L356" title="1 of 2 branches missed.">            case USDFormat.ATTR_FACE_VERTEX_COUNTS -&gt; geometry.type == PrimitiveType.TRIANGLES</span>
+<span class="pc" id="L357">                    ? counts(type, name, TRIANGLE_SIZE, geometry) : null;</span>
+<span class="pc bpc" id="L358" title="1 of 2 branches missed.">            case USDFormat.ATTR_CURVE_VERTEX_COUNTS -&gt; geometry.type == PrimitiveType.LINES</span>
+<span class="pc" id="L359">                    ? counts(type, name, SEGMENT_SIZE, geometry) : null;</span>
+<span class="fc" id="L360">            default -&gt; otherArray(type, name, geometry);</span>
+        };
+    }
+
+    @Override
+    public void connection(final String name, final String targetPath) {
+<span class="fc" id="L366">        final var node = stack.peek();</span>
+<span class="pc bpc" id="L367" title="2 of 4 branches missed.">        if (skipped &gt; 0 || node == null) {</span>
+<span class="nc" id="L368">            return;</span>
+        }
+<span class="pc bpc" id="L370" title="2 of 6 branches missed.">        if (node.kind == Kind.MATERIAL &amp;&amp; USDFormat.OUT_SURFACE.equals(name) &amp;&amp; node.surface == null) {</span>
+<span class="fc" id="L371">            node.surface = primOf(targetPath);</span>
+<span class="pc bpc" id="L372" title="2 of 4 branches missed.">        } else if (node.kind == Kind.SHADER &amp;&amp; name.startsWith(USDFormat.INPUTS_PREFIX)) {</span>
+<span class="fc" id="L373">            node.connections.putIfAbsent(name.substring(USDFormat.INPUTS_PREFIX.length()), targetPath);</span>
+        }
+<span class="fc" id="L375">    }</span>
+
+    @Override
+    public void relationship(final String name, final List&lt;String&gt; targets) {
+<span class="fc" id="L379">        final var node = stack.peek();</span>
+<span class="pc bpc" id="L380" title="3 of 6 branches missed.">        if (skipped == 0 &amp;&amp; node != null &amp;&amp; node.kind == Kind.GEOMETRY</span>
+<span class="pc bpc" id="L381" title="2 of 4 branches missed.">                &amp;&amp; USDFormat.REL_MATERIAL_BINDING.equals(name) &amp;&amp; !targets.isEmpty()) {</span>
+<span class="fc" id="L382">            node.geometry.materialPath = targets.getFirst();</span>
+<span class="fc" id="L383">            node.geometry.materialLine = parser.getLine();</span>
+        }
+<span class="fc" id="L385">    }</span>
+
+    @Override
+    public void endPrim() throws GeometryDataException {
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        if (skipped &gt; 0) {</span>
+<span class="fc" id="L390">            skipped--;</span>
+<span class="fc" id="L391">            return;</span>
+        }
+<span class="fc" id="L393">        final var node = stack.pop();</span>
+<span class="fc bfc" id="L394" title="All 4 branches covered.">        switch (node.kind) {</span>
+<span class="fc" id="L395">            case GEOMETRY -&gt; endGeometry(node.geometry);</span>
+<span class="fc" id="L396">            case MATERIAL -&gt; networks.add(new USDAModel.Network(node.path, node.surface, node.shaders));</span>
+<span class="fc" id="L397">            case SHADER -&gt; stack.peek().shaders.put(node.path, new USDAModel.Shader(node.path, node.shaderId,</span>
+                    node.inputs, node.connections));
+            default -&gt; {
+                // containers only hold other prims
+            }
+        }
+<span class="fc" id="L403">    }</span>
+
+    /**
+     * Reads a layer. The reader cannot be used again afterwards.
+     *
+     * @param input text of the layer, which is not closed.
+     * @return model of the layer, which owns the temporary file with the arrays and must be closed.
+     * @throws IOException           if reading or staging fails.
+     * @throws GeometryDataException if the layer is a USDC layer, is malformed or uses something that is not supported.
+     *                               The message tells the path of the prim and the line.
+     */
+    public USDAModel read(final InputStream input) throws IOException, GeometryDataException {
+<span class="fc" id="L415">        var done = false;</span>
+        try {
+<span class="fc" id="L417">            final var pushback = new PushbackInputStream(input, USDFormat.USDC_MAGIC.length());</span>
+<span class="fc" id="L418">            checkNotCrate(pushback);</span>
+<span class="fc" id="L419">            parser = new USDAParser(pushback, this);</span>
+<span class="fc" id="L420">            staging.begin();</span>
+<span class="fc" id="L421">            parse();</span>
+<span class="fc" id="L422">            staging.end();</span>
+<span class="fc" id="L423">            final var model = buildModel();</span>
+<span class="fc" id="L424">            done = true;</span>
+<span class="fc" id="L425">            return model;</span>
+<span class="nc" id="L426">        } catch (final UncheckedIOException e) {</span>
+<span class="nc" id="L427">            throw e.getCause();</span>
+        } finally {
+<span class="fc bfc" id="L429" title="All 2 branches covered.">            if (!done) {</span>
+<span class="fc" id="L430">                staging.close();</span>
+            }
+        }
+    }
+
+    /**
+     * Parses the layer, adding the path of the open prim to the errors of the parser.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the layer is not valid.
+     */
+    private void parse() throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L443">            parser.parse();</span>
+<span class="fc" id="L444">        } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L445">            final var open = stack.peek();</span>
+<span class="fc bfc" id="L446" title="All 4 branches covered.">            if (e == own || open == null) {</span>
+<span class="fc" id="L447">                throw e;</span>
+            }
+<span class="fc" id="L449">            throw new GeometryDataException(e.getMessage() + &quot; (inside the prim &quot; + open.path + CLOSE, e);</span>
+<span class="fc" id="L450">        }</span>
+<span class="fc" id="L451">    }</span>
+
+    /**
+     * Creates the exception of something that is not acceptable, with the path of the open prim and the line.
+     *
+     * @param message what is wrong.
+     * @return the exception to throw.
+     */
+    private GeometryDataException error(final String message) {
+<span class="fc" id="L460">        final var open = stack.peek();</span>
+<span class="fc bfc" id="L461" title="All 2 branches covered.">        final var where = open != null ? PRIM_INFIX + open.path : &quot;&quot;;</span>
+<span class="fc" id="L462">        own = new GeometryDataException(LINE_PREFIX + parser.getLine() + where + MESSAGE_SEPARATOR + message);</span>
+<span class="fc" id="L463">        return own;</span>
+    }
+
+    /**
+     * Creates the exception of something that is not acceptable in a prim that is already closed.
+     *
+     * @param geometry prim.
+     * @param message  what is wrong.
+     * @return the exception to throw.
+     */
+    private GeometryDataException error(final Geometry geometry, final String message) {
+<span class="fc" id="L474">        own = new GeometryDataException(LINE_PREFIX + parser.getLine() + PRIM_INFIX + geometry.node.path</span>
+                + MESSAGE_SEPARATOR
+                + message);
+<span class="fc" id="L477">        return own;</span>
+    }
+
+    /**
+     * Creates the exception of a value of the metadata of the layer that is not valid.
+     *
+     * @param name  name of the metadata.
+     * @param value its value.
+     * @return the exception to throw.
+     */
+    private GeometryDataException invalid(final String name, final Object value) {
+<span class="fc" id="L488">        return error(&quot;Invalid &quot; + name + MESSAGE_SEPARATOR + value);</span>
+    }
+
+    /**
+     * Checks that an attribute is not the indices of a primvar.
+     *
+     * @param name name of the attribute.
+     * @throws GeometryDataException if it is.
+     */
+    private void checkNotIndexed(final String name) throws GeometryDataException {
+<span class="fc bfc" id="L498" title="All 4 branches covered.">        if (name.startsWith(USDFormat.PRIMVAR_PREFIX) &amp;&amp; name.endsWith(INDICES_SUFFIX)) {</span>
+<span class="fc" id="L499">            throw error(&quot;Indexed primvars are not supported: &quot; + name);</span>
+        }
+<span class="fc" id="L501">    }</span>
+
+    /**
+     * Rejects layers in the binary (crate) encoding.
+     *
+     * @param input stream where the first bytes can be pushed back.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the layer is a USDC layer.
+     */
+    private static void checkNotCrate(final PushbackInputStream input) throws IOException, GeometryDataException {
+<span class="fc" id="L511">        final var magic = USDFormat.USDC_MAGIC.getBytes(StandardCharsets.US_ASCII);</span>
+<span class="fc" id="L512">        final var buffer = new byte[magic.length];</span>
+<span class="fc" id="L513">        final var read = input.readNBytes(buffer, 0, buffer.length);</span>
+<span class="fc" id="L514">        input.unread(buffer, 0, read);</span>
+<span class="fc bfc" id="L515" title="All 4 branches covered.">        if (read == magic.length &amp;&amp; Arrays.equals(buffer, magic)) {</span>
+<span class="fc" id="L516">            throw new GeometryDataException(&quot;USDC layers cannot be read: only USDA text layers are supported&quot;);</span>
+        }
+<span class="fc" id="L518">    }</span>
+
+    /**
+     * Decides what a prim is.
+     *
+     * @param typeName type of the prim, or null.
+     * @param parent   open parent, or null.
+     * @return the kind, or null if the prim and its descendants are skipped.
+     */
+    private static Kind kindOf(final String typeName, final Node parent) {
+<span class="fc bfc" id="L528" title="All 4 branches covered.">        if (parent != null &amp;&amp; parent.kind == Kind.MATERIAL) {</span>
+<span class="fc bfc" id="L529" title="All 2 branches covered.">            return USDFormat.TYPE_SHADER.equals(typeName) ? Kind.SHADER : null;</span>
+        }
+<span class="pc bpc" id="L531" title="1 of 4 branches missed.">        if (parent != null &amp;&amp; parent.kind == Kind.SHADER) {</span>
+<span class="nc" id="L532">            return null;</span>
+        }
+<span class="fc bfc" id="L534" title="All 2 branches covered.">        if (typeName == null) {</span>
+<span class="fc" id="L535">            return Kind.CONTAINER;</span>
+        }
+<span class="fc bfc" id="L537" title="All 4 branches covered.">        return switch (typeName) {</span>
+<span class="fc" id="L538">            case USDFormat.TYPE_XFORM, USDFormat.TYPE_SCOPE -&gt; Kind.CONTAINER;</span>
+<span class="fc" id="L539">            case USDFormat.TYPE_MESH, USDFormat.TYPE_POINTS, USDFormat.TYPE_BASIS_CURVES -&gt; Kind.GEOMETRY;</span>
+<span class="fc" id="L540">            case USDFormat.TYPE_MATERIAL -&gt; Kind.MATERIAL;</span>
+<span class="fc" id="L541">            default -&gt; null;</span>
+        };
+    }
+
+    /**
+     * Reads {@code xformOp:transform} and {@code xformOpOrder} of a prim.
+     *
+     * @param node  open prim.
+     * @param name  name of the attribute, which starts with {@code xformOp}.
+     * @param value value, or null.
+     * @throws GeometryDataException if it is any other transform operation or the matrix is not valid.
+     */
+    private void readTransformAttribute(final Node node, final String name, final Object value)
+            throws GeometryDataException {
+<span class="fc bfc" id="L555" title="All 2 branches covered.">        if (USDFormat.ATTR_XFORM_OP_TRANSFORM.equals(name)) {</span>
+<span class="pc bpc" id="L556" title="1 of 2 branches missed.">            if (value != null) {</span>
+<span class="fc" id="L557">                node.local = matrixOf(value);</span>
+            }
+<span class="fc bfc" id="L559" title="All 2 branches covered.">        } else if (USDFormat.ATTR_XFORM_OP_ORDER.equals(name)) {</span>
+<span class="pc bpc" id="L560" title="1 of 2 branches missed.">            if (value instanceof List&lt;?&gt; order) {</span>
+<span class="fc bfc" id="L561" title="All 2 branches covered.">                for (final var operation : order) {</span>
+<span class="fc" id="L562">                    checkOperation(operation);</span>
+<span class="fc" id="L563">                }</span>
+<span class="pc bpc" id="L564" title="1 of 2 branches missed.">                node.transformApplies = order.size() == 1;</span>
+            }
+        } else {
+<span class="fc" id="L567">            throw unsupportedOperation(name);</span>
+        }
+<span class="fc" id="L569">    }</span>
+
+    /**
+     * Checks an element of {@code xformOpOrder}.
+     *
+     * @param operation element.
+     * @throws GeometryDataException if it is not {@code xformOp:transform}.
+     */
+    private void checkOperation(final Object operation) throws GeometryDataException {
+<span class="fc bfc" id="L578" title="All 2 branches covered.">        if (!USDFormat.ATTR_XFORM_OP_TRANSFORM.equals(operation)) {</span>
+<span class="fc" id="L579">            throw unsupportedOperation(String.valueOf(operation));</span>
+        }
+<span class="fc" id="L581">    }</span>
+
+    /**
+     * Creates the exception of a transform operation that is not supported.
+     *
+     * @param operation operation.
+     * @return the exception to throw.
+     */
+    private GeometryDataException unsupportedOperation(final String operation) {
+<span class="fc" id="L590">        return error(&quot;Unsupported transform operation '&quot; + operation + &quot;': only &quot; + USDFormat.ATTR_XFORM_OP_TRANSFORM</span>
+                + &quot; is supported&quot;);
+    }
+
+    /**
+     * Converts the value of a {@code matrix4d} to 16 numbers.
+     *
+     * @param value rows of the matrix, as given by the parser.
+     * @return the numbers in the order of the file (row by row), which for row vectors is the column-major order of
+     * the matrix with column vectors.
+     * @throws GeometryDataException if it does not have 16 finite numbers.
+     */
+    private double[] matrixOf(final Object value) throws GeometryDataException {
+<span class="fc" id="L603">        final var numbers = new ArrayList&lt;Double&gt;(MATRIX_VALUES);</span>
+<span class="fc" id="L604">        flatten(value, numbers);</span>
+<span class="fc bfc" id="L605" title="All 2 branches covered.">        if (numbers.size() != MATRIX_VALUES) {</span>
+<span class="fc" id="L606">            throw error(USDFormat.ATTR_XFORM_OP_TRANSFORM + &quot; must have 16 numbers&quot;);</span>
+        }
+<span class="fc" id="L608">        final var result = new double[MATRIX_VALUES];</span>
+<span class="fc bfc" id="L609" title="All 2 branches covered.">        for (var i = 0; i &lt; MATRIX_VALUES; i++) {</span>
+<span class="fc" id="L610">            result[i] = numbers.get(i);</span>
+<span class="fc bfc" id="L611" title="All 2 branches covered.">            if (!Double.isFinite(result[i])) {</span>
+<span class="fc" id="L612">                throw error(USDFormat.ATTR_XFORM_OP_TRANSFORM + &quot; has a value that is not finite&quot;);</span>
+            }
+        }
+<span class="fc" id="L615">        return result;</span>
+    }
+
+    /**
+     * Adds the numbers of nested lists, up to a limit that stops large values.
+     *
+     * @param value   number or list.
+     * @param numbers list where the numbers are added.
+     * @throws GeometryDataException if there is something that is not a number.
+     */
+    private void flatten(final Object value, final List&lt;Double&gt; numbers) throws GeometryDataException {
+<span class="fc bfc" id="L626" title="All 2 branches covered.">        if (value instanceof Number number) {</span>
+<span class="pc bpc" id="L627" title="1 of 2 branches missed.">            if (numbers.size() &gt; MATRIX_VALUES) {</span>
+<span class="nc" id="L628">                return;</span>
+            }
+<span class="fc" id="L630">            numbers.add(number.doubleValue());</span>
+<span class="fc bfc" id="L631" title="All 2 branches covered.">        } else if (value instanceof List&lt;?&gt; list) {</span>
+<span class="fc bfc" id="L632" title="All 2 branches covered.">            for (final var element : list) {</span>
+<span class="fc" id="L633">                flatten(element, numbers);</span>
+<span class="fc" id="L634">            }</span>
+        } else {
+<span class="fc" id="L636">            throw error(USDFormat.ATTR_XFORM_OP_TRANSFORM + &quot; must be a matrix of numbers&quot;);</span>
+        }
+<span class="fc" id="L638">    }</span>
+
+    /**
+     * Checks the value of a boolean attribute.
+     *
+     * @param value value as given by the parser ({@code 1} or {@code true}).
+     * @return true if it is true.
+     */
+    private static boolean isTrue(final Object value) {
+<span class="pc bpc" id="L647" title="1 of 2 branches missed.">        if (value instanceof Number number) {</span>
+<span class="pc bpc" id="L648" title="1 of 2 branches missed.">            return number.doubleValue() != 0.0;</span>
+        }
+<span class="nc" id="L650">        return TRUE.equals(value);</span>
+    }
+
+    /**
+     * Creates the sink of an array of floats that is staged.
+     *
+     * @param type                  type of the attribute.
+     * @param name                  name of the attribute.
+     * @param components            components that the attribute must have.
+     * @param defaultInterpolation  interpolation when the array has none, or null if it has no interpolation.
+     * @param target                receives the position of the staged array.
+     * @return the sink.
+     * @throws GeometryDataException if the type is not supported for the attribute.
+     */
+    private USDAParser.ArraySink floats(final String type, final String name, final int components,
+                                        final String defaultInterpolation, final Consumer&lt;USDAModel.StagedArray&gt; target)
+            throws GeometryDataException {
+<span class="fc" id="L667">        final var actual = FLOAT_TYPES.get(type);</span>
+<span class="fc bfc" id="L668" title="All 4 branches covered.">        if (actual == null || actual != components) {</span>
+<span class="fc" id="L669">            throw error(ARRAY_PREFIX + name + &quot;' has the type &quot; + type + &quot; and must have &quot; + components</span>
+                    + &quot; components of floats&quot;);
+        }
+<span class="fc" id="L672">        return new FloatSink(name, components, defaultInterpolation, target);</span>
+    }
+
+    /**
+     * Creates the sink of an array that is not one of the standard ones: other float primvars are staged and the rest
+     * is skipped.
+     *
+     * @param type     type of the attribute.
+     * @param name     name of the attribute.
+     * @param geometry prim.
+     * @return the sink, or null to skip the array.
+     */
+    private USDAParser.ArraySink otherArray(final String type, final String name, final Geometry geometry) {
+<span class="fc" id="L685">        final var components = FLOAT_TYPES.get(type);</span>
+<span class="fc bfc" id="L686" title="All 4 branches covered.">        if (components == null || !name.startsWith(USDFormat.PRIMVAR_PREFIX)) {</span>
+<span class="fc" id="L687">            return null;</span>
+        }
+<span class="fc" id="L689">        final var primvar = name.substring(USDFormat.PRIMVAR_PREFIX.length());</span>
+<span class="fc" id="L690">        return new FloatSink(name, components, USDFormat.INTERPOLATION_CONSTANT,</span>
+<span class="fc" id="L691">                array -&gt; geometry.attributes.add(new USDAModel.NamedArray(primvar, array)));</span>
+    }
+
+    /**
+     * Creates the sink of the indices of the faces.
+     *
+     * @param type     type of the attribute.
+     * @param geometry prim.
+     * @return the sink.
+     * @throws GeometryDataException if the type is not {@code int[]}.
+     */
+    private USDAParser.ArraySink indices(final String type, final Geometry geometry) throws GeometryDataException {
+<span class="fc bfc" id="L703" title="All 2 branches covered.">        if (!USDFormat.TYPE_INT_ARRAY.equals(type)) {</span>
+<span class="fc" id="L704">            throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + MUST_BE_OF_TYPE</span>
+                    + USDFormat.TYPE_INT_ARRAY);
+        }
+<span class="fc" id="L707">        return new IndexSink(geometry);</span>
+    }
+
+    /**
+     * Creates the sink of the counts of the vertices of faces or curves.
+     *
+     * @param type     type of the attribute.
+     * @param name     name of the attribute.
+     * @param expected the only count that is accepted.
+     * @param geometry prim.
+     * @return the sink.
+     * @throws GeometryDataException if the type is not {@code int[]}.
+     */
+    private USDAParser.ArraySink counts(final String type, final String name, final int expected,
+                                        final Geometry geometry) throws GeometryDataException {
+<span class="fc bfc" id="L722" title="All 2 branches covered.">        if (!USDFormat.TYPE_INT_ARRAY.equals(type)) {</span>
+<span class="fc" id="L723">            throw error(ARRAY_PREFIX + name + MUST_BE_OF_TYPE + USDFormat.TYPE_INT_ARRAY);</span>
+        }
+<span class="fc" id="L725">        return new CountSink(name, expected, geometry);</span>
+    }
+
+    /**
+     * Checks a prim that has been read and keeps it.
+     *
+     * @param geometry prim that ends.
+     * @throws GeometryDataException if the prim is not consistent.
+     */
+    private void endGeometry(final Geometry geometry) throws GeometryDataException {
+<span class="fc" id="L735">        final var points = geometry.points;</span>
+<span class="fc" id="L736">        final var type = geometry.type;</span>
+<span class="fc bfc" id="L737" title="All 6 branches covered.">        final var hasTopology = type != PrimitiveType.POINTS &amp;&amp; (geometry.counted &gt;= 0 || geometry.indices != null);</span>
+<span class="fc bfc" id="L738" title="All 8 branches covered.">        if (points == null &amp;&amp; !hasTopology || points != null &amp;&amp; points.count() == 0) {</span>
+<span class="fc" id="L739">            return;</span>
+        }
+<span class="fc bfc" id="L741" title="All 2 branches covered.">        if (points == null) {</span>
+<span class="fc" id="L742">            throw error(geometry, MISSING + USDFormat.ATTR_POINTS);</span>
+        }
+<span class="fc bfc" id="L744" title="All 3 branches covered.">        switch (type) {</span>
+<span class="fc" id="L745">            case TRIANGLES -&gt; checkMesh(geometry, points);</span>
+<span class="fc" id="L746">            case LINES -&gt; checkCurves(geometry, points);</span>
+            default -&gt; {
+                // points need nothing else
+            }
+        }
+<span class="fc" id="L751">        final var vertices = points.elements();</span>
+<span class="fc" id="L752">        checkElements(geometry, USDFormat.ATTR_NORMALS, geometry.normals, vertices);</span>
+<span class="fc" id="L753">        checkElements(geometry, USDFormat.PRIMVAR_ST, geometry.textureCoordinates, vertices);</span>
+<span class="fc" id="L754">        checkElements(geometry, USDFormat.PRIMVAR_ST1, geometry.secondTextureCoordinates, vertices);</span>
+<span class="fc" id="L755">        checkElements(geometry, USDFormat.PRIMVAR_DISPLAY_COLOR, geometry.colors, vertices);</span>
+<span class="fc" id="L756">        checkElements(geometry, USDFormat.PRIMVAR_DISPLAY_OPACITY, geometry.opacities, vertices);</span>
+<span class="fc bfc" id="L757" title="All 2 branches covered.">        for (final var attribute : geometry.attributes) {</span>
+<span class="fc" id="L758">            checkElements(geometry, USDFormat.PRIMVAR_PREFIX + attribute.name(), attribute.array(), vertices);</span>
+<span class="fc" id="L759">        }</span>
+<span class="fc" id="L760">        geometries.add(geometry);</span>
+<span class="fc" id="L761">    }</span>
+
+    /**
+     * Checks the topology of a mesh.
+     *
+     * @param geometry prim.
+     * @param points   its points.
+     * @throws GeometryDataException if it is missing or inconsistent.
+     */
+    private void checkMesh(final Geometry geometry, final USDAModel.StagedArray points) throws GeometryDataException {
+<span class="fc bfc" id="L771" title="All 2 branches covered.">        if (geometry.counted &lt; 0) {</span>
+<span class="fc" id="L772">            throw error(geometry, MISSING + USDFormat.ATTR_FACE_VERTEX_COUNTS);</span>
+        }
+<span class="fc bfc" id="L774" title="All 2 branches covered.">        if (geometry.indices == null) {</span>
+<span class="fc" id="L775">            throw error(geometry, MISSING + USDFormat.ATTR_FACE_VERTEX_INDICES);</span>
+        }
+<span class="fc bfc" id="L777" title="All 2 branches covered.">        if (geometry.indices.count() != geometry.counted * TRIANGLE_SIZE) {</span>
+<span class="fc" id="L778">            throw error(geometry, USDFormat.ATTR_FACE_VERTEX_INDICES + &quot; has &quot; + geometry.indices.count()</span>
+                    + &quot; values but the faces need &quot; + geometry.counted * TRIANGLE_SIZE);
+        }
+<span class="fc bfc" id="L781" title="All 2 branches covered.">        if (geometry.maxIndex &gt;= points.elements()) {</span>
+<span class="fc" id="L782">            throw error(geometry, USDFormat.ATTR_FACE_VERTEX_INDICES + &quot; refers to the vertex &quot; + geometry.maxIndex</span>
+<span class="fc" id="L783">                    + &quot; but there are &quot; + points.elements() + &quot; points&quot;);</span>
+        }
+<span class="fc" id="L785">    }</span>
+
+    /**
+     * Checks the topology of a set of curves.
+     *
+     * @param geometry prim.
+     * @param points   its points.
+     * @throws GeometryDataException if it is missing, not linear or inconsistent.
+     */
+    private void checkCurves(final Geometry geometry, final USDAModel.StagedArray points) throws GeometryDataException {
+<span class="fc bfc" id="L795" title="All 2 branches covered.">        if (!USDFormat.CURVE_LINEAR.equals(geometry.curveType)) {</span>
+<span class="fc" id="L796">            throw error(geometry, &quot;Only linear curves are supported, and &quot; + USDFormat.ATTR_CURVE_TYPE + &quot; is &quot;</span>
+                    + geometry.curveType);
+        }
+<span class="fc bfc" id="L799" title="All 2 branches covered.">        if (geometry.counted &lt; 0) {</span>
+<span class="fc" id="L800">            throw error(geometry, MISSING + USDFormat.ATTR_CURVE_VERTEX_COUNTS);</span>
+        }
+<span class="fc bfc" id="L802" title="All 2 branches covered.">        if (points.elements() != geometry.counted * SEGMENT_SIZE) {</span>
+<span class="fc" id="L803">            throw error(geometry, &quot;There are &quot; + points.elements() + &quot; points but the segments need &quot;</span>
+                    + geometry.counted * SEGMENT_SIZE);
+        }
+<span class="fc" id="L806">    }</span>
+
+    /**
+     * Checks that an array has one element for each vertex, or one for the whole prim if it is constant.
+     *
+     * @param geometry prim.
+     * @param name     name of the attribute.
+     * @param array    staged array, or null.
+     * @param vertices number of vertices.
+     * @throws GeometryDataException if the number of elements is not the expected one.
+     */
+    private void checkElements(final Geometry geometry, final String name, final USDAModel.StagedArray array,
+                               final long vertices) throws GeometryDataException {
+<span class="fc bfc" id="L819" title="All 2 branches covered.">        if (array == null) {</span>
+<span class="fc" id="L820">            return;</span>
+        }
+<span class="fc bfc" id="L822" title="All 2 branches covered.">        final var expected = array.constant() ? CONSTANT_ELEMENTS : vertices;</span>
+<span class="fc bfc" id="L823" title="All 2 branches covered.">        if (array.elements() != expected) {</span>
+<span class="fc" id="L824">            throw error(geometry, ARRAY_PREFIX + name + HAS + array.elements() + &quot; elements and must have &quot;</span>
+                    + expected);
+        }
+<span class="fc" id="L827">    }</span>
+
+    /**
+     * Builds the model when the layer has been read.
+     *
+     * @return the model.
+     * @throws GeometryDataException if a prim is bound to a material that does not exist, or a texture is not
+     *                               supported.
+     */
+    private USDAModel buildModel() throws GeometryDataException {
+<span class="fc" id="L837">        final var byPath = new HashMap&lt;String, USDAModel.Network&gt;();</span>
+<span class="fc bfc" id="L838" title="All 2 branches covered.">        for (final var network : networks) {</span>
+<span class="fc" id="L839">            byPath.putIfAbsent(network.path(), network);</span>
+<span class="fc" id="L840">        }</span>
+<span class="fc" id="L841">        final var builder = new USDAMaterialBuilder();</span>
+<span class="fc" id="L842">        final var materials = new HashMap&lt;String, Material&gt;();</span>
+<span class="fc" id="L843">        final var vertexColorsOnly = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L844">        final var primitives = new ArrayList&lt;USDAModel.Primitive&gt;(geometries.size());</span>
+<span class="fc bfc" id="L845" title="All 2 branches covered.">        for (final var geometry : geometries) {</span>
+<span class="fc" id="L846">            final var bound = geometry.materialPath;</span>
+<span class="fc bfc" id="L847" title="All 6 branches covered.">            if (bound != null &amp;&amp; !materials.containsKey(bound) &amp;&amp; !vertexColorsOnly.contains(bound)) {</span>
+<span class="fc" id="L848">                final var network = byPath.get(bound);</span>
+<span class="fc bfc" id="L849" title="All 2 branches covered.">                if (network == null) {</span>
+<span class="fc" id="L850">                    throw new GeometryDataException(LINE_PREFIX + geometry.materialLine + PRIM_INFIX</span>
+                            + geometry.node.path
+                            + MESSAGE_SEPARATOR + &quot;the material &quot; + bound + &quot; is not a Material prim of the layer&quot;);
+                }
+<span class="fc" id="L854">                final var material = builder.build(network);</span>
+<span class="fc bfc" id="L855" title="All 2 branches covered.">                if (material == null) {</span>
+<span class="fc" id="L856">                    vertexColorsOnly.add(bound);</span>
+                } else {
+<span class="fc" id="L858">                    materials.put(bound, material);</span>
+                }
+            }
+<span class="fc bfc" id="L861" title="All 6 branches covered.">            if (bound != null &amp;&amp; geometry.doubleSided &amp;&amp; materials.containsKey(bound)) {</span>
+<span class="fc" id="L862">                materials.get(bound).setDoubleSided(true);</span>
+            }
+<span class="fc" id="L864">        }</span>
+<span class="fc bfc" id="L865" title="All 2 branches covered.">        for (final var geometry : geometries) {</span>
+<span class="fc" id="L866">            primitives.add(primitiveOf(geometry, materials.containsKey(geometry.materialPath)));</span>
+<span class="fc" id="L867">        }</span>
+<span class="fc" id="L868">        return new USDAModel(metersPerUnit, upAxis, primitives, networks, materials, builder.getImages(), staging);</span>
+    }
+
+    /**
+     * Converts a prim that was read into its record.
+     *
+     * @param geometry prim.
+     * @param material true if it is bound to a material that is in the model.
+     * @return the record.
+     */
+    private static USDAModel.Primitive primitiveOf(final Geometry geometry, final boolean material) {
+<span class="fc" id="L879">        return new USDAModel.Primitive(geometry.type, geometry.node.path, geometry.name, globalOf(geometry.node),</span>
+                geometry.points, geometry.normals, geometry.textureCoordinates, geometry.secondTextureCoordinates,
+                geometry.colors, geometry.opacities, geometry.indices, geometry.attributes,
+<span class="fc bfc" id="L882" title="All 2 branches covered.">                material ? geometry.materialPath : null, geometry.doubleSided);</span>
+    }
+
+    /**
+     * Composes the transforms of a prim and its ancestors.
+     *
+     * @param node prim.
+     * @return 4x4 matrix with column vectors, in column-major order, or null if no prim of the chain has a transform.
+     */
+    private static double[] globalOf(final Node node) {
+<span class="fc bfc" id="L892" title="All 2 branches covered.">        final var parent = node.parent != null ? globalOf(node.parent) : null;</span>
+<span class="fc bfc" id="L893" title="All 2 branches covered.">        final var local = node.transformApplies ? node.local : null;</span>
+<span class="fc bfc" id="L894" title="All 2 branches covered.">        if (parent == null) {</span>
+<span class="fc" id="L895">            return local;</span>
+        }
+<span class="fc bfc" id="L897" title="All 2 branches covered.">        return local == null ? parent : GLTFScene.multiply(parent, local);</span>
+    }
+
+    /**
+     * Gets the path of the prim of the path of an output.
+     *
+     * @param output path such as {@code /Root/Mat/Surface.outputs:surface}.
+     * @return the path without the attribute.
+     */
+    private static String primOf(final String output) {
+<span class="fc" id="L907">        final var dot = output.lastIndexOf('.');</span>
+<span class="pc bpc" id="L908" title="1 of 2 branches missed.">        return dot &lt; 0 ? output : output.substring(0, dot);</span>
+    }
+
+    /**
+     * Kind of a prim that is read.
+     */
+<span class="fc" id="L914">    private enum Kind {</span>
+
+        /**
+         * {@code Xform}, {@code Scope} or a prim without type.
+         */
+<span class="fc" id="L919">        CONTAINER,</span>
+
+        /**
+         * {@code Mesh}, {@code Points} or {@code BasisCurves}.
+         */
+<span class="fc" id="L924">        GEOMETRY,</span>
+
+        /**
+         * {@code Material}.
+         */
+<span class="fc" id="L929">        MATERIAL,</span>
+
+        /**
+         * {@code Shader} inside a material.
+         */
+<span class="fc" id="L934">        SHADER</span>
+    }
+
+    /**
+     * Prim that is open, or an ancestor of a geometry prim.
+     */
+    private static final class Node {
+
+        /**
+         * Parent, or null for a root prim.
+         */
+        private final Node parent;
+
+        /**
+         * Path of the prim.
+         */
+        private final String path;
+
+        /**
+         * Kind of prim.
+         */
+        private final Kind kind;
+
+        /**
+         * Values of {@code xformOp:transform} in the order of the file, or null.
+         */
+        private double[] local;
+
+        /**
+         * True if {@code xformOpOrder} applies {@code xformOp:transform}.
+         */
+        private boolean transformApplies;
+
+        /**
+         * Geometry, for a geometry prim.
+         */
+        private Geometry geometry;
+
+        /**
+         * Path of the shader of {@code outputs:surface}, for a material.
+         */
+        private String surface;
+
+        /**
+         * Shaders by path, for a material.
+         */
+        private Map&lt;String, USDAModel.Shader&gt; shaders;
+
+        /**
+         * {@code info:id}, for a shader.
+         */
+        private String shaderId;
+
+        /**
+         * Values of the inputs, for a shader.
+         */
+<span class="fc" id="L990">        private final Map&lt;String, Object&gt; inputs = new LinkedHashMap&lt;&gt;();</span>
+
+        /**
+         * Connections of the inputs, for a shader.
+         */
+<span class="fc" id="L995">        private final Map&lt;String, String&gt; connections = new LinkedHashMap&lt;&gt;();</span>
+
+        /**
+         * Constructor.
+         *
+         * @param parent parent, or null.
+         * @param path   path of the prim.
+         * @param kind   kind of prim.
+         */
+<span class="fc" id="L1004">        Node(final Node parent, final String path, final Kind kind) {</span>
+<span class="fc" id="L1005">            this.parent = parent;</span>
+<span class="fc" id="L1006">            this.path = path;</span>
+<span class="fc" id="L1007">            this.kind = kind;</span>
+<span class="fc" id="L1008">        }</span>
+    }
+
+    /**
+     * Geometry prim while it is read.
+     */
+    private static final class Geometry {
+
+        /**
+         * Type of the primitives.
+         */
+        private final PrimitiveType type;
+
+        /**
+         * Open prim.
+         */
+        private final Node node;
+
+        /**
+         * Name of the chunk.
+         */
+        private final String name;
+
+        /**
+         * Positions.
+         */
+        private USDAModel.StagedArray points;
+
+        /**
+         * Normals.
+         */
+        private USDAModel.StagedArray normals;
+
+        /**
+         * First set of texture coordinates.
+         */
+        private USDAModel.StagedArray textureCoordinates;
+
+        /**
+         * Second set of texture coordinates.
+         */
+        private USDAModel.StagedArray secondTextureCoordinates;
+
+        /**
+         * Colors.
+         */
+        private USDAModel.StagedArray colors;
+
+        /**
+         * Opacities.
+         */
+        private USDAModel.StagedArray opacities;
+
+        /**
+         * Indices of the faces.
+         */
+        private USDAModel.StagedArray indices;
+
+        /**
+         * Other primvars.
+         */
+<span class="fc" id="L1069">        private final List&lt;USDAModel.NamedArray&gt; attributes = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Path of the material, or null.
+         */
+        private String materialPath;
+
+        /**
+         * Line where the material binding was read.
+         */
+        private long materialLine;
+
+        /**
+         * True if the prim is double sided.
+         */
+        private boolean doubleSided;
+
+        /**
+         * Type of the curves.
+         */
+        private String curveType;
+
+        /**
+         * Number of faces or segments counted, or -1 if their counts were not read.
+         */
+<span class="fc" id="L1094">        private long counted = -1;</span>
+
+        /**
+         * Largest index of the faces, or -1.
+         */
+<span class="fc" id="L1099">        private long maxIndex = -1;</span>
+
+        /**
+         * Constructor.
+         *
+         * @param type type of the primitives.
+         * @param node open prim.
+         * @param name name of the chunk.
+         */
+<span class="fc" id="L1108">        Geometry(final PrimitiveType type, final Node node, final String name) {</span>
+<span class="fc" id="L1109">            this.type = type;</span>
+<span class="fc" id="L1110">            this.node = node;</span>
+<span class="fc" id="L1111">            this.name = name;</span>
+<span class="fc" id="L1112">        }</span>
+    }
+
+    /**
+     * Sink that stages an array of floats.
+     */
+    private final class FloatSink implements USDAParser.ArraySink {
+
+        /**
+         * Name of the attribute.
+         */
+        private final String name;
+
+        /**
+         * Components of each element.
+         */
+        private final int components;
+
+        /**
+         * Interpolation when the attribute has none, or null if it has no interpolation.
+         */
+        private final String defaultInterpolation;
+
+        /**
+         * Receives the position of the array.
+         */
+        private final Consumer&lt;USDAModel.StagedArray&gt; target;
+
+        /**
+         * Position of the first value.
+         */
+<span class="fc" id="L1143">        private final long offset = staging.position();</span>
+
+        /**
+         * Number of values received.
+         */
+        private long count;
+
+        /**
+         * Constructor.
+         *
+         * @param name                 name of the attribute.
+         * @param components           components of each element.
+         * @param defaultInterpolation interpolation when it is not declared, or null if it has none.
+         * @param target               receives the position of the array.
+         */
+        FloatSink(final String name, final int components, final String defaultInterpolation,
+<span class="fc" id="L1159">                  final Consumer&lt;USDAModel.StagedArray&gt; target) {</span>
+<span class="fc" id="L1160">            this.name = name;</span>
+<span class="fc" id="L1161">            this.components = components;</span>
+<span class="fc" id="L1162">            this.defaultInterpolation = defaultInterpolation;</span>
+<span class="fc" id="L1163">            this.target = target;</span>
+<span class="fc" id="L1164">        }</span>
+
+        @Override
+        public void integer(final long value) throws GeometryDataException {
+<span class="fc" id="L1168">            put(value);</span>
+<span class="fc" id="L1169">        }</span>
+
+        @Override
+        public void number(final double value) throws GeometryDataException {
+<span class="fc" id="L1173">            put(value);</span>
+<span class="fc" id="L1174">        }</span>
+
+        @Override
+        public void end(final Map&lt;String, Object&gt; metadata) throws GeometryDataException {
+<span class="fc bfc" id="L1178" title="All 2 branches covered.">            if (count % components != 0) {</span>
+<span class="fc" id="L1179">                throw error(ARRAY_PREFIX + name + HAS + count + &quot; values, which are not whole elements of &quot;</span>
+                        + components);
+            }
+<span class="fc" id="L1182">            var constant = false;</span>
+<span class="fc bfc" id="L1183" title="All 2 branches covered.">            if (defaultInterpolation != null) {</span>
+<span class="fc" id="L1184">                final var interpolation = metadata.getOrDefault(USDFormat.META_INTERPOLATION, defaultInterpolation);</span>
+<span class="fc bfc" id="L1185" title="All 2 branches covered.">                if (USDFormat.INTERPOLATION_CONSTANT.equals(interpolation)) {</span>
+<span class="fc" id="L1186">                    constant = true;</span>
+<span class="fc bfc" id="L1187" title="All 4 branches covered.">                } else if (!USDFormat.INTERPOLATION_VERTEX.equals(interpolation) &amp;&amp; !VARYING.equals(interpolation)) {</span>
+<span class="fc" id="L1188">                    throw error(ARRAY_PREFIX + name + &quot;' has the interpolation &quot; + interpolation</span>
+                            + &quot;, and only vertex and constant are supported&quot;);
+                }
+            }
+<span class="fc" id="L1192">            target.accept(new USDAModel.StagedArray(offset, count, components, constant));</span>
+<span class="fc" id="L1193">        }</span>
+
+        /**
+         * Stages a value.
+         *
+         * @param value value.
+         * @throws GeometryDataException if it is not finite as a float.
+         */
+        private void put(final double value) throws GeometryDataException {
+<span class="fc" id="L1202">            final var converted = (float) value;</span>
+<span class="fc bfc" id="L1203" title="All 2 branches covered.">            if (!Float.isFinite(converted)) {</span>
+<span class="fc" id="L1204">                throw error(ARRAY_PREFIX + name + &quot;' has a value that is not finite: &quot; + value);</span>
+            }
+            try {
+<span class="fc" id="L1207">                staging.putFloat(converted);</span>
+<span class="nc" id="L1208">            } catch (final IOException e) {</span>
+<span class="nc" id="L1209">                throw new UncheckedIOException(e);</span>
+<span class="fc" id="L1210">            }</span>
+<span class="fc" id="L1211">            count++;</span>
+<span class="fc" id="L1212">        }</span>
+    }
+
+    /**
+     * Sink that stages the indices of the faces.
+     */
+    private final class IndexSink implements USDAParser.ArraySink {
+
+        /**
+         * Prim that is read.
+         */
+        private final Geometry geometry;
+
+        /**
+         * Position of the first value.
+         */
+<span class="fc" id="L1228">        private final long offset = staging.position();</span>
+
+        /**
+         * Number of values received.
+         */
+        private long count;
+
+        /**
+         * Largest value received.
+         */
+<span class="fc" id="L1238">        private long max = -1;</span>
+
+        /**
+         * Constructor.
+         *
+         * @param geometry prim that is read.
+         */
+<span class="fc" id="L1245">        IndexSink(final Geometry geometry) {</span>
+<span class="fc" id="L1246">            this.geometry = geometry;</span>
+<span class="fc" id="L1247">        }</span>
+
+        @Override
+        public void integer(final long value) throws GeometryDataException {
+<span class="pc bpc" id="L1251" title="1 of 4 branches missed.">            if (value &lt; 0 || value &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L1252">                throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + &quot;' has an invalid index: &quot; + value);</span>
+            }
+            try {
+<span class="fc" id="L1255">                staging.putInt((int) value);</span>
+<span class="nc" id="L1256">            } catch (final IOException e) {</span>
+<span class="nc" id="L1257">                throw new UncheckedIOException(e);</span>
+<span class="fc" id="L1258">            }</span>
+<span class="fc" id="L1259">            max = Math.max(max, value);</span>
+<span class="fc" id="L1260">            count++;</span>
+<span class="fc" id="L1261">        }</span>
+
+        @Override
+        public void number(final double value) throws GeometryDataException {
+<span class="fc" id="L1265">            throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + NOT_INTEGER + value);</span>
+        }
+
+        @Override
+        public void end(final Map&lt;String, Object&gt; metadata) {
+<span class="fc" id="L1270">            geometry.indices = new USDAModel.StagedArray(offset, count, SCALAR, false);</span>
+<span class="fc" id="L1271">            geometry.maxIndex = max;</span>
+<span class="fc" id="L1272">        }</span>
+    }
+
+    /**
+     * Sink that checks the counts of vertices of faces or curves, without keeping them.
+     */
+    private final class CountSink implements USDAParser.ArraySink {
+
+        /**
+         * Name of the attribute.
+         */
+        private final String name;
+
+        /**
+         * The only count that is accepted.
+         */
+        private final int expected;
+
+        /**
+         * Prim that is read.
+         */
+        private final Geometry geometry;
+
+        /**
+         * Number of counts received.
+         */
+        private long count;
+
+        /**
+         * Constructor.
+         *
+         * @param name     name of the attribute.
+         * @param expected the only count that is accepted.
+         * @param geometry prim that is read.
+         */
+<span class="fc" id="L1307">        CountSink(final String name, final int expected, final Geometry geometry) {</span>
+<span class="fc" id="L1308">            this.name = name;</span>
+<span class="fc" id="L1309">            this.expected = expected;</span>
+<span class="fc" id="L1310">            this.geometry = geometry;</span>
+<span class="fc" id="L1311">        }</span>
+
+        @Override
+        public void integer(final long value) throws GeometryDataException {
+<span class="fc bfc" id="L1315" title="All 2 branches covered.">            if (value != expected) {</span>
+<span class="fc" id="L1316">                throw error(ARRAY_PREFIX + name + &quot;' has the count &quot; + value + &quot; at the position &quot; + count</span>
+<span class="fc bfc" id="L1317" title="All 2 branches covered.">                        + &quot; and only &quot; + expected + &quot; is supported (&quot; + (expected == TRIANGLE_SIZE ? &quot;triangles&quot;</span>
+<span class="fc" id="L1318">                        : &quot;linear curves of segments&quot;) + CLOSE);</span>
+            }
+<span class="fc" id="L1320">            count++;</span>
+<span class="fc" id="L1321">        }</span>
+
+        @Override
+        public void number(final double value) throws GeometryDataException {
+<span class="fc" id="L1325">            throw error(ARRAY_PREFIX + name + NOT_INTEGER + value);</span>
+        }
+
+        @Override
+        public void end(final Map&lt;String, Object&gt; metadata) {
+<span class="fc" id="L1330">            geometry.counted = count;</span>
+<span class="fc" id="L1331">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

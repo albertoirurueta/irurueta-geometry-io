@@ -1,0 +1,467 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeDSMeshReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threeds</a> &gt; <span class="el_source">ThreeDSMeshReader.java</span></div><h1>ThreeDSMeshReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threeds;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.EndianType;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.ThreeDSChunk;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.Map;
+
+/**
+ * Reads the triangle mesh of an {@code N_TRI_OBJECT} chunk of a 3D Studio (3DS) file into a {@link ThreeDSMesh}.
+ * Large arrays are read in blocks through a reused buffer, and every count is checked against the bytes left in its
+ * chunk before reading, so a malformed file cannot request huge allocations. Coordinates are kept as stored (they are
+ * already in world space), except those of a mirrored object: when the determinant of the mesh matrix is negative, the
+ * vertices are reflected through the plane of the local Y and Z axes of the object, as lib3ds (and so MeshLab) and
+ * Assimp do, and the order of the faces is kept.
+ * &lt;p&gt;
+ * The reflection is three products of 3-vectors computed here over {@code double} values, instead of building
+ * {@code Matrix} instances of {@code irurueta-algebra} and inverting them, because it is applied to every vertex of a
+ * {@code float} array in place.
+ */
+<span class="fc" id="L40">public final class ThreeDSMeshReader {</span>
+
+    /**
+     * Size in bytes of the block buffer. It is a multiple of the sizes of every element read (2, 4, 8 and 12 bytes).
+     */
+    private static final int BLOCK_SIZE = 12288;
+
+    /**
+     * Bytes of a position.
+     */
+    private static final int POSITION_BYTES = 12;
+
+    /**
+     * Bytes of a texture coordinate pair.
+     */
+    private static final int TEX_COORD_BYTES = 8;
+
+    /**
+     * Number of floats of a texture coordinate pair.
+     */
+    private static final int TEX_COORD_FLOATS = 2;
+
+    /**
+     * Bytes of a face (three indices and flags).
+     */
+    private static final int FACE_BYTES = 8;
+
+    /**
+     * Bytes of a smoothing group mask.
+     */
+    private static final int MASK_BYTES = 4;
+
+    /**
+     * Bytes of a face index of a material group.
+     */
+    private static final int INDEX_BYTES = 2;
+
+    /**
+     * Bytes of the count of an array.
+     */
+    private static final int COUNT_BYTES = 2;
+
+    /**
+     * Bytes of the mesh matrix (twelve floats).
+     */
+    private static final int MATRIX_BYTES = 48;
+
+    /**
+     * Number of vertices of a face.
+     */
+    private static final int CORNERS = 3;
+
+    /**
+     * Number of floats of the rotation part of the matrix.
+     */
+    private static final int MATRIX_ROW = 3;
+
+    /**
+     * Number of floats of the mesh matrix.
+     */
+    private static final int MATRIX_FLOATS = 12;
+
+    /**
+     * Factor of a reflection.
+     */
+    private static final double REFLECTION = 2.0;
+
+    /**
+     * Reused buffer of bytes.
+     */
+<span class="fc" id="L110">    private final byte[] block = new byte[BLOCK_SIZE];</span>
+
+    /**
+     * Little endian view of {@link #block}.
+     */
+<span class="fc" id="L115">    private final ByteBuffer buffer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+
+    /**
+     * Local X axis (in world space) of the mirrored object being read.
+     */
+<span class="fc" id="L120">    private final double[] mirrorAxis = new double[MATRIX_ROW];</span>
+
+    /**
+     * Normal of the mirror plane of the object being read, scaled so that its product by a point relative to
+     * {@link #mirrorOrigin} is the local X coordinate of the point.
+     */
+<span class="fc" id="L126">    private final double[] mirrorNormal = new double[MATRIX_ROW];</span>
+
+    /**
+     * Origin (in world space) of the mirrored object being read.
+     */
+<span class="fc" id="L131">    private final double[] mirrorOrigin = new double[MATRIX_ROW];</span>
+
+    /**
+     * Reads the children of a triangle mesh chunk. The file access must be right after the header of the chunk, and is
+     * left at the end of the chunk.
+     *
+     * @param fileAccess      file access to read from.
+     * @param triObject       the {@code N_TRI_OBJECT} chunk.
+     * @param name            name of the object.
+     * @param materialIndices index of each material by name.
+     * @param mesh            mesh where data is stored; it is reset first and its arrays are reused.
+     * @return true if the object has points and faces, false otherwise.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed, a coordinate is not finite (also after reflecting a
+     *                               mirrored object), a face refers to a point that does not exist, a material group
+     *                               refers to a face that does not exist or the smoothing groups are fewer than the
+     *                               faces.
+     */
+    public boolean read(final AbstractFileAccess fileAccess, final ThreeDSChunk triObject, final String name,
+                 final Map&lt;String, Integer&gt; materialIndices, final ThreeDSMesh mesh)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L152">        mesh.reset();</span>
+<span class="fc" id="L153">        mesh.setName(name);</span>
+
+<span class="fc" id="L155">        final var end = triObject.getEndStreamPosition();</span>
+<span class="fc" id="L156">        var texCount = -1;</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        while (fileAccess.getPosition() &lt; end) {</span>
+<span class="fc" id="L158">            final var child = ThreeDSChunkReader.readChild(fileAccess, end);</span>
+<span class="fc bfc" id="L159" title="All 5 branches covered.">            switch (child.getChunkId()) {</span>
+<span class="fc" id="L160">                case ThreeDSChunk.POINT_ARRAY -&gt; readPoints(fileAccess, child, mesh);</span>
+<span class="fc" id="L161">                case ThreeDSChunk.TEX_VERTS -&gt; texCount = readTexCoords(fileAccess, child, mesh);</span>
+<span class="fc" id="L162">                case ThreeDSChunk.MESH_MATRIX -&gt; readMatrix(fileAccess, child, mesh);</span>
+<span class="fc" id="L163">                case ThreeDSChunk.FACE_ARRAY -&gt; readFaces(fileAccess, child, materialIndices, mesh);</span>
+                default -&gt; {
+                    // unknown chunks are skipped below
+                }
+            }
+<span class="fc" id="L168">            ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L169">        }</span>
+<span class="fc" id="L170">        ThreeDSChunkReader.skip(fileAccess, triObject);</span>
+
+<span class="fc" id="L172">        final var vertexCount = mesh.getVertexCount();</span>
+<span class="fc" id="L173">        final var faceCount = mesh.getFaceCount();</span>
+<span class="fc bfc" id="L174" title="All 4 branches covered.">        if (vertexCount == 0 || faceCount == 0) {</span>
+<span class="fc" id="L175">            mesh.setVertexCount(0);</span>
+<span class="fc" id="L176">            mesh.setFaceCount(0);</span>
+<span class="fc" id="L177">            return false;</span>
+        }
+
+<span class="fc bfc" id="L180" title="All 2 branches covered.">        mesh.setHasTexCoords(texCount == vertexCount);</span>
+<span class="fc" id="L181">        final var faces = mesh.getFaces();</span>
+<span class="fc" id="L182">        final var length = faceCount * CORNERS;</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">            if (faces[i] &gt;= vertexCount) {</span>
+<span class="fc" id="L185">                throw new GeometryDataException(&quot;Face index &quot; + faces[i] + &quot; out of range of &quot; + vertexCount</span>
+                        + &quot; points&quot;);
+            }
+        }
+<span class="fc bfc" id="L189" title="All 2 branches covered.">        if (mesh.isMirrored()) {</span>
+<span class="fc" id="L190">            reflect(mesh.getCoords(), vertexCount);</span>
+        }
+<span class="fc" id="L192">        return true;</span>
+    }
+
+    /**
+     * Reads a {@code POINT_ARRAY} chunk.
+     *
+     * @param fileAccess file access to read from.
+     * @param chunk      chunk being read.
+     * @param mesh       mesh to store the points in.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short or a coordinate is not finite.
+     */
+    private void readPoints(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk, final ThreeDSMesh mesh)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L206">        ThreeDSChunkReader.require(fileAccess, chunk, COUNT_BYTES);</span>
+<span class="fc" id="L207">        final var count = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc" id="L208">        ThreeDSChunkReader.require(fileAccess, chunk, (long) count * POSITION_BYTES);</span>
+
+<span class="fc" id="L210">        mesh.ensureCoordsCapacity(count);</span>
+<span class="fc" id="L211">        final var coords = mesh.getCoords();</span>
+<span class="fc" id="L212">        readFloats(fileAccess, coords, count * CORNERS);</span>
+<span class="fc bfc" id="L213" title="All 2 branches covered.">        for (var i = 0; i &lt; count * CORNERS; i++) {</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">            if (!Float.isFinite(coords[i])) {</span>
+<span class="fc" id="L215">                throw new GeometryDataException(&quot;Non finite coordinate in chunk at position &quot;</span>
+<span class="fc" id="L216">                        + chunk.getStartStreamPosition());</span>
+            }
+        }
+<span class="fc" id="L219">        mesh.setVertexCount(count);</span>
+<span class="fc" id="L220">    }</span>
+
+    /**
+     * Reads a {@code TEX_VERTS} chunk.
+     *
+     * @param fileAccess file access to read from.
+     * @param chunk      chunk being read.
+     * @param mesh       mesh to store the texture coordinates in.
+     * @return number of texture coordinates read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short.
+     */
+    private int readTexCoords(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
+                              final ThreeDSMesh mesh) throws IOException, GeometryDataException {
+<span class="fc" id="L234">        ThreeDSChunkReader.require(fileAccess, chunk, COUNT_BYTES);</span>
+<span class="fc" id="L235">        final var count = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc" id="L236">        ThreeDSChunkReader.require(fileAccess, chunk, (long) count * TEX_COORD_BYTES);</span>
+
+<span class="fc" id="L238">        mesh.ensureTexCoordsCapacity(count);</span>
+<span class="fc" id="L239">        readFloats(fileAccess, mesh.getTexCoords(), count * TEX_COORD_FLOATS);</span>
+<span class="fc" id="L240">        return count;</span>
+    }
+
+    /**
+     * Reads a {@code MESH_MATRIX} chunk and tells whether it mirrors the object, keeping the reflection to apply. The
+     * matrix has the local X, Y and Z axes of the object and then its origin, all in world space.
+     *
+     * @param fileAccess file access to read from.
+     * @param chunk      chunk being read.
+     * @param mesh       mesh whose mirrored flag is set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short.
+     */
+    private void readMatrix(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
+                            final ThreeDSMesh mesh) throws IOException, GeometryDataException {
+<span class="fc" id="L255">        ThreeDSChunkReader.require(fileAccess, chunk, MATRIX_BYTES);</span>
+<span class="fc" id="L256">        readBlock(fileAccess, MATRIX_BYTES);</span>
+<span class="fc" id="L257">        final var m = new float[MATRIX_FLOATS];</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        for (var i = 0; i &lt; m.length; i++) {</span>
+<span class="fc" id="L259">            m[i] = buffer.getFloat(i * Float.BYTES);</span>
+        }
+<span class="fc" id="L261">        final var a = (double) m[0];</span>
+<span class="fc" id="L262">        final var b = (double) m[1];</span>
+<span class="fc" id="L263">        final var c = (double) m[2];</span>
+<span class="fc" id="L264">        final var d = (double) m[MATRIX_ROW];</span>
+<span class="fc" id="L265">        final var e = (double) m[MATRIX_ROW + 1];</span>
+<span class="fc" id="L266">        final var f = (double) m[MATRIX_ROW + 2];</span>
+<span class="fc" id="L267">        final var g = (double) m[2 * MATRIX_ROW];</span>
+<span class="fc" id="L268">        final var h = (double) m[2 * MATRIX_ROW + 1];</span>
+<span class="fc" id="L269">        final var i = (double) m[2 * MATRIX_ROW + 2];</span>
+<span class="fc" id="L270">        final var det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);</span>
+        // a matrix that is not finite gives a determinant that is not negative, or a reflection that is rejected later
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        final var mirrored = det &lt; 0.0;</span>
+<span class="fc" id="L273">        mesh.setMirrored(mirrored);</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (mirrored) {</span>
+            // first row of the inverse of the matrix whose columns are the axes: (Y x Z) / det
+<span class="fc" id="L276">            mirrorAxis[0] = a;</span>
+<span class="fc" id="L277">            mirrorAxis[1] = b;</span>
+<span class="fc" id="L278">            mirrorAxis[2] = c;</span>
+<span class="fc" id="L279">            mirrorNormal[0] = (e * i - f * h) / det;</span>
+<span class="fc" id="L280">            mirrorNormal[1] = (f * g - d * i) / det;</span>
+<span class="fc" id="L281">            mirrorNormal[2] = (d * h - e * g) / det;</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">            for (var k = 0; k &lt; MATRIX_ROW; k++) {</span>
+<span class="fc" id="L283">                mirrorOrigin[k] = m[MATRIX_ROW * MATRIX_ROW + k];</span>
+            }
+        }
+<span class="fc" id="L286">    }</span>
+
+    /**
+     * Reflects the points of a mirrored object through the plane of its local Y and Z axes: the local X coordinate
+     * of each point changes its sign.
+     *
+     * @param coords      coordinates, three floats per point, modified in place.
+     * @param vertexCount number of points.
+     * @throws GeometryDataException if a reflected coordinate is not finite.
+     */
+    private void reflect(final float[] coords, final int vertexCount) throws GeometryDataException {
+<span class="fc bfc" id="L297" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L298">            final var pos = v * CORNERS;</span>
+<span class="fc" id="L299">            var local = 0.0;</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">            for (var k = 0; k &lt; MATRIX_ROW; k++) {</span>
+<span class="fc" id="L301">                local += mirrorNormal[k] * (coords[pos + k] - mirrorOrigin[k]);</span>
+            }
+<span class="fc bfc" id="L303" title="All 2 branches covered.">            for (var k = 0; k &lt; MATRIX_ROW; k++) {</span>
+<span class="fc" id="L304">                final var value = (float) (coords[pos + k] - REFLECTION * local * mirrorAxis[k]);</span>
+<span class="fc bfc" id="L305" title="All 2 branches covered.">                if (!Float.isFinite(value)) {</span>
+<span class="fc" id="L306">                    throw new GeometryDataException(&quot;Non finite coordinate after reflecting a mirrored object&quot;);</span>
+                }
+<span class="fc" id="L308">                coords[pos + k] = value;</span>
+            }
+        }
+<span class="fc" id="L311">    }</span>
+
+    /**
+     * Reads a {@code FACE_ARRAY} chunk with its material and smoothing group children.
+     *
+     * @param fileAccess      file access to read from.
+     * @param chunk           chunk being read.
+     * @param materialIndices index of each material by name.
+     * @param mesh            mesh to store the faces in.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk or one of its children is malformed.
+     */
+    private void readFaces(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
+                           final Map&lt;String, Integer&gt; materialIndices, final ThreeDSMesh mesh)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L326">        ThreeDSChunkReader.require(fileAccess, chunk, COUNT_BYTES);</span>
+<span class="fc" id="L327">        final var count = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc" id="L328">        ThreeDSChunkReader.require(fileAccess, chunk, (long) count * FACE_BYTES);</span>
+
+<span class="fc" id="L330">        mesh.ensureFaceCapacity(count);</span>
+<span class="fc" id="L331">        final var faces = mesh.getFaces();</span>
+<span class="fc" id="L332">        var done = 0;</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L334">            final var n = Math.min(count - done, BLOCK_SIZE / FACE_BYTES);</span>
+<span class="fc" id="L335">            readBlock(fileAccess, n * FACE_BYTES);</span>
+<span class="fc bfc" id="L336" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L337">                final var offset = i * FACE_BYTES;</span>
+<span class="fc" id="L338">                final var target = (done + i) * CORNERS;</span>
+<span class="fc" id="L339">                faces[target] = Short.toUnsignedInt(buffer.getShort(offset));</span>
+<span class="fc" id="L340">                faces[target + 1] = Short.toUnsignedInt(buffer.getShort(offset + Short.BYTES));</span>
+<span class="fc" id="L341">                faces[target + 2] = Short.toUnsignedInt(buffer.getShort(offset + 2 * Short.BYTES));</span>
+            }
+<span class="fc" id="L343">            done += n;</span>
+<span class="fc" id="L344">        }</span>
+<span class="fc" id="L345">        mesh.setFaceCount(count);</span>
+<span class="fc" id="L346">        mesh.setHasGroups(false);</span>
+<span class="fc" id="L347">        Arrays.fill(mesh.getMaterials(), 0, count, -1);</span>
+
+<span class="fc" id="L349">        final var end = chunk.getEndStreamPosition();</span>
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        while (fileAccess.getPosition() &lt; end) {</span>
+<span class="fc" id="L351">            final var child = ThreeDSChunkReader.readChild(fileAccess, end);</span>
+<span class="fc bfc" id="L352" title="All 3 branches covered.">            switch (child.getChunkId()) {</span>
+<span class="fc" id="L353">                case ThreeDSChunk.MSH_MAT_GROUP -&gt; readMaterialGroup(fileAccess, child, materialIndices, mesh);</span>
+<span class="fc" id="L354">                case ThreeDSChunk.SMOOTH_GROUP -&gt; readSmoothGroups(fileAccess, child, mesh);</span>
+                default -&gt; {
+                    // unknown chunks are skipped below
+                }
+            }
+<span class="fc" id="L359">            ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L360">        }</span>
+<span class="fc" id="L361">    }</span>
+
+    /**
+     * Reads a {@code MSH_MAT_GROUP} chunk.
+     *
+     * @param fileAccess      file access to read from.
+     * @param chunk           chunk being read.
+     * @param materialIndices index of each material by name.
+     * @param mesh            mesh whose face materials are set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is malformed or a face index is out of range.
+     */
+    private void readMaterialGroup(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
+                                   final Map&lt;String, Integer&gt; materialIndices, final ThreeDSMesh mesh)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L376">        final var materialName = ThreeDSChunkReader.readName(fileAccess, chunk.getEndStreamPosition());</span>
+<span class="fc" id="L377">        final int material = materialIndices.getOrDefault(materialName, -1);</span>
+<span class="fc" id="L378">        ThreeDSChunkReader.require(fileAccess, chunk, COUNT_BYTES);</span>
+<span class="fc" id="L379">        final var count = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc" id="L380">        ThreeDSChunkReader.require(fileAccess, chunk, (long) count * INDEX_BYTES);</span>
+
+<span class="fc" id="L382">        final var faceCount = mesh.getFaceCount();</span>
+<span class="fc" id="L383">        final var materials = mesh.getMaterials();</span>
+<span class="fc" id="L384">        var done = 0;</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L386">            final var n = Math.min(count - done, BLOCK_SIZE / INDEX_BYTES);</span>
+<span class="fc" id="L387">            readBlock(fileAccess, n * INDEX_BYTES);</span>
+<span class="fc bfc" id="L388" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L389">                final var face = Short.toUnsignedInt(buffer.getShort(i * INDEX_BYTES));</span>
+<span class="fc bfc" id="L390" title="All 2 branches covered.">                if (face &gt;= faceCount) {</span>
+<span class="fc" id="L391">                    throw new GeometryDataException(&quot;Material group refers to face &quot; + face + &quot; of &quot; + faceCount);</span>
+                }
+<span class="fc" id="L393">                materials[face] = material;</span>
+            }
+<span class="fc" id="L395">            done += n;</span>
+<span class="fc" id="L396">        }</span>
+<span class="fc" id="L397">    }</span>
+
+    /**
+     * Reads a {@code SMOOTH_GROUP} chunk.
+     *
+     * @param fileAccess file access to read from.
+     * @param chunk      chunk being read.
+     * @param mesh       mesh whose smoothing groups are set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk has fewer masks than faces.
+     */
+    private void readSmoothGroups(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
+                                  final ThreeDSMesh mesh) throws IOException, GeometryDataException {
+<span class="fc" id="L410">        final var faceCount = mesh.getFaceCount();</span>
+<span class="fc" id="L411">        ThreeDSChunkReader.require(fileAccess, chunk, (long) faceCount * MASK_BYTES);</span>
+
+<span class="fc" id="L413">        final var groups = mesh.getGroups();</span>
+<span class="fc" id="L414">        var done = 0;</span>
+<span class="fc bfc" id="L415" title="All 2 branches covered.">        while (done &lt; faceCount) {</span>
+<span class="fc" id="L416">            final var n = Math.min(faceCount - done, BLOCK_SIZE / MASK_BYTES);</span>
+<span class="fc" id="L417">            readBlock(fileAccess, n * MASK_BYTES);</span>
+<span class="fc bfc" id="L418" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L419">                groups[done + i] = buffer.getInt(i * MASK_BYTES);</span>
+            }
+<span class="fc" id="L421">            done += n;</span>
+<span class="fc" id="L422">        }</span>
+<span class="fc" id="L423">        mesh.setHasGroups(true);</span>
+<span class="fc" id="L424">    }</span>
+
+    /**
+     * Reads little endian floats in blocks.
+     *
+     * @param fileAccess file access to read from.
+     * @param target     array where floats are stored from index 0.
+     * @param count      number of floats to read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data ends prematurely.
+     */
+    private void readFloats(final AbstractFileAccess fileAccess, final float[] target, final int count)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L437">        var done = 0;</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L439">            final var n = Math.min(count - done, BLOCK_SIZE / Float.BYTES);</span>
+<span class="fc" id="L440">            readBlock(fileAccess, n * Float.BYTES);</span>
+<span class="fc" id="L441">            buffer.position(0);</span>
+<span class="fc" id="L442">            buffer.asFloatBuffer().get(target, done, n);</span>
+<span class="fc" id="L443">            done += n;</span>
+<span class="fc" id="L444">        }</span>
+<span class="fc" id="L445">    }</span>
+
+    /**
+     * Fills the first bytes of the block buffer from the file access.
+     *
+     * @param fileAccess file access to read from.
+     * @param length number of bytes to read, at most {@link #BLOCK_SIZE}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data ends prematurely.
+     */
+    private void readBlock(final AbstractFileAccess fileAccess, final int length)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L457">        var done = 0;</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">        while (done &lt; length) {</span>
+<span class="fc" id="L459">            final var read = fileAccess.read(block, done, length - done);</span>
+<span class="fc bfc" id="L460" title="All 2 branches covered.">            if (read &lt;= 0) {</span>
+<span class="fc" id="L461">                throw new GeometryDataException(&quot;Unexpected end of file&quot;);</span>
+            }
+<span class="fc" id="L463">            done += read;</span>
+<span class="fc" id="L464">        }</span>
+<span class="fc" id="L465">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

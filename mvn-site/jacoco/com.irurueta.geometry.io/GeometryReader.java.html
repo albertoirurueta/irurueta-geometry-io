@@ -1,0 +1,529 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GeometryReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">GeometryReader.java</span></div><h1>GeometryReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.GeometryFormatDetector;
+import java.io.File;
+import java.io.IOException;
+import java.nio.BufferUnderflowException;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Abstract class defining the interface for file readers.
+ * Specific implementations must be done for each file format to be supported.
+ */
+public abstract class GeometryReader extends AbstractFileReader {
+
+    /**
+     * Default limit of bytes to keep mapped in memory. By default, all files are
+     * mapped.
+     */
+    public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = DEFAULT_FILE_SIZE_LIMIT;
+
+    /**
+     * Maximum number of vertices in a chunk whose indices fit in 16 bits
+     * (65535). Fits OpenGL ES 2.0 and WebGL 1 (without the 32 bit index
+     * extension), Vertex Buffer Objects with {@code GL_UNSIGNED_SHORT}
+     * indices, and any renderer limited to 16 bit indices.
+     */
+    public static final int MAX_VERTICES_16_BIT_INDICES = 0xffff;
+
+    /**
+     * Maximum number of vertices in a chunk whose indices fit in 24 bits
+     * (16777215). Fits renderers or GPU formats that store indices in 3 bytes.
+     */
+    public static final int MAX_VERTICES_24_BIT_INDICES = 0xffffff;
+
+    /**
+     * Value of the maximum number of vertices in a chunk that places no limit
+     * other than the one imposed by Java arrays (see
+     * {@link #getEffectiveMaxVerticesInChunk()}). Each mesh (or material of a
+     * mesh) is returned in a single chunk. Fits OpenGL ES 3.0, WebGL 2,
+     * desktop OpenGL, Vulkan, Metal, DirectX and any renderer with 32 bit
+     * indices.
+     */
+    public static final int UNLIMITED_VERTICES = Integer.MAX_VALUE;
+
+    /**
+     * Default maximum number of vertices to keep in a chunk. This is 65535,
+     * which corresponds to the maximum value allowed by graphical layers such
+     * as OpenGL when working with Vertex Buffer Objects and 16 bit indices.
+     */
+    public static final int DEFAULT_MAX_VERTICES_IN_CHUNK = MAX_VERTICES_16_BIT_INDICES;
+
+    /**
+     * Minimum allowed value for maximum number of vertices in chunk, which is
+     * one.
+     */
+    public static final int MIN_MAX_VERTICES_IN_CHUNK = 1;
+
+    /**
+     * Maximum number of vertices that a chunk can hold using Java arrays, so
+     * that {@code 4 * vertices} (the largest number of values per vertex)
+     * never exceeds the maximum length of an array.
+     */
+    static final int MAX_VERTICES_IN_ARRAYS = (Integer.MAX_VALUE - 8) / 4;
+
+    /**
+     * Listener in charge of notifying when the decoding starts, ends or
+     * progress events.
+     */
+    protected GeometryReaderListener listener;
+
+    /**
+     * Maximum number of vertices allowed in a chunk.
+     */
+<span class="fc" id="L90">    private int maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;</span>
+
+    /**
+     * Default Constructor.
+     */
+<span class="fc" id="L95">    protected GeometryReader() {</span>
+<span class="fc" id="L96">        listener = null;</span>
+<span class="fc" id="L97">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException raised if provided file does not exist or an I/O
+     *                     exception occurs.
+     */
+    protected GeometryReader(final File f) throws IOException {
+<span class="fc" id="L107">        super(f);</span>
+<span class="fc" id="L108">        listener = null;</span>
+<span class="fc" id="L109">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to notify start, end and progress events.
+     */
+<span class="fc" id="L116">    protected GeometryReader(final GeometryReaderListener listener) {</span>
+<span class="fc" id="L117">        this.listener = listener;</span>
+<span class="fc" id="L118">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to notify start, end and progress events.
+     * @throws IOException raised if provided file does not exist or an I/O
+     *                     exception occurs.
+     */
+    protected GeometryReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L129">        super(f);</span>
+<span class="fc" id="L130">        this.listener = listener;</span>
+<span class="fc" id="L131">    }</span>
+
+    /**
+     * Creates a reader for provided file, choosing its format from the file
+     * content and, if the content is not recognised, from the file extension.
+     * The caller must close the returned reader once it is no longer needed.
+     *
+     * @param file file to be read.
+     * @return a reader ready to read provided file.
+     * @throws IOException           if file does not exist or an I/O error occurs.
+     * @throws GeometryDataException if the file format cannot be determined.
+     */
+    public static GeometryReader create(final File file) throws IOException, GeometryDataException {
+<span class="fc" id="L144">        return create(file, null);</span>
+    }
+
+    /**
+     * Creates a reader for provided file, choosing its format from the file
+     * content and, if the content is not recognised, from the file extension.
+     * The caller must close the returned reader once it is no longer needed.
+     *
+     * @param file     file to be read.
+     * @param listener listener to notify start, end and progress events.
+     * @return a reader ready to read provided file.
+     * @throws IOException           if file does not exist or an I/O error occurs.
+     * @throws GeometryDataException if the file format cannot be determined.
+     */
+    public static GeometryReader create(final File file, final GeometryReaderListener listener)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L160">        final var format = GeometryFormatDetector.detect(file);</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        if (format == null) {</span>
+<span class="fc" id="L162">            throw new GeometryDataException(&quot;Unknown mesh format of file &quot; + file.getName());</span>
+        }
+<span class="fc bfc" id="L164" title="All 24 branches covered.">        return switch (format) {</span>
+<span class="fc" id="L165">            case PLY -&gt; new PLYReader(file, listener);</span>
+<span class="fc" id="L166">            case STL -&gt; new STLReader(file, listener);</span>
+<span class="fc" id="L167">            case BINARY2, BINARY3 -&gt; new BinaryReader(file, listener);</span>
+<span class="fc" id="L168">            case OBJ -&gt; new OBJReader(file, listener);</span>
+<span class="fc" id="L169">            case JSON -&gt; new JsonReader(file, listener);</span>
+<span class="fc" id="L170">            case GLTF -&gt; new GLTFReader(file, listener);</span>
+<span class="fc" id="L171">            case THREE_MF -&gt; new ThreeMFReader(file, listener);</span>
+<span class="fc" id="L172">            case USDZ -&gt; new USDZReader(file, listener);</span>
+<span class="fc" id="L173">            case XYZ -&gt; new XYZReader(file, listener);</span>
+<span class="fc" id="L174">            case PCD -&gt; new PCDReader(file, listener);</span>
+<span class="fc" id="L175">            case E57 -&gt; new E57Reader(file, listener);</span>
+<span class="fc" id="L176">            case LAS -&gt; new LASReader(file, listener);</span>
+<span class="fc" id="L177">            case COLMAP -&gt; new COLMAPReader(file, listener);</span>
+<span class="fc" id="L178">            case NVM -&gt; new NVMReader(file, listener);</span>
+<span class="fc" id="L179">            case BUNDLER -&gt; new BundlerReader(file, listener);</span>
+<span class="fc" id="L180">            case MESHROOM -&gt; new MeshroomReader(file, listener);</span>
+<span class="fc" id="L181">            case THREE_DS -&gt; new ThreeDSReader(file, listener);</span>
+<span class="fc" id="L182">            case OFF -&gt; new OFFReader(file, listener);</span>
+<span class="fc" id="L183">            case VTK -&gt; new VTKReader(file, listener);</span>
+<span class="fc" id="L184">            case COLLADA -&gt; new COLLADAReader(file, listener);</span>
+<span class="fc" id="L185">            case DXF -&gt; new DXFReader(file, listener);</span>
+<span class="fc" id="L186">            case X3D -&gt; new X3DReader(file, listener);</span>
+<span class="fc" id="L187">            case SPLAT -&gt; new SPLATReader(file, listener);</span>
+<span class="fc" id="L188">            case SPZ -&gt; new SPZReader(file, listener);</span>
+        };
+    }
+
+    /**
+     * Returns listener of this instance.
+     * A listener notifies of start, end and progress change events.
+     *
+     * @return listener of this instance.
+     */
+    public GeometryReaderListener getListener() {
+<span class="fc" id="L199">        return listener;</span>
+    }
+
+    /**
+     * Sets listener of this instance.
+     * A listener notifies of start, end and progress change events.
+     *
+     * @param listener listener of this instance.
+     * @throws LockedException Raised if this instance is already locked.
+     */
+    public void setListener(final GeometryReaderListener listener) throws LockedException {
+<span class="fc bfc" id="L210" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L211">            throw new LockedException();</span>
+        }
+<span class="fc" id="L213">        this.listener = listener;</span>
+<span class="fc" id="L214">    }</span>
+
+    /**
+     * Returns maximum number of vertices allowed in a chunk.
+     * Once this value is exceeded when reading a file, a new chunk of data is
+     * created. See {@link #MAX_VERTICES_16_BIT_INDICES},
+     * {@link #MAX_VERTICES_24_BIT_INDICES} and {@link #UNLIMITED_VERTICES}.
+     *
+     * @return maximum number of vertices allowed in a chunk.
+     */
+    public int getMaxVerticesInChunk() {
+<span class="fc" id="L225">        return maxVerticesInChunk;</span>
+    }
+
+    /**
+     * Sets maximum number of vertices allowed in a chunk.
+     * Once this value is exceeded when reading a file, a new chunk of data is
+     * created. See {@link #MAX_VERTICES_16_BIT_INDICES},
+     * {@link #MAX_VERTICES_24_BIT_INDICES} and {@link #UNLIMITED_VERTICES}.
+     *
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws LockedException          raised if this instance is already locked.
+     * @throws IllegalArgumentException if provided value is lower than
+     *                                  {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public void setMaxVerticesInChunk(final int maxVerticesInChunk) throws LockedException {
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L241">            throw new LockedException();</span>
+        }
+<span class="fc" id="L243">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L244">    }</span>
+
+    /**
+     * Determines whether enough parameters have been set so that the reading
+     * process can start.
+     *
+     * @return True if this instance is ready to start reading a file, false
+     * otherwise.
+     */
+    public abstract boolean isReady();
+
+    /**
+     * Returns mesh format this instance is capable of reading.
+     *
+     * @return Mesh format.
+     */
+    public abstract GeometryFormat getGeometryFormat();
+
+    /**
+     * Determines if provided file is a valid file that can be read by this
+     * reader.
+     *
+     * @return true if file is valid, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    public abstract boolean isValidFile() throws LockedException, IOException;
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    public abstract DataChunkIterator read()
+            throws LockedException, NotReadyException, IOException, GeometryDataException;
+
+    /**
+     * Runs a step of the reading process (started while this reader is
+     * locked) and releases the lock if the step fails, so that this reader
+     * can be reused after a corrupted or unreadable file.
+     * A premature end of data ({@link BufferUnderflowException}) is reported
+     * as a {@link GeometryDataException}, since it means that file is corrupted.
+     *
+     * @param operation reading step to be executed.
+     * @param &lt;T&gt;       type of result returned by the reading step.
+     * @return result of the reading step.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    protected &lt;T&gt; T readReleasingLockOnFailure(
+            final ReadOperation&lt;T&gt; operation)
+            throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L303">            return operation.run();</span>
+<span class="fc" id="L304">        } catch (final BufferUnderflowException e) {</span>
+<span class="fc" id="L305">            setLocked(false);</span>
+<span class="fc" id="L306">            throw new GeometryDataException(e);</span>
+<span class="fc" id="L307">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L308">            setLocked(false);</span>
+<span class="fc" id="L309">            throw e;</span>
+        }
+    }
+
+    /**
+     * Reads a chunk of data while iterating a file and releases the lock of
+     * this reader if reading fails, so that this reader can be reused after a
+     * corrupted or unreadable file.
+     * A premature end of data ({@link BufferUnderflowException}) is reported
+     * as a {@link GeometryDataException}, since it means that file is corrupted.
+     *
+     * @param operation reading step to be executed.
+     * @return read chunk of data.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be
+     *                               interpreted.
+     * @throws NotAvailableException if no more data is available.
+     */
+    protected DataChunk readChunkReleasingLockOnFailure(
+            final ReadChunkOperation operation)
+            throws IOException, GeometryDataException, NotAvailableException {
+        try {
+<span class="fc" id="L331">            return operation.run();</span>
+<span class="fc" id="L332">        } catch (final BufferUnderflowException e) {</span>
+<span class="fc" id="L333">            setLocked(false);</span>
+<span class="fc" id="L334">            throw new GeometryDataException(e);</span>
+<span class="fc" id="L335">        } catch (final IOException | GeometryDataException</span>
+                       | NotAvailableException | RuntimeException e) {
+<span class="fc" id="L337">            setLocked(false);</span>
+<span class="fc" id="L338">            throw e;</span>
+        }
+    }
+
+    /**
+     * Sets maximum number of vertices allowed in a chunk without checking
+     * whether this instance is locked. Intended for constructors.
+     *
+     * @param newMaxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than
+     *                                  {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    final void internalSetMaxVerticesInChunk(final int newMaxVerticesInChunk) {
+<span class="fc bfc" id="L351" title="All 2 branches covered.">        if (newMaxVerticesInChunk &lt; MIN_MAX_VERTICES_IN_CHUNK) {</span>
+<span class="fc" id="L352">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L354">        maxVerticesInChunk = newMaxVerticesInChunk;</span>
+<span class="fc" id="L355">    }</span>
+
+    /**
+     * Gets the maximum number of vertices allowed in a chunk that can actually
+     * be used: the minimum of the configured value and
+     * {@link #MAX_VERTICES_IN_ARRAYS}.
+     *
+     * @return effective maximum number of vertices in a chunk.
+     */
+    final int getEffectiveMaxVerticesInChunk() {
+<span class="fc" id="L365">        return Math.min(maxVerticesInChunk, MAX_VERTICES_IN_ARRAYS);</span>
+    }
+
+    /**
+     * Gets the materials that declare a diffuse texture by file name in the source file, which no material reader
+     * announces (PLY and 3DS files). Writers request the image of each one.
+     *
+     * @return materials of the last reading that have a texture, empty by default.
+     */
+    List&lt;Material&gt; getTextureMaterials() {
+<span class="fc" id="L375">        return List.of();</span>
+    }
+
+    /**
+     * Checks that a file has been set and that this reader is not locked, so
+     * that the file can be validated.
+     *
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if no file has been set.
+     */
+    void checkCanValidateFile() throws LockedException, IOException {
+<span class="fc bfc" id="L386" title="All 2 branches covered.">        if (!hasFile()) {</span>
+<span class="fc" id="L387">            throw new IOException();</span>
+        }
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L390">            throw new LockedException();</span>
+        }
+<span class="fc" id="L392">    }</span>
+
+    /**
+     * Prepares the reading process: checks that this reader is neither locked
+     * nor not ready, locks it and notifies the listener.
+     *
+     * @throws LockedException   raised if this instance is already locked.
+     * @throws NotReadyException raised if this instance is not yet ready.
+     */
+    void prepareReading() throws LockedException, NotReadyException {
+<span class="fc bfc" id="L402" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L403">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L405" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L406">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L409">        setLocked(true);</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L411">            listener.onReadStart(this);</span>
+        }
+<span class="fc" id="L413">    }</span>
+
+    /**
+     * Gets the features whose invalid data was replaced by valid values while reading, which a writer reports as lost.
+     * By default, readers do not repair data.
+     *
+     * @return features repaired by the reading in progress or by the last one.
+     */
+    Set&lt;GeometryFeature&gt; getRepairedFeatures() {
+<span class="fc" id="L422">        return Set.of();</span>
+    }
+
+    /**
+     * Indicates whether a file is read by this reader besides the main file, such as the external buffers of a glTF
+     * file. A writer must not write over it. By default, a reader reads only its main file.
+     *
+     * @param output file to be checked, which exists.
+     * @return true if the reader reads the file.
+     * @throws IOException if files cannot be compared.
+     */
+    boolean readsFile(final File output) throws IOException {
+<span class="fc" id="L434">        return false;</span>
+    }
+
+    /**
+     * Abandons the reading process, if any, so that this reader can be
+     * configured and the file can be read again from its start, although
+     * there are chunks left to read.
+     */
+    void abandonReading() {
+        try {
+<span class="fc" id="L444">            fileAccess.seek(0);</span>
+<span class="fc" id="L445">        } catch (final Exception ignored) {</span>
+            // this is the best effort operation, if it fails it is ignored
+<span class="fc" id="L447">        }</span>
+<span class="fc" id="L448">        setLocked(false);</span>
+<span class="fc" id="L449">    }</span>
+
+    /**
+     * Creates a listener that restarts the stream and unlocks this reader
+     * once an iterator finishes.
+     *
+     * @return listener to be set to the iterator.
+     */
+    DataChunkIteratorListener createRestartingIteratorListener() {
+<span class="fc" id="L458">        return new RestartingIteratorListener();</span>
+    }
+
+    /**
+     * Step of the reading process executed while this reader is locked.
+     *
+     * @param &lt;T&gt; type of result returned by the reading step.
+     */
+    @FunctionalInterface
+    protected interface ReadOperation&lt;T&gt; {
+
+        /**
+         * Executes reading step.
+         *
+         * @return result of the reading step.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file is corrupted or cannot be
+         *                               interpreted.
+         */
+        T run() throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Reads a chunk of data while iterating a file.
+     */
+    @FunctionalInterface
+    protected interface ReadChunkOperation {
+
+        /**
+         * Reads a chunk of data.
+         *
+         * @return read chunk of data.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file is corrupted or cannot be
+         *                               interpreted.
+         * @throws NotAvailableException if no more data is available.
+         */
+        DataChunk run()
+                throws IOException, GeometryDataException, NotAvailableException;
+    }
+
+    /**
+     * Internal listener to be notified when reading process finishes.
+     * This listener is used to free resources when reading process finishes.
+     */
+<span class="fc" id="L503">    private class RestartingIteratorListener implements DataChunkIteratorListener {</span>
+
+        /**
+         * Method to be notified when the reading process finishes.
+         *
+         * @param iterator iterator reading the file in chunks.
+         */
+        @Override
+        public void onIteratorFinished(final DataChunkIterator iterator) {
+            // because iterator is finished, we should allow subsequent calls to
+            // read method
+            try {
+                // attempt restart stream to initial position
+<span class="fc" id="L516">                fileAccess.seek(0);</span>
+<span class="nc" id="L517">            } catch (final Exception ignored) {</span>
+                // this is the best effort operation, if it fails it is ignored
+<span class="fc" id="L519">            }</span>
+
+            // on subsequent calls
+<span class="fc bfc" id="L522" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L523">                listener.onReadEnd(GeometryReader.this);</span>
+            }
+<span class="fc" id="L525">            setLocked(false);</span>
+<span class="fc" id="L526">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

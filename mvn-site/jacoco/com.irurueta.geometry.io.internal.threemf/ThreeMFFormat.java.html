@@ -1,0 +1,560 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFFormat.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threemf</a> &gt; <span class="el_source">ThreeMFFormat.java</span></div><h1>ThreeMFFormat.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threemf;
+
+import com.irurueta.geometry.io.ThreeMFUnit;
+
+/**
+ * Names, namespaces and values of the 3MF format, shared by the writer and the reader.
+ */
+public final class ThreeMFFormat {
+
+    // ---- Namespaces ----
+
+    /**
+     * Namespace of the core specification.
+     */
+    public static final String NS_CORE = &quot;http://schemas.microsoft.com/3dmanufacturing/core/2015/02&quot;;
+
+    /**
+     * Namespace of the materials and properties extension.
+     */
+    public static final String NS_MATERIALS = &quot;http://schemas.microsoft.com/3dmanufacturing/material/2015/02&quot;;
+
+    /**
+     * Namespace of the relationships parts.
+     */
+    public static final String NS_RELATIONSHIPS = &quot;http://schemas.openxmlformats.org/package/2006/relationships&quot;;
+
+    /**
+     * Namespace of the content types part.
+     */
+    public static final String NS_CONTENT_TYPES = &quot;http://schemas.openxmlformats.org/package/2006/content-types&quot;;
+
+    // ---- Prefixes written ----
+
+    /**
+     * Prefix the writer uses for the materials namespace.
+     */
+    public static final String PREFIX_MATERIALS = &quot;m&quot;;
+
+    // ---- Relationship and content types ----
+
+    /**
+     * Relationship type of the 3D model part.
+     */
+    public static final String REL_TYPE_MODEL = &quot;http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel&quot;;
+
+    /**
+     * Relationship type of a 3D texture part.
+     */
+    public static final String REL_TYPE_TEXTURE = &quot;http://schemas.microsoft.com/3dmanufacturing/2013/01/3dtexture&quot;;
+
+    /**
+     * Content type of the 3D model part.
+     */
+    public static final String CONTENT_TYPE_MODEL = &quot;application/vnd.ms-package.3dmanufacturing-3dmodel+xml&quot;;
+
+    /**
+     * Content type of a relationships part.
+     */
+    public static final String CONTENT_TYPE_RELATIONSHIPS = &quot;application/vnd.openxmlformats-package.relationships+xml&quot;;
+
+    /**
+     * Content type of PNG images.
+     */
+    public static final String CONTENT_TYPE_PNG = &quot;image/png&quot;;
+
+    /**
+     * Content type of JPEG images.
+     */
+    public static final String CONTENT_TYPE_JPEG = &quot;image/jpeg&quot;;
+
+    // ---- Parts ----
+
+    /**
+     * Name of the model part.
+     */
+    public static final String PART_MODEL = &quot;/3D/3dmodel.model&quot;;
+
+    /**
+     * Name of the ZIP entry of the model part.
+     */
+    public static final String ENTRY_MODEL = &quot;3D/3dmodel.model&quot;;
+
+    /**
+     * Name of the ZIP entry with the relationships of the model part.
+     */
+    public static final String ENTRY_MODEL_RELS = &quot;3D/_rels/3dmodel.model.rels&quot;;
+
+    /**
+     * Name of the ZIP entry with the root relationships.
+     */
+    public static final String ENTRY_ROOT_RELS = &quot;_rels/.rels&quot;;
+
+    /**
+     * Name of the ZIP entry with the content types.
+     */
+    public static final String ENTRY_CONTENT_TYPES = &quot;[Content_Types].xml&quot;;
+
+    /**
+     * Folder of the ZIP entries of the textures written.
+     */
+    public static final String TEXTURES_FOLDER = &quot;3D/Textures/&quot;;
+
+    /**
+     * Extension of relationship parts.
+     */
+    public static final String EXTENSION_RELS = &quot;rels&quot;;
+
+    /**
+     * Extension of PNG images.
+     */
+    public static final String EXTENSION_PNG = &quot;png&quot;;
+
+    /**
+     * Extension of JPEG images.
+     */
+    public static final String EXTENSION_JPEG = &quot;jpeg&quot;;
+
+    // ---- Elements of the model ----
+
+    /**
+     * Root element.
+     */
+    public static final String ELEMENT_MODEL = &quot;model&quot;;
+
+    /**
+     * Resources element.
+     */
+    public static final String ELEMENT_RESOURCES = &quot;resources&quot;;
+
+    /**
+     * Object element.
+     */
+    public static final String ELEMENT_OBJECT = &quot;object&quot;;
+
+    /**
+     * Mesh element.
+     */
+    public static final String ELEMENT_MESH = &quot;mesh&quot;;
+
+    /**
+     * Vertices element.
+     */
+    public static final String ELEMENT_VERTICES = &quot;vertices&quot;;
+
+    /**
+     * Vertex element.
+     */
+    public static final String ELEMENT_VERTEX = &quot;vertex&quot;;
+
+    /**
+     * Triangles element.
+     */
+    public static final String ELEMENT_TRIANGLES = &quot;triangles&quot;;
+
+    /**
+     * Triangle element.
+     */
+    public static final String ELEMENT_TRIANGLE = &quot;triangle&quot;;
+
+    /**
+     * Components element.
+     */
+    public static final String ELEMENT_COMPONENTS = &quot;components&quot;;
+
+    /**
+     * Component element.
+     */
+    public static final String ELEMENT_COMPONENT = &quot;component&quot;;
+
+    /**
+     * Build element.
+     */
+    public static final String ELEMENT_BUILD = &quot;build&quot;;
+
+    /**
+     * Build item element.
+     */
+    public static final String ELEMENT_ITEM = &quot;item&quot;;
+
+    /**
+     * Base materials element.
+     */
+    public static final String ELEMENT_BASE_MATERIALS = &quot;basematerials&quot;;
+
+    /**
+     * Base material element.
+     */
+    public static final String ELEMENT_BASE = &quot;base&quot;;
+
+    /**
+     * Color group element (materials namespace).
+     */
+    public static final String ELEMENT_COLOR_GROUP = &quot;colorgroup&quot;;
+
+    /**
+     * Color element (materials namespace).
+     */
+    public static final String ELEMENT_COLOR = &quot;color&quot;;
+
+    /**
+     * 2D texture element (materials namespace).
+     */
+    public static final String ELEMENT_TEXTURE_2D = &quot;texture2d&quot;;
+
+    /**
+     * 2D texture coordinates group element (materials namespace).
+     */
+    public static final String ELEMENT_TEXTURE_2D_GROUP = &quot;texture2dgroup&quot;;
+
+    /**
+     * Texture coordinate element (materials namespace).
+     */
+    public static final String ELEMENT_TEX_2_COORD = &quot;tex2coord&quot;;
+
+    /**
+     * Relationships element of a relationships part.
+     */
+    public static final String ELEMENT_RELATIONSHIPS = &quot;Relationships&quot;;
+
+    /**
+     * Relationship element of a relationships part.
+     */
+    public static final String ELEMENT_RELATIONSHIP = &quot;Relationship&quot;;
+
+    /**
+     * Types element of the content types part.
+     */
+    public static final String ELEMENT_TYPES = &quot;Types&quot;;
+
+    /**
+     * Default element of the content types part.
+     */
+    public static final String ELEMENT_DEFAULT = &quot;Default&quot;;
+
+    /**
+     * Override element of the content types part.
+     */
+    public static final String ELEMENT_OVERRIDE = &quot;Override&quot;;
+
+    // ---- Attributes ----
+
+    /**
+     * Unit of the model.
+     */
+    public static final String ATTR_UNIT = &quot;unit&quot;;
+
+    /**
+     * Language of the model (xml namespace).
+     */
+    public static final String ATTR_LANG = &quot;lang&quot;;
+
+    /**
+     * Name.
+     */
+    public static final String ATTR_NAME = &quot;name&quot;;
+
+    /**
+     * Identifier of a resource.
+     */
+    public static final String ATTR_ID = &quot;id&quot;;
+
+    /**
+     * Type of an object.
+     */
+    public static final String ATTR_TYPE = &quot;type&quot;;
+
+    /**
+     * Identifier of the property resource.
+     */
+    public static final String ATTR_PID = &quot;pid&quot;;
+
+    /**
+     * Index of the property in its resource.
+     */
+    public static final String ATTR_PINDEX = &quot;pindex&quot;;
+
+    /**
+     * X coordinate.
+     */
+    public static final String ATTR_X = &quot;x&quot;;
+
+    /**
+     * Y coordinate.
+     */
+    public static final String ATTR_Y = &quot;y&quot;;
+
+    /**
+     * Z coordinate.
+     */
+    public static final String ATTR_Z = &quot;z&quot;;
+
+    /**
+     * First vertex of a triangle.
+     */
+    public static final String ATTR_V1 = &quot;v1&quot;;
+
+    /**
+     * Second vertex of a triangle.
+     */
+    public static final String ATTR_V2 = &quot;v2&quot;;
+
+    /**
+     * Third vertex of a triangle.
+     */
+    public static final String ATTR_V3 = &quot;v3&quot;;
+
+    /**
+     * Property of the first vertex of a triangle.
+     */
+    public static final String ATTR_P1 = &quot;p1&quot;;
+
+    /**
+     * Property of the second vertex of a triangle.
+     */
+    public static final String ATTR_P2 = &quot;p2&quot;;
+
+    /**
+     * Property of the third vertex of a triangle.
+     */
+    public static final String ATTR_P3 = &quot;p3&quot;;
+
+    /**
+     * Identifier of the object that a component or item refers to.
+     */
+    public static final String ATTR_OBJECT_ID = &quot;objectid&quot;;
+
+    /**
+     * Transform of a component or build item.
+     */
+    public static final String ATTR_TRANSFORM = &quot;transform&quot;;
+
+    /**
+     * Path of the part of the object (production extension) or of a texture.
+     */
+    public static final String ATTR_PATH = &quot;path&quot;;
+
+    /**
+     * Display color of a base material.
+     */
+    public static final String ATTR_DISPLAY_COLOR = &quot;displaycolor&quot;;
+
+    /**
+     * Color of a color element.
+     */
+    public static final String ATTR_COLOR = ELEMENT_COLOR;
+
+    /**
+     * Content type of a texture.
+     */
+    public static final String ATTR_CONTENT_TYPE = &quot;contenttype&quot;;
+
+    /**
+     * Tile style of a texture along U.
+     */
+    public static final String ATTR_TILE_STYLE_U = &quot;tilestyleu&quot;;
+
+    /**
+     * Tile style of a texture along V.
+     */
+    public static final String ATTR_TILE_STYLE_V = &quot;tilestylev&quot;;
+
+    /**
+     * Filter of a texture.
+     */
+    public static final String ATTR_FILTER = &quot;filter&quot;;
+
+    /**
+     * Identifier of the texture of a texture group.
+     */
+    public static final String ATTR_TEX_ID = &quot;texid&quot;;
+
+    /**
+     * U texture coordinate.
+     */
+    public static final String ATTR_U = &quot;u&quot;;
+
+    /**
+     * V texture coordinate.
+     */
+    public static final String ATTR_V = &quot;v&quot;;
+
+    /**
+     * Identifier of a relationship.
+     */
+    public static final String ATTR_ID_RELS = &quot;Id&quot;;
+
+    /**
+     * Target of a relationship.
+     */
+    public static final String ATTR_TARGET = &quot;Target&quot;;
+
+    /**
+     * Type of a relationship.
+     */
+    public static final String ATTR_TYPE_RELS = &quot;Type&quot;;
+
+    /**
+     * Extension of a default content type.
+     */
+    public static final String ATTR_EXTENSION = &quot;Extension&quot;;
+
+    /**
+     * Content type of a default or override entry.
+     */
+    public static final String ATTR_CONTENT_TYPE_TYPES = &quot;ContentType&quot;;
+
+    /**
+     * Part name of an override entry.
+     */
+    public static final String ATTR_PART_NAME = &quot;PartName&quot;;
+
+    // ---- Values ----
+
+    /**
+     * Type of the objects that have a mesh or components.
+     */
+    public static final String TYPE_MODEL = ELEMENT_MODEL;
+
+    /**
+     * Tile style that repeats the texture.
+     */
+    public static final String TILE_WRAP = &quot;wrap&quot;;
+
+    /**
+     * Tile style that mirrors the texture.
+     */
+    public static final String TILE_MIRROR = &quot;mirror&quot;;
+
+    /**
+     * Tile style that clamps the texture to its borders.
+     */
+    public static final String TILE_CLAMP = &quot;clamp&quot;;
+
+    /**
+     * Default filter of a texture.
+     */
+    public static final String FILTER_AUTO = &quot;auto&quot;;
+
+    /**
+     * Number of values of a 3MF transform.
+     */
+    public static final int TRANSFORM_VALUES = 12;
+
+    /**
+     * Namespace of the production extension.
+     */
+    static final String NS_PRODUCTION = &quot;http://schemas.microsoft.com/3dmanufacturing/production/2015/06&quot;;
+
+    /**
+     * Prefix the writer uses for the production namespace.
+     */
+    static final String PREFIX_PRODUCTION = &quot;p&quot;;
+
+    /**
+     * Metadata element.
+     */
+    static final String ELEMENT_METADATA = &quot;metadata&quot;;
+
+    /**
+     * Multiproperties element (materials namespace).
+     */
+    static final String ELEMENT_MULTI_PROPERTIES = &quot;multiproperties&quot;;
+
+    /**
+     * Multi element (materials namespace).
+     */
+    static final String ELEMENT_MULTI = &quot;multi&quot;;
+
+    /**
+     * Composite materials element (materials namespace).
+     */
+    static final String ELEMENT_COMPOSITE_MATERIALS = &quot;compositematerials&quot;;
+
+    /**
+     * Composite element (materials namespace).
+     */
+    static final String ELEMENT_COMPOSITE = &quot;composite&quot;;
+
+    /**
+     * Prefixes of the extensions required to read the model.
+     */
+    static final String ATTR_REQUIRED_EXTENSIONS = &quot;requiredextensions&quot;;
+
+    /**
+     * Universal identifier of an object or item (production extension).
+     */
+    static final String ATTR_UUID = &quot;UUID&quot;;
+
+    /**
+     * Identifiers of the property resources of multiproperties.
+     */
+    static final String ATTR_PIDS = &quot;pids&quot;;
+
+    /**
+     * Property indices of a multi element.
+     */
+    static final String ATTR_PINDICES = &quot;pindices&quot;;
+
+    /**
+     * Identifier of the base materials of a composite materials element.
+     */
+    static final String ATTR_MATID = &quot;matid&quot;;
+
+    /**
+     * Indices of the materials of a composite materials element.
+     */
+    static final String ATTR_MATINDICES = &quot;matindices&quot;;
+
+    /**
+     * Values of a composite or multi element.
+     */
+    static final String ATTR_VALUES = &quot;values&quot;;
+
+    /**
+     * Tile style read as clamp.
+     */
+    static final String TILE_NONE = &quot;none&quot;;
+
+    /**
+     * Number of values of the internal (column-major) transform.
+     */
+    static final int MATRIX_VALUES = 16;
+
+    /**
+     * Constructor.
+     */
+    private ThreeMFFormat() {
+    }
+
+    /**
+     * Finds a unit by the name used in a file.
+     *
+     * @param fileName name of the unit in a file. Names are lower case, as the specification defines them.
+     * @return the unit with that name, or {@code null} if the name is {@code null} or unknown.
+     */
+    static ThreeMFUnit unitOf(final String fileName) {
+<span class="fc bfc" id="L552" title="All 2 branches covered.">        for (final var unit : ThreeMFUnit.values()) {</span>
+<span class="fc bfc" id="L553" title="All 2 branches covered.">            if (unit.getFileName().equals(fileName)) {</span>
+<span class="fc" id="L554">                return unit;</span>
+            }
+        }
+<span class="fc" id="L557">        return null;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

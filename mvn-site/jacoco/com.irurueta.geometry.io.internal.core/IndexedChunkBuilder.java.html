@@ -1,0 +1,708 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IndexedChunkBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">IndexedChunkBuilder.java</span></div><h1>IndexedChunkBuilder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveGroup;
+import com.irurueta.geometry.io.internal.core.StagedMesh.StagedArray;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.function.Function;
+
+/**
+ * Builds the chunks of a {@link StagedMesh}, one group of primitives after another, each one with at most a maximum
+ * number of vertices.
+ * &lt;p&gt;
+ * The corners of a primitive have several indices (the position, and those of the arrays that are indexed apart, such
+ * as the normals or the texture coordinates of an OBJ file). A vertex of a chunk is a distinct tuple of those indices,
+ * so a corner that is shared by several primitives with the same data gives one vertex, and one that has different
+ * normals or colors gives several. Tuples are found in a map of primitive arrays that is reused between chunks, and
+ * the elements of each array that the vertices of a chunk need are read in ascending order through windows
+ * ({@link StagedGather}), so memory depends on the size of a chunk and not on the size of the mesh, and no
+ * quadratic time is needed whatever the order of the vertices. Points are not shared: each one is a vertex, and its
+ * chunks have no indices.
+ *
+ * @param &lt;K&gt; type of the key of the groups of the mesh.
+ */
+public final class IndexedChunkBuilder&lt;K&gt; {
+
+    /**
+     * Number of components of a position or a normal.
+     */
+    private static final int XYZ_COMPONENTS = 3;
+
+    /**
+     * Number of components of a texture coordinate.
+     */
+    private static final int UV_COMPONENTS = 2;
+
+    /**
+     * Value of the table of tuples for a free slot.
+     */
+    private static final int EMPTY = -1;
+
+    /**
+     * Multiplier of the hash of tuples.
+     */
+    private static final int HASH_MULTIPLIER = 0x9E3779B1;
+
+    /**
+     * Minimum number of slots of the table of tuples.
+     */
+    private static final int MIN_TABLE_LENGTH = 16;
+
+    /**
+     * Maximum number of primitives read at once from the staging of primitives.
+     */
+    private static final int PRIMITIVES_PER_READ = 1024;
+
+    /**
+     * Mesh whose chunks are built.
+     */
+    private final StagedMesh&lt;K&gt; mesh;
+
+    /**
+     * Gives the material of the key of a group.
+     */
+    private final Function&lt;K, Material&gt; materials;
+
+    /**
+     * Maximum number of vertices of a chunk.
+     */
+    private final int maxVertices;
+
+    /**
+     * Groups of primitives.
+     */
+    private final List&lt;PrimitiveGroup&lt;K&gt;&gt; groups;
+
+    /**
+     * Integers of a corner that make a vertex different: always the position, and the slots of the other arrays.
+     */
+    private final int[] slots;
+
+    /**
+     * Positions of the integers of a stored tuple.
+     */
+    private final int[] identity;
+
+    /**
+     * Number of primitives of all the groups.
+     */
+    private final long totalPrimitives;
+
+    /**
+     * Number of primitives returned so far.
+     */
+    private long returnedPrimitives;
+
+    /**
+     * Indicates whether the file accesses to the stagings have been opened.
+     */
+    private boolean opened;
+
+    /**
+     * Index of the group being returned.
+     */
+    private int groupIndex;
+
+    /**
+     * Index of the block of the group being returned.
+     */
+    private int block;
+
+    /**
+     * Primitives of the current block that have been read from the staging.
+     */
+    private int readInBlock;
+
+    /**
+     * Integers of the primitives read and not yet consumed.
+     */
+<span class="fc" id="L142">    private int[] buffer = new int[0];</span>
+
+    /**
+     * Number of primitives of the buffer.
+     */
+    private int bufferCount;
+
+    /**
+     * Position of the next primitive of the buffer.
+     */
+    private int bufferPosition;
+
+    /**
+     * Tuples of the vertices of the chunk, {@code slots.length} integers each.
+     */
+    private int[] tuples;
+
+    /**
+     * Indices of the chunk.
+     */
+    private int[] indices;
+
+    /**
+     * Number of vertices of the chunk.
+     */
+    private int vertexCount;
+
+    /**
+     * Number of indices of the chunk.
+     */
+    private int indexCount;
+
+    /**
+     * Table of the vertices by tuple: the vertex or {@link #EMPTY}.
+     */
+    private int[] table;
+
+    /**
+     * Constructor.
+     *
+     * @param mesh        mesh to be read, whose arrays and primitives must stay available.
+     * @param materials   gives the material of the key of a group, which can be {@code null}.
+     * @param maxVertices maximum number of vertices of a chunk.
+     * @throws GeometryDataException if the limit cannot hold a primitive of the mesh.
+     */
+    public IndexedChunkBuilder(final StagedMesh&lt;K&gt; mesh, final Function&lt;K, Material&gt; materials, final int maxVertices)
+<span class="fc" id="L188">            throws GeometryDataException {</span>
+<span class="fc" id="L189">        this.mesh = mesh;</span>
+<span class="fc" id="L190">        this.materials = materials;</span>
+<span class="fc" id="L191">        this.maxVertices = maxVertices;</span>
+<span class="fc" id="L192">        groups = mesh.getGroups();</span>
+<span class="fc" id="L193">        slots = slotsOf(mesh);</span>
+<span class="fc" id="L194">        identity = new int[slots.length];</span>
+<span class="fc" id="L195">        Arrays.setAll(identity, i -&gt; i);</span>
+
+<span class="fc" id="L197">        var total = 0L;</span>
+<span class="fc bfc" id="L198" title="All 2 branches covered.">        for (final var group : groups) {</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            if (maxVertices &lt; group.type().getCorners()) {</span>
+<span class="fc" id="L200">                throw new GeometryDataException(&quot;The limit of vertices cannot hold a primitive&quot;);</span>
+            }
+<span class="fc bfc" id="L202" title="All 2 branches covered.">            for (final var count : group.counts()) {</span>
+<span class="fc" id="L203">                total += count;</span>
+            }
+<span class="fc" id="L205">        }</span>
+<span class="fc" id="L206">        totalPrimitives = total;</span>
+<span class="fc" id="L207">        final var capacity = ChunkArrays.initialCapacity(maxVertices);</span>
+<span class="fc" id="L208">        tuples = new int[capacity * slots.length];</span>
+<span class="fc" id="L209">        indices = new int[capacity];</span>
+<span class="fc" id="L210">        table = new int[MIN_TABLE_LENGTH];</span>
+<span class="fc" id="L211">    }</span>
+
+    /**
+     * Indicates whether there are more chunks.
+     *
+     * @return true if there are more chunks.
+     */
+    public boolean hasNext() {
+<span class="pc bpc" id="L219" title="1 of 4 branches missed.">        while (groupIndex &lt; groups.size() &amp;&amp; groupIsEmpty(groups.get(groupIndex))) {</span>
+<span class="nc" id="L220">            nextGroup();</span>
+        }
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        return groupIndex &lt; groups.size();</span>
+    }
+
+    /**
+     * Gets the number of primitives of the mesh.
+     *
+     * @return number of primitives.
+     */
+    public long getTotalPrimitives() {
+<span class="fc" id="L231">        return totalPrimitives;</span>
+    }
+
+    /**
+     * Gets the number of primitives that are in the chunks that have been returned.
+     *
+     * @return number of primitives.
+     */
+    public long getReturnedPrimitives() {
+<span class="fc" id="L240">        return returnedPrimitives;</span>
+    }
+
+    /**
+     * Builds the next chunk.
+     *
+     * @return chunk, with its type, name, material, positions, indices (but for points), normals, texture
+     * coordinates, colors, attributes and bounds.
+     * @throws NoSuchElementException if there are no more chunks.
+     * @throws IOException            if an I/O error occurs.
+     * @throws GeometryDataException  if the staged data cannot be read.
+     */
+    public DataChunk next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        if (!hasNext()) {</span>
+<span class="fc" id="L254">            throw new NoSuchElementException();</span>
+        }
+<span class="fc" id="L256">        open();</span>
+<span class="fc" id="L257">        final var group = groups.get(groupIndex);</span>
+<span class="fc" id="L258">        final var corners = group.type().getCorners();</span>
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        final var points = group.type() == StagedMesh.PrimitiveType.POINT;</span>
+
+<span class="fc" id="L261">        vertexCount = 0;</span>
+<span class="fc" id="L262">        indexCount = 0;</span>
+<span class="fc" id="L263">        Arrays.fill(table, EMPTY);</span>
+<span class="fc" id="L264">        final var primitive = new int[corners * mesh.getCornerInts()];</span>
+<span class="fc" id="L265">        var added = 0;</span>
+<span class="fc bfc" id="L266" title="All 4 branches covered.">        while (peek(primitive) &amp;&amp; add(primitive, corners, points)) {</span>
+<span class="fc" id="L267">            bufferPosition++;</span>
+<span class="fc" id="L268">            added++;</span>
+        }
+<span class="fc" id="L270">        returnedPrimitives += added;</span>
+<span class="fc" id="L271">        final var chunk = buildChunk(group, points);</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        if (!hasMore()) {</span>
+<span class="fc" id="L273">            nextGroup();</span>
+        }
+<span class="fc" id="L275">        return chunk;</span>
+    }
+
+    /**
+     * Gets the integers of a corner that make vertices different.
+     *
+     * @param mesh mesh.
+     * @return offsets inside a corner, in ascending order, the first one being 0.
+     */
+    private static int[] slotsOf(final StagedMesh&lt;?&gt; mesh) {
+<span class="fc" id="L285">        final var used = new boolean[mesh.getCornerInts()];</span>
+<span class="fc" id="L286">        used[StagedMesh.BY_VERTEX] = true;</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        for (final var array : allArrays(mesh)) {</span>
+<span class="fc" id="L288">            used[array.slot()] = true;</span>
+<span class="fc" id="L289">        }</span>
+<span class="fc" id="L290">        var count = 0;</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        for (final var slot : used) {</span>
+<span class="pc bpc" id="L292" title="1 of 2 branches missed.">            if (slot) {</span>
+<span class="fc" id="L293">                count++;</span>
+            }
+        }
+<span class="fc" id="L296">        final var result = new int[count];</span>
+<span class="fc" id="L297">        var next = 0;</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        for (var i = 0; i &lt; used.length; i++) {</span>
+<span class="pc bpc" id="L299" title="1 of 2 branches missed.">            if (used[i]) {</span>
+<span class="fc" id="L300">                result[next++] = i;</span>
+            }
+        }
+<span class="fc" id="L303">        return result;</span>
+    }
+
+    /**
+     * Gets all the arrays of a mesh.
+     *
+     * @param mesh mesh.
+     * @return arrays.
+     */
+    private static List&lt;StagedArray&gt; allArrays(final StagedMesh&lt;?&gt; mesh) {
+<span class="fc" id="L313">        final var result = new ArrayList&lt;StagedArray&gt;();</span>
+<span class="fc bfc" id="L314" title="All 2 branches covered.">        for (final var array : new StagedArray[]{mesh.getNormals(), mesh.getTextureCoordinates(),</span>
+<span class="fc" id="L315">                mesh.getColors()}) {</span>
+<span class="fc bfc" id="L316" title="All 2 branches covered.">            if (array != null) {</span>
+<span class="fc" id="L317">                result.add(array);</span>
+            }
+        }
+<span class="fc" id="L320">        result.addAll(mesh.getAttributes());</span>
+<span class="fc" id="L321">        return result;</span>
+    }
+
+    /**
+     * Indicates whether a group has no primitives.
+     *
+     * @param group group.
+     * @return true if it is empty.
+     */
+    private static boolean groupIsEmpty(final PrimitiveGroup&lt;?&gt; group) {
+<span class="pc bpc" id="L331" title="1 of 2 branches missed.">        for (final var count : group.counts()) {</span>
+<span class="pc bpc" id="L332" title="1 of 2 branches missed.">            if (count &gt; 0) {</span>
+<span class="fc" id="L333">                return false;</span>
+            }
+        }
+<span class="nc" id="L336">        return true;</span>
+    }
+
+    /**
+     * Opens the file accesses to the stagings, once.
+     *
+     * @throws IOException if a file cannot be opened.
+     */
+    private void open() throws IOException {
+<span class="fc bfc" id="L345" title="All 2 branches covered.">        if (opened) {</span>
+<span class="fc" id="L346">            return;</span>
+        }
+<span class="fc" id="L348">        mesh.getPrimitives().openFileAccess();</span>
+<span class="fc" id="L349">        mesh.getPositions().staging().openFileAccess();</span>
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        for (final var array : allArrays(mesh)) {</span>
+<span class="fc" id="L351">            array.staging().openFileAccess();</span>
+<span class="fc" id="L352">        }</span>
+<span class="fc" id="L353">        opened = true;</span>
+<span class="fc" id="L354">    }</span>
+
+    /**
+     * Moves to the next group.
+     */
+    private void nextGroup() {
+<span class="fc" id="L360">        groupIndex++;</span>
+<span class="fc" id="L361">        block = 0;</span>
+<span class="fc" id="L362">        readInBlock = 0;</span>
+<span class="fc" id="L363">        bufferCount = 0;</span>
+<span class="fc" id="L364">        bufferPosition = 0;</span>
+<span class="fc" id="L365">    }</span>
+
+    /**
+     * Reads more primitives if the buffer is exhausted.
+     *
+     * @return true if there is a primitive in the buffer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private boolean hasMore() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L375" title="All 2 branches covered.">        if (bufferPosition &lt; bufferCount) {</span>
+<span class="fc" id="L376">            return true;</span>
+        }
+<span class="fc" id="L378">        final var group = groups.get(groupIndex);</span>
+<span class="fc bfc" id="L379" title="All 4 branches covered.">        while (block &lt; group.counts().length &amp;&amp; readInBlock &gt;= group.counts()[block]) {</span>
+<span class="fc" id="L380">            block++;</span>
+<span class="fc" id="L381">            readInBlock = 0;</span>
+        }
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        if (block &gt;= group.counts().length) {</span>
+<span class="fc" id="L384">            return false;</span>
+        }
+<span class="fc" id="L386">        final var primitiveInts = group.type().getCorners() * mesh.getCornerInts();</span>
+<span class="fc" id="L387">        final var count = Math.min(PRIMITIVES_PER_READ, group.counts()[block] - readInBlock);</span>
+<span class="fc" id="L388">        final var offset = group.positions()[block] + (long) readInBlock * primitiveInts * Integer.BYTES;</span>
+<span class="fc" id="L389">        buffer = mesh.getPrimitives().readInts(offset, Integer.BYTES, count * primitiveInts);</span>
+<span class="fc" id="L390">        bufferCount = count;</span>
+<span class="fc" id="L391">        bufferPosition = 0;</span>
+<span class="fc" id="L392">        readInBlock += count;</span>
+<span class="fc" id="L393">        return true;</span>
+    }
+
+    /**
+     * Copies the next primitive without consuming it.
+     *
+     * @param primitive destination.
+     * @return false if there are no more primitives in the group.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private boolean peek(final int[] primitive) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L405" title="All 2 branches covered.">        if (!hasMore()) {</span>
+<span class="fc" id="L406">            return false;</span>
+        }
+<span class="fc" id="L408">        System.arraycopy(buffer, bufferPosition * primitive.length, primitive, 0, primitive.length);</span>
+<span class="fc" id="L409">        return true;</span>
+    }
+
+    /**
+     * Adds a primitive to the chunk.
+     *
+     * @param primitive integers of the corners.
+     * @param corners   number of corners.
+     * @param points    true if corners are never shared.
+     * @return false if the chunk is full.
+     * @throws GeometryDataException if the chunk cannot grow.
+     */
+    private boolean add(final int[] primitive, final int corners, final boolean points) throws GeometryDataException {
+<span class="fc" id="L422">        final var cornerInts = mesh.getCornerInts();</span>
+<span class="fc" id="L423">        var needed = 0;</span>
+<span class="fc bfc" id="L424" title="All 2 branches covered.">        if (points) {</span>
+<span class="fc" id="L425">            needed = 1;</span>
+        } else {
+<span class="fc bfc" id="L427" title="All 2 branches covered.">            for (var c = 0; c &lt; corners; c++) {</span>
+<span class="fc bfc" id="L428" title="All 4 branches covered.">                if (find(primitive, c * cornerInts) &lt; 0 &amp;&amp; !repeated(primitive, c)) {</span>
+<span class="fc" id="L429">                    needed++;</span>
+                }
+            }
+        }
+<span class="pc bpc" id="L433" title="1 of 4 branches missed.">        if (vertexCount + needed &gt; maxVertices || indexCount + corners &gt; ChunkArrays.MAX_ARRAY_LENGTH) {</span>
+<span class="fc" id="L434">            return false;</span>
+        }
+<span class="fc" id="L436">        ensureCapacity(corners);</span>
+<span class="fc bfc" id="L437" title="All 2 branches covered.">        for (var c = 0; c &lt; corners; c++) {</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">            final var vertex = points ? addVertex(primitive, c * cornerInts) : vertexOf(primitive, c * cornerInts);</span>
+<span class="fc bfc" id="L439" title="All 2 branches covered.">            if (!points) {</span>
+<span class="fc" id="L440">                indices[indexCount++] = vertex;</span>
+            }
+        }
+<span class="fc" id="L443">        return true;</span>
+    }
+
+    /**
+     * Gets the vertex of a corner, adding it if it is new.
+     *
+     * @param primitive integers of the corners.
+     * @param offset    position of the corner.
+     * @return vertex.
+     * @throws GeometryDataException if the chunk cannot grow.
+     */
+    private int vertexOf(final int[] primitive, final int offset) throws GeometryDataException {
+<span class="fc" id="L455">        final var found = find(primitive, offset);</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">        return found &gt;= 0 ? found : addVertex(primitive, offset);</span>
+    }
+
+    /**
+     * Indicates whether a corner repeats the tuple of a previous corner of the same primitive.
+     *
+     * @param primitive integers of the corners.
+     * @param corner    number of the corner.
+     * @return true if repeated.
+     */
+    private boolean repeated(final int[] primitive, final int corner) {
+<span class="fc" id="L467">        final var cornerInts = mesh.getCornerInts();</span>
+<span class="fc bfc" id="L468" title="All 2 branches covered.">        for (var previous = 0; previous &lt; corner; previous++) {</span>
+<span class="fc" id="L469">            var equal = true;</span>
+<span class="fc bfc" id="L470" title="All 4 branches covered.">            for (var s = 0; s &lt; slots.length &amp;&amp; equal; s++) {</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">                equal = primitive[previous * cornerInts + slots[s]] == primitive[corner * cornerInts + slots[s]];</span>
+            }
+<span class="fc bfc" id="L473" title="All 2 branches covered.">            if (equal) {</span>
+<span class="fc" id="L474">                return true;</span>
+            }
+        }
+<span class="fc" id="L477">        return false;</span>
+    }
+
+    /**
+     * Finds the vertex of the tuple of a corner.
+     *
+     * @param primitive integers of the corners.
+     * @param offset    position of the corner.
+     * @return vertex, or {@link #EMPTY}.
+     */
+    private int find(final int[] primitive, final int offset) {
+<span class="fc" id="L488">        var slot = hash(primitive, offset, slots) &amp; (table.length - 1);</span>
+<span class="fc bfc" id="L489" title="All 2 branches covered.">        while (table[slot] != EMPTY) {</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">            if (matches(table[slot], primitive, offset)) {</span>
+<span class="fc" id="L491">                return table[slot];</span>
+            }
+<span class="fc" id="L493">            slot = (slot + 1) &amp; (table.length - 1);</span>
+        }
+<span class="fc" id="L495">        return EMPTY;</span>
+    }
+
+    /**
+     * Indicates whether the tuple of a vertex is the one of a corner.
+     *
+     * @param vertex    vertex.
+     * @param primitive integers of the corners.
+     * @param offset    position of the corner.
+     * @return true if equal.
+     */
+    private boolean matches(final int vertex, final int[] primitive, final int offset) {
+<span class="fc bfc" id="L507" title="All 2 branches covered.">        for (var s = 0; s &lt; slots.length; s++) {</span>
+<span class="fc bfc" id="L508" title="All 2 branches covered.">            if (tuples[vertex * slots.length + s] != primitive[offset + slots[s]]) {</span>
+<span class="fc" id="L509">                return false;</span>
+            }
+        }
+<span class="fc" id="L512">        return true;</span>
+    }
+
+    /**
+     * Computes the hash of a tuple.
+     *
+     * @param data   array that holds the tuple.
+     * @param offset position of the tuple.
+     * @param map    position of each integer of the tuple relative to the offset.
+     * @return hash.
+     */
+    private static int hash(final int[] data, final int offset, final int[] map) {
+<span class="fc" id="L524">        var result = 0;</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">        for (final var position : map) {</span>
+<span class="fc" id="L526">            result = (result + data[offset + position]) * HASH_MULTIPLIER;</span>
+<span class="fc" id="L527">            result ^= result &gt;&gt;&gt; (Integer.SIZE / 2);</span>
+        }
+<span class="fc" id="L529">        return result;</span>
+    }
+
+    /**
+     * Adds a vertex.
+     *
+     * @param primitive integers of the corners.
+     * @param offset    position of the corner.
+     * @return new vertex.
+     * @throws GeometryDataException if the chunk cannot grow.
+     */
+    private int addVertex(final int[] primitive, final int offset) throws GeometryDataException {
+<span class="pc bpc" id="L541" title="1 of 2 branches missed.">        if ((vertexCount + 1L) * slots.length &gt; tuples.length) {</span>
+<span class="nc" id="L542">            final var capacity = ChunkArrays.grow(tuples.length / slots.length, vertexCount + 1L, maxVertices);</span>
+<span class="nc" id="L543">            tuples = Arrays.copyOf(tuples, capacity * slots.length);</span>
+        }
+<span class="fc" id="L545">        final var vertex = vertexCount++;</span>
+<span class="fc bfc" id="L546" title="All 2 branches covered.">        for (var s = 0; s &lt; slots.length; s++) {</span>
+<span class="fc" id="L547">            tuples[vertex * slots.length + s] = primitive[offset + slots[s]];</span>
+        }
+<span class="fc bfc" id="L549" title="All 2 branches covered.">        if ((long) vertexCount * 2 &gt; table.length) {</span>
+<span class="fc" id="L550">            rebuildTable();</span>
+        } else {
+<span class="fc" id="L552">            insert(vertex);</span>
+        }
+<span class="fc" id="L554">        return vertex;</span>
+    }
+
+    /**
+     * Doubles the table and inserts all the vertices.
+     */
+    private void rebuildTable() {
+<span class="fc" id="L561">        table = new int[table.length * 2];</span>
+<span class="fc" id="L562">        Arrays.fill(table, EMPTY);</span>
+<span class="fc bfc" id="L563" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L564">            insert(v);</span>
+        }
+<span class="fc" id="L566">    }</span>
+
+    /**
+     * Inserts a vertex in the table.
+     *
+     * @param vertex vertex.
+     */
+    private void insert(final int vertex) {
+<span class="fc" id="L574">        var slot = hash(tuples, vertex * slots.length, identity) &amp; (table.length - 1);</span>
+<span class="fc bfc" id="L575" title="All 2 branches covered.">        while (table[slot] != EMPTY) {</span>
+<span class="fc" id="L576">            slot = (slot + 1) &amp; (table.length - 1);</span>
+        }
+<span class="fc" id="L578">        table[slot] = vertex;</span>
+<span class="fc" id="L579">    }</span>
+
+    /**
+     * Makes room for the indices of a primitive.
+     *
+     * @param extra number of indices to add.
+     * @throws GeometryDataException if the array cannot grow.
+     */
+    private void ensureCapacity(final int extra) throws GeometryDataException {
+<span class="fc bfc" id="L588" title="All 2 branches covered.">        if (indexCount + extra &gt; indices.length) {</span>
+<span class="fc" id="L589">            final var capacity = ChunkArrays.grow(indices.length, indexCount + (long) extra,</span>
+                    ChunkArrays.MAX_ARRAY_LENGTH);
+<span class="fc" id="L591">            indices = Arrays.copyOf(indices, capacity);</span>
+        }
+<span class="fc" id="L593">    }</span>
+
+    /**
+     * Gets the index, among the integers of a vertex, of the one that an array uses.
+     *
+     * @param array array.
+     * @return position among the slots.
+     */
+    private int slotIndexOf(final StagedArray array) {
+<span class="fc" id="L602">        return Arrays.binarySearch(slots, array.slot());</span>
+    }
+
+    /**
+     * Gets the element of an array that each vertex of the chunk uses.
+     *
+     * @param array array.
+     * @return element for each vertex.
+     */
+    private int[] elementsOf(final StagedArray array) {
+<span class="fc" id="L612">        final var index = slotIndexOf(array);</span>
+<span class="fc" id="L613">        final var result = new int[vertexCount];</span>
+<span class="fc bfc" id="L614" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L615">            result[v] = tuples[v * slots.length + index];</span>
+        }
+<span class="fc" id="L617">        return result;</span>
+    }
+
+    /**
+     * Builds a chunk with the vertices and indices that have been collected.
+     *
+     * @param group  group of the chunk.
+     * @param points true if the chunk is made of points.
+     * @return chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staged data cannot be read.
+     */
+    private DataChunk buildChunk(final PrimitiveGroup&lt;K&gt; group, final boolean points)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L631">        final var chunk = new DataChunk();</span>
+<span class="fc bfc" id="L632" title="All 3 branches covered.">        final var type = switch (group.type()) {</span>
+<span class="fc" id="L633">            case POINT -&gt; PrimitiveType.POINTS;</span>
+<span class="fc" id="L634">            case LINE -&gt; PrimitiveType.LINES;</span>
+<span class="fc" id="L635">            case TRIANGLE -&gt; PrimitiveType.TRIANGLES;</span>
+        };
+<span class="fc" id="L637">        chunk.setPrimitiveType(type);</span>
+<span class="fc bfc" id="L638" title="All 2 branches covered.">        final var material = materials != null ? materials.apply(group.key()) : null;</span>
+<span class="fc bfc" id="L639" title="All 2 branches covered.">        if (material != null) {</span>
+<span class="fc" id="L640">            chunk.setMaterial(material);</span>
+        }
+<span class="fc bfc" id="L642" title="All 2 branches covered.">        if (mesh.getName() != null) {</span>
+<span class="fc" id="L643">            chunk.setName(mesh.getName());</span>
+        }
+<span class="fc" id="L645">        readPositions(chunk);</span>
+<span class="fc bfc" id="L646" title="All 2 branches covered.">        if (!points) {</span>
+<span class="fc" id="L647">            chunk.setIndicesData(Arrays.copyOf(indices, indexCount));</span>
+        }
+<span class="fc" id="L649">        final var normals = mesh.getNormals();</span>
+<span class="fc bfc" id="L650" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L651">            chunk.setNormalsData(readFloats(normals, XYZ_COMPONENTS));</span>
+        }
+<span class="fc" id="L653">        final var textureCoordinates = mesh.getTextureCoordinates();</span>
+<span class="fc bfc" id="L654" title="All 2 branches covered.">        if (textureCoordinates != null) {</span>
+<span class="fc" id="L655">            chunk.setTextureCoordinatesData(readFloats(textureCoordinates, UV_COMPONENTS));</span>
+        }
+<span class="fc" id="L657">        final var colors = mesh.getColors();</span>
+<span class="fc bfc" id="L658" title="All 2 branches covered.">        if (colors != null) {</span>
+<span class="fc" id="L659">            final var result = new short[vertexCount * colors.components()];</span>
+<span class="fc" id="L660">            StagedGather.gather(colors.offset(), elementsOf(colors), vertexCount, colors.components(),</span>
+<span class="fc" id="L661">                    colors.components(), colors.staging()::readBytes, result);</span>
+<span class="fc" id="L662">            chunk.setColorComponents(colors.components());</span>
+<span class="fc" id="L663">            chunk.setColorData(result);</span>
+        }
+<span class="fc bfc" id="L665" title="All 2 branches covered.">        for (final var attribute : mesh.getAttributes()) {</span>
+<span class="fc" id="L666">            chunk.addVertexAttribute(new VertexAttribute(attribute.name(), attribute.components(),</span>
+<span class="fc" id="L667">                    readFloats(attribute, attribute.components())));</span>
+<span class="fc" id="L668">        }</span>
+<span class="fc" id="L669">        return chunk;</span>
+    }
+
+    /**
+     * Reads the floats of the elements of an array that the vertices of the chunk use.
+     *
+     * @param array      array.
+     * @param components number of floats of each element.
+     * @return values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private float[] readFloats(final StagedArray array, final int components)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L683">        final var result = new float[vertexCount * components];</span>
+<span class="fc" id="L684">        StagedGather.gather(array.offset(), elementsOf(array), vertexCount, components * Float.BYTES, components,</span>
+<span class="fc" id="L685">                array.staging()::readFloats, result);</span>
+<span class="fc" id="L686">        return result;</span>
+    }
+
+    /**
+     * Reads the positions of the vertices and sets them with their bounds.
+     *
+     * @param chunk chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void readPositions(final DataChunk chunk) throws IOException, GeometryDataException {
+<span class="fc" id="L697">        final var positions = mesh.getPositions();</span>
+<span class="fc" id="L698">        final var elements = new int[vertexCount];</span>
+<span class="fc bfc" id="L699" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L700">            elements[v] = tuples[v * slots.length];</span>
+        }
+<span class="fc" id="L702">        final var result = new float[vertexCount * XYZ_COMPONENTS];</span>
+<span class="fc" id="L703">        StagedGather.gather(positions.offset(), elements, vertexCount, XYZ_COMPONENTS * Float.BYTES, XYZ_COMPONENTS,</span>
+<span class="fc" id="L704">                positions.staging()::readFloats, result);</span>
+<span class="fc" id="L705">        StagedGather.setBounds(chunk, result);</span>
+<span class="fc" id="L706">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

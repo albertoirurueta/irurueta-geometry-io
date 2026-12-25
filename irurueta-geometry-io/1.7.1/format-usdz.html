@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>USD, USDA, USDC and USDZ Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads the USDA subset that the writer produces, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.">
+    <meta name="keywords" content="USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-usdz.html">USD (USDZ, USDA and USDC)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-usdz.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">USD, USDA, USDC and USDZ Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>USDZ is the format that the Apple AR stack takes directly (AR Quick Look, RealityKit, Reality Composer and Preview). It is an
+uncompressed ZIP package whose first file is a USD layer. <code>USDZWriter</code> re-encodes a mesh as a USD layer, in the text encoding
+(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. <code>USDZReader</code> reads back the USDA subset
+that the writer produces. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
+encoding was written from the OpenUSD sources and checked with the tools listed in <a href="#_checks_with_external_tools">Checks with external tools</a>.</p>
+</div>
+<div class="paragraph">
+<p>Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
+<a href="#_sizes_and_limits">Sizes and limits</a>).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_encodings_and_packaging"><a class="anchor" href="#_encodings_and_packaging"></a>Encodings and packaging</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Two independent options select what is written:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The <strong>encoding</strong> of the layer (<code>USDLayerEncoding</code>): <code>USDA</code> is text and <code>USDC</code> is the binary crate format (version 0.8.0, what
+OpenUSD writes by default). Both encodings hold exactly the same prims, because they are written through the same code: <code>usdcat</code>
+prints the same text for the two.</p>
+</li>
+<li>
+<p>Whether the layer is <strong>packaged</strong> (<code>isPackaged()</code>): a USDZ package is an uncompressed ZIP with its files aligned to 64
+bytes, the layer as the first file and the images in <code>textures/</code>. Otherwise only the layer is written and its images go next
+to it.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The defaults come from the name of the file:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 50%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Output</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Layer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>.usdz</code>, any other name, and any stream</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Package</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDC</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>.usda</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Plain text layer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDA</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>.usdc</code> and <code>.usd</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Plain crate layer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDC</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><code>setLayerEncoding(null)</code> returns to the default of the name. The USDA package is a valid USDZ for the USD tools, but see
+<a href="#_checks_with_external_tools">Checks with external tools</a> for what could be verified in AR Quick Look.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+A USDZ package is limited to 4 GiB and 65535 files, because the ZIP of USD has no ZIP64 extension (the OpenUSD
+reader does not support it). When the package would exceed them, <code>write()</code> fails with an <code>IOException</code> that says so and
+leaves nothing behind. Write a plain <code>.usdc</code> (or <code>.usda</code>) layer instead: a plain layer has no limit of this kind (plain layers of 5.2 GB (USDA) and 6.2 GB (USDC) were written, and
+<code>usdcat -l</code> read the USDA one).
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_usd_file"><a class="anchor" href="#_writing_a_usd_file"></a>Writing a USD file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>USDZWriter</code> wraps <strong>any</strong> <code>GeometryReader</code> (already pointed at its own source file, in any supported format) and drives it
+internally&#8201;&#8212;&#8201;you do not call <code>reader.read()</code> yourself.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// a USDZ package with a USDC layer (the default of .usdz)
+final var writer = new USDZWriter(GeometryReader.create(new File("model.ply")), new File("model.usdz"));
+writer.write();
+
+// a package whose root layer is text, with Z as the up axis
+final var text = new USDZWriter(new OBJReader(new File("model.obj")), new File("model.usdz"));
+text.setLayerEncoding(USDLayerEncoding.USDA);
+text.setUpAxis(USDUpAxis.Z);
+text.write();
+
+// a plain crate layer to a stream
+try (final var out = new FileOutputStream("model.usdc")) {
+    final var toStream = new USDZWriter(new STLReader(new File("model.stl")), out);
+    toStream.setPackaged(false);
+    toStream.write();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>write()</code> throws <code>GeometryDataException</code>, <code>IOException</code>, <code>NotReadyException</code> and <code>LockedException</code>. The setters
+(<code>setLayerEncoding</code>, <code>setPackaged</code>, <code>setMetersPerUnit</code>, <code>setUpAxis</code>, <code>setWidth</code> and <code>setTemporaryFolder</code>) throw <code>LockedException</code>
+while writing. <code>getFile()</code> is the output file (<code>null</code> for a stream) and <code>isReady()</code> is <code>true</code> when there is a reader and an
+output. The output is never written over the file of the reader. After a failure the output file and the temporary files are
+deleted, and a stream of the caller is never closed. The writer has the four constructors of <code>GLTFWriter</code> (reader and file or
+stream, with an optional listener).</p>
+</div>
+<div class="paragraph">
+<p>The layer and the images are staged in temporary files when they are packaged (the layer must be the first file of the package
+and its CRC must be known before its data), and a USDC layer is staged because its header is completed at the end. They need
+about the size of the output and are deleted when writing ends, also after a failure (<code>setTemporaryFolder</code> chooses the folder).
+A plain USDA layer is streamed to the output.</p>
+</div>
+<div class="sect2">
+<h3 id="_units_and_up_axis"><a class="anchor" href="#_units_and_up_axis"></a>Units and up axis</h3>
+<div class="paragraph">
+<p>Units and the up axis are only <strong>declared</strong>, as <code>ThreeMFWriter.setUnit</code> does: coordinates are never scaled or rotated.
+<code>metersPerUnit</code> is 1 by default (<code>USDZWriter.DEFAULT_METERS_PER_UNIT</code>, what AR Quick Look expects, <code>setMetersPerUnit</code> takes any
+positive finite value) and <code>upAxis</code> is <code>Y</code> by default (<code>USDUpAxis</code> has <code>Y</code> and <code>Z</code>). If your coordinates are in millimetres or
+have Z up, declare it, or scale and rotate the mesh before.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_what_is_written"><a class="anchor" href="#_what_is_written"></a>What is written</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Library</th>
+<th class="tableblock halign-left valign-top">USD</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk of triangles</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>Mesh</code> with <code>points</code>, <code>faceVertexCounts</code> (all 3), <code>faceVertexIndices</code> and <code>subdivisionScheme = "none"</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk of points</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>Points</code> prim with <code>points</code> and a constant <code>widths</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk of lines</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A linear <code>BasisCurves</code> prim with two points for each segment, <code>curveVertexCounts</code> (all 2) and a constant <code>widths</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bounds</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">An <code>extent</code> computed from the points of every prim.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A valid and unique prim name; the original goes to <code>displayName</code> when it differs.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Transform</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>xformOp:transform</code> (row vectors) and <code>xformOpOrder</code>, when it is affine, finite and has a positive determinant; the identity
+is omitted. Otherwise it is applied to the coordinates.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normals</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>normals</code>, a <code>vertex</code> primvar.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>primvars:st</code> and <code>primvars:st1</code>. V is not flipped: USD and the library have the origin at the bottom.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colours</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>primvars:displayColor</code> (linear) and <code>primvars:displayOpacity</code> (alpha). 8-bit colours are converted from sRGB to linear.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra attributes of 1 to 4 components</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>primvars:&lt;name&gt;</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Material</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>Material</code> with a <code>UsdPreviewSurface</code> shader, a child of the root prim, written before the first chunk that uses it.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Chunks of points and lines are written as such, and not skipped, because a <code>Mesh</code> holds only faces. Points and lines whose
+indices are not <code>0..n-1</code> are gathered through them. All the primvars are <code>vertex</code> primvars. A coordinate that is not finite is a
+<code>GeometryDataException</code>; in the other attributes it is written as zero and the attribute is reported as lost. Chunks without
+vertices or without primitives are skipped. <code>setWidth(float)</code> sets the width of points and lines, in units of the scene
+(<code>USDZWriter.DEFAULT_WIDTH</code>, 0.01).</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_materials_and_textures"><a class="anchor" href="#_materials_and_textures"></a>Materials and textures</h3>
+<div class="paragraph">
+<p>Materials are written as <code>UsdPreviewSurface</code> networks (Phong materials are converted to PBR with <code>MaterialConverter.fillPbr</code>
+on a copy, so the source is never modified): base colour, opacity, metallic, roughness, emissive colour, occlusion and
+normal map, each texture with its coordinates reader, the transform of the scale and offset of the texture and its wrap modes.
+Each shader declares its outputs, because Blender and <code>UsdShade</code> do not find the surface of a material otherwise. Metallic and
+roughness maps can be different images; roughness is read from the green channel, metallic from the blue one and occlusion from
+the red one, following the convention of <code>Material</code>.</p>
+</div>
+<div class="paragraph">
+<p>A chunk with vertex colours and no base colour texture gets a material whose <code>diffuseColor</code> reads <code>displayColor</code>.
+<code>UsdPreviewSurface</code> cannot multiply two colours, so the base colour of the material multiplies the values of <code>displayColor</code> when
+they are written, and nothing is lost (a black Phong <code>Kd</code> is not applied). When the colours are translucent and the alpha mode is <code>BLEND</code>
+or <code>MASK</code>, or the chunk has no material, <code>opacity</code> reads <code>displayOpacity</code>, which is multiplied by the alpha of the base colour; an
+opaque material ignores it, as in glTF. With a base colour texture, the surface only reads the texture.</p>
+</div>
+<div class="paragraph">
+<p>A metallic or roughness factor that a physically based material lacks is written as 1, which is what it means in glTF and in
+this library, because the fallbacks of USD are different (0 and 0.5).</p>
+</div>
+<div class="paragraph">
+<p>A black base colour next to a base colour texture (Phong <code>Kd 0 0 0</code> with <code>map_Kd</code>) is not applied as a factor, because it
+would hide the texture.</p>
+</div>
+<div class="paragraph">
+<p>Images must be PNG or JPEG (they are recognised by their signature, not by their name); others are reported as lost. The USD
+tools choose how to read an image by its extension, so a name gets the one of its contents when it has another (<code>wood</code> and
+<code>wood.PNG</code> are written as <code>wood.png</code> in a package). In a package they go in <code>textures/</code>, each image once. When a plain layer is written to a stream, the listener must be a
+<code>USDZWriterListener</code>, whose additional method gives the stream of each image (its name is the asset path of the layer);
+otherwise the images are lost. Without a listener, the material library and the images of an OBJ source are found next to
+it, as <code>OBJWriter</code> does.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_features_that_are_lost"><a class="anchor" href="#_features_that_are_lost"></a>Features that are lost</h3>
+<div class="paragraph">
+<p><code>USDZWriter</code> reports the following through <code>getLostFeatures()</code>, the same for both encodings:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>MATERIALS</code> when the material has Phong data (it is approximated as PBR), as <code>GLTFWriter</code> does.</p>
+</li>
+<li>
+<p><code>TEXTURES</code> for the ambient, specular and bump maps, an alpha map that is not the image of the base colour, a map without
+an image, and an image that is neither PNG nor JPEG.</p>
+</li>
+<li>
+<p><code>NORMALS</code> of chunks of lines.</p>
+</li>
+<li>
+<p><code>VERTEX_COLORS</code> when a chunk has both 8-bit and float colours (only the float ones are written, as in glTF).</p>
+</li>
+<li>
+<p><code>FLOAT_COLORS</code> when a component is not finite, <code>EXTRA_ATTRIBUTES</code> with more than 4 components, or not finite.</p>
+</li>
+<li>
+<p><code>TRANSFORMS</code>, <code>NAMES</code>, <code>POINTS</code>, <code>LINES</code>, <code>TEXTURE_SAMPLING</code> and the second set of texture coordinates are not lost.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>See <a href="conversion.html" class="xref page">Format conversion</a> for the lost features of every conversion, and <code>setStrict(true)</code> to make them an error.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_usd_file"><a class="anchor" href="#_reading_a_usd_file"></a>Reading a USD file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>USDZReader</code> reads the subset that <code>USDZWriter</code> produces, as a plain <code>.usda</code> file or as the root layer of a <code>.usdz</code> package.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new USDZReader(new File("model.usdz"));
+if (reader.isValidFile()) {
+    final var iterator = reader.read();
+    while (iterator.hasNext()) {
+        final var chunk = iterator.next();
+        // chunk.getVerticesCoordinatesData(), chunk.getIndicesData(), chunk.getMaterial()...
+    }
+    final var metersPerUnit = reader.getMetersPerUnit();
+    final var upAxis = reader.getUpAxis();
+    reader.close();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>GeometryReader.create(File)</code> recognises USD by its content (the <code>#usda</code> header, the <code>PXR-USDC</code>
+magic and a ZIP whose first entry is a USD layer, checked before STL) and by the extensions <code>.usdz</code>, <code>.usda</code>, <code>.usdc</code> and <code>.usd</code>,
+and returns a <code>USDZReader</code> (<code>GeometryFormat.USDZ</code>). <code>USDZReader</code> has the four constructors of <code>GLTFReader</code>, and
+<code>USDZReaderListener</code> (which extends <code>GeometryReaderListener</code>) receives the images used by the textures with <code>onTextureReceived</code>
+and <code>onTextureDataAvailable</code>, once for each image. Images are found in the package, or next to the file without leaving its
+folder. <code>getMetersPerUnit()</code> and <code>getUpAxis()</code> give the declaration of the layer (<code>null</code> before reading). Coordinates are
+returned as stored, whatever the unit.</p>
+</div>
+<div class="paragraph">
+<p><code>read()</code> parses the layer and stages the data that grows with the geometry in a temporary file (it can be written in any
+order and faces can refer to any vertex, with no quadratic time), and each <code>next()</code> returns a chunk of a prim, in the order of
+the layer, with the transforms of its ancestors applied, so chunks have no transform. Chunks have at most
+<code>maxVerticesInChunk</code> vertices. Colours are linear float colours, with 4 components when the prim has <code>displayOpacity</code>.
+The temporary files and the ZIP are released at the end, after a failure, in <code>close()</code> and in <code>abandonReading()</code>, and <code>read()</code>
+works again afterwards.</p>
+</div>
+<div class="sect2">
+<h3 id="_limits_of_the_reader"><a class="anchor" href="#_limits_of_the_reader"></a>Limits of the reader</h3>
+<div class="paragraph">
+<p>The reader is not a general USD reader. It accepts <code>Mesh</code>, <code>Points</code> and linear <code>BasisCurves</code> prims, inside <code>Xform</code> and <code>Scope</code>
+prims, with <code>UsdPreviewSurface</code> materials. It fails with a <code>GeometryDataException</code> that names what is not supported, on:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>USDC layers (a file with the crate magic is detected, <code>isValidFile()</code> is false and <code>read()</code> says that USDC cannot be read);</p>
+</li>
+<li>
+<p><code>faceVarying</code> and <code>uniform</code> primvars, and indexed primvars;</p>
+</li>
+<li>
+<p>faces that are not triangles;</p>
+</li>
+<li>
+<p>references, payloads, variants, time samples, animation and skinning;</p>
+</li>
+<li>
+<p>curves that are not linear, and transform operations other than <code>xformOp:transform</code>;</p>
+</li>
+<li>
+<p>prims of other types, which are skipped.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Reading these, and USDC, is a follow-up. Names of materials are not read, because <code>Material</code> has no name.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Bounded memory.</strong> Memory is the arrays of one chunk plus the staging structures; it does not depend on the size of the
+mesh. Measured with <code>-Xmx200m</code> on a mesh of 64 million vertices and 128 million triangles (2.43 GB as PLY), the peak
+memory footprint was 235 to 279 MB for every writer and order, also with the faces in random order. See
+<a href="reference.html#_usd_memory_and_speed" class="xref page">USD: memory and speed</a>.</p>
+</li>
+<li>
+<p><strong>Package limit.</strong> 4 GiB and 65535 files (see above). The mesh of 2.43 GB gives a 1.42 GB package.</p>
+</li>
+<li>
+<p><strong>Compressed indices.</strong> <code>faceVertexCounts</code> and <code>curveVertexCounts</code> are always written compressed (they are constant) and, in a
+USDC layer written by <code>USDZWriter</code>, <code>faceVertexIndices</code> is compressed (integer coding and LZ4 blocks of literals, written
+in Java) when the array has up to 4M elements, and raw above that to bound memory. Compression makes the layer 42% smaller
+(27% for a real scan, 23% with random faces) for 0 to 15% more time. Arrays of floats are written raw.</p>
+</li>
+<li>
+<p><strong>Many prims.</strong> Time and memory grow linearly with the number of prims: 5000 chunks with 1000 materials are written in 127 ms
+(USDC, 933 KB) and 90 ms (USDA, 2.4 MB), and 40000 chunks with 8000 materials write without failure.</p>
+</li>
+<li>
+<p>The temporary files need free disk space of about the size of the output.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_not_supported"><a class="anchor" href="#_what_is_not_supported"></a>What is not supported</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Writing</strong>: animation, skinning, cameras, lights, subdivision surfaces, <code>GeomSubset</code>, variants, composition arcs (references,
+payloads), a real LZ4 compressor (the blocks are literals), ZIP64 packages, and names of materials.</p>
+</li>
+<li>
+<p><strong>Reading</strong>: see <a href="#_limits_of_the_reader">Limits of the reader</a>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_checks_with_external_tools"><a class="anchor" href="#_checks_with_external_tools"></a>Checks with external tools</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The files were checked outside the unit tests, with files kept out of the repository (CI checks USDC without external tools: a
+test decodes what the writer wrote, and three golden files, written once with <code>USDZWriter</code> and verified with the tools below,
+are compared byte by byte):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong><code>usdchecker --arkit --strict</code></strong> of Apple USD Tools 0.25.11: 68 files (17 sources, the 11 synthetic ones of
+<code>FormatConversionTest</code> and six real files, in USDA and USDC, packaged and plain) passed with exit code 0, "Success!" and no
+warnings. <code>usdcat</code> of the USDA and the USDC file of the same source printed the same text in the 34 pairs.</p>
+</li>
+<li>
+<p><strong><code>usd-core</code></strong> 26.8 (PyPI, Python 3.9): the 68 files open, with the same number of faces, points, line segments and point prims
+as the source, bounding boxes equal within 1e-3, <code>metersPerUnit</code> 1, <code>upAxis</code> Y, <code>displayColor</code> where there are colours and a
+surface source in every material. <code>UsdUtils.ComplianceChecker</code> is not in the <code>usd-core</code> wheel, so <code>usdchecker</code> was used.</p>
+</li>
+<li>
+<p><strong>Blender</strong> 5.3.1 (headless, <code>wm.usd_import</code>): the 68 files import without errors, with the same number of vertices and faces.
+Lines are <code>CURVES</code> objects, points are <code>POINTCLOUD</code> objects, and materials have their PBR networks and images.</p>
+</li>
+<li>
+<p><strong>Renders</strong> with <code>usdrecord</code> (Hydra Storm) and Blender Workbench of a mesh (binary STL), a mesh of 5 chunks and 5 materials with
+JPEG textures, and a textured OBJ, each as a USDC and as a USDA package: the images are identical between the encodings.</p>
+</li>
+<li>
+<p><strong>Defects found by the tools and fixed:</strong> shaders did not declare their outputs (<code>usdchecker</code> accepted it, but Blender found no
+surface and built empty materials); the USDA encoding wrote negative zero as <code>0</code> while USDC kept it; and a black base colour
+with a texture was written as a factor that hid the texture.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><strong>AR Quick Look.</strong> <code>qlmanage -t</code> does not produce a thumbnail in a headless session for any USDZ, not even for one made by
+Apple&#8217;s <code>usdzip</code> from a text layer (it hangs until it times out), so Quick Look <strong>could not be checked</strong> here, and that includes
+the USDA package. Whether AR Quick Look and RealityKit open a package whose root layer is USDA is therefore <strong>unverified</strong>: it
+is a manual check, which is open. The package passes <code>usdchecker --arkit</code>, which is what Apple publishes for its requirements,
+but that is not the same as opening it. If a USDA package does not open on your devices, write the default (USDC) package. To
+check, open the <code>.usdz</code> files in AR Quick Look on an iPhone or iPad (for example from Files or Messages). No screenshot of an
+online viewer was possible either: the Needle viewer did not load an uploaded file in the automated browser.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_examples"><a class="anchor" href="#_examples"></a>Examples</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// Convert any source to USDZ and look at what was lost
+final var writer = new USDZWriter(GeometryReader.create(new File("scan.ply")), new File("scan.usdz"));
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored in the USDZ file: " + feature);
+}
+
+// Convert a USDA layer (or a USDA package) to another format
+final var obj = new OBJWriter(new USDZReader(new File("scan.usda")), new File("scan.obj"));
+obj.write();
+
+// Points and lines of a source that holds them are written as Points and BasisCurves prims
+final var plain = new USDZWriter(new OBJReader(new File("cloud.obj")), new File("cloud.usdc"));
+plain.setWidth(0.002f);
+plain.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>See <a href="conversion.html" class="xref page">Format conversion</a> for what every conversion keeps and loses.</p>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

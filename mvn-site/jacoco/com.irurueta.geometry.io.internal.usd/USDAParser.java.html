@@ -1,0 +1,888 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAParser.java</span></div><h1>USDAParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Parser of the text of a USDA layer that calls a {@link Handler} for what it finds.
+ * &lt;p&gt;
+ * It reads the subset of USDA that {@link USDALayerWriter} writes and the usual forms around it: the header
+ * {@code #usda 1.0}, the metadata of the layer, prims ({@code def}, {@code over}, {@code class}) with their metadata,
+ * attributes, connections ({@code .connect}), relationships and children. Numeric arrays are streamed value by value to
+ * an {@link ArraySink} and never kept in memory. Other values (scalars, tuples, strings, short arrays and dictionaries)
+ * are built in memory, with a limit on the number of elements of an array.
+ * &lt;p&gt;
+ * Values given to the handler are {@code null} ({@code None} or no value), {@link Long} (integer numbers),
+ * {@link Double}, {@link String} (strings, tokens and other identifiers), {@link AssetPath}, {@link PrimPath},
+ * {@link List} (tuples and arrays) and {@link Map} (dictionaries).
+ * &lt;p&gt;
+ * Well formed text that is not recognised is skipped, except for the constructs that change what the layer means and
+ * are not supported: {@code .timeSamples}, {@code variantSet}, {@code references}, {@code payload}, {@code inherits},
+ * {@code specializes}, {@code subLayers} and variants, which raise a {@link GeometryDataException} that names them.
+ */
+final class USDAParser {
+
+    /**
+     * Maximum number of elements of an array that is built in memory.
+     */
+    static final int MAX_IN_MEMORY_ELEMENTS = 65_536;
+
+    /**
+     * Maximum depth of nested prims.
+     */
+    static final int MAX_PRIM_DEPTH = 256;
+
+    /**
+     * Maximum depth of nested values (tuples, arrays and dictionaries).
+     */
+    static final int MAX_VALUE_DEPTH = 32;
+
+    /**
+     * Suffix of the property that holds the connections of an attribute.
+     */
+    private static final String CONNECT_SUFFIX = &quot;connect&quot;;
+
+    /**
+     * Suffix of the property that holds the time samples of an attribute.
+     */
+    private static final String TIME_SAMPLES_SUFFIX = &quot;timeSamples&quot;;
+
+    /**
+     * Specifier of a prim definition.
+     */
+    private static final String DEF = &quot;def&quot;;
+
+    /**
+     * Specifier of a prim override.
+     */
+    private static final String OVER = &quot;over&quot;;
+
+    /**
+     * Specifier of a class prim.
+     */
+    private static final String CLASS = &quot;class&quot;;
+
+    /**
+     * Keyword of a relationship.
+     */
+    private static final String REL = &quot;rel&quot;;
+
+    /**
+     * Text of the quote that surrounds a found token.
+     */
+    private static final String QUOTE = &quot;'&quot;;
+
+    /**
+     * Prefix of the message about an unsupported construct.
+     */
+    private static final String UNSUPPORTED_CONSTRUCT = &quot;Unsupported construct: &quot;;
+
+    /**
+     * Message about a missing path.
+     */
+    private static final String EXPECTED_PATH = &quot;Expected a path&quot;;
+
+    /**
+     * Prefix of the message about values nested too deep.
+     */
+    private static final String NESTED_OVER_LIMIT = &quot;Values nested over the limit of &quot;;
+
+    /**
+     * List operation that adds.
+     */
+    private static final String ADD = &quot;add&quot;;
+
+    /**
+     * List operation that appends.
+     */
+    private static final String APPEND = &quot;append&quot;;
+
+    /**
+     * List operation that prepends.
+     */
+    private static final String PREPEND = &quot;prepend&quot;;
+
+    /**
+     * List operation that deletes.
+     */
+    private static final String DELETE = &quot;delete&quot;;
+
+    /**
+     * Keyword that reorders children or properties.
+     */
+    private static final String REORDER = &quot;reorder&quot;;
+
+    /**
+     * Keyword that makes an attribute uniform.
+     */
+    private static final String UNIFORM = &quot;uniform&quot;;
+
+    /**
+     * Keyword of a variant set.
+     */
+    private static final String VARIANT_SET = &quot;variantSet&quot;;
+
+    /**
+     * Value that means no value.
+     */
+    private static final String NONE = &quot;None&quot;;
+
+    /**
+     * Suffix of the type of an array.
+     */
+    private static final String ARRAY_SUFFIX = &quot;[]&quot;;
+
+    /**
+     * Words that go before the name of metadata or properties to edit a list.
+     */
+<span class="fc" id="L160">    private static final Set&lt;String&gt; LIST_OPERATIONS = Set.of(ADD, APPEND, PREPEND, DELETE, REORDER);</span>
+
+    /**
+     * Words that can go before the type of an attribute and mean nothing for the reader.
+     */
+<span class="fc" id="L165">    private static final Set&lt;String&gt; QUALIFIERS = Set.of(&quot;custom&quot;, &quot;varying&quot;, &quot;config&quot;, ADD, APPEND, PREPEND,</span>
+            DELETE);
+
+    /**
+     * Names of metadata that are not supported.
+     */
+<span class="fc" id="L171">    private static final Set&lt;String&gt; UNSUPPORTED_METADATA = Set.of(&quot;references&quot;, &quot;payload&quot;, &quot;inherits&quot;, &quot;specializes&quot;,</span>
+            &quot;subLayers&quot;, &quot;variantSets&quot;, &quot;variants&quot;, VARIANT_SET);
+
+    /**
+     * Types whose values are numbers or tuples of numbers.
+     */
+<span class="fc" id="L177">    private static final Pattern NUMERIC_TYPE = Pattern.compile(&quot;(?:u?char|u?int(?:64)?|half|float|double|timecode&quot;</span>
+            + &quot;|(?:int|uint|float|double|half)[234]|(?:point|normal|vector|color|texCoord)[234][fdh]|quat[fdh]&quot;
+            + &quot;|matrix[234]d)&quot;);
+
+    /**
+     * Tokenizer.
+     */
+    private final USDATokenizer tokenizer;
+
+    /**
+     * Handler called for what is found.
+     */
+    private final Handler handler;
+
+    /**
+     * Constructor.
+     *
+     * @param input   text of the layer, which is not closed.
+     * @param handler handler to call.
+     */
+    USDAParser(final InputStream input, final Handler handler) {
+<span class="fc" id="L198">        this(input, handler, USDATokenizer.DEFAULT_BUFFER_SIZE);</span>
+<span class="fc" id="L199">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param input      text of the layer, which is not closed.
+     * @param handler    handler to call.
+     * @param bufferSize size of the buffer of the tokenizer.
+     */
+<span class="fc" id="L208">    USDAParser(final InputStream input, final Handler handler, final int bufferSize) {</span>
+<span class="fc" id="L209">        this.tokenizer = new USDATokenizer(input, bufferSize);</span>
+<span class="fc" id="L210">        this.handler = handler;</span>
+<span class="fc" id="L211">    }</span>
+
+    /**
+     * Parses the layer.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is not a USDA layer, is malformed, or uses an unsupported construct.
+     */
+    void parse() throws IOException, GeometryDataException {
+<span class="fc" id="L220">        checkHeader(tokenizer.readFirstLine());</span>
+<span class="fc bfc" id="L221" title="All 2 branches covered.">        if (isPunctuation('(')) {</span>
+<span class="fc" id="L222">            final var metadata = parseMetadata();</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">            for (final var entry : metadata.entrySet()) {</span>
+<span class="fc" id="L224">                handler.layerMetadata(entry.getKey(), entry.getValue());</span>
+<span class="fc" id="L225">            }</span>
+        }
+        while (true) {
+<span class="fc" id="L228">            final var kind = tokenizer.peek();</span>
+<span class="fc bfc" id="L229" title="All 2 branches covered.">            if (kind == USDATokenizer.Token.END) {</span>
+<span class="fc" id="L230">                return;</span>
+            }
+<span class="fc bfc" id="L232" title="All 2 branches covered.">            if (kind != USDATokenizer.Token.IDENTIFIER) {</span>
+<span class="fc" id="L233">                throw unexpected(&quot;a prim&quot;);</span>
+            }
+<span class="fc" id="L235">            final var word = tokenizer.getText();</span>
+<span class="fc" id="L236">            tokenizer.consume();</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">            if (isSpecifier(word)) {</span>
+<span class="fc" id="L238">                parsePrim(word, 0);</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">            } else if (REORDER.equals(word)) {</span>
+<span class="fc" id="L240">                skipReorder();</span>
+            } else {
+<span class="fc" id="L242">                throw tokenizer.errorAtToken(&quot;Expected a prim but found &quot; + QUOTE + word + QUOTE);</span>
+            }
+<span class="fc" id="L244">        }</span>
+    }
+
+    /**
+     * Gets the line being read, to tell where a handler found something it cannot accept.
+     *
+     * @return line, starting at 1.
+     */
+    long getLine() {
+<span class="fc" id="L253">        return tokenizer.getLine();</span>
+    }
+
+    /**
+     * Checks the first line.
+     *
+     * @param header first line.
+     * @throws GeometryDataException if it is not the header of a supported layer.
+     */
+    private void checkHeader(final String header) throws GeometryDataException {
+<span class="fc" id="L263">        final var parts = header.trim().split(&quot;\\s+&quot;);</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        if (!parts[0].equals(USDFormat.USDA_MAGIC)) {</span>
+<span class="fc" id="L265">            throw tokenizer.errorAtToken(&quot;Not a USDA layer: the first line must be &quot; + QUOTE + USDFormat.USDA_HEADER</span>
+                    + QUOTE);
+        }
+<span class="fc bfc" id="L268" title="All 4 branches covered.">        if (parts.length &lt; 2 || !parts[1].equals(USDFormat.USDA_VERSION)) {</span>
+<span class="fc" id="L269">            throw tokenizer.errorAtToken(&quot;Unsupported USDA version, expected &quot; + USDFormat.USDA_VERSION);</span>
+        }
+<span class="fc" id="L271">    }</span>
+
+    /**
+     * Parses a prim after its specifier.
+     *
+     * @param specifier specifier.
+     * @param depth     depth of the prim.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void parsePrim(final String specifier, final int depth) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L282" title="All 2 branches covered.">        if (depth &gt;= MAX_PRIM_DEPTH) {</span>
+<span class="fc" id="L283">            throw tokenizer.errorAtToken(&quot;Prims nested over the limit of &quot; + MAX_PRIM_DEPTH);</span>
+        }
+<span class="fc" id="L285">        String typeName = null;</span>
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        if (tokenizer.peek() == USDATokenizer.Token.IDENTIFIER) {</span>
+<span class="fc" id="L287">            typeName = tokenizer.getText();</span>
+<span class="fc" id="L288">            tokenizer.consume();</span>
+        }
+<span class="fc" id="L290">        final var name = expectString(&quot;the name of the prim&quot;);</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        final var metadata = isPunctuation('(') ? parseMetadata() : new LinkedHashMap&lt;String, Object&gt;();</span>
+<span class="fc" id="L292">        expectPunctuation('{');</span>
+<span class="fc" id="L293">        handler.beginPrim(specifier, typeName, name, metadata);</span>
+<span class="fc" id="L294">        parseBody(depth);</span>
+<span class="fc" id="L295">        handler.endPrim();</span>
+<span class="fc" id="L296">    }</span>
+
+    /**
+     * Parses what is inside a prim until its closing brace.
+     *
+     * @param depth depth of the prim.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void parseBody(final int depth) throws IOException, GeometryDataException {
+        while (true) {
+<span class="fc" id="L307">            final var kind = tokenizer.peek();</span>
+<span class="pc bpc" id="L308" title="1 of 4 branches missed.">            if (kind == USDATokenizer.Token.PUNCTUATION &amp;&amp; tokenizer.getPunctuation() == '}') {</span>
+<span class="fc" id="L309">                tokenizer.consume();</span>
+<span class="fc" id="L310">                return;</span>
+            }
+<span class="fc bfc" id="L312" title="All 2 branches covered.">            if (kind != USDATokenizer.Token.IDENTIFIER) {</span>
+<span class="fc bfc" id="L313" title="All 2 branches covered.">                throw unexpected(kind == USDATokenizer.Token.END ? &quot;'}' to close the prim&quot; : &quot;a prim or a property&quot;);</span>
+            }
+<span class="fc" id="L315">            final var word = tokenizer.getText();</span>
+<span class="fc bfc" id="L316" title="All 2 branches covered.">            if (isSpecifier(word)) {</span>
+<span class="fc" id="L317">                tokenizer.consume();</span>
+<span class="fc" id="L318">                parsePrim(word, depth + 1);</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">            } else if (VARIANT_SET.equals(word)) {</span>
+<span class="fc" id="L320">                throw tokenizer.errorAtToken(UNSUPPORTED_CONSTRUCT + VARIANT_SET);</span>
+            } else {
+<span class="fc" id="L322">                parseProperty();</span>
+            }
+<span class="fc" id="L324">        }</span>
+    }
+
+    /**
+     * Parses a relationship or an attribute.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void parseProperty() throws IOException, GeometryDataException {
+<span class="fc" id="L334">        var uniform = false;</span>
+<span class="fc" id="L335">        var word = expectIdentifier(&quot;a property&quot;);</span>
+        while (true) {
+<span class="fc bfc" id="L337" title="All 2 branches covered.">            if (UNIFORM.equals(word)) {</span>
+<span class="fc" id="L338">                uniform = true;</span>
+<span class="fc bfc" id="L339" title="All 2 branches covered.">            } else if (REORDER.equals(word)) {</span>
+<span class="fc" id="L340">                skipReorder();</span>
+<span class="fc" id="L341">                return;</span>
+<span class="fc bfc" id="L342" title="All 2 branches covered.">            } else if (!QUALIFIERS.contains(word)) {</span>
+<span class="fc" id="L343">                break;</span>
+            }
+<span class="fc" id="L345">            word = expectIdentifier(&quot;the type of the property&quot;);</span>
+        }
+<span class="fc bfc" id="L347" title="All 2 branches covered.">        if (REL.equals(word)) {</span>
+<span class="fc" id="L348">            parseRelationship();</span>
+<span class="fc" id="L349">            return;</span>
+        }
+<span class="fc" id="L351">        var type = word;</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        if (isPunctuation('[')) {</span>
+<span class="fc" id="L353">            tokenizer.consume();</span>
+<span class="fc" id="L354">            expectPunctuation(']');</span>
+<span class="fc" id="L355">            type += ARRAY_SUFFIX;</span>
+        }
+<span class="fc" id="L357">        final var name = expectIdentifier(&quot;the name of the attribute&quot;);</span>
+<span class="fc" id="L358">        parseAttribute(type, name, uniform);</span>
+<span class="fc" id="L359">    }</span>
+
+    /**
+     * Parses a relationship after the keyword {@code rel}.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void parseRelationship() throws IOException, GeometryDataException {
+<span class="fc" id="L368">        var name = expectIdentifier(&quot;the name of the relationship&quot;);</span>
+<span class="fc" id="L369">        final var dot = name.lastIndexOf('.');</span>
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        if (dot &gt;= 0) {</span>
+<span class="nc" id="L371">            checkSuffix(name.substring(dot + 1));</span>
+<span class="nc" id="L372">            name = name.substring(0, dot);</span>
+        }
+<span class="fc" id="L374">        final var targets = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L375" title="All 2 branches covered.">        if (isPunctuation('=')) {</span>
+<span class="fc" id="L376">            tokenizer.consume();</span>
+<span class="fc" id="L377">            collectPaths(targets);</span>
+        }
+<span class="pc bpc" id="L379" title="1 of 2 branches missed.">        if (isPunctuation('(')) {</span>
+<span class="nc" id="L380">            parseMetadata();</span>
+        }
+<span class="fc" id="L382">        handler.relationship(name, targets);</span>
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Parses an attribute after its type and name.
+     *
+     * @param type    type.
+     * @param name    name, possibly with a suffix such as {@code .connect}.
+     * @param uniform true if it is uniform.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void parseAttribute(final String type, final String name, final boolean uniform)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L396">        final var dot = name.lastIndexOf('.');</span>
+<span class="fc bfc" id="L397" title="All 2 branches covered.">        if (dot &gt;= 0) {</span>
+<span class="fc" id="L398">            final var suffix = name.substring(dot + 1);</span>
+<span class="fc" id="L399">            checkSuffix(suffix);</span>
+<span class="fc" id="L400">            parseConnection(name.substring(0, dot));</span>
+<span class="fc" id="L401">            return;</span>
+        }
+
+<span class="fc bfc" id="L404" title="All 2 branches covered.">        if (!isPunctuation('=')) {</span>
+<span class="fc bfc" id="L405" title="All 2 branches covered.">            final var metadata = isPunctuation('(') ? parseMetadata() : new LinkedHashMap&lt;String, Object&gt;();</span>
+<span class="fc" id="L406">            handler.attribute(type, name, uniform, null, metadata);</span>
+<span class="fc" id="L407">            return;</span>
+        }
+<span class="fc" id="L409">        tokenizer.consume();</span>
+<span class="fc bfc" id="L410" title="All 6 branches covered.">        if (type.endsWith(ARRAY_SUFFIX) &amp;&amp; isNumeric(type) &amp;&amp; isPunctuation('[')) {</span>
+<span class="fc" id="L411">            final var sink = handler.arrayAttribute(type, name, uniform);</span>
+<span class="fc" id="L412">            streamArray(sink, 0);</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">            final var metadata = isPunctuation('(') ? parseMetadata() : new LinkedHashMap&lt;String, Object&gt;();</span>
+<span class="fc bfc" id="L414" title="All 2 branches covered.">            if (sink != null) {</span>
+<span class="fc" id="L415">                sink.end(metadata);</span>
+            }
+<span class="fc" id="L417">            return;</span>
+        }
+<span class="fc" id="L419">        final var value = parseValue(0);</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        final var metadata = isPunctuation('(') ? parseMetadata() : new LinkedHashMap&lt;String, Object&gt;();</span>
+<span class="fc" id="L421">        handler.attribute(type, name, uniform, value, metadata);</span>
+<span class="fc" id="L422">    }</span>
+
+    /**
+     * Parses the targets of a connection.
+     *
+     * @param name name of the attribute.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void parseConnection(final String name) throws IOException, GeometryDataException {
+<span class="fc" id="L432">        final var targets = new ArrayList&lt;String&gt;();</span>
+<span class="pc bpc" id="L433" title="1 of 2 branches missed.">        if (isPunctuation('=')) {</span>
+<span class="fc" id="L434">            tokenizer.consume();</span>
+<span class="fc" id="L435">            collectPaths(targets);</span>
+        }
+<span class="pc bpc" id="L437" title="1 of 2 branches missed.">        if (isPunctuation('(')) {</span>
+<span class="nc" id="L438">            parseMetadata();</span>
+        }
+<span class="fc bfc" id="L440" title="All 2 branches covered.">        for (final var target : targets) {</span>
+<span class="fc" id="L441">            handler.connection(name, target);</span>
+<span class="fc" id="L442">        }</span>
+<span class="fc" id="L443">    }</span>
+
+    /**
+     * Checks the suffix of a property name.
+     *
+     * @param suffix text after the dot.
+     * @throws GeometryDataException if it is not {@code connect}.
+     */
+    private void checkSuffix(final String suffix) throws GeometryDataException {
+<span class="fc bfc" id="L452" title="All 2 branches covered.">        if (TIME_SAMPLES_SUFFIX.equals(suffix)) {</span>
+<span class="fc" id="L453">            throw tokenizer.errorAtToken(UNSUPPORTED_CONSTRUCT + TIME_SAMPLES_SUFFIX);</span>
+        }
+<span class="fc bfc" id="L455" title="All 2 branches covered.">        if (!CONNECT_SUFFIX.equals(suffix)) {</span>
+<span class="fc" id="L456">            throw tokenizer.errorAtToken(&quot;Unsupported property suffix: .&quot; + suffix);</span>
+        }
+<span class="fc" id="L458">    }</span>
+
+    /**
+     * Reads {@code None}, a path or an array of paths.
+     *
+     * @param targets list where the paths are added.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void collectPaths(final List&lt;String&gt; targets) throws IOException, GeometryDataException {
+<span class="fc" id="L468">        final var value = parseValue(0);</span>
+<span class="fc bfc" id="L469" title="All 2 branches covered.">        if (value instanceof PrimPath path) {</span>
+<span class="fc" id="L470">            targets.add(path.path());</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">        } else if (value instanceof List&lt;?&gt; list) {</span>
+<span class="fc bfc" id="L472" title="All 2 branches covered.">            for (final var element : list) {</span>
+<span class="fc bfc" id="L473" title="All 2 branches covered.">                if (!(element instanceof PrimPath path)) {</span>
+<span class="fc" id="L474">                    throw tokenizer.errorAtToken(EXPECTED_PATH);</span>
+                }
+<span class="fc" id="L476">                targets.add(path.path());</span>
+<span class="fc" id="L477">            }</span>
+<span class="fc bfc" id="L478" title="All 2 branches covered.">        } else if (value != null) {</span>
+<span class="fc" id="L479">            throw tokenizer.errorAtToken(EXPECTED_PATH);</span>
+        }
+<span class="fc" id="L481">    }</span>
+
+    /**
+     * Skips the rest of a {@code reorder} statement.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void skipReorder() throws IOException, GeometryDataException {
+<span class="fc" id="L490">        expectIdentifier(&quot;what to reorder&quot;);</span>
+<span class="fc" id="L491">        expectPunctuation('=');</span>
+<span class="fc" id="L492">        parseValue(0);</span>
+<span class="fc" id="L493">    }</span>
+
+    /**
+     * Parses metadata between parentheses.
+     *
+     * @return the entries, in order.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed or the metadata is not supported.
+     */
+    private Map&lt;String, Object&gt; parseMetadata() throws IOException, GeometryDataException {
+<span class="fc" id="L503">        expectPunctuation('(');</span>
+<span class="fc" id="L504">        final var result = new LinkedHashMap&lt;String, Object&gt;();</span>
+        while (true) {
+<span class="fc" id="L506">            final var kind = tokenizer.peek();</span>
+<span class="fc bfc" id="L507" title="All 2 branches covered.">            if (kind == USDATokenizer.Token.STRING) {</span>
+<span class="fc" id="L508">                tokenizer.consume();</span>
+<span class="pc bpc" id="L509" title="1 of 4 branches missed.">            } else if (kind == USDATokenizer.Token.PUNCTUATION &amp;&amp; tokenizer.getPunctuation() == ';') {</span>
+<span class="nc" id="L510">                tokenizer.consume();</span>
+<span class="fc bfc" id="L511" title="All 4 branches covered.">            } else if (kind == USDATokenizer.Token.PUNCTUATION &amp;&amp; tokenizer.getPunctuation() == ')') {</span>
+<span class="fc" id="L512">                tokenizer.consume();</span>
+<span class="fc" id="L513">                return result;</span>
+            } else {
+<span class="fc" id="L515">                var key = expectIdentifier(&quot;the name of the metadata&quot;);</span>
+<span class="pc bpc" id="L516" title="1 of 4 branches missed.">                while (LIST_OPERATIONS.contains(key) &amp;&amp; tokenizer.peek() == USDATokenizer.Token.IDENTIFIER) {</span>
+<span class="fc" id="L517">                    key = tokenizer.getText();</span>
+<span class="fc" id="L518">                    tokenizer.consume();</span>
+                }
+<span class="fc bfc" id="L520" title="All 2 branches covered.">                if (UNSUPPORTED_METADATA.contains(key)) {</span>
+<span class="fc" id="L521">                    throw tokenizer.errorAtToken(UNSUPPORTED_CONSTRUCT + key);</span>
+                }
+<span class="fc" id="L523">                expectPunctuation('=');</span>
+<span class="fc" id="L524">                result.put(key, parseValue(0));</span>
+            }
+<span class="fc" id="L526">        }</span>
+    }
+
+    /**
+     * Parses a value that is kept in memory.
+     *
+     * @param depth depth of the value.
+     * @return the value.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed or the value is over the limits.
+     */
+    private Object parseValue(final int depth) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L538" title="All 2 branches covered.">        if (depth &gt;= MAX_VALUE_DEPTH) {</span>
+<span class="fc" id="L539">            throw tokenizer.errorAtToken(NESTED_OVER_LIMIT + MAX_VALUE_DEPTH);</span>
+        }
+<span class="fc" id="L541">        final var kind = tokenizer.next();</span>
+<span class="pc bpc" id="L542" title="1 of 7 branches missed.">        switch (kind) {</span>
+            case NUMBER:
+<span class="fc bfc" id="L544" title="All 2 branches covered.">                return tokenizer.isInteger() ? (Object) tokenizer.getLongValue() : (Object) tokenizer.getDoubleValue();</span>
+            case STRING:
+<span class="fc" id="L546">                return tokenizer.getText();</span>
+            case ASSET:
+<span class="fc" id="L548">                return new AssetPath(tokenizer.getText());</span>
+            case PATH:
+<span class="fc" id="L550">                return new PrimPath(tokenizer.getText());</span>
+            case IDENTIFIER:
+<span class="pc bpc" id="L552" title="1 of 2 branches missed.">                return NONE.equals(tokenizer.getText()) ? null : tokenizer.getText();</span>
+            case PUNCTUATION:
+<span class="fc bfc" id="L554" title="All 4 branches covered.">                return switch (tokenizer.getPunctuation()) {</span>
+<span class="fc" id="L555">                    case '(' -&gt; parseList(')', depth);</span>
+<span class="fc" id="L556">                    case '[' -&gt; parseList(']', depth);</span>
+<span class="fc" id="L557">                    case '{' -&gt; parseDictionary(depth);</span>
+<span class="fc" id="L558">                    default -&gt; throw tokenizer.errorAtToken(&quot;Unexpected &quot; + QUOTE + tokenizer.getPunctuation() + QUOTE);</span>
+                };
+            default:
+<span class="nc" id="L561">                throw tokenizer.errorAtToken(&quot;Unexpected end of the layer&quot;);</span>
+        }
+    }
+
+    /**
+     * Parses the elements of a tuple or an array after its opening character.
+     *
+     * @param close character that closes the list.
+     * @param depth depth of the list.
+     * @return elements.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed or the list is over the limit.
+     */
+    private List&lt;Object&gt; parseList(final char close, final int depth) throws IOException, GeometryDataException {
+<span class="fc" id="L575">        final var result = new ArrayList&lt;Object&gt;();</span>
+        while (true) {
+<span class="fc bfc" id="L577" title="All 2 branches covered.">            if (isPunctuation(close)) {</span>
+<span class="fc" id="L578">                tokenizer.consume();</span>
+<span class="fc" id="L579">                return result;</span>
+            }
+<span class="fc bfc" id="L581" title="All 2 branches covered.">            if (isPunctuation(',')) {</span>
+<span class="fc" id="L582">                tokenizer.consume();</span>
+<span class="fc" id="L583">                continue;</span>
+            }
+<span class="fc bfc" id="L585" title="All 2 branches covered.">            if (result.size() &gt;= MAX_IN_MEMORY_ELEMENTS) {</span>
+<span class="fc" id="L586">                throw tokenizer.errorAtToken(&quot;Array over the limit of &quot; + MAX_IN_MEMORY_ELEMENTS</span>
+                        + &quot; elements kept in memory&quot;);
+            }
+<span class="fc" id="L589">            result.add(parseValue(depth + 1));</span>
+        }
+    }
+
+    /**
+     * Parses a dictionary after its opening brace.
+     *
+     * @param depth depth of the dictionary.
+     * @return entries, in order.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private Map&lt;String, Object&gt; parseDictionary(final int depth) throws IOException, GeometryDataException {
+<span class="fc" id="L602">        final var result = new LinkedHashMap&lt;String, Object&gt;();</span>
+        while (true) {
+<span class="fc bfc" id="L604" title="All 2 branches covered.">            if (isPunctuation('}')) {</span>
+<span class="fc" id="L605">                tokenizer.consume();</span>
+<span class="fc" id="L606">                return result;</span>
+            }
+<span class="fc bfc" id="L608" title="All 2 branches covered.">            if (isPunctuation(';')) {</span>
+<span class="fc" id="L609">                tokenizer.consume();</span>
+<span class="fc" id="L610">                continue;</span>
+            }
+<span class="fc" id="L612">            expectIdentifier(&quot;the type of the entry&quot;);</span>
+<span class="pc bpc" id="L613" title="1 of 2 branches missed.">            if (isPunctuation('[')) {</span>
+<span class="nc" id="L614">                tokenizer.consume();</span>
+<span class="nc" id="L615">                expectPunctuation(']');</span>
+            }
+            final String key;
+<span class="pc bpc" id="L618" title="1 of 2 branches missed.">            if (tokenizer.peek() == USDATokenizer.Token.STRING) {</span>
+<span class="nc" id="L619">                key = tokenizer.getText();</span>
+<span class="nc" id="L620">                tokenizer.consume();</span>
+            } else {
+<span class="fc" id="L622">                key = expectIdentifier(&quot;the key of the entry&quot;);</span>
+            }
+<span class="fc" id="L624">            expectPunctuation('=');</span>
+<span class="fc" id="L625">            result.put(key, parseValue(depth + 1));</span>
+<span class="fc" id="L626">        }</span>
+    }
+
+    /**
+     * Streams a numeric array to a sink, or skips it.
+     *
+     * @param sink  sink, or null to skip the values.
+     * @param depth depth of the tuple being read, 0 for the array.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void streamArray(final ArraySink sink, final int depth) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L638" title="All 2 branches covered.">        if (depth &gt;= MAX_VALUE_DEPTH) {</span>
+<span class="fc" id="L639">            throw tokenizer.errorAtToken(NESTED_OVER_LIMIT + MAX_VALUE_DEPTH);</span>
+        }
+<span class="fc bfc" id="L641" title="All 2 branches covered.">        final var close = depth == 0 ? ']' : ')';</span>
+<span class="fc" id="L642">        tokenizer.consume();</span>
+        while (true) {
+<span class="fc" id="L644">            final var kind = tokenizer.peek();</span>
+<span class="fc bfc" id="L645" title="All 2 branches covered.">            if (kind == USDATokenizer.Token.NUMBER) {</span>
+<span class="fc bfc" id="L646" title="All 2 branches covered.">                if (sink != null) {</span>
+<span class="fc bfc" id="L647" title="All 2 branches covered.">                    if (tokenizer.isInteger()) {</span>
+<span class="fc" id="L648">                        sink.integer(tokenizer.getLongValue());</span>
+                    } else {
+<span class="fc" id="L650">                        sink.number(tokenizer.getDoubleValue());</span>
+                    }
+                }
+<span class="fc" id="L653">                tokenizer.consume();</span>
+<span class="fc bfc" id="L654" title="All 4 branches covered.">            } else if (kind == USDATokenizer.Token.PUNCTUATION &amp;&amp; tokenizer.getPunctuation() == close) {</span>
+<span class="fc" id="L655">                tokenizer.consume();</span>
+<span class="fc" id="L656">                return;</span>
+<span class="fc bfc" id="L657" title="All 4 branches covered.">            } else if (kind == USDATokenizer.Token.PUNCTUATION &amp;&amp; tokenizer.getPunctuation() == ',') {</span>
+<span class="fc" id="L658">                tokenizer.consume();</span>
+<span class="fc bfc" id="L659" title="All 4 branches covered.">            } else if (kind == USDATokenizer.Token.PUNCTUATION &amp;&amp; tokenizer.getPunctuation() == '(') {</span>
+<span class="fc" id="L660">                streamArray(sink, depth + 1);</span>
+            } else {
+<span class="fc" id="L662">                throw unexpected(&quot;a number or &quot; + QUOTE + close + QUOTE);</span>
+            }
+<span class="fc" id="L664">        }</span>
+    }
+
+    /**
+     * Skips nothing; consumes an identifier that must be next.
+     *
+     * @param what description of what is expected.
+     * @return the identifier.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the next token is not an identifier.
+     */
+    private String expectIdentifier(final String what) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L676" title="All 2 branches covered.">        if (tokenizer.peek() != USDATokenizer.Token.IDENTIFIER) {</span>
+<span class="fc" id="L677">            throw unexpected(what);</span>
+        }
+<span class="fc" id="L679">        final var text = tokenizer.getText();</span>
+<span class="fc" id="L680">        tokenizer.consume();</span>
+<span class="fc" id="L681">        return text;</span>
+    }
+
+    /**
+     * Consumes a string that must be next.
+     *
+     * @param what description of what is expected.
+     * @return the string.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the next token is not a string.
+     */
+    private String expectString(final String what) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L693" title="All 2 branches covered.">        if (tokenizer.peek() != USDATokenizer.Token.STRING) {</span>
+<span class="fc" id="L694">            throw unexpected(what);</span>
+        }
+<span class="fc" id="L696">        final var text = tokenizer.getText();</span>
+<span class="fc" id="L697">        tokenizer.consume();</span>
+<span class="fc" id="L698">        return text;</span>
+    }
+
+    /**
+     * Consumes a punctuation character that must be next.
+     *
+     * @param c the character.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the next token is not that character.
+     */
+    private void expectPunctuation(final char c) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L709" title="All 2 branches covered.">        if (!isPunctuation(c)) {</span>
+<span class="fc" id="L710">            throw unexpected(QUOTE + c + QUOTE);</span>
+        }
+<span class="fc" id="L712">        tokenizer.consume();</span>
+<span class="fc" id="L713">    }</span>
+
+    /**
+     * Checks whether the next token is a punctuation character.
+     *
+     * @param c the character.
+     * @return true if it is.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private boolean isPunctuation(final char c) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L724" title="All 4 branches covered.">        return tokenizer.peek() == USDATokenizer.Token.PUNCTUATION &amp;&amp; tokenizer.getPunctuation() == c;</span>
+    }
+
+    /**
+     * Creates the exception of an unexpected token.
+     *
+     * @param expected description of what was expected.
+     * @return exception to throw.
+     */
+    private GeometryDataException unexpected(final String expected) {
+<span class="pc bpc" id="L734" title="2 of 7 branches missed.">        final var found = switch (tokenizer.currentToken()) {</span>
+<span class="fc" id="L735">            case END -&gt; &quot;the end of the layer&quot;;</span>
+<span class="fc" id="L736">            case PUNCTUATION -&gt; QUOTE + tokenizer.getPunctuation() + QUOTE;</span>
+<span class="fc" id="L737">            case NUMBER -&gt; &quot;a number&quot;;</span>
+<span class="fc" id="L738">            case STRING -&gt; &quot;a string&quot;;</span>
+<span class="nc" id="L739">            case ASSET -&gt; &quot;an asset path&quot;;</span>
+<span class="nc" id="L740">            case PATH -&gt; &quot;a path&quot;;</span>
+<span class="fc" id="L741">            case IDENTIFIER -&gt; QUOTE + tokenizer.getText() + QUOTE;</span>
+        };
+<span class="fc" id="L743">        return tokenizer.errorAtToken(&quot;Expected &quot; + expected + &quot; but found &quot; + found);</span>
+    }
+
+    /**
+     * Checks whether a word is the specifier of a prim.
+     *
+     * @param word word.
+     * @return true if it is.
+     */
+    private static boolean isSpecifier(final String word) {
+<span class="fc bfc" id="L753" title="All 6 branches covered.">        return DEF.equals(word) || OVER.equals(word) || CLASS.equals(word);</span>
+    }
+
+    /**
+     * Checks whether the values of a type are numbers.
+     *
+     * @param type type, with {@code []} for arrays.
+     * @return true if they are.
+     */
+    private static boolean isNumeric(final String type) {
+<span class="fc" id="L763">        return NUMERIC_TYPE.matcher(type.substring(0, type.length() - ARRAY_SUFFIX.length())).matches();</span>
+    }
+
+    /**
+     * Path to a prim or an asset, to tell it from a string.
+     *
+     * @param path text of the asset path.
+     */
+<span class="fc" id="L771">    record AssetPath(String path) {</span>
+    }
+
+    /**
+     * Path to a prim or a property.
+     *
+     * @param path text of the path.
+     */
+<span class="fc" id="L779">    record PrimPath(String path) {</span>
+    }
+
+    /**
+     * Receiver of the values of a numeric array.
+     */
+    interface ArraySink {
+
+        /**
+         * Receives an integer value.
+         *
+         * @param value value.
+         * @throws GeometryDataException if the value is not acceptable.
+         */
+        void integer(long value) throws GeometryDataException;
+
+        /**
+         * Receives a value that is not an integer ({@code inf}, {@code -inf} and {@code nan} included).
+         *
+         * @param value value.
+         * @throws GeometryDataException if the value is not acceptable.
+         */
+        void number(double value) throws GeometryDataException;
+
+        /**
+         * Called when the array and its metadata have been read. The values of tuples arrive flattened.
+         *
+         * @param metadata metadata of the attribute, which comes after its value in USDA.
+         * @throws GeometryDataException if the array is not acceptable.
+         */
+        void end(Map&lt;String, Object&gt; metadata) throws GeometryDataException;
+    }
+
+    /**
+     * Receiver of what the parser finds.
+     */
+    interface Handler {
+
+        /**
+         * Called for each entry of the metadata of the layer.
+         *
+         * @param name  name.
+         * @param value value.
+         * @throws GeometryDataException if it is not acceptable.
+         */
+        void layerMetadata(String name, Object value) throws GeometryDataException;
+
+        /**
+         * Called when a prim starts.
+         *
+         * @param specifier {@code def}, {@code over} or {@code class}.
+         * @param typeName  type of the prim, or null if it has none.
+         * @param name      name of the prim.
+         * @param metadata  metadata of the prim.
+         * @throws GeometryDataException if it is not acceptable.
+         */
+        void beginPrim(String specifier, String typeName, String name, Map&lt;String, Object&gt; metadata)
+                throws GeometryDataException;
+
+        /**
+         * Called for an attribute that is not a numeric array.
+         *
+         * @param type     type, with {@code []} for arrays.
+         * @param name     name.
+         * @param uniform  true if it is declared {@code uniform}.
+         * @param value    value, or null if it has none.
+         * @param metadata metadata.
+         * @throws GeometryDataException if it is not acceptable.
+         */
+        void attribute(String type, String name, boolean uniform, Object value, Map&lt;String, Object&gt; metadata)
+                throws GeometryDataException;
+
+        /**
+         * Called when a numeric array starts.
+         *
+         * @param type    type, with {@code []}.
+         * @param name    name.
+         * @param uniform true if it is declared {@code uniform}.
+         * @return receiver of the values, or null to skip the array.
+         * @throws GeometryDataException if it is not acceptable.
+         */
+        ArraySink arrayAttribute(String type, String name, boolean uniform) throws GeometryDataException;
+
+        /**
+         * Called for each target of a connection.
+         *
+         * @param name       name of the attribute.
+         * @param targetPath path of the target.
+         * @throws GeometryDataException if it is not acceptable.
+         */
+        void connection(String name, String targetPath) throws GeometryDataException;
+
+        /**
+         * Called for a relationship.
+         *
+         * @param name    name.
+         * @param targets paths of the targets, possibly empty.
+         * @throws GeometryDataException if it is not acceptable.
+         */
+        void relationship(String name, List&lt;String&gt; targets) throws GeometryDataException;
+
+        /**
+         * Called when a prim ends.
+         *
+         * @throws GeometryDataException if it is not acceptable.
+         */
+        void endPrim() throws GeometryDataException;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

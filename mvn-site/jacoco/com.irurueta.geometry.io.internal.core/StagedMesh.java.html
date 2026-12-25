@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StagedMesh.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">StagedMesh.java</span></div><h1>StagedMesh.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import java.util.List;
+
+/**
+ * Mesh whose data has been staged in temporary files by a {@link MeshStager}, so that it never has to be held in
+ * the heap. Each array (positions, normals, texture coordinates, colors and named attributes) has its own
+ * {@link ChunkStaging}, and the primitives (triangles, lines and points) are in one more, in groups of the same type
+ * and key (for example a material), each one a list of blocks.
+ * &lt;p&gt;
+ * A primitive is written as its corners, each one {@link #getCornerInts()} integers. The first integer of a corner is
+ * the index of its position, and the others are the indices that arrays with that slot (see
+ * {@link StagedArray#slot()}) use. An array with the slot {@link #BY_VERTEX} is indexed by the index of the position.
+ * All the indices have been checked to be in the range of their array. The stagings have been finished: use
+ * {@link ChunkStaging#openFileAccess()} to read them. Instances own the temporary files, which are deleted by
+ * {@link #close()}.
+ *
+ * @param &lt;K&gt; type of the key of the groups of primitives.
+ */
+public final class StagedMesh&lt;K&gt; implements AutoCloseable {
+
+    /**
+     * Slot of the arrays that are indexed by the index of the position.
+     */
+    public static final int BY_VERTEX = 0;
+
+    /**
+     * Name of the mesh, or {@code null}.
+     */
+    private final String name;
+
+    /**
+     * Number of integers of each corner.
+     */
+    private final int cornerInts;
+
+    /**
+     * Arrays of the mesh.
+     */
+    private final List&lt;StagedArray&gt; arrays;
+
+    /**
+     * Staging of the primitives.
+     */
+    private final ChunkStaging primitives;
+
+    /**
+     * Groups of primitives, in order of appearance by type.
+     */
+    private final List&lt;PrimitiveGroup&lt;K&gt;&gt; groups;
+
+    /**
+     * Constructor.
+     *
+     * @param name       name of the mesh, or {@code null}.
+     * @param cornerInts number of integers of each corner.
+     * @param arrays     arrays of the mesh: the positions, and optionally one of normals, texture coordinates and
+     *                   colors, and any number of attributes.
+     * @param primitives staging of the primitives.
+     * @param groups     groups of primitives.
+     */
+    StagedMesh(final String name, final int cornerInts, final List&lt;StagedArray&gt; arrays,
+<span class="fc" id="L78">               final ChunkStaging primitives, final List&lt;PrimitiveGroup&lt;K&gt;&gt; groups) {</span>
+<span class="fc" id="L79">        this.name = name;</span>
+<span class="fc" id="L80">        this.cornerInts = cornerInts;</span>
+<span class="fc" id="L81">        this.arrays = List.copyOf(arrays);</span>
+<span class="fc" id="L82">        this.primitives = primitives;</span>
+<span class="fc" id="L83">        this.groups = List.copyOf(groups);</span>
+<span class="fc" id="L84">    }</span>
+
+    /**
+     * Deletes all the temporary files. It can be called any number of times.
+     */
+    @Override
+    public void close() {
+<span class="fc bfc" id="L91" title="All 2 branches covered.">        for (final var array : arrays) {</span>
+<span class="fc" id="L92">            array.staging().close();</span>
+<span class="fc" id="L93">        }</span>
+<span class="fc" id="L94">        primitives.close();</span>
+<span class="fc" id="L95">    }</span>
+
+    /**
+     * Gets the name of the mesh.
+     *
+     * @return name, or {@code null}.
+     */
+    public String getName() {
+<span class="fc" id="L103">        return name;</span>
+    }
+
+    /**
+     * Gets the number of integers of each corner of a primitive.
+     *
+     * @return number of integers, from 1 to 4.
+     */
+    public int getCornerInts() {
+<span class="fc" id="L112">        return cornerInts;</span>
+    }
+
+    /**
+     * Gets the positions, 3 floats each.
+     *
+     * @return positions.
+     */
+    public StagedArray getPositions() {
+<span class="fc" id="L121">        return find(ArrayKind.POSITIONS);</span>
+    }
+
+    /**
+     * Gets the normals, 3 floats each.
+     *
+     * @return normals, or {@code null} if there are none.
+     */
+    public StagedArray getNormals() {
+<span class="fc" id="L130">        return find(ArrayKind.NORMALS);</span>
+    }
+
+    /**
+     * Gets the texture coordinates, 2 floats each.
+     *
+     * @return texture coordinates, or {@code null} if there are none.
+     */
+    public StagedArray getTextureCoordinates() {
+<span class="fc" id="L139">        return find(ArrayKind.TEXTURE_COORDINATES);</span>
+    }
+
+    /**
+     * Gets the colors, 3 or 4 bytes each.
+     *
+     * @return colors, or {@code null} if there are none.
+     */
+    public StagedArray getColors() {
+<span class="fc" id="L148">        return find(ArrayKind.COLORS);</span>
+    }
+
+    /**
+     * Gets the named attributes, floats.
+     *
+     * @return attributes, not modifiable.
+     */
+    public List&lt;StagedArray&gt; getAttributes() {
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        return arrays.stream().filter(array -&gt; array.kind() == ArrayKind.ATTRIBUTE).toList();</span>
+    }
+
+    /**
+     * Gets the staging of the primitives, whose blocks are described by the groups.
+     *
+     * @return staging.
+     */
+    public ChunkStaging getPrimitives() {
+<span class="fc" id="L166">        return primitives;</span>
+    }
+
+    /**
+     * Gets the groups of primitives.
+     *
+     * @return groups, not modifiable; empty if the mesh has no primitives.
+     */
+    public List&lt;PrimitiveGroup&lt;K&gt;&gt; getGroups() {
+<span class="fc" id="L175">        return groups;</span>
+    }
+
+    /**
+     * Finds the first array of a kind.
+     *
+     * @param kind kind.
+     * @return array, or {@code null}.
+     */
+    private StagedArray find(final ArrayKind kind) {
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        for (final var array : arrays) {</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">            if (array.kind() == kind) {</span>
+<span class="fc" id="L187">                return array;</span>
+            }
+<span class="fc" id="L189">        }</span>
+<span class="fc" id="L190">        return null;</span>
+    }
+
+    /**
+     * Kind of array.
+     */
+<span class="fc" id="L196">    enum ArrayKind {</span>
+        /**
+         * Positions, 3 floats each.
+         */
+<span class="fc" id="L200">        POSITIONS,</span>
+        /**
+         * Normals, 3 floats each.
+         */
+<span class="fc" id="L204">        NORMALS,</span>
+        /**
+         * Texture coordinates, 2 floats each.
+         */
+<span class="fc" id="L208">        TEXTURE_COORDINATES,</span>
+        /**
+         * Colors, 3 or 4 bytes each.
+         */
+<span class="fc" id="L212">        COLORS,</span>
+        /**
+         * Named attribute, floats.
+         */
+<span class="fc" id="L216">        ATTRIBUTE</span>
+    }
+
+    /**
+     * Type of primitive.
+     */
+<span class="fc" id="L222">    public enum PrimitiveType {</span>
+
+        /**
+         * One corner.
+         */
+<span class="fc" id="L227">        POINT(1),</span>
+
+        /**
+         * Two corners.
+         */
+<span class="fc" id="L232">        LINE(2),</span>
+
+        /**
+         * Three corners.
+         */
+<span class="fc" id="L237">        TRIANGLE(3);</span>
+
+        /**
+         * Number of corners.
+         */
+        private final int corners;
+
+        /**
+         * Constructor.
+         *
+         * @param corners number of corners.
+         */
+<span class="fc" id="L249">        PrimitiveType(final int corners) {</span>
+<span class="fc" id="L250">            this.corners = corners;</span>
+<span class="fc" id="L251">        }</span>
+
+        /**
+         * Gets the number of corners of a primitive of this type.
+         *
+         * @return number of corners.
+         */
+        public int getCorners() {
+<span class="fc" id="L259">            return corners;</span>
+        }
+    }
+
+    /**
+     * Array of values that is staged.
+     *
+     * @param kind       kind of array.
+     * @param name       name of an attribute, or {@code null} for the other arrays.
+     * @param staging    staging where the values are.
+     * @param offset     position of the first value in the staging, in bytes.
+     * @param count      number of elements.
+     * @param components number of components of each element: floats (positions, normals, texture coordinates and
+     *                   attributes) or bytes (colors).
+     * @param slot       which integer of a corner is the index of the array: {@link #BY_VERTEX} if it is the index of
+     *                   the position.
+     */
+<span class="fc" id="L276">    public record StagedArray(ArrayKind kind, String name, ChunkStaging staging, long offset,</span>
+                              long count, int components, int slot) {
+    }
+
+    /**
+     * Primitives of the same type and key.
+     *
+     * @param type      type of the primitives.
+     * @param key       key of the group, such as the material.
+     * @param positions position of each block in the staging of the primitives, in bytes.
+     * @param counts    number of primitives of each block.
+     * @param &lt;K&gt;       type of the key.
+     */
+<span class="fc" id="L289">    public record PrimitiveGroup&lt;K&gt;(PrimitiveType type, K key, long[] positions, int[] counts) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

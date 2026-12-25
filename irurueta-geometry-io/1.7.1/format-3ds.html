@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>3DS Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How to read 3DS (Autodesk 3D Studio) meshes and materials in Java with ThreeDSReader: the chunks that are read, normals from smoothing groups, textures by file name, what is skipped and the limits of the format.">
+    <meta name="keywords" content="3DS format, ThreeDSReader, Autodesk 3D Studio, .3ds, smoothing groups, MAT_ENTRY, N_TRI_OBJECT, Java 3DS reader, 3D mesh reading">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-3ds.html">3DS (read only)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-3ds.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">3DS Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>The 3DS format of Autodesk 3D Studio (<code>.3ds</code>) is read by <code>ThreeDSReader</code>. It is a source of every writer (OBJ, PLY, STL, binary,
+JSON, glTF, 3MF, USD and the point cloud formats), but there is no 3DS writer. What each conversion keeps and loses is in
+<a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_3ds_file"><a class="anchor" href="#_reading_a_3ds_file"></a>Reading a 3DS file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new ThreeDSReader(new File("model.3ds"));
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] vertices = chunk.getVerticesCoordinatesData();
+    final float[] normals = chunk.getNormalsData();
+    final float[] texCoords = chunk.getTextureCoordinatesData();
+    final int[] indices = chunk.getIndicesData();
+    final var material = chunk.getMaterial(); // a ThreeDSMaterial, or null
+    // process the chunk's geometry here
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>ThreeDSReader</code> has the same eight constructors as <code>STLReader</code> (with an optional file, listener and <code>maxVerticesInChunk</code>).
+The <code>ThreeDSReader(File)</code> constructor throws <code>IOException</code>; <code>read()</code> throws <code>LockedException</code>, <code>NotReadyException</code>,
+<code>IOException</code> and <code>GeometryDataException</code>; <code>DataChunkIterator.next()</code> throws <code>NotAvailableException</code>, <code>GeometryDataException</code> and
+<code>IOException</code>.</p>
+</div>
+<div class="sect2">
+<h3 id="_converting_to_gltf"><a class="anchor" href="#_converting_to_gltf"></a>Converting to glTF</h3>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">try (final var reader = GeometryReader.create(new File("model.3ds"))) { // a ThreeDSReader
+    final var writer = new GLTFWriter(reader, new File("model.glb"));
+    writer.write();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Textures are referred to by file name (see <a href="#_materials_and_textures">Materials and textures</a>): a <code>GeometryWriterListener</code> can provide the image
+(<code>onValidateTexture</code>), and otherwise the writers look for it next to the <code>.3ds</code> file.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>isValidFile()</code> is <code>true</code> when the file starts with the <code>M3DMAGIC</code> chunk (<code>0x4D4D</code>), whose size is at least 6 bytes and not
+larger than the file, and, when it has room for a child, the first child is the version (<code>M3D_VERSION</code>), the editor data
+(<code>MDATA</code>) or the keyframer (<code>KFDATA</code>). <code>GeometryReader.create(File)</code> recognises the content before <code>BINARY2</code> (so a file
+that starts with <code>MM</code> but is not 3DS is not taken as one), and uses the extension <code>.3ds</code>, ignoring case, when the head cannot
+be read. The value of the format is <code>GeometryFormat.THREE_DS</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Every chunk is an identifier (16 bits), a size (32 bits, header included) and its content, little endian. A chunk smaller than
+its header, that ends after its parent or that is cut by the end of the file is a <code>GeometryDataException</code>, and so is a name
+longer than 1024 bytes. Chunks that are not
+listed are skipped.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 37.5%;">
+<col style="width: 37.5%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Chunk</th>
+<th class="tableblock halign-left valign-top">Content</th>
+<th class="tableblock halign-left valign-top">Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>M3DMAGIC</code>, <code>MDATA</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">children</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">the root and the editor data; <code>MAT_ENTRY</code> and <code>NAMED_OBJECT</code> are read</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NAMED_OBJECT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">name, children</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">name of its chunks; only <code>N_TRI_OBJECT</code> is read</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POINT_ARRAY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">count, <code>x y z</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">positions</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TEX_VERTS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">count, <code>u v</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">texture coordinates, used only when there is one for each position</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MESH_MATRIX</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12 floats</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">the vertices are reflected when the determinant of the 3x3 part is negative</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>FACE_ARRAY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">count, <code>a b c flags</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">triangles; an index out of range is a <code>GeometryDataException</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MSH_MAT_GROUP</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">material name, face indices</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">material of those faces (the last group wins)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SMOOTH_GROUP</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">one 32-bit mask for each face</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">smoothing groups of the normals</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAT_NAME</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">name</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ThreeDSMaterial.getMaterialName()</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAT_AMBIENT</code>, <code>MAT_DIFFUSE</code>, <code>MAT_SPECULAR</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">a colour</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ambient, diffuse and specular colours (0 to 255)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAT_SHININESS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">a percentage</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">specular coefficient <code>2^(10 s)</code>, with <code>s</code> from 0 to 1</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAT_TRANSPARENCY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">a percentage</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">transparency (0 opaque, 100 transparent)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAT_TWO_SIDE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">empty</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setDoubleSided(true)</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAT_TEXMAP</code>, <code>MAT_MAPNAME</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">file name</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">diffuse texture map</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Colours are <code>COLOR_24</code> or <code>COLOR_F</code> when present, and the gamma corrected <code>LIN_COLOR_24</code> or <code>LIN_COLOR_F</code> only when they are
+alone. Percentages are <code>INT_PERCENTAGE</code> (0 to 100) or <code>FLOAT_PERCENTAGE</code> (0 to 1); a float that is not finite is a
+<code>GeometryDataException</code>. Names are decoded as ISO-8859-1.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_chunks_normals_and_mirrored_objects"><a class="anchor" href="#_chunks_normals_and_mirrored_objects"></a>Chunks, normals and mirrored objects</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>One <code>DataChunk</code> is returned for each object and material, in the order in which each material first appears in the object
+(faces without material give a chunk with a <code>null</code> material). A chunk that would exceed <code>maxVerticesInChunk</code> (65535 by
+default) is split again, continuing with the same material. The name of the object is the name of its chunks.</p>
+</li>
+<li>
+<p>3DS stores no normals. They are computed from the smoothing groups: the normal of a corner is the sum of the normals of
+the faces that share the position of the vertex and have a smoothing group in common with the face of the corner,
+weighted by their area, and normalised. A face without smoothing group, or a file without <code>SMOOTH_GROUP</code>, is flat. Vertices
+are joined by exact position, not by index, because 3DS repeats the vertices of a texture seam. A corner whose sum is zero
+(degenerate faces) gets the normal (0, 0, 1). No face is dropped, so triangle counts match those of other tools.</p>
+</li>
+<li>
+<p>Corners that have the same vertex and the same normal share one vertex of the chunk, so a smoothed surface shares vertices
+and a flat one does not. Vertices that no face uses are not returned.</p>
+</li>
+<li>
+<p>The vertices of a 3DS file are stored in world space and the chunks carry no transform. The mesh matrix (the local axes and
+the origin of the object) is only used when its determinant is negative (a mirrored object): the vertices are then reflected
+through the plane of the local Y and Z axes of the object, and the order of the faces is kept, as lib3ds (and so MeshLab) and
+Assimp do. The positions of a mirrored object were compared with those that MeshLab returns.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_materials_and_textures"><a class="anchor" href="#_materials_and_textures"></a>Materials and textures</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>ThreeDSMaterial</code> is a <code>Material</code> with the name of the material (<code>getMaterialName()</code>). The shininess is stored as the specular
+coefficient and the transparency as the percentage of the file. When a <code>MAT_TEXMAP</code> has a <code>MAT_MAPNAME</code>, the diffuse texture map
+of the material is a <code>Texture</code> that only has the file name (3DS stores 8.3 names, usually in upper case), as in PLY. The reader
+does not read images. Writers ask the <code>GeometryWriterListener</code> for the image (<code>onValidateTexture</code>) or look for it in the
+folder of the source file, where a name is also matched ignoring case when exactly one file fits. A texture without image is
+removed from the material and reported as lost (<code>TEXTURES</code>). A group that names an unknown material gives chunks without
+material, and when several materials share a name the first one is used.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_coordinates_and_units"><a class="anchor" href="#_coordinates_and_units"></a>Coordinates and units</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Coordinates are returned as stored: 3DS is Z up, the units are those of the file and <code>MASTER_SCALE</code> is not applied. Texture
+coordinates are not flipped, because 3DS has the origin at the bottom as this library (OBJ-like, see <a href="index.html" class="xref page">Overview</a>).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_skipped"><a class="anchor" href="#_what_is_skipped"></a>What is skipped</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The keyframer (<code>KFDATA</code>: hierarchy, pivots and animation), cameras, lights, texture maps other than the diffuse one
+(specular, opacity, bump and reflection), the scale, offset and tiling of maps, <code>MAT_SHIN2PCT</code>, <code>MASTER_SCALE</code>, objects
+without faces or without points, a second <code>MDATA</code> chunk and unknown chunks. Because the pivots and the hierarchy are skipped,
+a file whose objects are positioned only by the keyframer is returned as stored.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_limits"><a class="anchor" href="#_limits"></a>Limits</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>An object holds at most 65535 vertices and 65535 faces (16-bit counts), and the size of the root chunk is 32-bit, so a file is
+under 4 GB. Each object is processed in memory and only the materials and one object are kept at any time, so the heap does
+not grow with the size of the file. Time is linear in the number of objects; see <a href="reference.html#_3ds_memory_and_speed" class="xref page">3DS: memory and speed</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><code>ThreeDSReader</code>, <code>ThreeDSMaterial</code>, <code>GeometryFormat.THREE_DS</code>.</p>
+</li>
+<li>
+<p><a href="conversion.html" class="xref page">Format conversion</a> for what every writer keeps from a 3DS source.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

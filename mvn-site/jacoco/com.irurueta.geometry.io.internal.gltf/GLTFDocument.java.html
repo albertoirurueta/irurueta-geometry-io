@@ -1,0 +1,1982 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFDocument.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFDocument.java</span></div><h1>GLTFDocument.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.EndianType;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.Base64Sink;
+import com.irurueta.geometry.io.internal.json.JsonParser;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
+
+/**
+ * Parsed JSON of a glTF 2.0 file, either a {@code .gltf} (a JSON text) or a {@code .glb} (a binary container whose
+ * first chunk is the JSON and whose optional second chunk is the binary buffer).
+ * &lt;p&gt;
+ * The document only holds the structure (buffers, buffer views, accessors, images, samplers, textures, materials,
+ * meshes, nodes and scenes) as the immutable records declared here, which are read in any order of keys and ignoring
+ * the keys that are unknown. The binary data is never read nor kept: the contents of the BIN chunk are given as a
+ * range of the file access ({@link #getBinaryChunkStart()}, {@link #getBinaryChunkLength()}), external files are only
+ * named, and the position of a {@code data:} URI is kept ({@link Buffer#dataUriPosition()},
+ * {@link Image#dataUriPosition()}) so that it can be decoded later, by blocks, with
+ * {@link #dataUriParser(long)}. The memory held is proportional to the size of the JSON structure, not to the one of
+ * the data.
+ * &lt;p&gt;
+ * Optional values hold the default of the specification when it has one (for instance a metallic factor of 1). Values
+ * without a default are {@code -1} (an index that is absent), {@code null} (an object, a string or an array that is
+ * absent) or {@code 0} (a byte stride or a GL constant that is absent), and the record explains which one.
+ * &lt;p&gt;
+ * The structure is validated when it is opened: version 1 or a {@code minVersion} over 2.0, a required extension that
+ * is not supported (the compressions {@code KHR_draco_mesh_compression} and {@code EXT_meshopt_compression} say so),
+ * compressed data without an uncompressed fallback, missing required values and every index that is out of range are
+ * errors reported as {@link GeometryDataException}. {@code KHR_mesh_quantization} and the {@code KHR_materials_*}
+ * extensions are supported (the latter ones are optional and the ones that are not modelled are ignored).
+ * &lt;p&gt;
+ * A local parser of glTF is needed because no library of this project reads it and no new runtime dependency is
+ * allowed. The file access is not closed by the document, and instances are not thread safe.
+ */
+public final class GLTFDocument {
+
+    /**
+     * Nesting of the object that contains the members of an element of a top level array (the root object, the
+     * array and the element), used to resume parsing at the position of a data URI.
+     */
+    private static final int ELEMENT_DEPTH = 3;
+
+    /**
+     * Number of bytes of padding that can follow the JSON of a GLB (zeros are accepted besides white space).
+     */
+    private static final int MAX_JSON_PADDING = GLB_ALIGNMENT - 1;
+
+    /**
+     * Number of bytes of the magic of a GLB.
+     */
+    private static final int MAGIC_SIZE = 4;
+
+    /**
+     * Number of components of a vector of 2 elements.
+     */
+    private static final int VEC2 = 2;
+
+    /**
+     * Number of components of a vector of 3 elements.
+     */
+    private static final int VEC3 = 3;
+
+    /**
+     * Number of components of a vector of 4 elements.
+     */
+    private static final int VEC4 = 4;
+
+    /**
+     * Number of components of a matrix of 4x4 elements.
+     */
+    private static final int MAT4 = 16;
+
+    /**
+     * Default alpha cutoff.
+     */
+    private static final float DEFAULT_ALPHA_CUTOFF = 0.5f;
+
+    /**
+     * Highest major version of glTF that is supported.
+     */
+    private static final int SUPPORTED_MAJOR = 2;
+
+    /**
+     * Highest minor version of glTF that is supported.
+     */
+    private static final int SUPPORTED_MINOR = 0;
+
+    /**
+     * Name of the mesh quantization extension.
+     */
+    private static final String EXT_MESH_QUANTIZATION = &quot;KHR_mesh_quantization&quot;;
+
+    /**
+     * Name of the Draco compression extension.
+     */
+    private static final String EXT_DRACO = &quot;KHR_draco_mesh_compression&quot;;
+
+    /**
+     * Name of the meshopt compression extension.
+     */
+    private static final String EXT_MESHOPT = &quot;EXT_meshopt_compression&quot;;
+
+    /**
+     * Key of the fallback flag of the meshopt extension of a buffer.
+     */
+    private static final String KEY_FALLBACK = &quot;fallback&quot;;
+
+    /**
+     * Key of the minimum version of the asset.
+     */
+    private static final String KEY_MIN_VERSION = &quot;minVersion&quot;;
+
+    /**
+     * Key of the buffer view of an accessor, an image or a part of a sparse accessor.
+     */
+    private static final String KEY_BUFFER_VIEW = &quot;bufferView&quot;;
+
+    /**
+     * Key of the indices of a sparse accessor.
+     */
+    private static final String KEY_SPARSE = &quot;sparse&quot;;
+
+    /**
+     * Key of the values of a sparse accessor.
+     */
+    private static final String KEY_VALUES = &quot;values&quot;;
+
+    /**
+     * Key of the diffuse factor of the specular glossiness extension.
+     */
+    private static final String KEY_DIFFUSE_FACTOR = &quot;diffuseFactor&quot;;
+
+    /**
+     * Key of the diffuse texture of the specular glossiness extension.
+     */
+    private static final String KEY_DIFFUSE_TEXTURE = &quot;diffuseTexture&quot;;
+
+    /**
+     * Key of the specular factor of the specular glossiness extension.
+     */
+    private static final String KEY_SPECULAR_FACTOR = &quot;specularFactor&quot;;
+
+    /**
+     * Key of the glossiness factor of the specular glossiness extension.
+     */
+    private static final String KEY_GLOSSINESS_FACTOR = &quot;glossinessFactor&quot;;
+
+    /**
+     * Key of the specular glossiness texture of the specular glossiness extension.
+     */
+    private static final String KEY_SPECULAR_GLOSSINESS_TEXTURE = &quot;specularGlossinessTexture&quot;;
+
+    /**
+     * Extensions that can be required by a file.
+     */
+<span class="fc" id="L179">    private static final Set&lt;String&gt; SUPPORTED_EXTENSIONS = Set.of(EXT_MESH_QUANTIZATION, EXT_EMISSIVE_STRENGTH,</span>
+            EXT_TEXTURE_TRANSFORM, EXT_MATERIALS_UNLIT, EXT_MATERIALS_SPECULAR, EXT_MATERIALS_IOR,
+            EXT_MATERIALS_TRANSMISSION, EXT_MATERIALS_VOLUME, EXT_MATERIALS_CLEARCOAT, EXT_MATERIALS_SHEEN,
+            EXT_MATERIALS_IRIDESCENCE, EXT_MATERIALS_ANISOTROPY, EXT_MATERIALS_DISPERSION,
+            EXT_MATERIALS_DIFFUSE_TRANSMISSION, EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS);
+
+    /**
+     * File access to the file.
+     */
+    private final AbstractFileAccess fileAccess;
+
+    /**
+     * Position of the first byte of the JSON.
+     */
+    private long jsonStart;
+
+    /**
+     * Position after the last byte of the JSON, without padding.
+     */
+    private long jsonEnd;
+
+    /**
+     * Position of the first byte of the BIN chunk, or -1.
+     */
+<span class="fc" id="L203">    private long binaryChunkStart = -1;</span>
+
+    /**
+     * Length of the BIN chunk, or -1.
+     */
+<span class="fc" id="L208">    private long binaryChunkLength = -1;</span>
+
+    /**
+     * Indicates whether the file is a GLB.
+     */
+    private boolean glb;
+
+    /**
+     * Index of the default scene, or -1.
+     */
+<span class="fc" id="L218">    private int defaultScene = -1;</span>
+
+    /**
+     * Buffers.
+     */
+<span class="fc" id="L223">    private final List&lt;Buffer&gt; buffers = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Buffer views.
+     */
+<span class="fc" id="L228">    private final List&lt;BufferView&gt; bufferViews = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Accessors.
+     */
+<span class="fc" id="L233">    private final List&lt;Accessor&gt; accessors = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Images.
+     */
+<span class="fc" id="L238">    private final List&lt;Image&gt; images = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Samplers.
+     */
+<span class="fc" id="L243">    private final List&lt;Sampler&gt; samplers = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Textures.
+     */
+<span class="fc" id="L248">    private final List&lt;Texture&gt; textures = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Materials.
+     */
+<span class="fc" id="L253">    private final List&lt;Material&gt; materials = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Meshes.
+     */
+<span class="fc" id="L258">    private final List&lt;Mesh&gt; meshes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Nodes.
+     */
+<span class="fc" id="L263">    private final List&lt;Node&gt; nodes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Scenes.
+     */
+<span class="fc" id="L268">    private final List&lt;Scene&gt; scenes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Version of the asset, or null if it is absent.
+     */
+    private String version;
+
+    /**
+     * Minimum version of the asset, or null if it is absent.
+     */
+    private String minVersion;
+
+    /**
+     * Extensions that are required.
+     */
+<span class="fc" id="L283">    private final List&lt;String&gt; extensionsRequired = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fileAccess file access to the file.
+     */
+<span class="fc" id="L290">    private GLTFDocument(final AbstractFileAccess fileAccess) {</span>
+<span class="fc" id="L291">        this.fileAccess = fileAccess;</span>
+<span class="fc" id="L292">    }</span>
+
+    /**
+     * Opens a glTF or GLB file. A file that starts with the GLB magic is read as a GLB and any other is read as the
+     * JSON text of a {@code .gltf}.
+     * &lt;p&gt;
+     * In a GLB the header, the version (2), the total length (not over the length of the file), the lengths of the
+     * chunks and the type of the first chunk (JSON) are checked, the first BIN chunk is located, unknown chunks are
+     * skipped, and zeros after the JSON are accepted as padding.
+     *
+     * @param fileAccess file access to the file, which is moved by this method and is not closed by it.
+     *               It must stay open while the document is used.
+     * @param length length in bytes of the file.
+     * @return document.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if the container or the JSON are malformed or truncated, the version is not
+     *                                  supported, a required extension is not supported, or the structure is not
+     *                                  valid (see the description of this class).
+     * @throws IllegalArgumentException if the file access is null or the length is negative.
+     */
+    public static GLTFDocument open(final AbstractFileAccess fileAccess, final long length)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L314" title="All 4 branches covered.">        if (fileAccess == null || length &lt; 0) {</span>
+<span class="fc" id="L315">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L317">        final var document = new GLTFDocument(fileAccess);</span>
+<span class="fc" id="L318">        fileAccess.seek(0);</span>
+<span class="fc bfc" id="L319" title="All 4 branches covered.">        if (length &gt;= MAGIC_SIZE &amp;&amp; fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE) == GLB_MAGIC) {</span>
+<span class="fc" id="L320">            document.locateGlbChunks(length);</span>
+        } else {
+<span class="fc" id="L322">            document.jsonStart = 0;</span>
+<span class="fc" id="L323">            document.jsonEnd = length;</span>
+        }
+<span class="fc" id="L325">        document.parse();</span>
+<span class="fc" id="L326">        document.validate();</span>
+<span class="fc" id="L327">        return document;</span>
+    }
+
+    /**
+     * Gets the index of the default scene.
+     *
+     * @return index, or -1 if the file does not name one.
+     */
+    public int getDefaultScene() {
+<span class="fc" id="L336">        return defaultScene;</span>
+    }
+
+    /**
+     * Gets the images.
+     *
+     * @return unmodifiable list.
+     */
+    public List&lt;Image&gt; getImages() {
+<span class="fc" id="L345">        return Collections.unmodifiableList(images);</span>
+    }
+
+    /**
+     * Gets the samplers.
+     *
+     * @return unmodifiable list.
+     */
+    public List&lt;Sampler&gt; getSamplers() {
+<span class="fc" id="L354">        return Collections.unmodifiableList(samplers);</span>
+    }
+
+    /**
+     * Gets the textures.
+     *
+     * @return unmodifiable list.
+     */
+    public List&lt;Texture&gt; getTextures() {
+<span class="fc" id="L363">        return Collections.unmodifiableList(textures);</span>
+    }
+
+    /**
+     * Gets the materials.
+     *
+     * @return unmodifiable list.
+     */
+    public List&lt;Material&gt; getMaterials() {
+<span class="fc" id="L372">        return Collections.unmodifiableList(materials);</span>
+    }
+
+    /**
+     * Gets the meshes.
+     *
+     * @return unmodifiable list.
+     */
+    public List&lt;Mesh&gt; getMeshes() {
+<span class="fc" id="L381">        return Collections.unmodifiableList(meshes);</span>
+    }
+
+    /**
+     * Gets the nodes.
+     *
+     * @return unmodifiable list.
+     */
+    public List&lt;Node&gt; getNodes() {
+<span class="fc" id="L390">        return Collections.unmodifiableList(nodes);</span>
+    }
+
+    /**
+     * Gets the scenes.
+     *
+     * @return unmodifiable list.
+     */
+    public List&lt;Scene&gt; getScenes() {
+<span class="fc" id="L399">        return Collections.unmodifiableList(scenes);</span>
+    }
+
+    /**
+     * Gets the file access to the file.
+     *
+     * @return file access, which is not closed by the document.
+     */
+    AbstractFileAccess getFileAccess() {
+<span class="fc" id="L408">        return fileAccess;</span>
+    }
+
+    /**
+     * Indicates whether the file is a GLB.
+     *
+     * @return true for a GLB, false for a {@code .gltf}.
+     */
+    boolean isGlb() {
+<span class="fc" id="L417">        return glb;</span>
+    }
+
+    /**
+     * Gets the position of the first byte of the BIN chunk of a GLB. The buffer without {@code uri} (the first one)
+     * is stored there.
+     *
+     * @return position, or -1 if the file has no BIN chunk.
+     */
+    long getBinaryChunkStart() {
+<span class="fc" id="L427">        return binaryChunkStart;</span>
+    }
+
+    /**
+     * Gets the length in bytes of the BIN chunk of a GLB, which can be larger than the length of the buffer because
+     * of padding.
+     *
+     * @return length, or -1 if the file has no BIN chunk.
+     */
+    long getBinaryChunkLength() {
+<span class="fc" id="L437">        return binaryChunkLength;</span>
+    }
+
+    /**
+     * Creates a parser positioned at the {@code data:} URI of a buffer or an image, to decode it by blocks with
+     * {@link JsonParser#nextDataUri(Base64Sink)}.
+     *
+     * @param position position given by {@link Buffer#dataUriPosition()} or {@link Image#dataUriPosition()}.
+     * @return parser whose next token is the string.
+     * @throws IllegalArgumentException if the position is not in the JSON.
+     */
+    JsonParser dataUriParser(final long position) {
+<span class="fc" id="L449">        final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);</span>
+<span class="fc" id="L450">        parser.seek(position, ELEMENT_DEPTH);</span>
+<span class="fc" id="L451">        return parser;</span>
+    }
+
+    /**
+     * Gets the buffers.
+     *
+     * @return unmodifiable list.
+     */
+    List&lt;Buffer&gt; getBuffers() {
+<span class="fc" id="L460">        return Collections.unmodifiableList(buffers);</span>
+    }
+
+    /**
+     * Gets the buffer views.
+     *
+     * @return unmodifiable list.
+     */
+    List&lt;BufferView&gt; getBufferViews() {
+<span class="fc" id="L469">        return Collections.unmodifiableList(bufferViews);</span>
+    }
+
+    /**
+     * Gets the accessors.
+     *
+     * @return unmodifiable list.
+     */
+    List&lt;Accessor&gt; getAccessors() {
+<span class="fc" id="L478">        return Collections.unmodifiableList(accessors);</span>
+    }
+
+    /**
+     * Locates the chunks of a GLB. The magic has already been read.
+     *
+     * @param length length in bytes of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the container is malformed or truncated.
+     */
+    private void locateGlbChunks(final long length) throws IOException, GeometryDataException {
+<span class="fc" id="L489">        glb = true;</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">        if (length &lt; GLB_HEADER_SIZE) {</span>
+<span class="fc" id="L491">            throw new GeometryDataException(&quot;GLB header is truncated&quot;);</span>
+        }
+<span class="fc" id="L493">        final var containerVersion = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc bfc" id="L494" title="All 2 branches covered.">        if (containerVersion != GLB_VERSION) {</span>
+<span class="fc" id="L495">            throw new GeometryDataException(&quot;Unsupported GLB container version &quot; + containerVersion);</span>
+        }
+<span class="fc" id="L497">        final var total = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">        if (total &gt; length) {</span>
+<span class="fc" id="L499">            throw new GeometryDataException(&quot;GLB is truncated: it declares &quot; + total + &quot; bytes but has &quot; + length);</span>
+        }
+<span class="fc bfc" id="L501" title="All 2 branches covered.">        if (total &lt; GLB_HEADER_SIZE + GLB_CHUNK_HEADER_SIZE) {</span>
+<span class="fc" id="L502">            throw new GeometryDataException(&quot;GLB declares an invalid length of &quot; + total + &quot; bytes&quot;);</span>
+        }
+<span class="fc" id="L504">        var position = (long) GLB_HEADER_SIZE;</span>
+<span class="fc" id="L505">        var first = true;</span>
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        while (position &lt; total) {</span>
+<span class="fc bfc" id="L507" title="All 2 branches covered.">            if (position + GLB_CHUNK_HEADER_SIZE &gt; total) {</span>
+<span class="fc" id="L508">                throw new GeometryDataException(&quot;GLB chunk header at &quot; + position + &quot; is truncated&quot;);</span>
+            }
+<span class="fc" id="L510">            fileAccess.seek(position);</span>
+<span class="fc" id="L511">            final var chunkLength = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc" id="L512">            final var chunkType = fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc" id="L513">            final var dataStart = position + GLB_CHUNK_HEADER_SIZE;</span>
+<span class="fc bfc" id="L514" title="All 2 branches covered.">            if (dataStart + chunkLength &gt; total) {</span>
+<span class="fc" id="L515">                throw new GeometryDataException(&quot;GLB chunk at &quot; + position + &quot; exceeds the length of the file&quot;);</span>
+            }
+<span class="fc bfc" id="L517" title="All 4 branches covered.">            if (first &amp;&amp; chunkType != GLB_CHUNK_TYPE_JSON) {</span>
+<span class="fc" id="L518">                throw new GeometryDataException(&quot;The first chunk of a GLB must be the JSON&quot;);</span>
+            }
+<span class="pc bpc" id="L520" title="1 of 4 branches missed.">            if (chunkType == GLB_CHUNK_TYPE_JSON &amp;&amp; first) {</span>
+<span class="fc" id="L521">                jsonStart = dataStart;</span>
+<span class="fc" id="L522">                jsonEnd = dataStart + chunkLength;</span>
+<span class="fc bfc" id="L523" title="All 4 branches covered.">            } else if (chunkType == GLB_CHUNK_TYPE_BIN &amp;&amp; binaryChunkStart &lt; 0) {</span>
+<span class="fc" id="L524">                binaryChunkStart = dataStart;</span>
+<span class="fc" id="L525">                binaryChunkLength = chunkLength;</span>
+            }
+<span class="fc" id="L527">            first = false;</span>
+<span class="fc" id="L528">            position = dataStart + chunkLength;</span>
+<span class="fc" id="L529">        }</span>
+<span class="pc bpc" id="L530" title="1 of 2 branches missed.">        if (first) {</span>
+<span class="nc" id="L531">            throw new GeometryDataException(&quot;GLB has no JSON chunk&quot;);</span>
+        }
+<span class="fc" id="L533">        trimJsonPadding();</span>
+<span class="fc" id="L534">    }</span>
+
+    /**
+     * Excludes from the JSON the zeros that pad it.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void trimJsonPadding() throws IOException {
+<span class="fc" id="L542">        var trimmed = 0;</span>
+<span class="fc bfc" id="L543" title="All 4 branches covered.">        while (trimmed &lt; MAX_JSON_PADDING &amp;&amp; jsonEnd &gt; jsonStart) {</span>
+<span class="fc" id="L544">            fileAccess.seek(jsonEnd - 1);</span>
+<span class="fc bfc" id="L545" title="All 2 branches covered.">            if (fileAccess.readByte() != 0) {</span>
+<span class="fc" id="L546">                return;</span>
+            }
+<span class="fc" id="L548">            jsonEnd--;</span>
+<span class="fc" id="L549">            trimmed++;</span>
+        }
+<span class="fc" id="L551">    }</span>
+
+    /**
+     * Parses the JSON.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or does not follow the specification.
+     */
+    private void parse() throws IOException, GeometryDataException {
+<span class="fc" id="L560">        final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);</span>
+<span class="fc" id="L561">        parser.beginObject();</span>
+<span class="fc bfc" id="L562" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L563" title="All 14 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L564">                case KEY_ASSET -&gt; parseAsset(parser);</span>
+<span class="fc" id="L565">                case KEY_SCENE -&gt; defaultScene = parser.nextInt();</span>
+<span class="fc" id="L566">                case KEY_BUFFERS -&gt; parseArray(parser, buffers, this::parseBuffer);</span>
+<span class="fc" id="L567">                case KEY_BUFFER_VIEWS -&gt; parseArray(parser, bufferViews, this::parseBufferView);</span>
+<span class="fc" id="L568">                case KEY_ACCESSORS -&gt; parseArray(parser, accessors, this::parseAccessor);</span>
+<span class="fc" id="L569">                case KEY_IMAGES -&gt; parseArray(parser, images, (p, i) -&gt; parseImage(p));</span>
+<span class="fc" id="L570">                case KEY_SAMPLERS -&gt; parseArray(parser, samplers, (p, i) -&gt; parseSampler(p));</span>
+<span class="fc" id="L571">                case KEY_TEXTURES -&gt; parseArray(parser, textures, (p, i) -&gt; parseTexture(p));</span>
+<span class="fc" id="L572">                case KEY_MATERIALS -&gt; parseArray(parser, materials, this::parseMaterial);</span>
+<span class="fc" id="L573">                case KEY_MESHES -&gt; parseArray(parser, meshes, this::parseMesh);</span>
+<span class="fc" id="L574">                case KEY_NODES -&gt; parseArray(parser, nodes, (p, i) -&gt; parseNode(p));</span>
+<span class="fc" id="L575">                case KEY_SCENES -&gt; parseArray(parser, scenes, (p, i) -&gt; parseScene(p));</span>
+<span class="fc" id="L576">                case KEY_EXTENSIONS_REQUIRED -&gt; parseStrings(parser, extensionsRequired);</span>
+<span class="fc" id="L577">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L578">            }</span>
+        }
+<span class="fc" id="L580">        parser.endObject();</span>
+<span class="fc" id="L581">        parser.endDocument();</span>
+<span class="fc" id="L582">    }</span>
+
+    /**
+     * Parses the asset.
+     *
+     * @param parser parser positioned at the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private void parseAsset(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L592">        parser.beginObject();</span>
+<span class="fc bfc" id="L593" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L594" title="All 3 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L595">                case KEY_VERSION -&gt; version = parser.nextString();</span>
+<span class="fc" id="L596">                case KEY_MIN_VERSION -&gt; minVersion = parser.nextString();</span>
+<span class="fc" id="L597">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L598">            }</span>
+        }
+<span class="fc" id="L600">        parser.endObject();</span>
+<span class="fc" id="L601">    }</span>
+
+    /**
+     * Parses an array of strings.
+     *
+     * @param parser parser positioned at the value.
+     * @param target list where the strings are added.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static void parseStrings(final JsonParser parser, final List&lt;String&gt; target)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L613">        parser.beginArray();</span>
+<span class="fc bfc" id="L614" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L615">            target.add(parser.nextString());</span>
+        }
+<span class="fc" id="L617">        parser.endArray();</span>
+<span class="fc" id="L618">    }</span>
+
+    /**
+     * Parses an array of elements.
+     *
+     * @param parser parser positioned at the value.
+     * @param target list where the elements are added.
+     * @param reader function that parses an element.
+     * @param &lt;T&gt;    type of the elements.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static &lt;T&gt; void parseArray(final JsonParser parser, final List&lt;T&gt; target,
+                                       final ElementReader&lt;T&gt; reader) throws IOException, GeometryDataException {
+<span class="fc" id="L632">        parser.beginArray();</span>
+<span class="fc bfc" id="L633" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L634">            target.add(reader.read(parser, target.size()));</span>
+        }
+<span class="fc" id="L636">        parser.endArray();</span>
+<span class="fc" id="L637">    }</span>
+
+    /**
+     * Parses a buffer.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the element.
+     * @return buffer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the buffer is not valid.
+     */
+    private Buffer parseBuffer(final JsonParser parser, final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L649">        var byteLength = -1L;</span>
+<span class="fc" id="L650">        String uri = null;</span>
+<span class="fc" id="L651">        var dataUriPosition = -1L;</span>
+<span class="fc" id="L652">        String name = null;</span>
+<span class="fc" id="L653">        var fallback = false;</span>
+<span class="fc" id="L654">        parser.beginObject();</span>
+<span class="fc bfc" id="L655" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L656" title="1 of 5 branches missed.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L657">                case KEY_BYTE_LENGTH -&gt; byteLength = parser.nextLong();</span>
+                case KEY_URI -&gt; {
+<span class="fc bfc" id="L659" title="All 2 branches covered.">                    if (parser.peekStringStartsWith(DATA_URI_PREFIX)) {</span>
+<span class="fc" id="L660">                        dataUriPosition = parser.getPosition();</span>
+<span class="fc" id="L661">                        parser.skipValue();</span>
+                    } else {
+<span class="fc" id="L663">                        uri = parser.nextString();</span>
+                    }
+<span class="fc" id="L665">                }</span>
+<span class="fc" id="L666">                case KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="fc" id="L667">                case KEY_EXTENSIONS -&gt; fallback = parseBufferExtensions(parser);</span>
+<span class="nc" id="L668">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L669">            }</span>
+        }
+<span class="fc" id="L671">        parser.endObject();</span>
+<span class="fc bfc" id="L672" title="All 2 branches covered.">        if (byteLength &lt; 0) {</span>
+<span class="fc" id="L673">            throw new GeometryDataException(at(KEY_BUFFERS, index) + &quot; has no valid byteLength&quot;);</span>
+        }
+<span class="fc" id="L675">        return new Buffer(byteLength, uri, dataUriPosition, fallback, name);</span>
+    }
+
+    /**
+     * Parses the extensions of a buffer.
+     *
+     * @param parser parser positioned at the value.
+     * @return true if it is the fallback of a meshopt compression, which has no data.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static boolean parseBufferExtensions(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L687">        var fallback = false;</span>
+<span class="fc" id="L688">        parser.beginObject();</span>
+<span class="fc bfc" id="L689" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L690" title="All 2 branches covered.">            if (EXT_MESHOPT.equals(parser.nextName())) {</span>
+<span class="fc" id="L691">                parser.beginObject();</span>
+<span class="fc bfc" id="L692" title="All 2 branches covered.">                while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L693" title="All 2 branches covered.">                    if (KEY_FALLBACK.equals(parser.nextName())) {</span>
+<span class="fc" id="L694">                        fallback = parser.nextBoolean();</span>
+                    } else {
+<span class="fc" id="L696">                        parser.skipValue();</span>
+                    }
+                }
+<span class="fc" id="L699">                parser.endObject();</span>
+            } else {
+<span class="fc" id="L701">                parser.skipValue();</span>
+            }
+        }
+<span class="fc" id="L704">        parser.endObject();</span>
+<span class="fc" id="L705">        return fallback;</span>
+    }
+
+    /**
+     * Parses a buffer view.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the element.
+     * @return buffer view.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the buffer view is not valid.
+     */
+    private BufferView parseBufferView(final JsonParser parser, final int index)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L719">        var buffer = -1;</span>
+<span class="fc" id="L720">        var byteOffset = 0L;</span>
+<span class="fc" id="L721">        var byteLength = -1L;</span>
+<span class="fc" id="L722">        var byteStride = 0;</span>
+<span class="fc" id="L723">        var target = 0;</span>
+<span class="fc" id="L724">        String name = null;</span>
+<span class="fc" id="L725">        parser.beginObject();</span>
+<span class="fc bfc" id="L726" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L727" title="1 of 7 branches missed.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L728">                case KEY_BUFFER -&gt; buffer = parser.nextInt();</span>
+<span class="fc" id="L729">                case KEY_BYTE_OFFSET -&gt; byteOffset = parser.nextLong();</span>
+<span class="fc" id="L730">                case KEY_BYTE_LENGTH -&gt; byteLength = parser.nextLong();</span>
+<span class="fc" id="L731">                case KEY_BYTE_STRIDE -&gt; byteStride = parser.nextInt();</span>
+<span class="fc" id="L732">                case KEY_TARGET -&gt; target = parser.nextInt();</span>
+<span class="fc" id="L733">                case KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="nc" id="L734">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L735">            }</span>
+        }
+<span class="fc" id="L737">        parser.endObject();</span>
+<span class="pc bpc" id="L738" title="1 of 8 branches missed.">        if (buffer &lt; 0 || byteLength &lt; 0 || byteOffset &lt; 0 || byteStride &lt; 0) {</span>
+<span class="fc" id="L739">            throw new GeometryDataException(at(KEY_BUFFER_VIEWS, index) + &quot; has no valid buffer, byteOffset, byteLength&quot;</span>
+                    + &quot; or byteStride&quot;);
+        }
+<span class="fc" id="L742">        return new BufferView(buffer, byteOffset, byteLength, byteStride, target, name);</span>
+    }
+
+    /**
+     * Parses an accessor.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the element.
+     * @return accessor.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the accessor is not valid.
+     */
+    private Accessor parseAccessor(final JsonParser parser, final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L755">        var bufferView = -1;</span>
+<span class="fc" id="L756">        var byteOffset = 0L;</span>
+<span class="fc" id="L757">        var componentType = -1;</span>
+<span class="fc" id="L758">        var normalized = false;</span>
+<span class="fc" id="L759">        var count = -1L;</span>
+<span class="fc" id="L760">        String type = null;</span>
+<span class="fc" id="L761">        float[] min = null;</span>
+<span class="fc" id="L762">        float[] max = null;</span>
+<span class="fc" id="L763">        Sparse sparse = null;</span>
+<span class="fc" id="L764">        String name = null;</span>
+<span class="fc" id="L765">        parser.beginObject();</span>
+<span class="fc bfc" id="L766" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L767" title="All 11 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L768">                case KEY_BUFFER_VIEW -&gt; bufferView = parser.nextInt();</span>
+<span class="fc" id="L769">                case KEY_BYTE_OFFSET -&gt; byteOffset = parser.nextLong();</span>
+<span class="fc" id="L770">                case KEY_COMPONENT_TYPE -&gt; componentType = parser.nextInt();</span>
+<span class="fc" id="L771">                case KEY_NORMALIZED -&gt; normalized = parser.nextBoolean();</span>
+<span class="fc" id="L772">                case KEY_COUNT -&gt; count = parser.nextLong();</span>
+<span class="fc" id="L773">                case KEY_TYPE -&gt; type = parser.nextString();</span>
+<span class="fc" id="L774">                case KEY_MIN -&gt; min = parser.nextFloats(-1);</span>
+<span class="fc" id="L775">                case KEY_MAX -&gt; max = parser.nextFloats(-1);</span>
+<span class="fc" id="L776">                case KEY_SPARSE -&gt; sparse = parseSparse(parser, index);</span>
+<span class="fc" id="L777">                case KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="fc" id="L778">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L779">            }</span>
+        }
+<span class="fc" id="L781">        parser.endObject();</span>
+<span class="pc bpc" id="L782" title="1 of 8 branches missed.">        if (componentType &lt; 0 || count &lt; 0 || type == null || byteOffset &lt; 0) {</span>
+<span class="fc" id="L783">            throw new GeometryDataException(at(KEY_ACCESSORS, index) + &quot; has no valid componentType, count, type&quot;</span>
+                    + &quot; or byteOffset&quot;);
+        }
+<span class="fc" id="L786">        return new Accessor(bufferView, byteOffset, componentType, normalized, count, type, min, max, sparse, name);</span>
+    }
+
+    /**
+     * Parses the sparse substitution of an accessor.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the accessor.
+     * @return sparse substitution.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the substitution is not valid.
+     */
+    private static Sparse parseSparse(final JsonParser parser, final int index)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L800">        var count = -1;</span>
+<span class="fc" id="L801">        var indices = new long[]{-1, 0, -1};</span>
+<span class="fc" id="L802">        var values = new long[]{-1, 0, -1};</span>
+<span class="fc" id="L803">        parser.beginObject();</span>
+<span class="fc bfc" id="L804" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L805" title="All 4 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L806">                case KEY_COUNT -&gt; count = parser.nextInt();</span>
+<span class="fc" id="L807">                case KEY_INDICES -&gt; indices = parseSparseView(parser);</span>
+<span class="fc" id="L808">                case KEY_VALUES -&gt; values = parseSparseView(parser);</span>
+<span class="fc" id="L809">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L810">            }</span>
+        }
+<span class="fc" id="L812">        parser.endObject();</span>
+<span class="pc bpc" id="L813" title="2 of 8 branches missed.">        if (count &lt; 0 || indices[0] &lt; 0 || indices[2] &lt; 0 || values[0] &lt; 0) {</span>
+<span class="fc" id="L814">            throw new GeometryDataException(at(KEY_ACCESSORS, index) + &quot; has a sparse substitution that is not valid&quot;);</span>
+        }
+<span class="fc" id="L816">        return new Sparse(count, (int) indices[0], indices[1], (int) indices[2], (int) values[0], values[1]);</span>
+    }
+
+    /**
+     * Parses the indices or the values of a sparse substitution.
+     *
+     * @param parser parser positioned at the value.
+     * @return array with the buffer view (-1 if absent), the byte offset and the component type (-1 if absent).
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static long[] parseSparseView(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L828">        final var result = new long[]{-1, 0, -1};</span>
+<span class="fc" id="L829">        parser.beginObject();</span>
+<span class="fc bfc" id="L830" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L831" title="All 4 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L832">                case KEY_BUFFER_VIEW -&gt; result[0] = parser.nextInt();</span>
+<span class="fc" id="L833">                case KEY_BYTE_OFFSET -&gt; result[1] = parser.nextLong();</span>
+<span class="fc" id="L834">                case KEY_COMPONENT_TYPE -&gt; result[2] = parser.nextInt();</span>
+<span class="fc" id="L835">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L836">            }</span>
+        }
+<span class="fc" id="L838">        parser.endObject();</span>
+<span class="fc" id="L839">        return result;</span>
+    }
+
+    /**
+     * Parses an image.
+     *
+     * @param parser parser positioned at the value.
+     * @return image.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private Image parseImage(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L851">        String uri = null;</span>
+<span class="fc" id="L852">        var dataUriPosition = -1L;</span>
+<span class="fc" id="L853">        String mimeType = null;</span>
+<span class="fc" id="L854">        var bufferView = -1;</span>
+<span class="fc" id="L855">        String name = null;</span>
+<span class="fc" id="L856">        parser.beginObject();</span>
+<span class="fc bfc" id="L857" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L858" title="1 of 5 branches missed.">            switch (parser.nextName()) {</span>
+                case KEY_URI -&gt; {
+<span class="fc bfc" id="L860" title="All 2 branches covered.">                    if (parser.peekStringStartsWith(DATA_URI_PREFIX)) {</span>
+<span class="fc" id="L861">                        dataUriPosition = parser.getPosition();</span>
+<span class="fc" id="L862">                        parser.skipValue();</span>
+                    } else {
+<span class="fc" id="L864">                        uri = parser.nextString();</span>
+                    }
+<span class="fc" id="L866">                }</span>
+<span class="fc" id="L867">                case KEY_MIME_TYPE -&gt; mimeType = parser.nextString();</span>
+<span class="fc" id="L868">                case KEY_BUFFER_VIEW -&gt; bufferView = parser.nextInt();</span>
+<span class="fc" id="L869">                case KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="nc" id="L870">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L871">            }</span>
+        }
+<span class="fc" id="L873">        parser.endObject();</span>
+<span class="fc" id="L874">        return new Image(uri, dataUriPosition, mimeType, bufferView, name);</span>
+    }
+
+    /**
+     * Parses a sampler.
+     *
+     * @param parser parser positioned at the value.
+     * @return sampler.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private Sampler parseSampler(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L886">        var magFilter = 0;</span>
+<span class="fc" id="L887">        var minFilter = 0;</span>
+<span class="fc" id="L888">        var wrapS = WRAP_REPEAT;</span>
+<span class="fc" id="L889">        var wrapT = WRAP_REPEAT;</span>
+<span class="fc" id="L890">        String name = null;</span>
+<span class="fc" id="L891">        parser.beginObject();</span>
+<span class="fc bfc" id="L892" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L893" title="1 of 6 branches missed.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L894">                case KEY_MAG_FILTER -&gt; magFilter = parser.nextInt();</span>
+<span class="fc" id="L895">                case KEY_MIN_FILTER -&gt; minFilter = parser.nextInt();</span>
+<span class="fc" id="L896">                case KEY_WRAP_S -&gt; wrapS = parser.nextInt();</span>
+<span class="fc" id="L897">                case KEY_WRAP_T -&gt; wrapT = parser.nextInt();</span>
+<span class="fc" id="L898">                case KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="nc" id="L899">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L900">            }</span>
+        }
+<span class="fc" id="L902">        parser.endObject();</span>
+<span class="fc" id="L903">        return new Sampler(magFilter, minFilter, wrapS, wrapT, name);</span>
+    }
+
+    /**
+     * Parses a texture.
+     *
+     * @param parser parser positioned at the value.
+     * @return texture.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private Texture parseTexture(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L915">        var sampler = -1;</span>
+<span class="fc" id="L916">        var source = -1;</span>
+<span class="fc" id="L917">        String name = null;</span>
+<span class="fc" id="L918">        parser.beginObject();</span>
+<span class="fc bfc" id="L919" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L920" title="1 of 4 branches missed.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L921">                case KEY_SAMPLER -&gt; sampler = parser.nextInt();</span>
+<span class="fc" id="L922">                case KEY_SOURCE -&gt; source = parser.nextInt();</span>
+<span class="fc" id="L923">                case KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="nc" id="L924">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L925">            }</span>
+        }
+<span class="fc" id="L927">        parser.endObject();</span>
+<span class="fc" id="L928">        return new Texture(sampler, source, name);</span>
+    }
+
+    /**
+     * Parses a material.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the element.
+     * @return material.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the material is not valid.
+     */
+    private Material parseMaterial(final JsonParser parser, final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L941">        final var builder = new MaterialBuilder();</span>
+<span class="fc" id="L942">        parser.beginObject();</span>
+<span class="fc bfc" id="L943" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L944" title="1 of 11 branches missed.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L945">                case KEY_NAME -&gt; builder.name = parser.nextString();</span>
+<span class="fc" id="L946">                case KEY_PBR_METALLIC_ROUGHNESS -&gt; parsePbr(parser, builder, index);</span>
+<span class="fc" id="L947">                case KEY_NORMAL_TEXTURE -&gt; builder.normalTexture = parseTextureInfo(parser, index);</span>
+<span class="fc" id="L948">                case KEY_OCCLUSION_TEXTURE -&gt; builder.occlusionTexture = parseTextureInfo(parser, index);</span>
+<span class="fc" id="L949">                case KEY_EMISSIVE_TEXTURE -&gt; builder.emissiveTexture = parseTextureInfo(parser, index);</span>
+<span class="fc" id="L950">                case KEY_EMISSIVE_FACTOR -&gt; builder.emissiveFactor = parser.nextFloats(VEC3);</span>
+<span class="fc" id="L951">                case KEY_ALPHA_MODE -&gt; builder.alphaMode = parser.nextString();</span>
+<span class="fc" id="L952">                case KEY_ALPHA_CUTOFF -&gt; builder.alphaCutoff = parser.nextFloat();</span>
+<span class="fc" id="L953">                case KEY_DOUBLE_SIDED -&gt; builder.doubleSided = parser.nextBoolean();</span>
+<span class="fc" id="L954">                case KEY_EXTENSIONS -&gt; parseMaterialExtensions(parser, builder, index);</span>
+<span class="nc" id="L955">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L956">            }</span>
+        }
+<span class="fc" id="L958">        parser.endObject();</span>
+<span class="fc" id="L959">        return builder.build();</span>
+    }
+
+    /**
+     * Parses the metallic roughness model of a material.
+     *
+     * @param parser  parser positioned at the value.
+     * @param builder builder of the material.
+     * @param index   index of the material.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private void parsePbr(final JsonParser parser, final MaterialBuilder builder, final int index)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L973">        parser.beginObject();</span>
+<span class="fc bfc" id="L974" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L975" title="All 6 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L976">                case KEY_BASE_COLOR_FACTOR -&gt; builder.baseColorFactor = parser.nextFloats(VEC4);</span>
+<span class="fc" id="L977">                case KEY_BASE_COLOR_TEXTURE -&gt; builder.baseColorTexture = parseTextureInfo(parser, index);</span>
+<span class="fc" id="L978">                case KEY_METALLIC_FACTOR -&gt; builder.metallicFactor = parser.nextFloat();</span>
+<span class="fc" id="L979">                case KEY_ROUGHNESS_FACTOR -&gt; builder.roughnessFactor = parser.nextFloat();</span>
+                case KEY_METALLIC_ROUGHNESS_TEXTURE -&gt;
+<span class="fc" id="L981">                        builder.metallicRoughnessTexture = parseTextureInfo(parser, index);</span>
+<span class="fc" id="L982">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L983">            }</span>
+        }
+<span class="fc" id="L985">        parser.endObject();</span>
+<span class="fc" id="L986">    }</span>
+
+    /**
+     * Parses the extensions of a material. The ones that are not modelled are ignored.
+     *
+     * @param parser  parser positioned at the value.
+     * @param builder builder of the material.
+     * @param index   index of the material.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private void parseMaterialExtensions(final JsonParser parser, final MaterialBuilder builder, final int index)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L999">        parser.beginObject();</span>
+<span class="fc bfc" id="L1000" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1001" title="All 4 branches covered.">            switch (parser.nextName()) {</span>
+                case EXT_EMISSIVE_STRENGTH -&gt; {
+<span class="fc" id="L1003">                    parser.beginObject();</span>
+<span class="fc bfc" id="L1004" title="All 2 branches covered.">                    while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1005" title="All 2 branches covered.">                        if (KEY_EMISSIVE_STRENGTH.equals(parser.nextName())) {</span>
+<span class="fc" id="L1006">                            builder.emissiveStrength = parser.nextFloat();</span>
+                        } else {
+<span class="fc" id="L1008">                            parser.skipValue();</span>
+                        }
+                    }
+<span class="fc" id="L1011">                    parser.endObject();</span>
+<span class="fc" id="L1012">                }</span>
+                case EXT_MATERIALS_UNLIT -&gt; {
+<span class="fc" id="L1014">                    parser.skipValue();</span>
+<span class="fc" id="L1015">                    builder.unlit = true;</span>
+<span class="fc" id="L1016">                }</span>
+                case EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS -&gt;
+<span class="fc" id="L1018">                        builder.specularGlossiness = parseSpecularGlossiness(parser, index);</span>
+<span class="fc" id="L1019">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L1020">            }</span>
+        }
+<span class="fc" id="L1022">        parser.endObject();</span>
+<span class="fc" id="L1023">    }</span>
+
+    /**
+     * Parses the specular glossiness model of a material.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the material.
+     * @return model.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private SpecularGlossiness parseSpecularGlossiness(final JsonParser parser, final int index)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1036">        var diffuseFactor = new float[]{1, 1, 1, 1};</span>
+<span class="fc" id="L1037">        TextureInfo diffuseTexture = null;</span>
+<span class="fc" id="L1038">        var specularFactor = new float[]{1, 1, 1};</span>
+<span class="fc" id="L1039">        var glossinessFactor = 1.0f;</span>
+<span class="fc" id="L1040">        TextureInfo specularGlossinessTexture = null;</span>
+<span class="fc" id="L1041">        parser.beginObject();</span>
+<span class="fc bfc" id="L1042" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1043" title="All 6 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L1044">                case KEY_DIFFUSE_FACTOR -&gt; diffuseFactor = parser.nextFloats(VEC4);</span>
+<span class="fc" id="L1045">                case KEY_DIFFUSE_TEXTURE -&gt; diffuseTexture = parseTextureInfo(parser, index);</span>
+<span class="fc" id="L1046">                case KEY_SPECULAR_FACTOR -&gt; specularFactor = parser.nextFloats(VEC3);</span>
+<span class="fc" id="L1047">                case KEY_GLOSSINESS_FACTOR -&gt; glossinessFactor = parser.nextFloat();</span>
+                case KEY_SPECULAR_GLOSSINESS_TEXTURE -&gt;
+<span class="fc" id="L1049">                        specularGlossinessTexture = parseTextureInfo(parser, index);</span>
+<span class="fc" id="L1050">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L1051">            }</span>
+        }
+<span class="fc" id="L1053">        parser.endObject();</span>
+<span class="fc" id="L1054">        return new SpecularGlossiness(diffuseFactor, diffuseTexture, specularFactor, glossinessFactor,</span>
+                specularGlossinessTexture);
+    }
+
+    /**
+     * Parses a reference to a texture of a material.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the material.
+     * @return texture info.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or has no index of texture.
+     */
+    private static TextureInfo parseTextureInfo(final JsonParser parser, final int index)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1069">        var textureIndex = -1;</span>
+<span class="fc" id="L1070">        var texCoord = 0;</span>
+<span class="fc" id="L1071">        var scale = 1.0f;</span>
+<span class="fc" id="L1072">        var strength = 1.0f;</span>
+<span class="fc" id="L1073">        TextureTransform transform = null;</span>
+<span class="fc" id="L1074">        parser.beginObject();</span>
+<span class="fc bfc" id="L1075" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L1076" title="1 of 6 branches missed.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L1077">                case KEY_INDEX -&gt; textureIndex = parser.nextInt();</span>
+<span class="fc" id="L1078">                case KEY_TEX_COORD -&gt; texCoord = parser.nextInt();</span>
+<span class="fc" id="L1079">                case KEY_SCALE -&gt; scale = parser.nextFloat();</span>
+<span class="fc" id="L1080">                case KEY_STRENGTH -&gt; strength = parser.nextFloat();</span>
+<span class="fc" id="L1081">                case KEY_EXTENSIONS -&gt; transform = parseTextureExtensions(parser);</span>
+<span class="nc" id="L1082">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L1083">            }</span>
+        }
+<span class="fc" id="L1085">        parser.endObject();</span>
+<span class="fc bfc" id="L1086" title="All 2 branches covered.">        if (textureIndex &lt; 0) {</span>
+<span class="fc" id="L1087">            throw new GeometryDataException(at(KEY_MATERIALS, index)</span>
+                    + &quot; has a texture reference without a valid index&quot;);
+        }
+<span class="fc" id="L1090">        return new TextureInfo(textureIndex, texCoord, scale, strength, transform);</span>
+    }
+
+    /**
+     * Parses the extensions of a reference to a texture.
+     *
+     * @param parser parser positioned at the value.
+     * @return transform, or null if there is none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static TextureTransform parseTextureExtensions(final JsonParser parser)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1103">        TextureTransform transform = null;</span>
+<span class="fc" id="L1104">        parser.beginObject();</span>
+<span class="fc bfc" id="L1105" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1106" title="All 2 branches covered.">            if (EXT_TEXTURE_TRANSFORM.equals(parser.nextName())) {</span>
+<span class="fc" id="L1107">                transform = parseTextureTransform(parser);</span>
+            } else {
+<span class="fc" id="L1109">                parser.skipValue();</span>
+            }
+        }
+<span class="fc" id="L1112">        parser.endObject();</span>
+<span class="fc" id="L1113">        return transform;</span>
+    }
+
+    /**
+     * Parses a texture transform.
+     *
+     * @param parser parser positioned at the value.
+     * @return transform.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static TextureTransform parseTextureTransform(final JsonParser parser)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1126">        var offset = new float[]{0, 0};</span>
+<span class="fc" id="L1127">        var rotation = 0.0f;</span>
+<span class="fc" id="L1128">        var scale = new float[]{1, 1};</span>
+<span class="fc" id="L1129">        var texCoord = -1;</span>
+<span class="fc" id="L1130">        parser.beginObject();</span>
+<span class="fc bfc" id="L1131" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L1132" title="1 of 5 branches missed.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L1133">                case KEY_OFFSET -&gt; offset = parser.nextFloats(VEC2);</span>
+<span class="fc" id="L1134">                case KEY_ROTATION -&gt; rotation = parser.nextFloat();</span>
+<span class="fc" id="L1135">                case KEY_SCALE -&gt; scale = parser.nextFloats(VEC2);</span>
+<span class="fc" id="L1136">                case KEY_TEX_COORD -&gt; texCoord = parser.nextInt();</span>
+<span class="nc" id="L1137">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L1138">            }</span>
+        }
+<span class="fc" id="L1140">        parser.endObject();</span>
+<span class="fc" id="L1141">        return new TextureTransform(offset[0], offset[1], rotation, scale[0], scale[1], texCoord);</span>
+    }
+
+    /**
+     * Parses a mesh.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the element.
+     * @return mesh.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the mesh is not valid.
+     */
+    private Mesh parseMesh(final JsonParser parser, final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L1154">        final var primitives = new ArrayList&lt;Primitive&gt;();</span>
+<span class="fc" id="L1155">        String name = null;</span>
+<span class="fc" id="L1156">        var found = false;</span>
+<span class="fc" id="L1157">        parser.beginObject();</span>
+<span class="fc bfc" id="L1158" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L1159" title="1 of 3 branches missed.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L1160">                case KEY_NAME -&gt; name = parser.nextString();</span>
+                case KEY_PRIMITIVES -&gt; {
+<span class="fc" id="L1162">                    found = true;</span>
+<span class="fc" id="L1163">                    parseArray(parser, primitives, (p, i) -&gt; parsePrimitive(p, index, i));</span>
+<span class="fc" id="L1164">                }</span>
+<span class="nc" id="L1165">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L1166">            }</span>
+        }
+<span class="fc" id="L1168">        parser.endObject();</span>
+<span class="fc bfc" id="L1169" title="All 2 branches covered.">        if (!found) {</span>
+<span class="fc" id="L1170">            throw new GeometryDataException(at(KEY_MESHES, index) + &quot; has no primitives&quot;);</span>
+        }
+<span class="fc" id="L1172">        return new Mesh(name, primitives);</span>
+    }
+
+    /**
+     * Parses a primitive.
+     *
+     * @param parser parser positioned at the value.
+     * @param mesh   index of the mesh.
+     * @param index  index of the primitive in the mesh.
+     * @return primitive.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the primitive is not valid.
+     */
+    private static Primitive parsePrimitive(final JsonParser parser, final int mesh, final int index)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1187">        final var attributes = new HashMap&lt;String, Integer&gt;();</span>
+<span class="fc" id="L1188">        var indices = -1;</span>
+<span class="fc" id="L1189">        var material = -1;</span>
+<span class="fc" id="L1190">        var mode = MODE_TRIANGLES;</span>
+<span class="fc" id="L1191">        var draco = false;</span>
+<span class="fc" id="L1192">        parser.beginObject();</span>
+<span class="fc bfc" id="L1193" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1194" title="All 6 branches covered.">            switch (parser.nextName()) {</span>
+                case KEY_ATTRIBUTES -&gt; {
+<span class="fc" id="L1196">                    parser.beginObject();</span>
+<span class="fc bfc" id="L1197" title="All 2 branches covered.">                    while (parser.hasNext()) {</span>
+<span class="fc" id="L1198">                        final var attribute = parser.nextName();</span>
+<span class="fc" id="L1199">                        attributes.put(attribute, parser.nextInt());</span>
+<span class="fc" id="L1200">                    }</span>
+<span class="fc" id="L1201">                    parser.endObject();</span>
+<span class="fc" id="L1202">                }</span>
+<span class="fc" id="L1203">                case KEY_INDICES -&gt; indices = parser.nextInt();</span>
+<span class="fc" id="L1204">                case KEY_MATERIAL -&gt; material = parser.nextInt();</span>
+<span class="fc" id="L1205">                case KEY_MODE -&gt; mode = parser.nextInt();</span>
+<span class="fc" id="L1206">                case KEY_EXTENSIONS -&gt; draco = parsePrimitiveExtensions(parser);</span>
+<span class="fc" id="L1207">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L1208">            }</span>
+        }
+<span class="fc" id="L1210">        parser.endObject();</span>
+<span class="fc bfc" id="L1211" title="All 2 branches covered.">        if (attributes.isEmpty()) {</span>
+<span class="fc" id="L1212">            throw new GeometryDataException(primitiveAt(mesh, index) + &quot; has no attributes&quot;);</span>
+        }
+<span class="fc" id="L1214">        return new Primitive(attributes, indices, material, mode, draco);</span>
+    }
+
+    /**
+     * Parses the extensions of a primitive.
+     *
+     * @param parser parser positioned at the value.
+     * @return true if the primitive has Draco compressed data.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static boolean parsePrimitiveExtensions(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L1226">        var draco = false;</span>
+<span class="fc" id="L1227">        parser.beginObject();</span>
+<span class="fc bfc" id="L1228" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1229" title="All 2 branches covered.">            if (EXT_DRACO.equals(parser.nextName())) {</span>
+<span class="fc" id="L1230">                draco = true;</span>
+            }
+<span class="fc" id="L1232">            parser.skipValue();</span>
+        }
+<span class="fc" id="L1234">        parser.endObject();</span>
+<span class="fc" id="L1235">        return draco;</span>
+    }
+
+    /**
+     * Parses a node.
+     *
+     * @param parser parser positioned at the value.
+     * @return node.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private Node parseNode(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L1247">        String name = null;</span>
+<span class="fc" id="L1248">        var mesh = -1;</span>
+<span class="fc" id="L1249">        var children = new int[0];</span>
+<span class="fc" id="L1250">        double[] matrix = null;</span>
+<span class="fc" id="L1251">        var translation = new double[]{0, 0, 0};</span>
+<span class="fc" id="L1252">        var rotation = new double[]{0, 0, 0, 1};</span>
+<span class="fc" id="L1253">        var scale = new double[]{1, 1, 1};</span>
+<span class="fc" id="L1254">        parser.beginObject();</span>
+<span class="fc bfc" id="L1255" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1256" title="All 8 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L1257">                case KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="fc" id="L1258">                case KEY_MESH -&gt; mesh = parser.nextInt();</span>
+<span class="fc" id="L1259">                case KEY_CHILDREN -&gt; children = parser.nextInts(-1);</span>
+<span class="fc" id="L1260">                case KEY_MATRIX -&gt; matrix = parseDoubles(parser, MAT4);</span>
+<span class="fc" id="L1261">                case KEY_TRANSLATION -&gt; translation = parseDoubles(parser, VEC3);</span>
+<span class="fc" id="L1262">                case KEY_ROTATION -&gt; rotation = parseDoubles(parser, VEC4);</span>
+<span class="fc" id="L1263">                case KEY_SCALE -&gt; scale = parseDoubles(parser, VEC3);</span>
+<span class="fc" id="L1264">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L1265">            }</span>
+        }
+<span class="fc" id="L1267">        parser.endObject();</span>
+<span class="fc" id="L1268">        return new Node(name, mesh, children, matrix, translation, rotation, scale);</span>
+    }
+
+    /**
+     * Parses an array of numbers with the precision of {@code double}, which the transforms of nodes need (for instance
+     * in georeferenced meshes).
+     *
+     * @param parser parser of the JSON.
+     * @param length number of values that the array must have.
+     * @return values of the array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid or has another length.
+     */
+    private static double[] parseDoubles(final JsonParser parser, final int length)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1283">        final var result = new double[length];</span>
+<span class="fc" id="L1284">        var count = 0;</span>
+<span class="fc" id="L1285">        parser.beginArray();</span>
+<span class="fc bfc" id="L1286" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L1287">            final var value = parser.nextDouble();</span>
+<span class="fc bfc" id="L1288" title="All 2 branches covered.">            if (count &lt; length) {</span>
+<span class="fc" id="L1289">                result[count] = value;</span>
+            }
+<span class="fc" id="L1291">            count++;</span>
+<span class="fc" id="L1292">        }</span>
+<span class="fc" id="L1293">        parser.endArray();</span>
+<span class="fc bfc" id="L1294" title="All 2 branches covered.">        if (count != length) {</span>
+<span class="fc" id="L1295">            throw new GeometryDataException(&quot;An array of a node has &quot; + count + &quot; values instead of &quot; + length);</span>
+        }
+<span class="fc" id="L1297">        return result;</span>
+    }
+
+    /**
+     * Parses a scene.
+     *
+     * @param parser parser positioned at the value.
+     * @return scene.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private Scene parseScene(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L1309">        String name = null;</span>
+<span class="fc" id="L1310">        var sceneNodes = new int[0];</span>
+<span class="fc" id="L1311">        parser.beginObject();</span>
+<span class="fc bfc" id="L1312" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1313" title="All 3 branches covered.">            switch (parser.nextName()) {</span>
+<span class="fc" id="L1314">                case KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="fc" id="L1315">                case KEY_NODES -&gt; sceneNodes = parser.nextInts(-1);</span>
+<span class="fc" id="L1316">                default -&gt; parser.skipValue();</span>
+<span class="fc" id="L1317">            }</span>
+        }
+<span class="fc" id="L1319">        parser.endObject();</span>
+<span class="fc" id="L1320">        return new Scene(name, sceneNodes);</span>
+    }
+
+    /**
+     * Validates the version, the required extensions and every index.
+     *
+     * @throws GeometryDataException if the document is not valid or not supported.
+     */
+    private void validate() throws GeometryDataException {
+<span class="fc" id="L1329">        validateVersion();</span>
+<span class="fc bfc" id="L1330" title="All 2 branches covered.">        for (final var extension : extensionsRequired) {</span>
+<span class="fc bfc" id="L1331" title="All 2 branches covered.">            if (EXT_DRACO.equals(extension)) {</span>
+<span class="fc" id="L1332">                throw compressionError(&quot;The file requires Draco compressed data&quot;, EXT_DRACO);</span>
+            }
+<span class="fc bfc" id="L1334" title="All 2 branches covered.">            if (EXT_MESHOPT.equals(extension)) {</span>
+<span class="fc" id="L1335">                throw compressionError(&quot;The file requires meshopt compressed data&quot;, EXT_MESHOPT);</span>
+            }
+<span class="fc bfc" id="L1337" title="All 2 branches covered.">            if (!SUPPORTED_EXTENSIONS.contains(extension)) {</span>
+<span class="fc" id="L1338">                throw new GeometryDataException(&quot;Required extension &quot; + extension + &quot; is not supported&quot;);</span>
+            }
+<span class="fc" id="L1340">        }</span>
+<span class="fc" id="L1341">        validateBufferViews();</span>
+<span class="fc" id="L1342">        validateAccessors();</span>
+<span class="fc" id="L1343">        validateTextures();</span>
+<span class="fc" id="L1344">        validateMaterials();</span>
+<span class="fc" id="L1345">        validateMeshes();</span>
+<span class="fc" id="L1346">        validateNodes();</span>
+<span class="fc" id="L1347">    }</span>
+
+    /**
+     * Validates the version of the asset.
+     *
+     * @throws GeometryDataException if it is missing, malformed, or not supported.
+     */
+    private void validateVersion() throws GeometryDataException {
+<span class="fc bfc" id="L1355" title="All 2 branches covered.">        if (version == null) {</span>
+<span class="fc" id="L1356">            throw new GeometryDataException(&quot;The asset has no version&quot;);</span>
+        }
+<span class="fc" id="L1358">        final var parsed = parseVersion(version);</span>
+<span class="fc bfc" id="L1359" title="All 2 branches covered.">        if (parsed[0] != SUPPORTED_MAJOR) {</span>
+<span class="fc" id="L1360">            throw new GeometryDataException(&quot;glTF version &quot; + version + &quot; is not supported, only 2.0 is&quot;);</span>
+        }
+<span class="fc bfc" id="L1362" title="All 2 branches covered.">        if (minVersion != null) {</span>
+<span class="fc" id="L1363">            final var minimum = parseVersion(minVersion);</span>
+<span class="pc bpc" id="L1364" title="1 of 6 branches missed.">            if (minimum[0] &gt; SUPPORTED_MAJOR || minimum[0] == SUPPORTED_MAJOR &amp;&amp; minimum[1] &gt; SUPPORTED_MINOR) {</span>
+<span class="fc" id="L1365">                throw new GeometryDataException(&quot;glTF minVersion &quot; + minVersion + &quot; is over 2.0&quot;);</span>
+            }
+        }
+<span class="fc" id="L1368">    }</span>
+
+    /**
+     * Splits a version into its major and minor numbers.
+     *
+     * @param text version such as {@code 2.0}.
+     * @return major and minor numbers.
+     * @throws GeometryDataException if the text is not a version.
+     */
+    private static int[] parseVersion(final String text) throws GeometryDataException {
+<span class="fc" id="L1378">        final var parts = text.split(&quot;\\.&quot;, -1);</span>
+        try {
+<span class="fc" id="L1380">            final var major = Integer.parseInt(parts[0]);</span>
+<span class="fc bfc" id="L1381" title="All 2 branches covered.">            final var minor = parts.length &gt; 1 ? Integer.parseInt(parts[1]) : 0;</span>
+<span class="fc" id="L1382">            return new int[]{major, minor};</span>
+<span class="fc" id="L1383">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L1384">            throw new GeometryDataException(&quot;Malformed glTF version &quot; + text, e);</span>
+        }
+    }
+
+    /**
+     * Validates the indices of the buffer views.
+     *
+     * @throws GeometryDataException if one is out of range.
+     */
+    private void validateBufferViews() throws GeometryDataException {
+<span class="fc bfc" id="L1394" title="All 2 branches covered.">        for (var i = 0; i &lt; bufferViews.size(); i++) {</span>
+<span class="fc" id="L1395">            checkIndex(at(KEY_BUFFER_VIEWS, i) + &quot;.buffer&quot;, bufferViews.get(i).buffer(), buffers.size());</span>
+        }
+<span class="fc" id="L1397">    }</span>
+
+    /**
+     * Validates the accessors.
+     *
+     * @throws GeometryDataException if an index is out of range or the data is compressed without fallback.
+     */
+    private void validateAccessors() throws GeometryDataException {
+<span class="fc bfc" id="L1405" title="All 2 branches covered.">        for (var i = 0; i &lt; accessors.size(); i++) {</span>
+<span class="fc" id="L1406">            final var accessor = accessors.get(i);</span>
+<span class="fc" id="L1407">            final var owner = at(KEY_ACCESSORS, i) + &quot;&quot;;</span>
+<span class="fc" id="L1408">            checkOptionalIndex(field(owner, KEY_BUFFER_VIEW), accessor.bufferView(), bufferViews.size());</span>
+<span class="fc bfc" id="L1409" title="All 2 branches covered.">            if (accessor.bufferView() &gt;= 0</span>
+<span class="fc bfc" id="L1410" title="All 2 branches covered.">                    &amp;&amp; buffers.get(bufferViews.get(accessor.bufferView()).buffer()).meshoptFallback()) {</span>
+<span class="fc" id="L1411">                throw compressionError(owner + &quot; refers to the fallback buffer of a meshopt&quot;</span>
+                        + &quot; compression, which has no data&quot;, EXT_MESHOPT);
+            }
+<span class="fc" id="L1414">            final var sparse = accessor.sparse();</span>
+<span class="fc bfc" id="L1415" title="All 2 branches covered.">            if (sparse != null) {</span>
+<span class="fc" id="L1416">                checkIndex(owner + &quot;.sparse.indices.bufferView&quot;, sparse.indicesBufferView(), bufferViews.size());</span>
+<span class="fc" id="L1417">                checkIndex(owner + &quot;.sparse.values.bufferView&quot;, sparse.valuesBufferView(), bufferViews.size());</span>
+            }
+        }
+<span class="fc" id="L1420">    }</span>
+
+    /**
+     * Validates the indices of the textures.
+     *
+     * @throws GeometryDataException if one is out of range.
+     */
+    private void validateTextures() throws GeometryDataException {
+<span class="fc bfc" id="L1428" title="All 2 branches covered.">        for (var i = 0; i &lt; textures.size(); i++) {</span>
+<span class="fc" id="L1429">            final var texture = textures.get(i);</span>
+<span class="fc" id="L1430">            checkOptionalIndex(at(KEY_TEXTURES, i) + &quot;.sampler&quot;, texture.sampler(), samplers.size());</span>
+<span class="fc" id="L1431">            checkOptionalIndex(at(KEY_TEXTURES, i) + &quot;.source&quot;, texture.source(), images.size());</span>
+        }
+<span class="fc bfc" id="L1433" title="All 2 branches covered.">        for (var i = 0; i &lt; images.size(); i++) {</span>
+<span class="fc" id="L1434">            checkOptionalIndex(field(at(KEY_IMAGES, i), KEY_BUFFER_VIEW), images.get(i).bufferView(),</span>
+<span class="fc" id="L1435">                    bufferViews.size());</span>
+        }
+<span class="fc" id="L1437">    }</span>
+
+    /**
+     * Validates the textures that the materials refer to.
+     *
+     * @throws GeometryDataException if one is out of range.
+     */
+    private void validateMaterials() throws GeometryDataException {
+<span class="fc bfc" id="L1445" title="All 2 branches covered.">        for (var i = 0; i &lt; materials.size(); i++) {</span>
+<span class="fc" id="L1446">            final var material = materials.get(i);</span>
+<span class="fc" id="L1447">            final var owner = at(KEY_MATERIALS, i) + &quot;&quot;;</span>
+<span class="fc" id="L1448">            checkTexture(owner, material.baseColorTexture());</span>
+<span class="fc" id="L1449">            checkTexture(owner, material.metallicRoughnessTexture());</span>
+<span class="fc" id="L1450">            checkTexture(owner, material.normalTexture());</span>
+<span class="fc" id="L1451">            checkTexture(owner, material.occlusionTexture());</span>
+<span class="fc" id="L1452">            checkTexture(owner, material.emissiveTexture());</span>
+<span class="fc" id="L1453">            final var glossiness = material.specularGlossiness();</span>
+<span class="fc bfc" id="L1454" title="All 2 branches covered.">            if (glossiness != null) {</span>
+<span class="fc" id="L1455">                checkTexture(owner, glossiness.diffuseTexture());</span>
+<span class="fc" id="L1456">                checkTexture(owner, glossiness.specularGlossinessTexture());</span>
+            }
+        }
+<span class="fc" id="L1459">    }</span>
+
+    /**
+     * Validates the index of a texture.
+     *
+     * @param owner description of the material.
+     * @param info  texture info, which can be null.
+     * @throws GeometryDataException if the index is out of range.
+     */
+    private void checkTexture(final String owner, final TextureInfo info) throws GeometryDataException {
+<span class="fc bfc" id="L1469" title="All 2 branches covered.">        if (info != null) {</span>
+<span class="fc" id="L1470">            checkIndex(owner + &quot; texture&quot;, info.index(), textures.size());</span>
+        }
+<span class="fc" id="L1472">    }</span>
+
+    /**
+     * Validates the primitives of the meshes.
+     *
+     * @throws GeometryDataException if an index is out of range or the data is compressed without fallback.
+     */
+    private void validateMeshes() throws GeometryDataException {
+<span class="fc bfc" id="L1480" title="All 2 branches covered.">        for (var i = 0; i &lt; meshes.size(); i++) {</span>
+<span class="fc" id="L1481">            final var primitives = meshes.get(i).primitives();</span>
+<span class="fc bfc" id="L1482" title="All 2 branches covered.">            for (var j = 0; j &lt; primitives.size(); j++) {</span>
+<span class="fc" id="L1483">                final var primitive = primitives.get(j);</span>
+<span class="fc" id="L1484">                final var owner = primitiveAt(i, j) + &quot;&quot;;</span>
+<span class="fc bfc" id="L1485" title="All 2 branches covered.">                for (final var entry : primitive.attributes().entrySet()) {</span>
+<span class="fc" id="L1486">                    checkIndex(owner + &quot;.attributes.&quot; + entry.getKey(), entry.getValue(), accessors.size());</span>
+<span class="fc" id="L1487">                    checkCompressed(owner, primitive, entry.getValue());</span>
+<span class="fc" id="L1488">                }</span>
+<span class="fc" id="L1489">                checkOptionalIndex(owner + &quot;.indices&quot;, primitive.indices(), accessors.size());</span>
+<span class="fc bfc" id="L1490" title="All 2 branches covered.">                if (primitive.indices() &gt;= 0) {</span>
+<span class="fc" id="L1491">                    checkCompressed(owner, primitive, primitive.indices());</span>
+                }
+<span class="fc" id="L1493">                checkOptionalIndex(owner + &quot;.material&quot;, primitive.material(), materials.size());</span>
+            }
+        }
+<span class="fc" id="L1496">    }</span>
+
+    /**
+     * Checks that an accessor of a Draco primitive has uncompressed data.
+     *
+     * @param owner     description of the primitive.
+     * @param primitive primitive.
+     * @param accessor  index of the accessor, which is valid.
+     * @throws GeometryDataException if the primitive is compressed and the accessor has no data.
+     */
+    private void checkCompressed(final String owner, final Primitive primitive, final int accessor)
+            throws GeometryDataException {
+<span class="fc" id="L1508">        final var data = accessors.get(accessor);</span>
+<span class="fc bfc" id="L1509" title="All 6 branches covered.">        if (primitive.dracoCompressed() &amp;&amp; data.bufferView() &lt; 0 &amp;&amp; data.sparse() == null) {</span>
+<span class="fc" id="L1510">            throw compressionError(owner + &quot; is Draco compressed and its accessor &quot; + accessor</span>
+                    + &quot; has no uncompressed data&quot;, EXT_DRACO);
+        }
+<span class="fc" id="L1513">    }</span>
+
+    /**
+     * Validates the indices of the nodes and the scenes.
+     *
+     * @throws GeometryDataException if one is out of range.
+     */
+    private void validateNodes() throws GeometryDataException {
+<span class="fc bfc" id="L1521" title="All 2 branches covered.">        for (var i = 0; i &lt; nodes.size(); i++) {</span>
+<span class="fc" id="L1522">            final var node = nodes.get(i);</span>
+<span class="fc" id="L1523">            checkOptionalIndex(at(KEY_NODES, i) + &quot;.mesh&quot;, node.mesh(), meshes.size());</span>
+<span class="fc bfc" id="L1524" title="All 2 branches covered.">            for (final var child : node.children()) {</span>
+<span class="fc" id="L1525">                checkIndex(at(KEY_NODES, i) + &quot;.children&quot;, child, nodes.size());</span>
+            }
+        }
+<span class="fc bfc" id="L1528" title="All 2 branches covered.">        for (var i = 0; i &lt; scenes.size(); i++) {</span>
+<span class="fc bfc" id="L1529" title="All 2 branches covered.">            for (final var node : scenes.get(i).nodes()) {</span>
+<span class="fc" id="L1530">                checkIndex(at(KEY_SCENES, i) + &quot;.nodes&quot;, node, nodes.size());</span>
+            }
+        }
+<span class="fc bfc" id="L1533" title="All 2 branches covered.">        if (defaultScene &lt; -1) {</span>
+<span class="fc" id="L1534">            throw new GeometryDataException(&quot;scene &quot; + defaultScene + &quot; is out of range&quot;);</span>
+        }
+<span class="fc" id="L1536">        checkOptionalIndex(&quot;scene&quot;, defaultScene, scenes.size());</span>
+<span class="fc" id="L1537">    }</span>
+
+    /**
+     * Describes an element of a top level array.
+     *
+     * @param array name of the array.
+     * @param index index of the element.
+     * @return description such as {@code accessors[3]}.
+     */
+    private static String at(final String array, final int index) {
+<span class="fc" id="L1547">        return array + &quot;[&quot; + index + &quot;]&quot;;</span>
+    }
+
+    /**
+     * Describes a member of an element.
+     *
+     * @param owner description of the element.
+     * @param key   name of the member.
+     * @return description such as {@code accessors[3].bufferView}.
+     */
+    private static String field(final String owner, final String key) {
+<span class="fc" id="L1558">        return owner + &quot;.&quot; + key;</span>
+    }
+
+    /**
+     * Describes a primitive of a mesh.
+     *
+     * @param mesh      index of the mesh.
+     * @param primitive index of the primitive in the mesh.
+     * @return description such as {@code meshes[1].primitives[0]}.
+     */
+    private static String primitiveAt(final int mesh, final int primitive) {
+<span class="fc" id="L1569">        return field(at(KEY_MESHES, mesh), at(KEY_PRIMITIVES, primitive));</span>
+    }
+
+    /**
+     * Creates the error of a compression that is not supported.
+     *
+     * @param detail    description of the problem.
+     * @param extension name of the extension of the compression.
+     * @return exception.
+     */
+    private static GeometryDataException compressionError(final String detail, final String extension) {
+<span class="fc" id="L1580">        return new GeometryDataException(detail + &quot;: &quot; + extension + &quot; compression is not supported&quot;);</span>
+    }
+
+    /**
+     * Checks an index that can be absent.
+     *
+     * @param description description of the index.
+     * @param value       value, or -1 if absent.
+     * @param size        number of elements that can be referred to.
+     * @throws GeometryDataException if the value is out of range.
+     */
+    private static void checkOptionalIndex(final String description, final int value, final int size)
+            throws GeometryDataException {
+<span class="fc bfc" id="L1593" title="All 2 branches covered.">        if (value != -1) {</span>
+<span class="fc" id="L1594">            checkIndex(description, value, size);</span>
+        }
+<span class="fc" id="L1596">    }</span>
+
+    /**
+     * Checks an index.
+     *
+     * @param description description of the index.
+     * @param value       value.
+     * @param size        number of elements that can be referred to.
+     * @throws GeometryDataException if the value is out of range.
+     */
+    private static void checkIndex(final String description, final int value, final int size)
+            throws GeometryDataException {
+<span class="pc bpc" id="L1608" title="1 of 4 branches missed.">        if (value &lt; 0 || value &gt;= size) {</span>
+<span class="fc" id="L1609">            throw new GeometryDataException(description + &quot; &quot; + value + &quot; is out of range (&quot; + size + &quot; elements)&quot;);</span>
+        }
+<span class="fc" id="L1611">    }</span>
+
+    /**
+     * Image, stored in a file, in a {@code data:} URI or in a buffer view.
+     *
+     * @param uri             URI of an external file as written in the file (percent encoded), or null if there is
+     *                        none or it is a {@code data:} URI.
+     * @param dataUriPosition position of the {@code data:} URI in the file (see
+     *                        {@link GLTFDocument#dataUriParser(long)}), or -1 if it is not one. The data is not
+     *                        decoded.
+     * @param mimeType        MIME type, or null.
+     * @param bufferView      index of the buffer view that holds the image, or -1.
+     * @param name            name, or null.
+     */
+<span class="fc" id="L1625">    public record Image(String uri, long dataUriPosition, String mimeType, int bufferView, String name) {</span>
+
+        /**
+         * Indicates whether the data is in a {@code data:} URI.
+         *
+         * @return true if it is.
+         */
+        boolean isDataUri() {
+<span class="fc bfc" id="L1633" title="All 2 branches covered.">            return dataUriPosition &gt;= 0;</span>
+        }
+    }
+
+    /**
+     * Sampling of a texture.
+     *
+     * @param magFilter magnification filter ({@link GLTFFormat#FILTER_NEAREST} or {@link GLTFFormat#FILTER_LINEAR}),
+     *                  or 0 if absent.
+     * @param minFilter minification filter (a GL constant), or 0 if absent.
+     * @param wrapS     wrap mode along S (default {@link GLTFFormat#WRAP_REPEAT}).
+     * @param wrapT     wrap mode along T (default {@link GLTFFormat#WRAP_REPEAT}).
+     * @param name      name, or null.
+     */
+<span class="fc" id="L1647">    public record Sampler(int magFilter, int minFilter, int wrapS, int wrapT, String name) {</span>
+    }
+
+    /**
+     * Texture, which is an image sampled in some way.
+     *
+     * @param sampler index of the sampler, or -1 (default sampling). It is a valid index otherwise.
+     * @param source  index of the image, or -1 if absent. It is a valid index otherwise.
+     * @param name    name, or null.
+     */
+<span class="fc" id="L1657">    public record Texture(int sampler, int source, String name) {</span>
+    }
+
+    /**
+     * Transform of the coordinates of a texture ({@code KHR_texture_transform}). Rotation is in radians.
+     *
+     * @param offsetU  offset along U (default 0).
+     * @param offsetV  offset along V (default 0).
+     * @param rotation rotation (default 0).
+     * @param scaleU   scale along U (default 1).
+     * @param scaleV   scale along V (default 1).
+     * @param texCoord set of coordinates that overrides the one of the reference, or -1 if absent.
+     */
+<span class="fc" id="L1670">    public record TextureTransform(float offsetU, float offsetV, float rotation, float scaleU, float scaleV,</span>
+            int texCoord) {
+    }
+
+    /**
+     * Reference from a material to a texture.
+     *
+     * @param index     index of the texture, which is valid.
+     * @param texCoord  set of texture coordinates (default 0).
+     * @param scale     scale of a normal texture (default 1).
+     * @param strength  strength of an occlusion texture (default 1).
+     * @param transform transform of the coordinates, or null.
+     */
+<span class="fc" id="L1683">    public record TextureInfo(int index, int texCoord, float scale, float strength, TextureTransform transform) {</span>
+    }
+
+    /**
+     * Model of specular glossiness ({@code KHR_materials_pbrSpecularGlossiness}).
+     *
+     * @param diffuseFactor             RGBA diffuse factor (default 1, 1, 1, 1).
+     * @param diffuseTexture            diffuse texture, or null.
+     * @param specularFactor            RGB specular factor (default 1, 1, 1).
+     * @param glossinessFactor          glossiness (default 1).
+     * @param specularGlossinessTexture specular (RGB) and glossiness (alpha) texture, or null.
+     */
+<span class="fc" id="L1695">    public record SpecularGlossiness(float[] diffuseFactor, TextureInfo diffuseTexture, float[] specularFactor,</span>
+                              float glossinessFactor, TextureInfo specularGlossinessTexture) {
+    }
+
+    /**
+     * Material. The factors of the metallic roughness model are the ones of {@code pbrMetallicRoughness}.
+     *
+     * @param name                     name, or null.
+     * @param baseColorFactor          RGBA base color (default 1, 1, 1, 1).
+     * @param baseColorTexture         base color texture, or null.
+     * @param metallicFactor           metallic factor (default 1).
+     * @param roughnessFactor          roughness factor (default 1).
+     * @param metallicRoughnessTexture texture with roughness in green and metallic in blue, or null.
+     * @param normalTexture            normal texture, or null.
+     * @param occlusionTexture         occlusion texture, or null.
+     * @param emissiveTexture          emissive texture, or null.
+     * @param emissiveFactor           RGB emissive factor (default 0, 0, 0).
+     * @param emissiveStrength         multiplier of the emission ({@code KHR_materials_emissive_strength}, default
+     *                                 1).
+     * @param alphaMode                {@link GLTFFormat#ALPHA_OPAQUE} (default), {@link GLTFFormat#ALPHA_MASK} or
+     *                                 {@link GLTFFormat#ALPHA_BLEND}, as written in the file.
+     * @param alphaCutoff              cutoff of the {@code MASK} mode (default 0.5).
+     * @param doubleSided              true if both sides are rendered (default false).
+     * @param unlit                    true if the material has {@code KHR_materials_unlit}.
+     * @param specularGlossiness       specular glossiness model, or null.
+     */
+<span class="fc" id="L1721">    public record Material(String name, float[] baseColorFactor, TextureInfo baseColorTexture, float metallicFactor,</span>
+                    float roughnessFactor, TextureInfo metallicRoughnessTexture, TextureInfo normalTexture,
+                    TextureInfo occlusionTexture, TextureInfo emissiveTexture, float[] emissiveFactor,
+                    float emissiveStrength, String alphaMode, float alphaCutoff, boolean doubleSided,
+                    boolean unlit, SpecularGlossiness specularGlossiness) {
+    }
+
+    /**
+     * Geometry of a mesh. The accessors are valid indices.
+     *
+     * @param attributes    accessor of each attribute (for instance {@link GLTFFormat#ATTRIBUTE_POSITION}).
+     * @param indices       index of the accessor of the indices, or -1 if the primitive is not indexed.
+     * @param material      index of the material, or -1.
+     * @param mode          one of the {@code MODE_*} constants of {@link GLTFFormat} (default
+     *                      {@link GLTFFormat#MODE_TRIANGLES}).
+     * @param dracoCompressed true if it has {@code KHR_draco_mesh_compression} (and the accessors still hold
+     *                        uncompressed data, otherwise the file is not accepted).
+     */
+    public record Primitive(Map&lt;String, Integer&gt; attributes, int indices, int material, int mode,
+                     boolean dracoCompressed) {
+
+        /**
+         * Constructor. Collections are copied.
+         */
+<span class="fc" id="L1745">        public Primitive {</span>
+<span class="fc" id="L1746">            attributes = Map.copyOf(attributes);</span>
+<span class="fc" id="L1747">        }</span>
+    }
+
+    /**
+     * Mesh.
+     *
+     * @param name       name, or null.
+     * @param primitives primitives, which are copied.
+     */
+    public record Mesh(String name, List&lt;Primitive&gt; primitives) {
+
+        /**
+         * Constructor. Collections are copied.
+         */
+<span class="fc" id="L1761">        public Mesh {</span>
+<span class="fc" id="L1762">            primitives = List.copyOf(primitives);</span>
+<span class="fc" id="L1763">        }</span>
+    }
+
+    /**
+     * Node of the hierarchy. The local matrix is {@code matrix} when it is not null and the composition of the
+     * translation, the rotation (quaternion x, y, z, w, not necessarily unit) and the scale otherwise.
+     *
+     * @param name        name, or null.
+     * @param mesh        index of the mesh, or -1.
+     * @param children    indices of the children (valid), possibly empty.
+     * @param matrix      column-major 4x4 matrix, or null if absent.
+     * @param translation translation (default 0, 0, 0).
+     * @param rotation    rotation quaternion x, y, z, w (default 0, 0, 0, 1).
+     * @param scale       scale (default 1, 1, 1).
+     */
+<span class="fc" id="L1778">    public record Node(String name, int mesh, int[] children, double[] matrix, double[] translation, double[] rotation,</span>
+                double[] scale) {
+    }
+
+    /**
+     * Scene.
+     *
+     * @param name  name, or null.
+     * @param nodes indices of the root nodes (valid), possibly empty.
+     */
+<span class="fc" id="L1788">    public record Scene(String name, int[] nodes) {</span>
+    }
+
+    /**
+     * Binary data of the glTF file, which is either external, a {@code data:} URI or the BIN chunk of a GLB.
+     *
+     * @param byteLength      length in bytes of the data.
+     * @param uri             URI of an external file as written in the file (percent encoded), or null if there is
+     *                        none or it is a {@code data:} URI. A buffer without any URI refers to the BIN chunk
+     *                        of a GLB when it is the first one.
+     * @param dataUriPosition position of the {@code data:} URI in the file (see
+     *                        {@link GLTFDocument#dataUriParser(long)}), or -1 if it is not one. The data is not
+     *                        decoded.
+     * @param meshoptFallback true if it is the fallback buffer of a meshopt compression, which has no data.
+     * @param name            name, or null.
+     */
+<span class="fc" id="L1804">    record Buffer(long byteLength, String uri, long dataUriPosition, boolean meshoptFallback, String name) {</span>
+
+        /**
+         * Indicates whether the data is in a {@code data:} URI.
+         *
+         * @return true if it is.
+         */
+        boolean isDataUri() {
+<span class="fc bfc" id="L1812" title="All 2 branches covered.">            return dataUriPosition &gt;= 0;</span>
+        }
+    }
+
+    /**
+     * Slice of a buffer.
+     *
+     * @param buffer     index of the buffer.
+     * @param byteOffset offset in bytes in the buffer (default 0).
+     * @param byteLength length in bytes.
+     * @param byteStride distance in bytes between elements, or 0 if the elements are tightly packed.
+     * @param target     GL target ({@link GLTFFormat#TARGET_ARRAY_BUFFER} or
+     *                   {@link GLTFFormat#TARGET_ELEMENT_ARRAY_BUFFER}), or 0 if absent.
+     * @param name       name, or null.
+     */
+<span class="fc" id="L1827">    record BufferView(int buffer, long byteOffset, long byteLength, int byteStride, int target, String name) {</span>
+    }
+
+    /**
+     * Sparse substitution of an accessor: {@code count} elements, at the positions given by the indices, are replaced
+     * by the values. The buffer views are valid indices.
+     *
+     * @param count                number of replaced elements.
+     * @param indicesBufferView    index of the buffer view of the indices.
+     * @param indicesByteOffset    offset in bytes of the indices in their buffer view (default 0).
+     * @param indicesComponentType component type of the indices (unsigned byte, short or int).
+     * @param valuesBufferView     index of the buffer view of the values.
+     * @param valuesByteOffset     offset in bytes of the values in their buffer view (default 0).
+     */
+<span class="fc" id="L1841">    record Sparse(int count, int indicesBufferView, long indicesByteOffset, int indicesComponentType,</span>
+                  int valuesBufferView, long valuesByteOffset) {
+    }
+
+    /**
+     * Typed view of a buffer view.
+     *
+     * @param bufferView    index of the buffer view, or -1 if absent (the elements are zeros, before applying the
+     *                      sparse substitution).
+     * @param byteOffset    offset in bytes in the buffer view (default 0).
+     * @param componentType one of the {@code COMPONENT_TYPE_*} constants of {@link GLTFFormat}.
+     * @param normalized    true if integers are normalised (default false).
+     * @param count         number of elements.
+     * @param type          one of the {@code TYPE_*} constants of {@link GLTFFormat} ({@code SCALAR}, {@code VEC2}
+     *                      ...), as written in the file.
+     * @param min           minimum of each component, or null.
+     * @param max           maximum of each component, or null.
+     * @param sparse        sparse substitution, or null.
+     * @param name          name, or null.
+     */
+<span class="fc" id="L1861">    record Accessor(int bufferView, long byteOffset, int componentType, boolean normalized, long count, String type,</span>
+                    float[] min, float[] max, Sparse sparse, String name) {
+    }
+
+    /**
+     * Function that parses one element of an array.
+     *
+     * @param &lt;T&gt; type of the element.
+     */
+    @FunctionalInterface
+    private interface ElementReader&lt;T&gt; {
+
+        /**
+         * Parses an element.
+         *
+         * @param parser parser positioned at the element.
+         * @param index  index of the element.
+         * @return element.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the JSON is malformed.
+         */
+        T read(JsonParser parser, int index) throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Mutable values of a material while it is parsed.
+     */
+<span class="fc" id="L1888">    private static final class MaterialBuilder {</span>
+
+        /**
+         * Name.
+         */
+        private String name;
+
+        /**
+         * Base color.
+         */
+<span class="fc" id="L1898">        private float[] baseColorFactor = {1, 1, 1, 1};</span>
+
+        /**
+         * Base color texture.
+         */
+        private TextureInfo baseColorTexture;
+
+        /**
+         * Metallic factor.
+         */
+<span class="fc" id="L1908">        private float metallicFactor = 1;</span>
+
+        /**
+         * Roughness factor.
+         */
+<span class="fc" id="L1913">        private float roughnessFactor = 1;</span>
+
+        /**
+         * Metallic roughness texture.
+         */
+        private TextureInfo metallicRoughnessTexture;
+
+        /**
+         * Normal texture.
+         */
+        private TextureInfo normalTexture;
+
+        /**
+         * Occlusion texture.
+         */
+        private TextureInfo occlusionTexture;
+
+        /**
+         * Emissive texture.
+         */
+        private TextureInfo emissiveTexture;
+
+        /**
+         * Emissive factor.
+         */
+<span class="fc" id="L1938">        private float[] emissiveFactor = {0, 0, 0};</span>
+
+        /**
+         * Emissive strength.
+         */
+<span class="fc" id="L1943">        private float emissiveStrength = 1;</span>
+
+        /**
+         * Alpha mode.
+         */
+<span class="fc" id="L1948">        private String alphaMode = ALPHA_OPAQUE;</span>
+
+        /**
+         * Alpha cutoff.
+         */
+<span class="fc" id="L1953">        private float alphaCutoff = DEFAULT_ALPHA_CUTOFF;</span>
+
+        /**
+         * Double sided flag.
+         */
+        private boolean doubleSided;
+
+        /**
+         * Unlit flag.
+         */
+        private boolean unlit;
+
+        /**
+         * Specular glossiness model.
+         */
+        private SpecularGlossiness specularGlossiness;
+
+        /**
+         * Creates the material.
+         *
+         * @return material.
+         */
+        private Material build() {
+<span class="fc" id="L1976">            return new Material(name, baseColorFactor, baseColorTexture, metallicFactor, roughnessFactor,</span>
+                    metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, emissiveFactor,
+                    emissiveStrength, alphaMode, alphaCutoff, doubleSided, unlit, specularGlossiness);
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

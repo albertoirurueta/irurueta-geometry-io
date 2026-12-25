@@ -1,0 +1,1038 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">JsonWriter.java</span></div><h1>JsonWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.BoundingBox;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.json.JsonText;
+import com.irurueta.geometry.io.internal.json.JsonV2Writer;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.Set;
+import org.apache.commons.codec.binary.Base64;
+
+/**
+ * Reads a 3D object and converts it into JSON format. Textures can optionally be embedded into the resulting
+ * file as Base64 data, referenced by a remote URL or by a remote id, depending on the configuration of this writer.
+ * &lt;p&gt;
+ * Two versions of the format can be written, see {@link #setVersion(int)}. Version 2 (the default) is always written
+ * as UTF-8 and holds the shared materials, the counts and the global bounding box at the end of the document, so no
+ * temporary file is needed. Version 1 is the original format.
+ */
+public class JsonWriter extends GeometryWriter {
+
+    /**
+     * Indicates if textures must be embedded into resulting file.
+     */
+    public static final boolean DEFAULT_EMBED_TEXTURES = true;
+
+    /**
+     * Indicates if by default a URL indicating where the texture can be located
+     * should be included into resulting file.
+     */
+    public static final boolean DEFAULT_USE_REMOTE_TEXTURE_URL = false;
+
+    /**
+     * Indicates if by default an identifier for the texture should be included
+     * into resulting file so that texture image can be fetched by some other
+     * mean.
+     */
+    public static final boolean DEFAULT_USE_REMOTE_TEXTURE_ID = false;
+
+    /**
+     * Original version of the JSON format.
+     */
+    public static final int VERSION_1 = 1;
+
+    /**
+     * Second version of the JSON format, with shared materials, counts, bounding boxes per chunk and optional
+     * base64 arrays.
+     */
+    public static final int VERSION_2 = 2;
+
+    /**
+     * Version written by default.
+     */
+    public static final int DEFAULT_VERSION = VERSION_2;
+
+    /**
+     * Indicates if by default numeric arrays are written as base64 text (version 2 only).
+     */
+    public static final boolean DEFAULT_BASE64_ARRAYS = false;
+
+    /**
+     * Features of a chunk that this format never holds.
+     */
+<span class="fc" id="L90">    private static final Set&lt;GeometryFeature&gt; LOST_FEATURES = EnumSet.of(GeometryFeature.MATERIAL_NAMES);</span>
+
+    /**
+     * JSON separator between elements.
+     */
+    private static final String COMMA = &quot;,&quot;;
+
+    /**
+     * JSON array closing token.
+     */
+    private static final String CLOSE_BRACKET = &quot;]&quot;;
+
+    /**
+     * JSON array closing token followed by a separator.
+     */
+    private static final String CLOSE_BRACKET_COMMA = &quot;],&quot;;
+
+    /**
+     * Opening bracket of a JSON array.
+     */
+    private static final String OPEN_BRACKET = &quot;[&quot;;
+
+    /**
+     * Comma followed by the opening quote of a key.
+     */
+    private static final String COMMA_QUOTE = &quot;,\&quot;&quot;;
+
+    /**
+     * JSON object closing token.
+     */
+    private static final String CLOSE_BRACE = &quot;}&quot;;
+
+    /**
+     * JSON string delimiter.
+     */
+    private static final String QUOTE = &quot;\&quot;&quot;;
+
+    /**
+     * JSON key of the number of color components, followed by its value separator.
+     */
+    private static final String COLOR_COMPONENTS_KEY = &quot;\&quot;colorComponents\&quot;: &quot;;
+
+    /**
+     * Number of rows and columns of the node transformation matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * JSON key of the minimum corner of a bounding box, followed by the array opening.
+     */
+    private static final String MIN_CORNER_OPEN = &quot;\&quot;minCorner\&quot;:[&quot;;
+
+    /**
+     * JSON key of the maximum corner of a bounding box, followed by the array opening.
+     */
+    private static final String MAX_CORNER_OPEN = &quot;\&quot;maxCorner\&quot;:[&quot;;
+
+    /**
+     * Size of the block of bytes of an image that is encoded each time.
+     * It is a multiple of 3, so that only the last block has padding.
+     */
+    private static final int IMAGE_BLOCK_SIZE = 3 * 4096;
+
+    /**
+     * Indicates charset to use in resulting JSON file. When it is null, version 1 uses the default charset of the
+     * platform and version 2 always uses UTF-8.
+     */
+    private Charset charset;
+
+    /**
+     * Version of the format to write.
+     */
+    private int version;
+
+    /**
+     * Indicates if numeric arrays are written as base64 text (version 2 only).
+     */
+    private boolean base64ArraysEnabled;
+
+    /**
+     * Writer of version 2 documents, only while version 2 is being written.
+     */
+    private JsonV2Writer v2Writer;
+
+    /**
+     * Writer to write resulting JSON into output stream.
+     */
+    private BufferedWriter writer;
+
+    /**
+     * Counter for the number of textures that have been read.
+     */
+    private int textureCounter;
+
+    /**
+     * Indicates if textures will be embedded into resulting JSON stream of
+     * data. When embedding textures their stream of bytes is written using
+     * BASE64 to the output stream.
+     */
+    private boolean embedTexturesEnabled;
+
+    /**
+     * Indicates if a URL indicating where the texture can be located should
+     * be included into resulting file.
+     */
+    private boolean remoteTextureUrlEnabled;
+
+    /**
+     * Indicates if an identifier for the texture should be included into
+     * resulting file so that texture image can be fetched by some other mean.
+     */
+    private boolean remoteTextureIdEnabled;
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader to read a 3D file.
+     * @param stream stream where trans-coded data will be written to.
+     */
+    public JsonWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L210">        super(reader, stream);</span>
+<span class="fc" id="L211">        charset = null;</span>
+<span class="fc" id="L212">        version = DEFAULT_VERSION;</span>
+<span class="fc" id="L213">        base64ArraysEnabled = DEFAULT_BASE64_ARRAYS;</span>
+<span class="fc" id="L214">        embedTexturesEnabled = DEFAULT_EMBED_TEXTURES;</span>
+<span class="fc" id="L215">        remoteTextureUrlEnabled = DEFAULT_USE_REMOTE_TEXTURE_URL;</span>
+<span class="fc" id="L216">        remoteTextureIdEnabled = DEFAULT_USE_REMOTE_TEXTURE_ID;</span>
+<span class="fc" id="L217">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param stream   stream where trans-coded data will be written to.
+     * @param listener listener to be notified of progress changes or when
+     *                 transcoding process starts or finishes.
+     */
+    public JsonWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+<span class="fc" id="L228">        super(reader, stream, listener);</span>
+<span class="fc" id="L229">        charset = null;</span>
+<span class="fc" id="L230">        version = DEFAULT_VERSION;</span>
+<span class="fc" id="L231">        base64ArraysEnabled = DEFAULT_BASE64_ARRAYS;</span>
+<span class="fc" id="L232">        embedTexturesEnabled = DEFAULT_EMBED_TEXTURES;</span>
+<span class="fc" id="L233">        remoteTextureUrlEnabled = DEFAULT_USE_REMOTE_TEXTURE_URL;</span>
+<span class="fc" id="L234">        remoteTextureIdEnabled = DEFAULT_USE_REMOTE_TEXTURE_ID;</span>
+<span class="fc" id="L235">    }</span>
+
+    /**
+     * Returns charset to use in resulting JSON file. When it is null (the default), version 1 uses the default
+     * charset of the platform and version 2 uses UTF-8.
+     *
+     * @return charset to use in resulting JSON file, or null.
+     */
+    public Charset getCharset() {
+<span class="fc" id="L244">        return charset;</span>
+    }
+
+    /**
+     * Sets charset to use in resulting JSON file. When it is null (the default), version 1 uses the default
+     * charset of the platform and version 2 uses UTF-8. Version 2 only supports UTF-8: writing it with any other
+     * charset fails.
+     *
+     * @param charset charset to use in resulting JSON file, or null.
+     * @throws LockedException if this mesh writer is locked processing a file.
+     */
+    public void setCharset(final Charset charset) throws LockedException {
+<span class="fc bfc" id="L256" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L257">            throw new LockedException();</span>
+        }
+<span class="fc" id="L259">        this.charset = charset;</span>
+<span class="fc" id="L260">    }</span>
+
+    /**
+     * Indicates if default charset will be used or not.
+     *
+     * @return true if the default charset will be used (the one of the platform for version 1, UTF-8 for version 2),
+     * false otherwise.
+     */
+    public boolean isDefaultCharsetBeingUsed() {
+<span class="fc bfc" id="L269" title="All 2 branches covered.">        return charset == null;</span>
+    }
+
+    /**
+     * Gets the version of the format to write.
+     *
+     * @return {@link #VERSION_1} or {@link #VERSION_2}.
+     */
+    public int getVersion() {
+<span class="fc" id="L278">        return version;</span>
+    }
+
+    /**
+     * Sets the version of the format to write. By default, {@link #DEFAULT_VERSION}.
+     *
+     * @param version {@link #VERSION_1} or {@link #VERSION_2}.
+     * @throws IllegalArgumentException if the version is not supported.
+     * @throws LockedException          if this mesh writer is locked processing a file.
+     */
+    public void setVersion(final int version) throws LockedException {
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L290">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L292" title="All 4 branches covered.">        if (version != VERSION_1 &amp;&amp; version != VERSION_2) {</span>
+<span class="fc" id="L293">            throw new IllegalArgumentException(&quot;Unsupported version &quot; + version);</span>
+        }
+<span class="fc" id="L295">        this.version = version;</span>
+<span class="fc" id="L296">    }</span>
+
+    /**
+     * Indicates if numeric arrays are written as base64 text of little-endian values instead of JSON numbers.
+     * It only affects version 2, version 1 ignores it.
+     *
+     * @return true if arrays are written as base64, false otherwise.
+     */
+    public boolean isBase64ArraysEnabled() {
+<span class="fc" id="L305">        return base64ArraysEnabled;</span>
+    }
+
+    /**
+     * Specifies whether numeric arrays are written as base64 text of little-endian values instead of JSON numbers.
+     * It only affects version 2, version 1 ignores it.
+     *
+     * @param base64ArraysEnabled true to write arrays as base64, false to write JSON numbers.
+     * @throws LockedException if this mesh writer is locked processing a file.
+     */
+    public void setBase64ArraysEnabled(final boolean base64ArraysEnabled) throws LockedException {
+<span class="fc bfc" id="L316" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L317">            throw new LockedException();</span>
+        }
+<span class="fc" id="L319">        this.base64ArraysEnabled = base64ArraysEnabled;</span>
+<span class="fc" id="L320">    }</span>
+
+    /**
+     * Indicates if textures are embedded into resulting JSON or not.
+     * When embedding textures their stream of bytes is written using BASE64 to
+     * the output stream.
+     *
+     * @return true if textures are embedded into resulting JSON, false
+     * otherwise.
+     */
+    public boolean isEmbedTexturesEnabled() {
+<span class="fc" id="L331">        return embedTexturesEnabled;</span>
+    }
+
+    /**
+     * Specified whether textures are embedded into resulting JSON or not.
+     * When embedding textures their stream of bytes is written using BASE64 to
+     * the output stream.
+     *
+     * @param newEmbedTexturesEnabled true if textures will be embedded into
+     *                                resulting JSON, false.
+     * @throws LockedException if this mesh writer is locked processing a file.
+     */
+    public void setEmbedTexturedEnabled(final boolean newEmbedTexturesEnabled) throws LockedException {
+<span class="fc bfc" id="L344" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L345">            throw new LockedException();</span>
+        }
+<span class="fc" id="L347">        embedTexturesEnabled = newEmbedTexturesEnabled;</span>
+<span class="fc" id="L348">    }</span>
+
+    /**
+     * Indicates if a URL indicating where the texture can be located should
+     * be included into resulting file.
+     *
+     * @return true if a URL indicating where the texture can be located will
+     * be included into resulting file, false otherwise.
+     */
+    public boolean isRemoteTextureUrlEnabled() {
+<span class="fc" id="L358">        return remoteTextureUrlEnabled;</span>
+    }
+
+    /**
+     * Specifies whether a URL indicating where the texture can be located
+     * should be included into resulting file.
+     *
+     * @param remoteTextureUrlEnabled true if a URL indicating where the texture
+     *                                can be located will be included into resulting file, false otherwise.
+     * @throws LockedException if this mesh writer is locked processing a file.
+     */
+    public void setRemoteTextureUrlEnabled(final boolean remoteTextureUrlEnabled) throws LockedException {
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L371">            throw new LockedException();</span>
+        }
+<span class="fc" id="L373">        this.remoteTextureUrlEnabled = remoteTextureUrlEnabled;</span>
+<span class="fc" id="L374">    }</span>
+
+    /**
+     * Indicates if an identifier for the texture should be included into
+     * resulting file so that texture image can be fetched by some other mean.
+     *
+     * @return true if an identifier for the texture should be included into.
+     * resulting file so that texture image can be fetched by some other mean.
+     */
+    public boolean isRemoteTextureIdEnabled() {
+<span class="fc" id="L384">        return remoteTextureIdEnabled;</span>
+    }
+
+    /**
+     * Specifies whether an identifier for the texture should be included into
+     * resulting file so that texture image can be fetched by some other mean.
+     *
+     * @param remoteTextureIdEnabled true if identifier for the texture should
+     *                               be included into resulting file.
+     * @throws LockedException if this mesh writer is locked processing  file.
+     */
+    public void setRemoteTextureIdEnabled(final boolean remoteTextureIdEnabled) throws LockedException {
+<span class="fc bfc" id="L396" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L397">            throw new LockedException();</span>
+        }
+<span class="fc" id="L399">        this.remoteTextureIdEnabled = remoteTextureIdEnabled;</span>
+<span class="fc" id="L400">    }</span>
+
+    /**
+     * Processes input file provided to reader and writes it trans-coded into
+     * output stream.
+     * &lt;p&gt;
+     * This writer and its reader are unlocked when this method ends, also after
+     * a failure.
+     *
+     * @throws GeometryDataException if 3D file reading fails, or version 2 is written with a charset that is not UTF-8.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if mesh writer is not ready because either a
+     *                               reader has not been provided or an output stream has not been provided.
+     * @throws LockedException       if this mesh writer is locked processing a file.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+<span class="fc bfc" id="L417" title="All 2 branches covered.">        runWriting(version == VERSION_2 ? this::writeMeshV2 : this::writeMesh);</span>
+<span class="fc" id="L418">    }</span>
+
+    /**
+     * Processes texture file. By reading provided texture file that has been
+     * created in a temporal location and embedding it into resulting output
+     * stream.
+     *
+     * @param texture     reference to texture that uses texture image
+     * @param textureFile file containing texture image. File will usually be
+     *                    created in a temporal location.
+     * @throws IOException if an I/O error occurs
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+        // a reference given by the listener replaces the one that a JSON source already has
+<span class="fc" id="L433">        var remoteUrl = getSourceRemoteUrl();</span>
+<span class="fc" id="L434">        var remoteId = getSourceRemoteId();</span>
+<span class="fc bfc" id="L435" title="All 2 branches covered.">        if (listener instanceof final JsonWriterListener listener2) {</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">            if (remoteTextureUrlEnabled) {</span>
+<span class="fc" id="L437">                final var url = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">                remoteUrl = url != null ? url : remoteUrl;</span>
+            }
+<span class="fc bfc" id="L440" title="All 2 branches covered.">            if (remoteTextureIdEnabled) {</span>
+<span class="fc" id="L441">                final var id = listener2.onRemoteTextureIdRequested(this, texture, textureFile);</span>
+<span class="fc bfc" id="L442" title="All 2 branches covered.">                remoteId = id != null ? id : remoteId;</span>
+            }
+        }
+<span class="fc bfc" id="L445" title="All 2 branches covered.">        writeTexture(texture, remoteUrl, remoteId, embedTexturesEnabled ? textureFile : null);</span>
+<span class="fc bfc" id="L446" title="All 6 branches covered.">        if (!embedTexturesEnabled &amp;&amp; remoteUrl == null &amp;&amp; remoteId == null) {</span>
+<span class="fc" id="L447">            recordLost(GeometryFeature.TEXTURES);</span>
+        }
+<span class="fc" id="L449">    }</span>
+
+    /**
+     * Writes the reference to a remote texture of a JSON source, with its URL and identifier.
+     *
+     * @param texture reference to the texture.
+     * @param url     remote URL of the texture, or null.
+     * @param id      remote identifier of the texture, or null.
+     * @return true, as the reference is always written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    boolean processRemoteTexture(final Texture texture, final String url, final String id) throws IOException {
+<span class="fc" id="L462">        writeTexture(texture, url, id, null);</span>
+<span class="fc" id="L463">        return true;</span>
+    }
+
+    /**
+     * Reads the mesh and writes it as JSON version 2. Lost features are reported before each chunk is written.
+     * Nothing is written when the charset is not UTF-8.
+     *
+     * @throws GeometryIOException if reading or writing fails.
+     * @throws IOException         if an I/O error occurs.
+     * @throws NotReadyException   if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeMeshV2() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc bfc" id="L476" title="All 4 branches covered.">        if (charset != null &amp;&amp; !StandardCharsets.UTF_8.equals(charset)) {</span>
+<span class="fc" id="L477">            throw new GeometryDataException(&quot;JSON version 2 is always UTF-8 but the charset is &quot; + charset);</span>
+        }
+
+<span class="fc" id="L480">        v2Writer = new JsonV2Writer(stream, base64ArraysEnabled);</span>
+        try {
+<span class="fc" id="L482">            textureCounter = 0;</span>
+<span class="fc" id="L483">            v2Writer.beginTextures();</span>
+<span class="fc" id="L484">            final var iter = readChunks();</span>
+<span class="fc" id="L485">            writeDeclaredTextures();</span>
+<span class="fc" id="L486">            throwPendingLoss();</span>
+
+<span class="fc" id="L488">            v2Writer.beginChunks();</span>
+            // indicate that no more textures can follow
+<span class="fc" id="L490">            ignoreTextureValidation = true;</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L492">                final var chunk = iter.next();</span>
+<span class="fc" id="L493">                throwPendingLoss();</span>
+<span class="fc bfc" id="L494" title="All 2 branches covered.">                for (final var feature : GeometryFeatures.of(chunk)) {</span>
+<span class="fc bfc" id="L495" title="All 2 branches covered.">                    if (LOST_FEATURES.contains(feature)) {</span>
+<span class="fc" id="L496">                        reportLost(feature);</span>
+                    }
+<span class="fc" id="L498">                }</span>
+<span class="fc" id="L499">                v2Writer.writeChunk(chunk);</span>
+<span class="fc" id="L500">            }</span>
+<span class="fc" id="L501">            v2Writer.finish();</span>
+        } finally {
+<span class="fc" id="L503">            v2Writer = null;</span>
+        }
+<span class="fc" id="L505">    }</span>
+
+    /**
+     * Reads the mesh and writes it as JSON. Lost features are reported before each chunk is written.
+     *
+     * @throws GeometryIOException if reading or writing fails.
+     * @throws IOException         if an I/O error occurs.
+     * @throws NotReadyException   if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeMesh() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc bfc" id="L516" title="All 2 branches covered.">        if (charset == null) {</span>
+            // use default charset
+<span class="fc" id="L518">            writer = new BufferedWriter(new OutputStreamWriter(stream, Charset.defaultCharset()));</span>
+        } else {
+            // use provided charset
+<span class="fc" id="L521">            writer = new BufferedWriter(new OutputStreamWriter(stream, charset));</span>
+        }
+
+<span class="fc" id="L524">        textureCounter = 0;</span>
+<span class="fc" id="L525">        writer.write(&quot;{\&quot;textures\&quot;:[&quot;);</span>
+<span class="fc" id="L526">        final var iter = readChunks();</span>
+<span class="fc" id="L527">        writeDeclaredTextures();</span>
+<span class="fc" id="L528">        throwPendingLoss();</span>
+
+<span class="fc" id="L530">        final var boundingBox = new BoundingBox();</span>
+
+        // write array opening
+<span class="fc" id="L533">        writer.write(&quot;],\&quot;chunks\&quot;:[&quot;);</span>
+        // indicate that no more textures can follow
+<span class="fc" id="L535">        ignoreTextureValidation = true;</span>
+<span class="fc bfc" id="L536" title="All 2 branches covered.">        while (iter.hasNext()) {</span>
+<span class="fc" id="L537">            final var chunk = iter.next();</span>
+<span class="fc" id="L538">            throwPendingLoss();</span>
+<span class="fc bfc" id="L539" title="All 2 branches covered.">            for (final var feature : GeometryFeatures.of(chunk)) {</span>
+<span class="fc bfc" id="L540" title="All 2 branches covered.">                if (LOST_FEATURES.contains(feature)) {</span>
+<span class="fc" id="L541">                    reportLost(feature);</span>
+                }
+<span class="fc" id="L543">            }</span>
+<span class="fc" id="L544">            final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L545">            final var colors = chunk.getColorData();</span>
+<span class="fc" id="L546">            final var indices = chunk.getIndicesData();</span>
+<span class="fc" id="L547">            final var textureCoords = chunk.getTextureCoordinatesData();</span>
+<span class="fc" id="L548">            final var normals = chunk.getNormalsData();</span>
+
+<span class="fc" id="L550">            final var material = chunk.getMaterial();</span>
+
+<span class="fc bfc" id="L552" title="All 2 branches covered.">            final var coordsAvailable = coords != null;</span>
+<span class="fc bfc" id="L553" title="All 2 branches covered.">            final var colorsAvailable = colors != null;</span>
+<span class="fc bfc" id="L554" title="All 2 branches covered.">            final var indicesAvailable = indices != null;</span>
+<span class="fc bfc" id="L555" title="All 2 branches covered.">            final var textureCoordsAvailable = textureCoords != null;</span>
+<span class="fc bfc" id="L556" title="All 2 branches covered.">            final var normalsAvailable = normals != null;</span>
+<span class="fc" id="L557">            var hasPreviousContent = false;</span>
+
+<span class="fc" id="L559">            boundingBox.add(chunk);</span>
+
+            //write chunk opening
+<span class="fc" id="L562">            writer.write(&quot;{&quot;);</span>
+
+            // CHUNK CONTENTS
+<span class="fc bfc" id="L565" title="All 2 branches covered.">            if (material != null) {</span>
+                // write material
+<span class="fc" id="L567">                writeMaterial(material);</span>
+<span class="fc" id="L568">                hasPreviousContent = true;</span>
+            }
+<span class="fc bfc" id="L570" title="All 2 branches covered.">            if (indicesAvailable) {</span>
+                // write separator for next piece of data
+<span class="fc bfc" id="L572" title="All 2 branches covered.">                if (hasPreviousContent) {</span>
+<span class="fc" id="L573">                    writer.write(COMMA);</span>
+                }
+
+                // write indices opening
+<span class="fc" id="L577">                writer.write(&quot;\&quot;indices\&quot;:[&quot;);</span>
+<span class="fc" id="L578">                writeInts(indices);</span>
+                // write indices closing
+<span class="fc" id="L580">                writer.write(CLOSE_BRACKET);</span>
+<span class="fc" id="L581">                hasPreviousContent = true;</span>
+            }
+<span class="fc bfc" id="L583" title="All 2 branches covered.">            if (normalsAvailable) {</span>
+                // write separator for next piece of data
+<span class="fc bfc" id="L585" title="All 2 branches covered.">                if (hasPreviousContent) {</span>
+<span class="fc" id="L586">                    writer.write(COMMA);</span>
+                }
+
+                // write normals opening
+<span class="fc" id="L590">                writer.write(&quot;\&quot;vertexNormals\&quot;:[&quot;);</span>
+<span class="fc" id="L591">                writeFloats(normals);</span>
+                // write normals closing
+<span class="fc" id="L593">                writer.write(CLOSE_BRACKET);</span>
+<span class="fc" id="L594">                hasPreviousContent = true;</span>
+            }
+<span class="fc bfc" id="L596" title="All 2 branches covered.">            if (coordsAvailable) {</span>
+                // write separator for next piece of data
+<span class="fc bfc" id="L598" title="All 2 branches covered.">                if (hasPreviousContent) {</span>
+<span class="fc" id="L599">                    writer.write(COMMA);</span>
+                }
+
+                // write coords opening
+<span class="fc" id="L603">                writer.write(&quot;\&quot;vertexPositions\&quot;:[&quot;);</span>
+<span class="fc" id="L604">                writeFloats(coords);</span>
+                // write coords closing
+<span class="fc" id="L606">                writer.write(CLOSE_BRACKET);</span>
+<span class="fc" id="L607">                hasPreviousContent = true;</span>
+            }
+<span class="fc bfc" id="L609" title="All 2 branches covered.">            if (textureCoordsAvailable) {</span>
+                // write separator for next piece of data
+<span class="pc bpc" id="L611" title="1 of 2 branches missed.">                if (hasPreviousContent) {</span>
+<span class="fc" id="L612">                    writer.write(COMMA);</span>
+                }
+
+                // write texture coords opening
+<span class="fc" id="L616">                writer.write(&quot;\&quot;vertexTextureCoords\&quot;:[&quot;);</span>
+<span class="fc" id="L617">                writeFloats(textureCoords);</span>
+                // write texture coords closing
+<span class="fc" id="L619">                writer.write(CLOSE_BRACKET);</span>
+<span class="fc" id="L620">                hasPreviousContent = true;</span>
+            }
+<span class="fc bfc" id="L622" title="All 2 branches covered.">            if (coordsAvailable) {</span>
+                // write separator for next piece of data
+<span class="fc" id="L624">                writer.write(COMMA);</span>
+
+                // write min corner
+<span class="fc" id="L627">                writer.write(MIN_CORNER_OPEN + chunk.getMinX() + COMMA + chunk.getMinY() + COMMA</span>
+<span class="fc" id="L628">                        + chunk.getMinZ() + CLOSE_BRACKET_COMMA);</span>
+
+                // write max corner
+<span class="fc" id="L631">                writer.write(MAX_CORNER_OPEN + chunk.getMaxX() + COMMA + chunk.getMaxY() + COMMA</span>
+<span class="fc" id="L632">                        + chunk.getMaxZ() + CLOSE_BRACKET);</span>
+            }
+<span class="fc bfc" id="L634" title="All 2 branches covered.">            if (colorsAvailable) {</span>
+                // write separator for next piece of data
+<span class="fc bfc" id="L636" title="All 2 branches covered.">                if (hasPreviousContent) {</span>
+<span class="fc" id="L637">                    writer.write(COMMA);</span>
+                }
+
+                // write colors opening
+<span class="fc" id="L641">                writer.write(&quot;\&quot;vertexColors\&quot;:[&quot;);</span>
+<span class="fc" id="L642">                writeShorts(colors);</span>
+
+                // write colors closing and color components
+<span class="fc" id="L645">                writer.write(CLOSE_BRACKET_COMMA + COLOR_COMPONENTS_KEY + chunk.getColorComponents());</span>
+<span class="fc" id="L646">                hasPreviousContent = true;</span>
+            }
+<span class="fc" id="L648">            writeExtraChunkFields(chunk, hasPreviousContent);</span>
+
+            // write chunk closing
+<span class="fc" id="L651">            writer.write(CLOSE_BRACE);</span>
+
+            // write chunk separator if more chunks are available
+<span class="fc bfc" id="L654" title="All 2 branches covered.">            if (iter.hasNext()) {</span>
+<span class="fc" id="L655">                writer.write(COMMA);</span>
+            }
+
+<span class="fc" id="L658">            writer.flush();</span>
+<span class="fc" id="L659">        }</span>
+        // write array closing
+<span class="fc" id="L661">        writer.write(CLOSE_BRACKET_COMMA);</span>
+        // write bounding box for all chunks
+        // write min corner
+<span class="fc" id="L664">        writer.write(MIN_CORNER_OPEN + boundingBox.getMinX() + COMMA + boundingBox.getMinY() + COMMA</span>
+<span class="fc" id="L665">                + boundingBox.getMinZ() + CLOSE_BRACKET_COMMA);</span>
+
+        // write max corner
+<span class="fc" id="L668">        writer.write(MAX_CORNER_OPEN + boundingBox.getMaxX() + COMMA + boundingBox.getMaxY() + COMMA</span>
+<span class="fc" id="L669">                + boundingBox.getMaxZ() + CLOSE_BRACKET);</span>
+
+        // write object closing
+<span class="fc" id="L672">        writer.write(CLOSE_BRACE);</span>
+<span class="fc" id="L673">        writer.flush();</span>
+<span class="fc" id="L674">    }</span>
+
+    /**
+     * Writes a texture into the document, in the version that is being written.
+     *
+     * @param texture   reference to the texture.
+     * @param remoteUrl remote URL of the texture, or null.
+     * @param remoteId  remote identifier of the texture, or null.
+     * @param image     file with the image to embed as base64, or null if it is not embedded.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTexture(final Texture texture, final String remoteUrl, final String remoteId,
+                              final File image) throws IOException {
+<span class="fc bfc" id="L687" title="All 2 branches covered.">        if (v2Writer != null) {</span>
+<span class="fc" id="L688">            v2Writer.writeTexture(texture, remoteUrl, remoteId, image);</span>
+        } else {
+<span class="fc" id="L690">            writeTextureV1(texture, remoteUrl, remoteId, image);</span>
+        }
+<span class="fc" id="L692">        textureCounter++;</span>
+<span class="fc" id="L693">    }</span>
+
+    /**
+     * Writes a texture into a version 1 document.
+     *
+     * @param texture   reference to the texture.
+     * @param remoteUrl remote URL of the texture, or null.
+     * @param remoteId  remote identifier of the texture, or null.
+     * @param image     file with the image to embed as base64, or null if it is not embedded.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTextureV1(final Texture texture, final String remoteUrl, final String remoteId,
+                                final File image) throws IOException {
+<span class="fc bfc" id="L706" title="All 2 branches covered.">        if (textureCounter &gt; 0) {</span>
+<span class="fc" id="L707">            writer.write(COMMA);</span>
+        }
+<span class="fc" id="L709">        writer.write(&quot;{\&quot;id\&quot;:&quot; + texture.getId());</span>
+<span class="fc" id="L710">        writer.write(&quot;,\&quot;width\&quot;:&quot; + texture.getWidth());</span>
+<span class="fc" id="L711">        writer.write(&quot;,\&quot;height\&quot;:&quot; + texture.getHeight());</span>
+<span class="fc bfc" id="L712" title="All 2 branches covered.">        if (remoteUrl != null) {</span>
+<span class="fc" id="L713">            writer.write(&quot;,\&quot;remoteUrl\&quot;:&quot; + JsonText.quote(remoteUrl));</span>
+        }
+<span class="fc bfc" id="L715" title="All 2 branches covered.">        if (remoteId != null) {</span>
+<span class="fc" id="L716">            writer.write(&quot;,\&quot;remoteId\&quot;: &quot; + JsonText.quote(remoteId));</span>
+        }
+<span class="fc bfc" id="L718" title="All 2 branches covered.">        if (image != null) {</span>
+<span class="fc" id="L719">            writer.write(&quot;,\&quot;data\&quot;:\&quot;&quot;);</span>
+            // flush to sync writer and stream
+<span class="fc" id="L721">            writer.flush();</span>
+<span class="fc" id="L722">            writeImageBase64(image);</span>
+<span class="fc" id="L723">            writer.write(QUOTE);</span>
+        }
+<span class="fc" id="L725">        writer.write(CLOSE_BRACE);</span>
+<span class="fc" id="L726">    }</span>
+
+    /**
+     * Writes the image of a texture as base64 (escaping slashes), reading it completely and by blocks.
+     *
+     * @param textureFile file containing the image.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeImageBase64(final File textureFile) throws IOException {
+<span class="fc" id="L735">        try (InputStream textureStream = Files.newInputStream(textureFile.toPath())) {</span>
+<span class="fc" id="L736">            final var block = new byte[IMAGE_BLOCK_SIZE];</span>
+            while (true) {
+<span class="fc" id="L738">                final var read = textureStream.readNBytes(block, 0, block.length);</span>
+<span class="pc bpc" id="L739" title="1 of 2 branches missed.">                if (read == 0) {</span>
+<span class="nc" id="L740">                    break;</span>
+                }
+<span class="fc bfc" id="L742" title="All 2 branches covered.">                final var base64 = Base64.encodeBase64String(read == block.length ? block</span>
+<span class="fc" id="L743">                        : Arrays.copyOf(block, read)).replace(&quot;/&quot;, &quot;\\/&quot;);</span>
+<span class="fc" id="L744">                writer.write(base64);</span>
+<span class="fc" id="L745">                writer.flush();</span>
+<span class="fc bfc" id="L746" title="All 2 branches covered.">                if (read &lt; block.length) {</span>
+<span class="fc" id="L747">                    break;</span>
+                }
+<span class="fc" id="L749">            }</span>
+        }
+<span class="fc" id="L751">    }</span>
+
+    /**
+     * Writes material into output JSON file.
+     *
+     * @param material material to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeMaterial(final Material material) throws IOException {
+<span class="fc" id="L760">        writer.write(&quot;\&quot;material\&quot;:{&quot;);</span>
+<span class="fc" id="L761">        writer.write(&quot;\&quot;id\&quot;:&quot; + material.getId());</span>
+<span class="fc bfc" id="L762" title="All 2 branches covered.">        if (material.isAmbientColorAvailable()) {</span>
+<span class="fc" id="L763">            writer.write(&quot;,\&quot;ambientColor\&quot;:&quot; + colorText(material.getAmbientRedColor(),</span>
+<span class="fc" id="L764">                    material.getAmbientGreenColor(), material.getAmbientBlueColor()));</span>
+        }
+<span class="fc bfc" id="L766" title="All 2 branches covered.">        if (material.isDiffuseColorAvailable()) {</span>
+<span class="fc" id="L767">            writer.write(&quot;,\&quot;diffuseColor\&quot;:&quot; + colorText(material.getDiffuseRedColor(),</span>
+<span class="fc" id="L768">                    material.getDiffuseGreenColor(), material.getDiffuseBlueColor()));</span>
+        }
+<span class="fc bfc" id="L770" title="All 2 branches covered.">        if (material.isSpecularColorAvailable()) {</span>
+<span class="fc" id="L771">            writer.write(&quot;,\&quot;specularColor\&quot;:&quot; + colorText(material.getSpecularRedColor(),</span>
+<span class="fc" id="L772">                    material.getSpecularGreenColor(), material.getSpecularBlueColor()));</span>
+        }
+<span class="fc bfc" id="L774" title="All 2 branches covered.">        if (material.isSpecularCoefficientAvailable()) {</span>
+<span class="fc" id="L775">            writer.write(&quot;,\&quot;specularCoefficient\&quot;:&quot; + material.getSpecularCoefficient());</span>
+        }
+<span class="fc" id="L777">        writeTextureMap(&quot;ambient&quot;, material.getAmbientTextureMap());</span>
+<span class="fc" id="L778">        writeTextureMap(&quot;diffuse&quot;, material.getDiffuseTextureMap());</span>
+<span class="fc" id="L779">        writeTextureMap(&quot;specular&quot;, material.getSpecularTextureMap());</span>
+<span class="fc" id="L780">        writeTextureMap(&quot;alpha&quot;, material.getAlphaTextureMap());</span>
+<span class="fc" id="L781">        writeTextureMap(&quot;bump&quot;, material.getBumpTextureMap());</span>
+<span class="fc bfc" id="L782" title="All 2 branches covered.">        if (material.isTransparencyAvailable()) {</span>
+<span class="fc" id="L783">            writer.write(&quot;,\&quot;transparency\&quot;:&quot; + JsonText.unsignedByte(material.getTransparency()));</span>
+        }
+<span class="fc bfc" id="L785" title="All 2 branches covered.">        if (material.isIlluminationAvailable()) {</span>
+<span class="fc" id="L786">            writer.write(&quot;,\&quot;illumination\&quot;:\&quot;&quot; + material.getIllumination().name() + QUOTE);</span>
+        }
+<span class="fc" id="L788">        writePbrMaterial(material);</span>
+<span class="fc" id="L789">        writer.write(CLOSE_BRACE);</span>
+<span class="fc" id="L790">    }</span>
+
+    /**
+     * Gets the text of a colour of a material, limited to 0 to 255.
+     *
+     * @param red   red component.
+     * @param green green component.
+     * @param blue  blue component.
+     * @return JSON array with the three components.
+     */
+    private static String colorText(final short red, final short green, final short blue) {
+<span class="fc" id="L801">        return OPEN_BRACKET + JsonText.unsignedByte(red) + COMMA + JsonText.unsignedByte(green) + COMMA</span>
+<span class="fc" id="L802">                + JsonText.unsignedByte(blue) + CLOSE_BRACKET;</span>
+    }
+
+    /**
+     * Writes the physically based properties of a material, only when available.
+     *
+     * @param material material to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writePbrMaterial(final Material material) throws IOException {
+<span class="fc" id="L812">        final var baseColor = MaterialColors.baseColorToWrite(material);</span>
+<span class="fc bfc" id="L813" title="All 2 branches covered.">        if (baseColor != null) {</span>
+<span class="fc" id="L814">            writer.write(&quot;,\&quot;baseColor\&quot;:[&quot;);</span>
+<span class="fc" id="L815">            writeFloats(baseColor);</span>
+<span class="fc" id="L816">            writer.write(CLOSE_BRACKET);</span>
+        }
+<span class="fc bfc" id="L818" title="All 2 branches covered.">        if (material.isMetallicFactorAvailable()) {</span>
+<span class="fc" id="L819">            writer.write(&quot;,\&quot;metallic\&quot;:&quot; + finiteFloat(material.getMetallicFactor()));</span>
+        }
+<span class="fc bfc" id="L821" title="All 2 branches covered.">        if (material.isRoughnessFactorAvailable()) {</span>
+<span class="fc" id="L822">            writer.write(&quot;,\&quot;roughness\&quot;:&quot; + finiteFloat(material.getRoughnessFactor()));</span>
+        }
+<span class="fc" id="L824">        final var emissiveColor = MaterialColors.emissiveColorToWrite(material);</span>
+<span class="fc bfc" id="L825" title="All 2 branches covered.">        if (emissiveColor != null) {</span>
+<span class="fc" id="L826">            writer.write(&quot;,\&quot;emissiveColor\&quot;:[&quot;);</span>
+<span class="fc" id="L827">            writeFloats(emissiveColor);</span>
+<span class="fc" id="L828">            writer.write(CLOSE_BRACKET);</span>
+        }
+<span class="fc bfc" id="L830" title="All 2 branches covered.">        if (material.isAlphaModeAvailable()) {</span>
+<span class="fc" id="L831">            writer.write(&quot;,\&quot;alphaMode\&quot;:\&quot;&quot; + material.getAlphaMode().name() + QUOTE);</span>
+        }
+<span class="fc bfc" id="L833" title="All 2 branches covered.">        if (material.isAlphaCutoffAvailable()) {</span>
+<span class="fc" id="L834">            writer.write(&quot;,\&quot;alphaCutoff\&quot;:&quot; + finiteFloat(material.getAlphaCutoff()));</span>
+        }
+<span class="fc bfc" id="L836" title="All 2 branches covered.">        if (material.isDoubleSided()) {</span>
+<span class="fc" id="L837">            writer.write(&quot;,\&quot;doubleSided\&quot;:true&quot;);</span>
+        }
+<span class="fc" id="L839">        writeTextureMap(&quot;baseColor&quot;, material.getBaseColorTextureMap());</span>
+<span class="fc" id="L840">        writeTextureMap(&quot;metallic&quot;, material.getMetallicTextureMap());</span>
+<span class="fc" id="L841">        writeTextureMap(&quot;roughness&quot;, material.getRoughnessTextureMap());</span>
+<span class="fc" id="L842">        writeTextureMap(&quot;emissive&quot;, material.getEmissiveTextureMap());</span>
+<span class="fc" id="L843">        writeTextureMap(&quot;normal&quot;, material.getNormalTextureMap());</span>
+<span class="fc" id="L844">        writeTextureMap(&quot;occlusion&quot;, material.getOcclusionTextureMap());</span>
+<span class="fc" id="L845">    }</span>
+
+    /**
+     * Writes the id of a texture map and, if its sampling is not the default one, its sampling parameters.
+     * Nothing is written when the texture is null.
+     *
+     * @param prefix  prefix of the JSON keys (e.g. &quot;normal&quot; for &quot;normalTextureId&quot;).
+     * @param texture texture map, or null.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTextureMap(final String prefix, final Texture texture) throws IOException {
+<span class="fc bfc" id="L856" title="All 2 branches covered.">        if (texture == null) {</span>
+<span class="fc" id="L857">            return;</span>
+        }
+<span class="fc" id="L859">        writer.write(COMMA_QUOTE + prefix + &quot;TextureId\&quot;:&quot; + texture.getId());</span>
+<span class="fc bfc" id="L860" title="All 2 branches covered.">        if (!texture.isSamplingDefault()) {</span>
+<span class="fc" id="L861">            writer.write(COMMA_QUOTE + prefix + &quot;TextureSampling\&quot;:{\&quot;scale\&quot;:[&quot; + finiteFloat(texture.getScaleU())</span>
+<span class="fc" id="L862">                    + COMMA + finiteFloat(texture.getScaleV()) + &quot;],\&quot;offset\&quot;:[&quot; + finiteFloat(texture.getOffsetU())</span>
+<span class="fc" id="L863">                    + COMMA + finiteFloat(texture.getOffsetV()) + &quot;],\&quot;wrap\&quot;:[\&quot;&quot; + texture.getWrapModeU().name()</span>
+<span class="fc" id="L864">                    + &quot;\&quot;,\&quot;&quot; + texture.getWrapModeV().name() + &quot;\&quot;],\&quot;textureCoordinatesSet\&quot;:&quot;</span>
+<span class="fc" id="L865">                    + texture.getTextureCoordinatesSet() + CLOSE_BRACE);</span>
+        }
+<span class="fc" id="L867">    }</span>
+
+    /**
+     * Writes the fields added after the original format, only when available: name, primitive type, second
+     * texture coordinates, float colors, extra vertex attributes and node transformation.
+     *
+     * @param chunk              chunk being written.
+     * @param hasPreviousContent true if the chunk already contains fields.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeExtraChunkFields(final DataChunk chunk, final boolean hasPreviousContent)
+            throws IOException {
+<span class="fc" id="L879">        var hasContent = hasPreviousContent;</span>
+<span class="fc bfc" id="L880" title="All 2 branches covered.">        if (chunk.isNameAvailable()) {</span>
+<span class="fc" id="L881">            writeFieldStart(hasContent, &quot;name&quot;);</span>
+<span class="fc" id="L882">            writer.write(JsonText.quote(chunk.getName()));</span>
+<span class="fc" id="L883">            hasContent = true;</span>
+        }
+        // the type is written when readers cannot derive it: points or lines,
+        // or triangles without indices (which would otherwise look like points)
+<span class="fc" id="L887">        final var primitiveType = chunk.getPrimitiveType();</span>
+<span class="fc bfc" id="L888" title="All 4 branches covered.">        final var looksLikePoints = chunk.isVerticesCoordinatesDataAvailable() &amp;&amp; !chunk.isIndicesDataAvailable();</span>
+<span class="fc bfc" id="L889" title="All 6 branches covered.">        if (chunk.isPrimitiveTypeAvailable()</span>
+                &amp;&amp; (primitiveType != PrimitiveType.TRIANGLES || looksLikePoints)) {
+<span class="fc" id="L891">            writeFieldStart(hasContent, &quot;primitiveType&quot;);</span>
+<span class="fc" id="L892">            writer.write(QUOTE + primitiveType.name() + QUOTE);</span>
+<span class="fc" id="L893">            hasContent = true;</span>
+        }
+<span class="fc bfc" id="L895" title="All 2 branches covered.">        if (chunk.isSecondTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L896">            writeFieldStart(hasContent, &quot;vertexTextureCoords2&quot;);</span>
+<span class="fc" id="L897">            writer.write(OPEN_BRACKET);</span>
+<span class="fc" id="L898">            writeFloats(chunk.getSecondTextureCoordinatesData());</span>
+<span class="fc" id="L899">            writer.write(CLOSE_BRACKET);</span>
+<span class="fc" id="L900">            hasContent = true;</span>
+        }
+<span class="fc bfc" id="L902" title="All 2 branches covered.">        if (chunk.isFloatColorDataAvailable()) {</span>
+<span class="fc" id="L903">            writeFieldStart(hasContent, &quot;vertexFloatColors&quot;);</span>
+<span class="fc" id="L904">            writer.write(OPEN_BRACKET);</span>
+<span class="fc" id="L905">            writeFloats(chunk.getFloatColorData());</span>
+<span class="fc" id="L906">            writer.write(CLOSE_BRACKET);</span>
+<span class="fc bfc" id="L907" title="All 2 branches covered.">            if (!chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L908">                writer.write(COMMA + COLOR_COMPONENTS_KEY + chunk.getColorComponents());</span>
+            }
+<span class="fc" id="L910">            hasContent = true;</span>
+        }
+<span class="fc bfc" id="L912" title="All 2 branches covered.">        if (chunk.areVertexAttributesAvailable()) {</span>
+<span class="fc" id="L913">            writeFieldStart(hasContent, &quot;attributes&quot;);</span>
+<span class="fc" id="L914">            writeAttributes(chunk);</span>
+<span class="fc" id="L915">            hasContent = true;</span>
+        }
+<span class="fc bfc" id="L917" title="All 2 branches covered.">        if (chunk.isTransformAvailable()) {</span>
+<span class="fc" id="L918">            writeFieldStart(hasContent, &quot;transform&quot;);</span>
+<span class="fc" id="L919">            writeTransform(chunk.getTransform());</span>
+        }
+<span class="fc" id="L921">    }</span>
+
+    /**
+     * Writes the extra vertex attributes of a chunk as an array of objects.
+     *
+     * @param chunk chunk being written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeAttributes(final DataChunk chunk) throws IOException {
+<span class="fc" id="L930">        writer.write(OPEN_BRACKET);</span>
+<span class="fc" id="L931">        var first = true;</span>
+<span class="fc bfc" id="L932" title="All 2 branches covered.">        for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc bfc" id="L933" title="All 2 branches covered.">            if (!first) {</span>
+<span class="fc" id="L934">                writer.write(COMMA);</span>
+            }
+<span class="fc" id="L936">            first = false;</span>
+<span class="fc" id="L937">            writer.write(&quot;{\&quot;name\&quot;:&quot; + JsonText.quote(attribute.getName()) + &quot;,\&quot;components\&quot;:&quot;</span>
+<span class="fc" id="L938">                    + attribute.getComponents() + &quot;,\&quot;values\&quot;:[&quot;);</span>
+<span class="fc" id="L939">            writeFloats(attribute.getValues());</span>
+<span class="fc" id="L940">            writer.write(CLOSE_BRACKET + CLOSE_BRACE);</span>
+<span class="fc" id="L941">        }</span>
+<span class="fc" id="L942">        writer.write(CLOSE_BRACKET);</span>
+<span class="fc" id="L943">    }</span>
+
+    /**
+     * Writes a node transformation as 16 numbers in column-major order.
+     *
+     * @param transform transformation to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTransform(final ProjectiveTransformation3D transform) throws IOException {
+<span class="fc" id="L952">        final var matrix = transform.asMatrix();</span>
+<span class="fc" id="L953">        writer.write(OPEN_BRACKET);</span>
+<span class="fc bfc" id="L954" title="All 2 branches covered.">        for (var column = 0; column &lt; MATRIX_SIZE; column++) {</span>
+<span class="fc bfc" id="L955" title="All 2 branches covered.">            for (var row = 0; row &lt; MATRIX_SIZE; row++) {</span>
+<span class="fc" id="L956">                final var value = matrix.getElementAt(row, column);</span>
+<span class="pc bpc" id="L957" title="2 of 4 branches missed.">                writer.write(Double.isInfinite(value) || Double.isNaN(value) ? Double.toString(Double.MAX_VALUE)</span>
+<span class="fc" id="L958">                        : Double.toString(value));</span>
+<span class="fc bfc" id="L959" title="All 4 branches covered.">                if (column &lt; MATRIX_SIZE - 1 || row &lt; MATRIX_SIZE - 1) {</span>
+<span class="fc" id="L960">                    writer.write(COMMA);</span>
+                }
+            }
+        }
+<span class="fc" id="L964">        writer.write(CLOSE_BRACKET);</span>
+<span class="fc" id="L965">    }</span>
+
+    /**
+     * Writes the separator (if needed) and the key of a field.
+     *
+     * @param hasPreviousContent true if a field precedes this one.
+     * @param key                JSON key (plain ASCII, not escaped).
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeFieldStart(final boolean hasPreviousContent, final String key) throws IOException {
+<span class="fc bfc" id="L975" title="All 2 branches covered.">        if (hasPreviousContent) {</span>
+<span class="fc" id="L976">            writer.write(COMMA);</span>
+        }
+<span class="fc" id="L978">        writer.write(QUOTE + key + &quot;\&quot;:&quot;);</span>
+<span class="fc" id="L979">    }</span>
+
+    /**
+     * Writes the elements of an array separated by commas. Non-finite values are written as the maximum float.
+     *
+     * @param values values to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeFloats(final float[] values) throws IOException {
+<span class="fc bfc" id="L988" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L989">            writer.write(finiteFloat(values[i]));</span>
+            // write separator if more elements in array
+<span class="fc bfc" id="L991" title="All 2 branches covered.">            if (i &lt; values.length - 1) {</span>
+<span class="fc" id="L992">                writer.write(COMMA);</span>
+            }
+        }
+<span class="fc" id="L995">    }</span>
+
+    /**
+     * Writes the elements of an array separated by commas.
+     *
+     * @param values values to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeShorts(final short[] values) throws IOException {
+<span class="fc bfc" id="L1004" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L1005">            writer.write(Short.toString(values[i]));</span>
+<span class="fc bfc" id="L1006" title="All 2 branches covered.">            if (i &lt; values.length - 1) {</span>
+<span class="fc" id="L1007">                writer.write(COMMA);</span>
+            }
+        }
+<span class="fc" id="L1010">    }</span>
+
+    /**
+     * Writes the elements of an array separated by commas.
+     *
+     * @param values values to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeInts(final int[] values) throws IOException {
+<span class="fc bfc" id="L1019" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L1020">            writer.write(Integer.toString(values[i]));</span>
+            // write separator if more elements in array
+<span class="fc bfc" id="L1022" title="All 2 branches covered.">            if (i &lt; values.length - 1) {</span>
+<span class="fc" id="L1023">                writer.write(COMMA);</span>
+            }
+        }
+<span class="fc" id="L1026">    }</span>
+
+    /**
+     * Converts a float into its JSON text, replacing non-finite values by the maximum float.
+     *
+     * @param value value to be converted.
+     * @return text of the value.
+     */
+    private static String finiteFloat(final float value) {
+<span class="pc bpc" id="L1035" title="1 of 4 branches missed.">        return Float.toString(Float.isInfinite(value) || Float.isNaN(value) ? Float.MAX_VALUE : value);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

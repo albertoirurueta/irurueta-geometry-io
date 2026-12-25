@@ -1,0 +1,1243 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BinaryReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">BinaryReader.java</span></div><h1>BinaryReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Reads a custom binary file implemented for this library.
+ * The binary format has been created to keep 3D data in a more compact way than
+ * other formats.
+ */
+public class BinaryReader extends GeometryReader {
+
+    /**
+     * Buffer size to read input file.
+     */
+    public static final int BUFFER_SIZE = 1024;
+
+    /**
+     * Version number of the binary format supported by this class.
+     */
+    private static final byte SUPPORTED_VERSION = 2;
+
+    /**
+     * Version number of the binary format that has a magic sequence of bytes.
+     */
+    private static final int VERSION_3 = BinaryV3Format.VERSION;
+
+    /**
+     * Value of the detected version when it is not recognised.
+     */
+    private static final int UNKNOWN_VERSION = 0;
+
+    /**
+     * Number of bytes required to determine the bounding box of a chunk or
+     * the whole 3D object (which are 2 3D points = 2x3 coordinates =
+     * 6 floats * 4 bytes per float).
+     */
+    private static final int BOUNDING_BYTES_SIZE = 6 * Float.BYTES;
+
+    /**
+     * Number of coordinates of each vertex.
+     */
+    private static final int XYZ_COMPONENTS = 3;
+
+    /**
+     * Number of texture coordinates of each vertex.
+     */
+    private static final int UV_COMPONENTS = 2;
+
+    /**
+     * Iterator to read binary data in small chunks.
+     * Usually data is divided in chunks that can be directly loaded by
+     * graphic layers such as OpenGL.
+     */
+    private BinaryReaderIterator readerIterator;
+
+    /**
+     * Version of the format detected in the file, or {@link #UNKNOWN_VERSION}
+     * if there is no file or it is not recognised.
+     */
+    private int version;
+
+    /**
+     * Last progress notified while reading a version 3 file or splitting a chunk. The arrays of a chunk are not read
+     * in the order they are stored, so it is kept to never notify a lower value.
+     */
+    private float lastProgress;
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     */
+<span class="fc" id="L97">    public BinaryReader() {</span>
+<span class="fc" id="L98">        readerIterator = null;</span>
+<span class="fc" id="L99">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L100">        version = UNKNOWN_VERSION;</span>
+<span class="fc" id="L101">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public BinaryReader(final File f) throws IOException {
+<span class="fc" id="L112">        super(f);</span>
+<span class="fc" id="L113">        readerIterator = null;</span>
+<span class="fc" id="L114">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L115">        version = UNKNOWN_VERSION;</span>
+<span class="fc" id="L116">        detectVersion();</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param listener listener to be notified of reading progress.
+     */
+    public BinaryReader(final GeometryReaderListener listener) {
+<span class="fc" id="L127">        super(listener);</span>
+<span class="fc" id="L128">        readerIterator = null;</span>
+<span class="fc" id="L129">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L130">        version = UNKNOWN_VERSION;</span>
+<span class="fc" id="L131">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
+     * @throws IOException if an I/O error occurs.
+     */
+    public BinaryReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L143">        super(f, listener);</span>
+<span class="fc" id="L144">        readerIterator = null;</span>
+<span class="fc" id="L145">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L146">        version = UNKNOWN_VERSION;</span>
+<span class="fc" id="L147">        detectVersion();</span>
+<span class="fc" id="L148">    }</span>
+
+    /**
+     * Sets the file to be read and detects its version, which is returned
+     * by {@link #getGeometryFormat()}.
+     *
+     * @param f file to be read.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public void setFile(final File f) throws LockedException, IOException {
+<span class="fc" id="L160">        super.setFile(f);</span>
+<span class="fc" id="L161">        detectVersion();</span>
+<span class="fc" id="L162">    }</span>
+
+    /**
+     * If reader is ready to start reading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start reading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L172">        return hasFile();</span>
+    }
+
+    /**
+     * Returns the mesh format of the file of this reader, which is
+     * {@link GeometryFormat#BINARY3} if the file has the magic bytes of the binary
+     * version 3 or if there is no file yet, and {@link GeometryFormat#BINARY2} otherwise.
+     *
+     * @return mesh format of the file of this reader.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc bfc" id="L184" title="All 4 branches covered.">        return !hasFile() || version == VERSION_3</span>
+<span class="fc" id="L185">                ? GeometryFormat.BINARY3 : GeometryFormat.BINARY2;</span>
+    }
+
+    /**
+     * Determines if provided file is a valid file that can be read by this
+     * reader.
+     * For version 3 files the magic bytes, version, byte order, sizes, the
+     * table of contents and the length of the file are checked. For version 2
+     * files only the version is checked.
+     * Reading starts at the beginning of the file, so this method can be
+     * followed by {@link #read()}.
+     *
+     * @return true if file is valid, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L203">        checkCanValidateFile();</span>
+
+<span class="fc" id="L205">        detectVersion();</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        if (version == VERSION_3) {</span>
+            try {
+<span class="fc" id="L208">                createV3Decoder().readHeader();</span>
+<span class="fc" id="L209">                return true;</span>
+<span class="fc" id="L210">            } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L211">                return false;</span>
+            }
+        }
+<span class="fc bfc" id="L214" title="All 2 branches covered.">        return version == SUPPORTED_VERSION;</span>
+    }
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L231">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L233" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L234">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L237">        detectVersion();</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">        if (version == VERSION_3) {</span>
+<span class="fc" id="L239">            return readV3();</span>
+        }
+
+        // check file validity by reading its version
+<span class="fc bfc" id="L243" title="All 2 branches covered.">        if (!isValidFile()) {</span>
+<span class="fc" id="L244">            throw new GeometryDataException();</span>
+        }
+
+        // skip version byte
+<span class="fc" id="L248">        fileAccess.seek(Byte.BYTES);</span>
+
+<span class="fc" id="L250">        setLocked(true);</span>
+<span class="fc" id="L251">        lastProgress = 0.0f;</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L253">            listener.onReadStart(this);</span>
+        }
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L257">        readReleasingLockOnFailure(() -&gt; {</span>
+<span class="fc" id="L258">            readTextures();</span>
+<span class="fc" id="L259">            return null;</span>
+        });
+
+<span class="fc" id="L262">        readerIterator = new BinaryReaderIterator(this);</span>
+<span class="fc" id="L263">        readerIterator.setListener(new DataChunkIteratorListenerImpl(this));</span>
+<span class="fc" id="L264">        return readerIterator;</span>
+    }
+
+    /**
+     * Starts the reading process of a version 3 file.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    private DataChunkIterator readV3() throws IOException, GeometryDataException {
+<span class="fc" id="L275">        final var v3Decoder = createV3Decoder();</span>
+<span class="fc" id="L276">        v3Decoder.readHeader();</span>
+
+<span class="fc" id="L278">        setLocked(true);</span>
+<span class="fc" id="L279">        lastProgress = 0.0f;</span>
+<span class="fc bfc" id="L280" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L281">            listener.onReadStart(this);</span>
+        }
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L285">        readReleasingLockOnFailure(() -&gt; {</span>
+<span class="fc" id="L286">            v3Decoder.readMaterials();</span>
+<span class="fc" id="L287">            v3Decoder.readTextures(this::processTexture);</span>
+<span class="fc" id="L288">            return null;</span>
+        });
+
+<span class="fc" id="L291">        final var iterator = new BinaryV3ReaderIterator(v3Decoder, new DataChunkIteratorListenerImpl(this));</span>
+<span class="fc bfc" id="L292" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without chunks ends at once
+<span class="fc" id="L294">            iterator.finish();</span>
+        }
+<span class="fc" id="L296">        return iterator;</span>
+    }
+
+    /**
+     * Creates the decoder of version 3 files for the current file.
+     *
+     * @return decoder of version 3 files.
+     */
+    private BinaryV3Decoder createV3Decoder() {
+<span class="fc" id="L305">        return new BinaryV3Decoder(fileAccess, file.length(), this::notifyProgress);</span>
+    }
+
+    /**
+     * Detects the version of the format of the current file, by looking at its
+     * first bytes, and leaves the file access at the start of the file.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void detectVersion() throws IOException {
+<span class="fc" id="L315">        version = UNKNOWN_VERSION;</span>
+
+<span class="fc" id="L317">        final var head = new byte[BinaryV3Format.MAGIC_LENGTH];</span>
+<span class="fc" id="L318">        fileAccess.seek(0);</span>
+<span class="fc" id="L319">        final var n = fileAccess.read(head, 0, head.length);</span>
+<span class="fc bfc" id="L320" title="All 4 branches covered.">        if (n == head.length &amp;&amp; Arrays.equals(head, BinaryV3Format.magic())) {</span>
+<span class="fc" id="L321">            version = VERSION_3;</span>
+<span class="fc bfc" id="L322" title="All 4 branches covered.">        } else if (n &gt;= 1 &amp;&amp; head[0] == SUPPORTED_VERSION) {</span>
+<span class="fc" id="L323">            version = SUPPORTED_VERSION;</span>
+        }
+<span class="fc" id="L325">        fileAccess.seek(0);</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Notifies the listener of the progress of the reading, which never goes
+     * back.
+     *
+     * @param progress progress, between 0 and 1.
+     */
+    private void notifyProgress(final float progress) {
+<span class="fc" id="L335">        lastProgress = Math.max(lastProgress, progress);</span>
+<span class="fc bfc" id="L336" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L337">            listener.onReadProgressChange(this, lastProgress);</span>
+        }
+<span class="fc" id="L339">    }</span>
+
+    /**
+     * Notifies the listener of the progress of the reading while a stored chunk
+     * is returned in several chunks.
+     *
+     * @param offset   position of the stored chunk in the file.
+     * @param size     size of the stored chunk in bytes.
+     * @param fraction part of the stored chunk already returned, between 0 and 1.
+     */
+    private void notifySplitProgress(final long offset, final long size, final double fraction) {
+<span class="fc" id="L350">        notifyProgress((float) ((offset + size * fraction) / file.length()));</span>
+<span class="fc" id="L351">    }</span>
+
+    /**
+     * Reads textures until no more textures are available.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    private void readTextures() throws IOException, GeometryDataException {
+        // read textures until no more textures are available
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        while (fileAccess.readBoolean()) {</span>
+            // texture data follows
+<span class="fc" id="L363">            final var texId = fileAccess.readInt();</span>
+<span class="fc" id="L364">            final var texWidth = fileAccess.readInt();</span>
+<span class="fc" id="L365">            final var texHeight = fileAccess.readInt();</span>
+<span class="fc" id="L366">            final var texLength = fileAccess.readLong();</span>
+<span class="fc" id="L367">            final var textureFileStartPos = fileAccess.getPosition();</span>
+
+            // check that at least texLength bytes remain otherwise file is
+            // incomplete or corrupted
+<span class="fc bfc" id="L371" title="All 2 branches covered.">            if (texLength &lt; 0</span>
+<span class="fc bfc" id="L372" title="All 2 branches covered.">                    || texLength &gt; file.length() - textureFileStartPos) {</span>
+<span class="fc" id="L373">                throw new GeometryDataException();</span>
+            }
+
+<span class="fc" id="L376">            processTexture(texId, texWidth, texHeight, texLength);</span>
+<span class="fc" id="L377">        }</span>
+<span class="fc" id="L378">    }</span>
+
+    /**
+     * Delivers the image of a texture to the listener, which must be a
+     * {@link BinaryReaderListener} to receive it. The file access must be at the
+     * first byte of the image. If there is no suitable listener, or it does
+     * not provide a file, the image is skipped.
+     *
+     * @param texId     id of the texture.
+     * @param texWidth  width of the texture.
+     * @param texHeight height of the texture.
+     * @param texLength length of the image, in bytes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener
+     *                               rejects it.
+     */
+    private void processTexture(final int texId, final int texWidth, final int texHeight, final long texLength)
+            throws IOException, GeometryDataException {
+        // notify that texture data is available
+<span class="fc bfc" id="L397" title="All 2 branches covered.">        if (listener instanceof final BinaryReaderListener readerListener) {</span>
+
+            // request file where texture will be stored
+<span class="fc" id="L400">            final var texFile = readerListener.onTextureReceived(this, texId, texWidth, texHeight);</span>
+
+<span class="fc bfc" id="L402" title="All 2 branches covered.">            if (texFile != null) {</span>
+                // write texture data at provided file
+<span class="fc" id="L404">                final var buffer = new byte[BUFFER_SIZE];</span>
+
+<span class="fc" id="L406">                var counter = 0L;</span>
+<span class="fc" id="L407">                try (var outStream = Files.newOutputStream(texFile.toPath())) {</span>
+<span class="fc bfc" id="L408" title="All 2 branches covered.">                    while (counter &lt; texLength) {</span>
+<span class="fc" id="L409">                        final var len = (int) Math.min(BUFFER_SIZE, texLength - counter);</span>
+<span class="fc" id="L410">                        final var n = fileAccess.read(buffer, 0, len);</span>
+<span class="pc bpc" id="L411" title="1 of 2 branches missed.">                        if (n &lt;= 0) {</span>
+<span class="nc" id="L412">                            break;</span>
+                        }
+<span class="fc" id="L414">                        outStream.write(buffer, 0, n);</span>
+<span class="fc" id="L415">                        counter += n;</span>
+<span class="fc" id="L416">                    }</span>
+
+<span class="fc" id="L418">                    outStream.flush();</span>
+                }
+
+<span class="pc bpc" id="L421" title="1 of 2 branches missed.">                if (counter != texLength) {</span>
+<span class="nc" id="L422">                    throw new GeometryDataException();</span>
+                }
+
+                // notify that texture data has been written to provided file
+<span class="fc" id="L426">                final var valid = readerListener.onTextureDataAvailable(this, texFile, texId, texWidth,</span>
+                        texHeight);
+                // texture processing couldn't be correctly done
+<span class="fc bfc" id="L429" title="All 2 branches covered.">                if (!valid) {</span>
+<span class="fc" id="L430">                    throw new GeometryDataException();</span>
+                }
+<span class="fc" id="L432">            } else {</span>
+                // skip to end of texture file in case that listener
+                // didn't provide a file to write texture data
+<span class="fc" id="L435">                fileAccess.skip(texLength);</span>
+            }
+<span class="fc" id="L437">        } else {</span>
+            // skip to end of texture file in case that there is no listener
+<span class="fc" id="L439">            fileAccess.skip(texLength);</span>
+        }
+<span class="fc" id="L441">    }</span>
+
+    /**
+     * Internal listener to be notified when reading process finishes.
+     * This listener is used to free resources when reading process finishes.
+     */
+    private class DataChunkIteratorListenerImpl implements DataChunkIteratorListener {
+
+        /**
+         * Reference to GeometryReader reading binary file.
+         */
+        private final BinaryReader reader;
+
+        /**
+         * Constructor.
+         *
+         * @param reader reference to GeometryReader.
+         */
+<span class="fc" id="L459">        DataChunkIteratorListenerImpl(final BinaryReader reader) {</span>
+<span class="fc" id="L460">            this.reader = reader;</span>
+<span class="fc" id="L461">        }</span>
+
+        /**
+         * Method to be notified when the reading process finishes.
+         *
+         * @param iterator iterator reading the file in chunks.
+         */
+        @Override
+        public void onIteratorFinished(final DataChunkIterator iterator) {
+            // because iterator is finished, we should allow subsequent calls to
+            // read method
+
+            // on subsequent calls
+<span class="fc bfc" id="L474" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L475">                listener.onReadEnd(reader);</span>
+            }
+<span class="fc" id="L477">            setLocked(false);</span>
+<span class="fc" id="L478">        }</span>
+    }
+
+    /**
+     * Reader iterator in charge of reading file data in small chunks.
+     * Usually data is divided in chunks small enough that can be directly
+     * loaded by graphical layers such as OpenGL (which has a limit of 65535
+     * indices when using Vertex Buffer Objects, which increase graphical
+     * performance).
+     */
+    private class BinaryReaderIterator implements DataChunkIterator {
+
+        /**
+         * Reference to reader reading binary file.
+         */
+        private final BinaryReader reader;
+
+        /**
+         * Reference to the listener of this reader iterator. This listener will
+         * be notified when the reading process finishes so that resources can
+         * be freed.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Splitter of the stored chunk being returned in several chunks, or
+         * null if the next chunk is read from the file as it is stored.
+         */
+        private ChunkSplitter splitter;
+
+        /**
+         * Position of the file after the chunk being split.
+         */
+        private long resumePosition;
+
+        /**
+         * Position of the arrays of the stored chunk being split.
+         */
+        private long splitOffset;
+
+        /**
+         * Constructor.
+         *
+         * @param reader reference to reader reading binary file.
+         */
+<span class="fc" id="L523">        BinaryReaderIterator(final BinaryReader reader) {</span>
+<span class="fc" id="L524">            this.reader = reader;</span>
+<span class="fc" id="L525">            listener = null;</span>
+<span class="fc" id="L526">            splitter = null;</span>
+<span class="fc" id="L527">        }</span>
+
+        /**
+         * Method to set listener of this reader iterator.
+         * This listener will be notified when the reading process finishes.
+         *
+         * @param listener listener of this reader iterator.
+         */
+        public void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L536">            this.listener = listener;</span>
+<span class="fc" id="L537">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L546" title="All 2 branches covered.">            if (splitter != null) {</span>
+<span class="fc" id="L547">                return true;</span>
+            }
+            try {
+<span class="fc bfc" id="L550" title="All 2 branches covered.">                return !fileAccess.isEndOfStream();</span>
+<span class="nc" id="L551">            } catch (final IOException e) {</span>
+<span class="nc" id="L552">                return false;</span>
+            }
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L567" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L568">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+<span class="fc bfc" id="L572" title="All 2 branches covered.">            return readChunkReleasingLockOnFailure(splitter != null ? this::readNextPiece : this::readNextChunk);</span>
+        }
+
+        /**
+         * Reads next chunk of data.
+         *
+         * @return next chunk of data.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+            // read chunk size
+<span class="fc" id="L585">            final var chunkSize = fileAccess.readInt();</span>
+
+            // ensure that chunk size is positive, otherwise file is corrupted
+<span class="fc bfc" id="L588" title="All 2 branches covered.">            if (chunkSize &lt; 0) {</span>
+<span class="fc" id="L589">                throw new GeometryDataException();</span>
+            }
+
+            // get position of start of chunk
+<span class="fc" id="L593">            final var chunkStartPos = fileAccess.getPosition();</span>
+
+            // position of end of chunk
+<span class="fc" id="L596">            final var chunkEndPos = chunkStartPos + chunkSize;</span>
+
+            // check that at least chunkSize bytes remain otherwise file is
+            // incomplete or corrupted
+<span class="fc" id="L600">            final var fileLength = file.length();</span>
+<span class="fc bfc" id="L601" title="All 2 branches covered.">            if (chunkEndPos &gt; fileLength) {</span>
+<span class="fc" id="L602">                throw new GeometryDataException();</span>
+            }
+
+<span class="fc" id="L605">            final var chunk = new DataChunk();</span>
+
+            // ----- MATERIAL ------
+<span class="fc bfc" id="L608" title="All 2 branches covered.">            if (fileAccess.readBoolean()) {</span>
+                // material is available
+<span class="fc" id="L610">                final var materialId = fileAccess.readInt();</span>
+
+<span class="fc" id="L612">                final var material = new Material();</span>
+<span class="fc" id="L613">                chunk.setMaterial(material);</span>
+<span class="fc" id="L614">                material.setId(materialId);</span>
+
+<span class="fc bfc" id="L616" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // ambient color is available
+                    byte b;
+                    // red
+<span class="fc" id="L620">                    b = fileAccess.readByte();</span>
+<span class="fc" id="L621">                    material.setAmbientRedColor((short) Byte.toUnsignedInt(b));</span>
+                    // green
+<span class="fc" id="L623">                    b = fileAccess.readByte();</span>
+<span class="fc" id="L624">                    material.setAmbientGreenColor((short) Byte.toUnsignedInt(b));</span>
+                    // blue
+<span class="fc" id="L626">                    b = fileAccess.readByte();</span>
+<span class="fc" id="L627">                    material.setAmbientBlueColor((short) Byte.toUnsignedInt(b));</span>
+                }
+
+<span class="fc bfc" id="L630" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // diffuse color is available
+                    // red
+<span class="fc" id="L633">                    var b = fileAccess.readByte();</span>
+<span class="fc" id="L634">                    material.setDiffuseRedColor((short) Byte.toUnsignedInt(b));</span>
+                    // green
+<span class="fc" id="L636">                    b = fileAccess.readByte();</span>
+<span class="fc" id="L637">                    material.setDiffuseGreenColor((short) Byte.toUnsignedInt(b));</span>
+                    // blue
+<span class="fc" id="L639">                    b = fileAccess.readByte();</span>
+<span class="fc" id="L640">                    material.setDiffuseBlueColor((short) Byte.toUnsignedInt(b));</span>
+                }
+
+<span class="fc bfc" id="L643" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // specular color is available
+                    // red
+<span class="fc" id="L646">                    var b = fileAccess.readByte();</span>
+<span class="fc" id="L647">                    material.setSpecularRedColor((short) Byte.toUnsignedInt(b));</span>
+                    // green
+<span class="fc" id="L649">                    b = fileAccess.readByte();</span>
+<span class="fc" id="L650">                    material.setSpecularGreenColor((short) Byte.toUnsignedInt(b));</span>
+                    // blue
+<span class="fc" id="L652">                    b = fileAccess.readByte();</span>
+<span class="fc" id="L653">                    material.setSpecularBlueColor((short) Byte.toUnsignedInt(b));</span>
+                }
+
+<span class="fc bfc" id="L656" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // specular coefficient is available
+<span class="fc" id="L658">                    material.setSpecularCoefficient(fileAccess.readFloat());</span>
+                }
+
+<span class="fc bfc" id="L661" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // ambient texture map is available
+<span class="fc" id="L663">                    final var textureId = fileAccess.readInt();</span>
+<span class="fc" id="L664">                    final var tex = new Texture(textureId);</span>
+<span class="fc" id="L665">                    material.setAmbientTextureMap(tex);</span>
+
+<span class="fc" id="L667">                    tex.setWidth(fileAccess.readInt());</span>
+<span class="fc" id="L668">                    tex.setHeight(fileAccess.readInt());</span>
+                }
+
+<span class="fc bfc" id="L671" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // diffuse texture map is available
+<span class="fc" id="L673">                    final var textureId = fileAccess.readInt();</span>
+<span class="fc" id="L674">                    final var tex = new Texture(textureId);</span>
+<span class="fc" id="L675">                    material.setDiffuseTextureMap(tex);</span>
+
+<span class="fc" id="L677">                    tex.setWidth(fileAccess.readInt());</span>
+<span class="fc" id="L678">                    tex.setHeight(fileAccess.readInt());</span>
+                }
+
+<span class="fc bfc" id="L681" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // specular texture map is available
+<span class="fc" id="L683">                    final var textureId = fileAccess.readInt();</span>
+<span class="fc" id="L684">                    final var tex = new Texture(textureId);</span>
+<span class="fc" id="L685">                    material.setSpecularTextureMap(tex);</span>
+
+<span class="fc" id="L687">                    tex.setWidth(fileAccess.readInt());</span>
+<span class="fc" id="L688">                    tex.setHeight(fileAccess.readInt());</span>
+                }
+
+<span class="fc bfc" id="L691" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // alpha texture map is available
+<span class="fc" id="L693">                    final var textureId = fileAccess.readInt();</span>
+<span class="fc" id="L694">                    final var tex = new Texture(textureId);</span>
+<span class="fc" id="L695">                    material.setAlphaTextureMap(tex);</span>
+
+<span class="fc" id="L697">                    tex.setWidth(fileAccess.readInt());</span>
+<span class="fc" id="L698">                    tex.setHeight(fileAccess.readInt());</span>
+                }
+
+<span class="fc bfc" id="L701" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // bump texture map is available
+<span class="fc" id="L703">                    final var textureId = fileAccess.readInt();</span>
+<span class="fc" id="L704">                    final var tex = new Texture(textureId);</span>
+<span class="fc" id="L705">                    material.setBumpTextureMap(tex);</span>
+
+<span class="fc" id="L707">                    tex.setWidth(fileAccess.readInt());</span>
+<span class="fc" id="L708">                    tex.setHeight(fileAccess.readInt());</span>
+                }
+
+<span class="fc bfc" id="L711" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // transparency is available
+<span class="fc" id="L713">                    final var b = fileAccess.readByte();</span>
+<span class="fc" id="L714">                    material.setTransparency((short) Byte.toUnsignedInt(b));</span>
+                }
+
+<span class="fc bfc" id="L717" title="All 2 branches covered.">                if (fileAccess.readBoolean()) {</span>
+                    // illumination is available
+<span class="fc" id="L719">                    final var value = fileAccess.readInt();</span>
+<span class="fc" id="L720">                    material.setIllumination(Illumination.forValue(value));</span>
+                }
+            }
+
+            // ---- COORDS -------
+
+            // read coords size
+<span class="fc" id="L727">            final var coordsSizeInBytes = fileAccess.readInt();</span>
+
+            // ensure that coords size is positive, otherwise file is corrupted
+<span class="fc bfc" id="L730" title="All 2 branches covered.">            if (coordsSizeInBytes &lt; 0) {</span>
+<span class="fc" id="L731">                throw new GeometryDataException();</span>
+            }
+            // if size in bytes is not multiple of float size (4 bytes), then
+            // file is corrupted
+<span class="fc bfc" id="L735" title="All 2 branches covered.">            if (coordsSizeInBytes % Float.BYTES != 0) {</span>
+<span class="fc" id="L736">                throw new GeometryDataException();</span>
+            }
+
+            // a stored chunk with more vertices than the limit is returned in several chunks
+<span class="fc bfc" id="L740" title="All 2 branches covered.">            if (coordsSizeInBytes / (XYZ_COMPONENTS * Float.BYTES) &gt; getEffectiveMaxVerticesInChunk()) {</span>
+<span class="fc" id="L741">                return startSplitting(chunk.getMaterial(), chunkEndPos, coordsSizeInBytes);</span>
+            }
+
+            // if coords are available
+<span class="fc bfc" id="L745" title="All 2 branches covered.">            if (coordsSizeInBytes &gt; 0) {</span>
+                // ensure that coords fit within chunk, otherwise file is
+                // corrupted
+<span class="fc bfc" id="L748" title="All 2 branches covered.">                if (fileAccess.getPosition() + coordsSizeInBytes &gt; chunkEndPos) {</span>
+<span class="fc" id="L749">                    throw new GeometryDataException();</span>
+                }
+
+                // get number of floats in coords
+<span class="fc" id="L753">                final var coordsLength = coordsSizeInBytes / Float.BYTES;</span>
+
+                // read coordsSize bytes into array of floats
+<span class="fc" id="L756">                final var coords = new float[coordsLength];</span>
+<span class="fc" id="L757">                final var bytes = new byte[coordsSizeInBytes];</span>
+<span class="fc" id="L758">                fileAccess.read(bytes);</span>
+<span class="fc" id="L759">                final var bytesBuffer = ByteBuffer.wrap(bytes);</span>
+<span class="fc" id="L760">                final var floatBuffer = bytesBuffer.asFloatBuffer();</span>
+<span class="fc" id="L761">                floatBuffer.get(coords);</span>
+
+<span class="fc" id="L763">                chunk.setVerticesCoordinatesData(coords);</span>
+
+                // compute progress
+<span class="fc bfc" id="L766" title="All 2 branches covered.">                if (reader.listener != null) {</span>
+<span class="fc" id="L767">                    reader.listener.onReadProgressChange(reader,</span>
+<span class="fc" id="L768">                            (float) fileAccess.getPosition() / (float) file.length());</span>
+                }
+            }
+
+            // ----- COLORS ------
+
+            // read colors size
+<span class="fc" id="L775">            final var colorsSizeInBytes = fileAccess.readInt();</span>
+
+            // ensure that colors size is positive, otherwise file is corrupted
+<span class="fc bfc" id="L778" title="All 2 branches covered.">            if (colorsSizeInBytes &lt; 0) {</span>
+<span class="fc" id="L779">                throw new GeometryDataException();</span>
+            }
+
+            // each color data is stored in a byte, so there is no need to check size multiplicity
+
+            // if colors are available
+<span class="fc bfc" id="L785" title="All 2 branches covered.">            if (colorsSizeInBytes &gt; 0) {</span>
+                // ensure that colors fit within chunk, otherwise file is corrupted
+<span class="fc bfc" id="L787" title="All 2 branches covered.">                if (fileAccess.getPosition() + colorsSizeInBytes &gt; chunkEndPos) {</span>
+<span class="fc" id="L788">                    throw new GeometryDataException();</span>
+                }
+
+                // read colorSizeInBytes into array of shorts (conversion
+                // must be done from unsigned bytes to shorts, as java does not
+                // support unsigned bytes values
+<span class="fc" id="L794">                final var colors = new short[colorsSizeInBytes];</span>
+<span class="fc" id="L795">                final var bytes = new byte[colorsSizeInBytes];</span>
+<span class="fc" id="L796">                fileAccess.read(bytes);</span>
+<span class="fc bfc" id="L797" title="All 2 branches covered.">                for (var i = 0; i &lt; colorsSizeInBytes; i++) {</span>
+                    // convert signed bytes into unsigned bytes stored in shorts
+<span class="fc" id="L799">                    colors[i] = (short) Byte.toUnsignedInt(bytes[i]);</span>
+                }
+<span class="fc" id="L801">                chunk.setColorData(colors);</span>
+
+                // read color components
+<span class="fc" id="L804">                chunk.setColorComponents(fileAccess.readInt());</span>
+
+                // compute progress
+<span class="fc bfc" id="L807" title="All 2 branches covered.">                if (reader.listener != null) {</span>
+<span class="fc" id="L808">                    reader.listener.onReadProgressChange(reader,</span>
+<span class="fc" id="L809">                            (float) fileAccess.getPosition() / (float) file.length());</span>
+                }
+            }
+
+            // ------ INDICES ------
+
+            // read indices size
+<span class="fc" id="L816">            final var indicesSizeInBytes = fileAccess.readInt();</span>
+
+            // ensure that indices size is positive, otherwise file is corrupted
+<span class="fc bfc" id="L819" title="All 2 branches covered.">            if (indicesSizeInBytes &lt; 0) {</span>
+<span class="fc" id="L820">                throw new GeometryDataException();</span>
+            }
+            // if size in bytes is not multiple of float size (4 bytes), then file is corrupted
+<span class="fc bfc" id="L823" title="All 2 branches covered.">            if (indicesSizeInBytes % Short.BYTES != 0) {</span>
+<span class="fc" id="L824">                throw new GeometryDataException();</span>
+            }
+
+            // if indices are available
+<span class="fc bfc" id="L828" title="All 2 branches covered.">            if (indicesSizeInBytes &gt; 0) {</span>
+                // ensure that indices fit within chunk, otherwise file is corrupted
+<span class="fc bfc" id="L830" title="All 2 branches covered.">                if (fileAccess.getPosition() + indicesSizeInBytes &gt; chunkEndPos) {</span>
+<span class="fc" id="L831">                    throw new GeometryDataException();</span>
+                }
+
+                // get number of shorts in indices
+<span class="fc" id="L835">                final var indicesLength = indicesSizeInBytes / Short.BYTES;</span>
+
+                // read coordsSize bytes into array of floats
+<span class="fc" id="L838">                final var indices = new int[indicesLength];</span>
+<span class="fc" id="L839">                final var bytes = new byte[indicesSizeInBytes];</span>
+<span class="fc" id="L840">                fileAccess.read(bytes);</span>
+                int firstByte;
+                int secondByte;
+<span class="fc" id="L843">                var counter = 0;</span>
+<span class="fc bfc" id="L844" title="All 2 branches covered.">                for (var i = 0; i &lt; indicesLength; i++) {</span>
+<span class="fc" id="L845">                    firstByte = Byte.toUnsignedInt(bytes[counter]);</span>
+<span class="fc" id="L846">                    counter++;</span>
+<span class="fc" id="L847">                    secondByte = Byte.toUnsignedInt(bytes[counter]);</span>
+<span class="fc" id="L848">                    counter++;</span>
+<span class="fc" id="L849">                    indices[i] = firstByte &lt;&lt; Byte.SIZE | secondByte;</span>
+                }
+<span class="fc" id="L851">                chunk.setIndicesData(indices);</span>
+
+                // compute progress
+<span class="fc bfc" id="L854" title="All 2 branches covered.">                if (reader.listener != null) {</span>
+<span class="fc" id="L855">                    reader.listener.onReadProgressChange(reader,</span>
+<span class="fc" id="L856">                            (float) fileAccess.getPosition() / (float) file.length());</span>
+                }
+            }
+
+            // -------- TEXTURE COORDS --------
+
+            // read texture coords size
+<span class="fc" id="L863">            final var texCoordsSizeInBytes = fileAccess.readInt();</span>
+
+            // ensure that texture coords size is positive, otherwise file is corrupted
+<span class="fc bfc" id="L866" title="All 2 branches covered.">            if (texCoordsSizeInBytes &lt; 0) {</span>
+<span class="fc" id="L867">                throw new GeometryDataException();</span>
+            }
+            // if size in bytes is not multiple of float size (4 bytes), then
+            // file is corrupted
+<span class="fc bfc" id="L871" title="All 2 branches covered.">            if (texCoordsSizeInBytes % Float.BYTES != 0) {</span>
+<span class="fc" id="L872">                throw new GeometryDataException();</span>
+            }
+
+            // if texture coords are available
+<span class="fc bfc" id="L876" title="All 2 branches covered.">            if (texCoordsSizeInBytes &gt; 0) {</span>
+                // ensure that texture coords fit within chunk, otherwise file is
+                // corrupted
+<span class="fc bfc" id="L879" title="All 2 branches covered.">                if (fileAccess.getPosition() + texCoordsSizeInBytes &gt; chunkEndPos) {</span>
+<span class="fc" id="L880">                    throw new GeometryDataException();</span>
+                }
+
+                // get number of floats in coords
+<span class="fc" id="L884">                final var texCoordsLength = texCoordsSizeInBytes / Float.BYTES;</span>
+
+                // read coordsSize bytes into array of floats
+<span class="fc" id="L887">                final var texCoords = new float[texCoordsLength];</span>
+<span class="fc" id="L888">                final var bytes = new byte[texCoordsSizeInBytes];</span>
+<span class="fc" id="L889">                fileAccess.read(bytes);</span>
+<span class="fc" id="L890">                final var bytesBuffer = ByteBuffer.wrap(bytes);</span>
+<span class="fc" id="L891">                final var floatBuffer = bytesBuffer.asFloatBuffer();</span>
+<span class="fc" id="L892">                floatBuffer.get(texCoords);</span>
+<span class="fc" id="L893">                chunk.setTextureCoordinatesData(texCoords);</span>
+
+                // compute progress
+<span class="fc bfc" id="L896" title="All 2 branches covered.">                if (reader.listener != null) {</span>
+<span class="fc" id="L897">                    reader.listener.onReadProgressChange(reader,</span>
+<span class="fc" id="L898">                            (float) fileAccess.getPosition() / (float) file.length());</span>
+                }
+            }
+
+            // -------- NORMALS --------
+
+            // read normals size
+<span class="fc" id="L905">            final var normalsSizeInBytes = fileAccess.readInt();</span>
+
+            // ensure that normals size is positive, otherwise file is
+            // corrupted
+<span class="fc bfc" id="L909" title="All 2 branches covered.">            if (normalsSizeInBytes &lt; 0) {</span>
+<span class="fc" id="L910">                throw new GeometryDataException();</span>
+            }
+            // if size in bytes is not multiple of float size (4 bytes), then
+            // file is corrupted
+<span class="fc bfc" id="L914" title="All 2 branches covered.">            if (normalsSizeInBytes % Float.BYTES != 0) {</span>
+<span class="fc" id="L915">                throw new GeometryDataException();</span>
+            }
+
+            // if texture coords are available
+<span class="fc bfc" id="L919" title="All 2 branches covered.">            if (normalsSizeInBytes &gt; 0) {</span>
+                // ensure that normals fit within chunk, otherwise file is
+                // corrupted
+<span class="fc bfc" id="L922" title="All 2 branches covered.">                if (fileAccess.getPosition() + normalsSizeInBytes &gt; chunkEndPos) {</span>
+<span class="fc" id="L923">                    throw new GeometryDataException();</span>
+                }
+
+                // get number of floats in coords
+<span class="fc" id="L927">                final var normalsLength = normalsSizeInBytes / Float.BYTES;</span>
+
+                // read coordsSize bytes into array of floats
+<span class="fc" id="L930">                final var normals = new float[normalsLength];</span>
+<span class="fc" id="L931">                final var bytes = new byte[normalsSizeInBytes];</span>
+<span class="fc" id="L932">                fileAccess.read(bytes);</span>
+<span class="fc" id="L933">                final var bytesBuffer = ByteBuffer.wrap(bytes);</span>
+<span class="fc" id="L934">                final var floatBuffer = bytesBuffer.asFloatBuffer();</span>
+<span class="fc" id="L935">                floatBuffer.get(normals);</span>
+<span class="fc" id="L936">                chunk.setNormalsData(normals);</span>
+
+                // compute progress
+<span class="fc bfc" id="L939" title="All 2 branches covered.">                if (reader.listener != null) {</span>
+<span class="fc" id="L940">                    reader.listener.onReadProgressChange(reader,</span>
+<span class="fc" id="L941">                            (float) fileAccess.getPosition() / (float) file.length());</span>
+                }
+            }
+
+            // read bounding box for chunk (min/max x, y, z)
+
+            // we need to read 6 floats, so position + 6 * Float.BYTES bytes must fit within chunk
+<span class="fc bfc" id="L948" title="All 2 branches covered.">            if (fileAccess.getPosition() + BOUNDING_BYTES_SIZE &gt; chunkEndPos) {</span>
+<span class="fc" id="L949">                throw new GeometryDataException();</span>
+            }
+
+<span class="fc" id="L952">            final var bytes = new byte[BOUNDING_BYTES_SIZE];</span>
+<span class="fc" id="L953">            fileAccess.read(bytes);</span>
+<span class="fc" id="L954">            final var bytesBuffer = ByteBuffer.wrap(bytes);</span>
+<span class="fc" id="L955">            final var floatBuffer = bytesBuffer.asFloatBuffer();</span>
+<span class="fc" id="L956">            chunk.setMinX(floatBuffer.get());</span>
+<span class="fc" id="L957">            chunk.setMinY(floatBuffer.get());</span>
+<span class="fc" id="L958">            chunk.setMinZ(floatBuffer.get());</span>
+
+<span class="fc" id="L960">            chunk.setMaxX(floatBuffer.get());</span>
+<span class="fc" id="L961">            chunk.setMaxY(floatBuffer.get());</span>
+<span class="fc" id="L962">            chunk.setMaxZ(floatBuffer.get());</span>
+
+            // compute progress
+<span class="fc bfc" id="L965" title="All 2 branches covered.">            if (reader.listener != null) {</span>
+<span class="fc" id="L966">                reader.listener.onReadProgressChange(reader,</span>
+<span class="fc" id="L967">                        (float) fileAccess.getPosition() / (float) file.length());</span>
+            }
+
+<span class="pc bpc" id="L970" title="1 of 4 branches missed.">            if (!hasNext() &amp;&amp; listener != null) {</span>
+                // notify iterator finished
+<span class="fc" id="L972">                listener.onIteratorFinished(this);</span>
+            }
+
+<span class="fc" id="L975">            return chunk;</span>
+        }
+
+        /**
+         * Starts returning a stored chunk in several chunks. The file access must be
+         * placed after the size of the coordinates of the chunk.
+         *
+         * @param material               material of the stored chunk, or null.
+         * @param chunkEndPos            position of the end of the stored chunk.
+         * @param coordsSizeInBytes size of the coordinates in bytes.
+         * @return first chunk.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk startSplitting(final Material material, final long chunkEndPos,
+                                         final int coordsSizeInBytes) throws GeometryDataException, IOException {
+<span class="fc" id="L992">            splitOffset = fileAccess.getPosition();</span>
+<span class="fc" id="L993">            final var stored = readStoredLayout(material, chunkEndPos, coordsSizeInBytes);</span>
+<span class="fc" id="L994">            resumePosition = fileAccess.getPosition();</span>
+<span class="fc" id="L995">            splitter = new ChunkSplitter(fileAccess, stored, getEffectiveMaxVerticesInChunk());</span>
+<span class="fc" id="L996">            return readNextPiece();</span>
+        }
+
+        /**
+         * Reads the next chunk of the stored chunk being split.
+         *
+         * @return next chunk.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextPiece() throws GeometryDataException, IOException {
+<span class="fc" id="L1008">            final var piece = splitter.next();</span>
+<span class="fc" id="L1009">            final var fraction = splitter.getProgress();</span>
+<span class="fc bfc" id="L1010" title="All 2 branches covered.">            if (!splitter.hasNext()) {</span>
+<span class="fc" id="L1011">                splitter = null;</span>
+<span class="fc" id="L1012">                fileAccess.seek(resumePosition);</span>
+            }
+<span class="fc" id="L1014">            notifySplitProgress(splitOffset, resumePosition - splitOffset, fraction);</span>
+
+<span class="pc bpc" id="L1016" title="1 of 4 branches missed.">            if (!hasNext() &amp;&amp; listener != null) {</span>
+                // notify iterator finished
+<span class="fc" id="L1018">                listener.onIteratorFinished(this);</span>
+            }
+<span class="fc" id="L1020">            return piece;</span>
+        }
+
+        /**
+         * Reads the location of the arrays of the stored chunk, without reading
+         * them. The file access must be placed after the size of the coordinates and
+         * is left after the bounding box of the stored chunk.
+         *
+         * @param material          material of the stored chunk, or null.
+         * @param chunkEndPos       position of the end of the stored chunk.
+         * @param coordsSizeInBytes size of the coordinates in bytes.
+         * @return location of the arrays of the stored chunk.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private ChunkSplitter.StoredChunk readStoredLayout(
+                final Material material, final long chunkEndPos, final int coordsSizeInBytes)
+                throws GeometryDataException, IOException {
+<span class="fc bfc" id="L1039" title="All 2 branches covered.">            if (coordsSizeInBytes % (XYZ_COMPONENTS * Float.BYTES) != 0) {</span>
+<span class="fc" id="L1040">                throw new GeometryDataException();</span>
+            }
+<span class="fc" id="L1042">            final long vertexCount = coordsSizeInBytes / (XYZ_COMPONENTS * Float.BYTES);</span>
+<span class="fc" id="L1043">            final var positions = skipArray(coordsSizeInBytes, Float.BYTES, XYZ_COMPONENTS, chunkEndPos);</span>
+
+<span class="fc" id="L1045">            ChunkSplitter.StoredArray colors = null;</span>
+<span class="fc" id="L1046">            final var colorsSizeInBytes = fileAccess.readInt();</span>
+<span class="fc bfc" id="L1047" title="All 2 branches covered.">            if (colorsSizeInBytes &lt; 0) {</span>
+<span class="fc" id="L1048">                throw new GeometryDataException();</span>
+            }
+<span class="fc bfc" id="L1050" title="All 2 branches covered.">            if (colorsSizeInBytes &gt; 0) {</span>
+<span class="fc" id="L1051">                final var colorsStart = fileAccess.getPosition();</span>
+<span class="fc" id="L1052">                skipArray(colorsSizeInBytes, Byte.BYTES, 1, chunkEndPos);</span>
+<span class="fc" id="L1053">                final var colorComponents = fileAccess.readInt();</span>
+<span class="fc bfc" id="L1054" title="All 4 branches covered.">                if (colorComponents &lt; DataChunk.MIN_COLOR_COMPONENTS</span>
+                        || colorsSizeInBytes != vertexCount * colorComponents) {
+<span class="fc" id="L1056">                    throw new GeometryDataException();</span>
+                }
+<span class="fc" id="L1058">                colors = new ChunkSplitter.StoredArray(colorsStart, Byte.BYTES, colorComponents, colorsSizeInBytes);</span>
+            }
+
+<span class="fc" id="L1061">            ChunkSplitter.StoredArray indices = null;</span>
+<span class="fc" id="L1062">            final var indicesSizeInBytes = fileAccess.readInt();</span>
+<span class="fc bfc" id="L1063" title="All 4 branches covered.">            if (indicesSizeInBytes &lt; 0 || indicesSizeInBytes % Short.BYTES != 0) {</span>
+<span class="fc" id="L1064">                throw new GeometryDataException();</span>
+            }
+<span class="fc bfc" id="L1066" title="All 2 branches covered.">            if (indicesSizeInBytes &gt; 0) {</span>
+<span class="fc" id="L1067">                indices = skipArray(indicesSizeInBytes, Short.BYTES, 1, chunkEndPos);</span>
+            }
+
+<span class="fc" id="L1070">            final var texCoords = skipAttribute(vertexCount, UV_COMPONENTS, chunkEndPos);</span>
+<span class="fc" id="L1071">            final var normals = skipAttribute(vertexCount, XYZ_COMPONENTS, chunkEndPos);</span>
+
+<span class="fc bfc" id="L1073" title="All 2 branches covered.">            if (fileAccess.getPosition() + BOUNDING_BYTES_SIZE &gt; chunkEndPos) {</span>
+<span class="fc" id="L1074">                throw new GeometryDataException();</span>
+            }
+<span class="fc" id="L1076">            fileAccess.skip(BOUNDING_BYTES_SIZE);</span>
+
+            // version 2 has no primitive type: a chunk without indices is made of points
+<span class="fc" id="L1079">            return new ChunkSplitter.StoredChunk(material, null,</span>
+<span class="fc bfc" id="L1080" title="All 2 branches covered.">                    indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS, vertexCount,</span>
+<span class="fc bfc" id="L1081" title="All 2 branches covered.">                    indices != null ? indices.length() : 0, ByteOrder.BIG_ENDIAN, positions, colors, indices,</span>
+<span class="fc" id="L1082">                    texCoords, normals, null, null, null, null, List.of());</span>
+        }
+
+        /**
+         * Reads the size of an array of floats having a value per vertex, and
+         * skips the array.
+         *
+         * @param vertexCount number of vertices of the stored chunk.
+         * @param components  number of floats per vertex.
+         * @param chunkEndPos position of the end of the stored chunk.
+         * @return location of the array, or null if it is not available.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private ChunkSplitter.StoredArray skipAttribute(
+                final long vertexCount, final int components, final long chunkEndPos)
+                throws GeometryDataException, IOException {
+<span class="fc" id="L1100">            final var sizeInBytes = fileAccess.readInt();</span>
+<span class="fc bfc" id="L1101" title="All 6 branches covered.">            if (sizeInBytes &lt; 0 || (sizeInBytes &gt; 0 &amp;&amp; sizeInBytes != vertexCount * components * Float.BYTES)) {</span>
+<span class="fc" id="L1102">                throw new GeometryDataException();</span>
+            }
+<span class="fc bfc" id="L1104" title="All 2 branches covered.">            return sizeInBytes &gt; 0 ? skipArray(sizeInBytes, Float.BYTES, components, chunkEndPos) : null;</span>
+        }
+
+        /**
+         * Skips an array of the stored chunk.
+         *
+         * @param sizeInBytes   size of the array in bytes.
+         * @param componentSize size of each component in bytes.
+         * @param components    number of components of each element.
+         * @param chunkEndPos   position of the end of the stored chunk.
+         * @return location of the array.
+         * @throws GeometryDataException if the array does not fit within the chunk.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private ChunkSplitter.StoredArray skipArray(
+                final int sizeInBytes, final int componentSize, final int components, final long chunkEndPos)
+                throws GeometryDataException, IOException {
+<span class="fc" id="L1121">            final var start = fileAccess.getPosition();</span>
+<span class="fc bfc" id="L1122" title="All 2 branches covered.">            if (start + sizeInBytes &gt; chunkEndPos) {</span>
+<span class="fc" id="L1123">                throw new GeometryDataException();</span>
+            }
+<span class="fc" id="L1125">            fileAccess.seek(start + sizeInBytes);</span>
+<span class="fc" id="L1126">            return new ChunkSplitter.StoredArray(start, componentSize, components, sizeInBytes / componentSize);</span>
+        }
+    }
+
+    /**
+     * Reader iterator in charge of reading the chunks of a version 3 file,
+     * one by one and in order.
+     */
+    private class BinaryV3ReaderIterator implements DataChunkIterator {
+
+        /**
+         * Decoder of the sections of the file.
+         */
+        private final BinaryV3Decoder v3Decoder;
+
+        /**
+         * Position of the next chunk to be read.
+         */
+        private long nextIndex;
+
+        /**
+         * Splitter of the stored chunk being returned in several chunks, or
+         * null if the next chunk is read from the file as it is stored.
+         */
+        private ChunkSplitter splitter;
+
+        /**
+         * Listener to be notified when all chunks have been read.
+         */
+        private final DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Constructor.
+         *
+         * @param v3Decoder        decoder of the sections of the file.
+         * @param iteratorListener listener to be notified when all chunks have been read.
+         */
+<span class="fc" id="L1163">        BinaryV3ReaderIterator(final BinaryV3Decoder v3Decoder, final DataChunkIteratorListener iteratorListener) {</span>
+<span class="fc" id="L1164">            this.v3Decoder = v3Decoder;</span>
+<span class="fc" id="L1165">            nextIndex = 0;</span>
+<span class="fc" id="L1166">            splitter = null;</span>
+<span class="fc" id="L1167">            this.iteratorListener = iteratorListener;</span>
+<span class="fc" id="L1168">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L1177" title="All 4 branches covered.">            return splitter != null || nextIndex &lt; v3Decoder.getChunkCount();</span>
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L1191" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L1192">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+<span class="fc" id="L1196">            final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+<span class="fc bfc" id="L1197" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L1198">                finish();</span>
+            }
+<span class="fc" id="L1200">            return chunk;</span>
+        }
+
+        /**
+         * Notifies that the iterator has finished. Materials and the table of contents are stored after the chunks
+         * and have already been read, so progress is completed here.
+         */
+        void finish() {
+<span class="fc" id="L1208">            notifyProgress(1.0f);</span>
+<span class="fc" id="L1209">            iteratorListener.onIteratorFinished(this);</span>
+<span class="fc" id="L1210">        }</span>
+
+        /**
+         * Reads next chunk, which is a part of a stored chunk when this one
+         * has more vertices than the limit.
+         *
+         * @return next chunk.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+<span class="fc bfc" id="L1222" title="All 2 branches covered.">            if (splitter == null) {</span>
+<span class="fc" id="L1223">                final var stored = v3Decoder.readStoredChunk(nextIndex);</span>
+<span class="fc" id="L1224">                final var limit = getEffectiveMaxVerticesInChunk();</span>
+<span class="fc bfc" id="L1225" title="All 2 branches covered.">                if (stored.vertexCount() &lt;= limit) {</span>
+<span class="fc" id="L1226">                    final var chunk = v3Decoder.readChunk(stored);</span>
+<span class="fc" id="L1227">                    nextIndex++;</span>
+<span class="fc" id="L1228">                    return chunk;</span>
+                }
+<span class="fc" id="L1230">                splitter = new ChunkSplitter(fileAccess, stored, limit);</span>
+            }
+
+<span class="fc" id="L1233">            final var piece = splitter.next();</span>
+<span class="fc" id="L1234">            notifySplitProgress(v3Decoder.getSectionOffset(), v3Decoder.getSectionSize(), splitter.getProgress());</span>
+<span class="fc bfc" id="L1235" title="All 2 branches covered.">            if (!splitter.hasNext()) {</span>
+<span class="fc" id="L1236">                splitter = null;</span>
+<span class="fc" id="L1237">                nextIndex++;</span>
+            }
+<span class="fc" id="L1239">            return piece;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

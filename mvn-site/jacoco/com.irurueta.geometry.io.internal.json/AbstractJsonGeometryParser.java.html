@@ -1,0 +1,1770 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AbstractJsonGeometryParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">AbstractJsonGeometryParser.java</span></div><h1>AbstractJsonGeometryParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryReader;
+import com.irurueta.geometry.io.Illumination;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.core.Base64Sink;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * Common part of the parsers of the JSON mesh documents ({@link JsonV1Parser} and {@link JsonV2Parser}), which read a
+ * document through a {@link JsonParser}.
+ * &lt;p&gt;
+ * The document is read in the order that a reader needs: {@link #readStructure()} checks the document and finds where
+ * the textures and the chunks are, {@link #readTextures(TextureHandler)} and {@link #readMaterials()} read them, and
+ * {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time. What differs between versions (the keys
+ * of the chunks, where the materials are and how they refer to the textures) is provided by the subclasses, and the
+ * rest is shared: scalars, numeric arrays, colours, attributes, transforms, the properties of the materials and the
+ * checks of consistency.
+ * &lt;p&gt;
+ * The parser accepts any order and white space, ignores unknown keys and rejects repeated known keys. The scalars of
+ * a chunk should go before its arrays so that each array is allocated once with its expected length; otherwise the
+ * length is deduced and checked at the end of the chunk. Declared lengths are checked against the bytes left in the
+ * document before any array is allocated, and every violation is reported as a {@link GeometryDataException}.
+ * {@code null} is only valid as a value of a float array and of a float property, and is read as {@code NaN}.
+ * Instances are not thread safe, and the textures, materials and chunks must not be read while chunks are being
+ * iterated.
+ */
+public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
+
+    /**
+     * Nesting level of the members of the top object.
+     */
+    static final int TOP_DEPTH = 1;
+
+    /**
+     * Number of coordinates of a point.
+     */
+    static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    static final int UV = 2;
+
+    /**
+     * Number of values of a colour.
+     */
+    static final int RGB = 3;
+
+    /**
+     * Message used when a value that should not be negative is.
+     */
+    static final String NEGATIVE_VALUE = &quot;Negative value of &quot;;
+
+    /**
+     * Message used when an array has not the required number of values.
+     */
+    static final String WRONG_LENGTH = &quot;Wrong number of values of &quot;;
+
+    /**
+     * Keys of a material, common to every version, that cannot be repeated.
+     */
+<span class="fc" id="L99">    static final Set&lt;String&gt; COMMON_MATERIAL_KEYS = Set.of(JsonV2Format.KEY_ID, JsonV2Format.KEY_AMBIENT_COLOR,</span>
+            JsonV2Format.KEY_DIFFUSE_COLOR, JsonV2Format.KEY_SPECULAR_COLOR, JsonV2Format.KEY_SPECULAR_COEFFICIENT,
+            JsonV2Format.KEY_TRANSPARENCY, JsonV2Format.KEY_ILLUMINATION, JsonV2Format.KEY_BASE_COLOR,
+            JsonV2Format.KEY_METALLIC, JsonV2Format.KEY_ROUGHNESS, JsonV2Format.KEY_EMISSIVE_COLOR,
+            JsonV2Format.KEY_ALPHA_MODE, JsonV2Format.KEY_ALPHA_CUTOFF, JsonV2Format.KEY_DOUBLE_SIDED);
+
+    /**
+     * Keys of the texture references of a material that cannot be repeated.
+     */
+<span class="fc" id="L108">    static final Set&lt;String&gt; MAP_KEYS = Set.of(JsonV2Format.MAP_AMBIENT, JsonV2Format.MAP_DIFFUSE,</span>
+            JsonV2Format.MAP_SPECULAR, JsonV2Format.MAP_ALPHA, JsonV2Format.MAP_BUMP, JsonV2Format.MAP_BASE_COLOR,
+            JsonV2Format.MAP_METALLIC, JsonV2Format.MAP_ROUGHNESS, JsonV2Format.MAP_EMISSIVE,
+            JsonV2Format.MAP_NORMAL, JsonV2Format.MAP_OCCLUSION);
+
+    /**
+     * Keys of a texture reference that cannot be repeated.
+     */
+<span class="fc" id="L116">    static final Set&lt;String&gt; REFERENCE_KEYS = Set.of(JsonV2Format.KEY_ID, JsonV2Format.KEY_WIDTH,</span>
+            JsonV2Format.KEY_HEIGHT, JsonV2Format.KEY_SCALE, JsonV2Format.KEY_OFFSET, JsonV2Format.KEY_WRAP,
+            JsonV2Format.KEY_TEXTURE_COORDINATES_SET);
+
+    /**
+     * Keys of a chunk that cannot be repeated.
+     */
+<span class="fc" id="L123">    static final Set&lt;String&gt; CHUNK_KEYS = Set.of(JsonV2Format.KEY_PRIMITIVE_TYPE, JsonV2Format.KEY_NAME,</span>
+            JsonV2Format.KEY_MATERIAL_INDEX, JsonV2Format.KEY_VERTEX_COUNT, JsonV2Format.KEY_INDEX_COUNT,
+            JsonV2Format.KEY_MIN_CORNER, JsonV2Format.KEY_MAX_CORNER, JsonV2Format.KEY_TRANSFORM,
+            JsonV2Format.KEY_INDEX_COMPONENT_TYPE, JsonV2Format.KEY_INDICES, JsonV2Format.KEY_POSITIONS,
+            JsonV2Format.KEY_NORMALS, JsonV2Format.KEY_TEXTURE_COORDS, JsonV2Format.KEY_COLOR_COMPONENTS,
+            JsonV2Format.KEY_COLORS, JsonV2Format.KEY_TEXTURE_COORDS_2, JsonV2Format.KEY_FLOAT_COLORS,
+            JsonV2Format.KEY_ATTRIBUTES);
+
+    /**
+     * Nesting level of the members of a texture of the array of textures.
+     */
+    private static final int TEXTURE_DEPTH = 3;
+
+    /**
+     * Number of values of the base colour.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Side of the transform matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Number of values of the transform.
+     */
+    private static final int MATRIX_VALUES = MATRIX_SIZE * MATRIX_SIZE;
+
+    /**
+     * Number of values of the corners of a box.
+     */
+    private static final int BOX_VALUES = 2 * XYZ;
+
+    /**
+     * Maximum value of a colour component of a material.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Maximum number of components of the colours of a chunk.
+     */
+    private static final int MAX_COLOR_COMPONENTS = 4;
+
+    /**
+     * Initial capacity of the arrays whose length is not known.
+     */
+    private static final int INITIAL_CAPACITY = 1024;
+
+    /**
+     * Number of bytes that a group of base64 characters decodes to.
+     */
+    private static final int BASE64_GROUP_BYTES = 3;
+
+    /**
+     * Number of characters of a group of base64 characters.
+     */
+    private static final int BASE64_GROUP_CHARS = 4;
+
+    /**
+     * Number of bytes of a 16 bit value.
+     */
+    private static final int SHORT_BYTES = Short.BYTES;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Mask to get an unsigned short.
+     */
+    private static final int SHORT_MASK = 0xFFFF;
+
+    /**
+     * Description of the values of an extra attribute, for messages.
+     */
+    private static final String ATTRIBUTE_VALUES = &quot; values&quot;;
+
+    /**
+     * Start of the message of a number of vertices that is not the declared one.
+     */
+    private static final String VERTICES_NOT = &quot;The number of vertices is not &quot;;
+
+    /**
+     * Start of the message of a number of indices that is not the declared one.
+     */
+    private static final String INDICES_NOT = &quot;The number of indices is not &quot;;
+
+    /**
+     * Keys of a texture that cannot be repeated.
+     */
+<span class="fc" id="L214">    private static final Set&lt;String&gt; TEXTURE_KEYS = Set.of(JsonV2Format.KEY_ID, JsonV2Format.KEY_WIDTH,</span>
+            JsonV2Format.KEY_HEIGHT, JsonV2Format.KEY_REMOTE_URL, JsonV2Format.KEY_REMOTE_ID, JsonV2Format.KEY_DATA);
+
+    /**
+     * Keys of an extra attribute that cannot be repeated.
+     */
+<span class="fc" id="L220">    private static final Set&lt;String&gt; ATTRIBUTE_KEYS = Set.of(JsonV2Format.KEY_NAME,</span>
+            JsonV2Format.KEY_COMPONENT_TYPE, JsonV2Format.KEY_COMPONENTS, JsonV2Format.KEY_VALUES);
+
+    /**
+     * File access to the bytes of the document.
+     */
+    protected final AbstractFileAccess fileAccess;
+
+    /**
+     * Position of the first byte of the document.
+     */
+    protected final long start;
+
+    /**
+     * Position after the last byte of the document.
+     */
+    protected final long end;
+
+    /**
+     * Parser of the document.
+     */
+    protected final JsonParser parser;
+
+    /**
+     * Position of the value of the textures, or -1 if there are none.
+     */
+<span class="fc" id="L246">    protected long texturesPosition = -1;</span>
+
+    /**
+     * Position of the value of the chunks, or -1 if there are none.
+     */
+<span class="fc" id="L251">    protected long chunksPosition = -1;</span>
+
+    /**
+     * Position of the value of the materials, or -1 if there are none.
+     */
+<span class="fc" id="L256">    protected long materialsPosition = -1;</span>
+
+    /**
+     * Position of the key of the materials when the footer was used, or -1.
+     */
+<span class="fc" id="L261">    protected long footerPosition = -1;</span>
+
+    /**
+     * Declared number of chunks, or -1.
+     */
+<span class="fc" id="L266">    protected long chunkCount = -1;</span>
+
+    /**
+     * Declared number of materials, or -1.
+     */
+<span class="fc" id="L271">    protected long materialCount = -1;</span>
+
+    /**
+     * Declared number of textures, or -1.
+     */
+<span class="fc" id="L276">    protected long textureCount = -1;</span>
+
+    /**
+     * Declared minimum corner of the bounding box, or null.
+     */
+    protected float[] minCorner;
+
+    /**
+     * Declared maximum corner of the bounding box, or null.
+     */
+    protected float[] maxCorner;
+
+    /**
+     * Materials read by {@link #readMaterials()}, or null if they have not been read.
+     */
+    protected Material[] materials;
+
+    /**
+     * Indicates that the structure has been read.
+     */
+    protected boolean structureRead;
+
+    /**
+     * Indicates that chunks are being iterated.
+     */
+    private boolean iterating;
+
+    /**
+     * Indicates that the end of the chunks has been reached.
+     */
+    private boolean finished;
+
+    /**
+     * Number of chunks read.
+     */
+    private long chunksRead;
+
+    /**
+     * Constructor.
+     *
+     * @param fileAccess file access to the bytes of the document. It is moved by this parser but not closed.
+     * @param start      position of the first byte of the document.
+     * @param end        position after the last byte of the document.
+     * @throws IllegalArgumentException if the file access is null or the range is not valid.
+     */
+<span class="fc" id="L321">    AbstractJsonGeometryParser(final AbstractFileAccess fileAccess, final long start, final long end) {</span>
+<span class="fc" id="L322">        this.parser = new JsonParser(fileAccess, start, end);</span>
+<span class="fc" id="L323">        this.fileAccess = fileAccess;</span>
+<span class="fc" id="L324">        this.start = start;</span>
+<span class="fc" id="L325">        this.end = end;</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Gets the position of the next byte to be read by the parser, which can be used to notify the progress.
+     *
+     * @return position in the file access.
+     */
+    @Override
+    public long getPosition() {
+<span class="fc" id="L335">        return parser.getPosition();</span>
+    }
+
+    /**
+     * Gets the number of chunks declared by the document.
+     *
+     * @return declared number of chunks, or -1 if it is not declared.
+     */
+    @Override
+    public long getChunkCount() {
+<span class="fc" id="L345">        return chunkCount;</span>
+    }
+
+    /**
+     * Gets the number of materials declared by the document.
+     *
+     * @return declared number of materials, or -1 if it is not declared.
+     */
+    @Override
+    public long getMaterialCount() {
+<span class="fc" id="L355">        return materialCount;</span>
+    }
+
+    /**
+     * Gets the number of textures declared by the document.
+     *
+     * @return declared number of textures, or -1 if it is not declared.
+     */
+    @Override
+    public long getTextureCount() {
+<span class="fc" id="L365">        return textureCount;</span>
+    }
+
+    /**
+     * Gets the declared minimum corner of the global bounding box.
+     *
+     * @return array with 3 values, or null if it is not declared.
+     */
+    @Override
+    public float[] getMinCorner() {
+<span class="fc" id="L375">        return minCorner;</span>
+    }
+
+    /**
+     * Gets the declared maximum corner of the global bounding box.
+     *
+     * @return array with 3 values, or null if it is not declared.
+     */
+    @Override
+    public float[] getMaxCorner() {
+<span class="fc" id="L385">        return maxCorner;</span>
+    }
+
+    /**
+     * Indicates if the footer was used by {@link #readStructure()}, so that the chunks were not scanned.
+     *
+     * @return true if the chunks were skipped by jumping to the materials.
+     */
+    @Override
+    public boolean isFooterUsed() {
+<span class="fc bfc" id="L395" title="All 2 branches covered.">        return footerPosition &gt;= 0;</span>
+    }
+
+    /**
+     * Checks the document and finds the textures and the chunks, keeping their positions. The chunks are not read.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
+     */
+    @Override
+    public final void readStructure() throws IOException, GeometryDataException {
+<span class="fc" id="L406">        readDocumentStructure();</span>
+<span class="fc" id="L407">        structureRead = true;</span>
+<span class="fc" id="L408">    }</span>
+
+    /**
+     * Reads the textures, passing each one to the handler.
+     *
+     * @param handler handler of the textures.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a texture is not valid, the number of textures is not the declared one, or the
+     *                               handler fails.
+     * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
+     */
+    @Override
+    public void readTextures(final TextureHandler handler) throws IOException, GeometryDataException {
+<span class="fc" id="L421">        requireIdle();</span>
+<span class="fc" id="L422">        var count = 0L;</span>
+<span class="fc bfc" id="L423" title="All 2 branches covered.">        if (texturesPosition &gt;= 0) {</span>
+<span class="fc" id="L424">            parser.seek(texturesPosition, TOP_DEPTH);</span>
+<span class="fc" id="L425">            parser.beginArray();</span>
+<span class="fc bfc" id="L426" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc" id="L427">                readTexture(handler);</span>
+<span class="fc" id="L428">                count++;</span>
+            }
+<span class="fc" id="L430">            parser.endArray();</span>
+        }
+<span class="fc bfc" id="L432" title="All 4 branches covered.">        if (textureCount &gt;= 0 &amp;&amp; textureCount != count) {</span>
+<span class="fc" id="L433">            throw new GeometryDataException(&quot;The number of textures is not &quot; + textureCount);</span>
+        }
+<span class="fc" id="L435">    }</span>
+
+    /**
+     * Reads the materials. Each material is created once, so chunks share them. It must be called before
+     * {@link #hasNextChunk()}.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a material is not valid or the number of materials is not the declared one.
+     * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
+     */
+    @Override
+    public void readMaterials() throws IOException, GeometryDataException {
+<span class="fc" id="L447">        requireIdle();</span>
+<span class="fc" id="L448">        final var result = new ArrayList&lt;Material&gt;();</span>
+<span class="fc bfc" id="L449" title="All 2 branches covered.">        if (materialsPosition &gt;= 0) {</span>
+<span class="fc" id="L450">            parser.seek(materialsPosition, TOP_DEPTH);</span>
+<span class="fc" id="L451">            parser.beginArray();</span>
+<span class="fc bfc" id="L452" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc" id="L453">                result.add(readMaterial());</span>
+            }
+<span class="fc" id="L455">            parser.endArray();</span>
+        }
+<span class="fc bfc" id="L457" title="All 4 branches covered.">        if (materialCount &gt;= 0 &amp;&amp; materialCount != result.size()) {</span>
+<span class="fc" id="L458">            throw new GeometryDataException(&quot;The number of materials is not &quot; + materialCount);</span>
+        }
+<span class="fc" id="L460">        materials = result.toArray(new Material[0]);</span>
+<span class="fc" id="L461">    }</span>
+
+    /**
+     * Indicates if there is another chunk. The first call starts the iteration, and the call that returns false
+     * checks the number of chunks and, when the footer was used, that the materials follow the chunks.
+     *
+     * @return true if {@link #readChunk()} can be called.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunks are not valid, or there are more or less chunks than declared.
+     * @throws IllegalStateException if the structure or the materials have not been read.
+     */
+    @Override
+    public boolean hasNextChunk() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L474" title="All 2 branches covered.">        if (finished) {</span>
+<span class="fc" id="L475">            return false;</span>
+        }
+<span class="fc bfc" id="L477" title="All 2 branches covered.">        if (!iterating) {</span>
+<span class="fc" id="L478">            requireIdle();</span>
+<span class="fc bfc" id="L479" title="All 2 branches covered.">            if (materials == null) {</span>
+<span class="fc" id="L480">                throw new IllegalStateException(&quot;The materials have not been read&quot;);</span>
+            }
+<span class="fc bfc" id="L482" title="All 2 branches covered.">            if (chunksPosition &lt; 0) {</span>
+<span class="fc" id="L483">                finishChunks();</span>
+<span class="fc" id="L484">                return false;</span>
+            }
+<span class="fc" id="L486">            parser.seek(chunksPosition, TOP_DEPTH);</span>
+<span class="fc" id="L487">            parser.beginArray();</span>
+<span class="fc" id="L488">            iterating = true;</span>
+        }
+<span class="fc bfc" id="L490" title="All 2 branches covered.">        if (parser.hasNext()) {</span>
+<span class="fc bfc" id="L491" title="All 4 branches covered.">            if (chunkCount &gt;= 0 &amp;&amp; chunksRead &gt;= chunkCount) {</span>
+<span class="fc" id="L492">                throw new GeometryDataException(&quot;There are more chunks than &quot; + chunkCount);</span>
+            }
+<span class="fc" id="L494">            return true;</span>
+        }
+<span class="fc" id="L496">        parser.endArray();</span>
+<span class="fc" id="L497">        finishChunks();</span>
+<span class="fc" id="L498">        return false;</span>
+    }
+
+    /**
+     * Reads the next chunk. {@link #hasNextChunk()} must have returned true.
+     *
+     * @return the chunk, which is consistent: array lengths, indices and colours have been checked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
+     */
+    @Override
+    public DataChunk readChunk() throws IOException, GeometryDataException {
+<span class="fc" id="L510">        return readChunk(GeometryReader.UNLIMITED_VERTICES, null).chunk();</span>
+    }
+
+    /**
+     * Reads the next chunk, staging it in a file when it has more vertices than a limit. {@link #hasNextChunk()} must
+     * have returned true.
+     *
+     * @param maxVertices maximum number of vertices of a chunk that is returned whole.
+     * @param staging     staging file, or null to return every chunk whole.
+     * @return the chunk, or the description of the staged chunk. Exactly one of the two is not null.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
+     */
+    @Override
+    public ChunkResult readChunk(final int maxVertices, final ChunkStaging staging)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L526">        final var chunk = new DataChunk();</span>
+<span class="fc" id="L527">        final var state = new ChunkState();</span>
+<span class="fc" id="L528">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L529">        JsonChunkStager stager = null;</span>
+<span class="fc" id="L530">        parser.beginObject();</span>
+<span class="fc bfc" id="L531" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L532">            final var key = chunkKey(parser.nextName());</span>
+<span class="fc bfc" id="L533" title="All 2 branches covered.">            if (key == null) {</span>
+<span class="fc" id="L534">                parser.skipValue();</span>
+<span class="fc" id="L535">                continue;</span>
+            }
+<span class="fc" id="L537">            checkRepeated(CHUNK_KEYS, seen, key);</span>
+<span class="fc bfc" id="L538" title="All 4 branches covered.">            if (staging != null &amp;&amp; JsonChunkStager.isArray(key)) {</span>
+<span class="fc bfc" id="L539" title="All 6 branches covered.">                if (stager == null &amp;&amp; (state.vertexCount &lt; 0 || state.vertexCount &gt; maxVertices)) {</span>
+<span class="fc" id="L540">                    stager = new JsonChunkStager(parser, staging, isBase64Allowed(), end);</span>
+                }
+<span class="fc bfc" id="L542" title="All 2 branches covered.">                if (stager != null) {</span>
+<span class="fc" id="L543">                    stager.stage(key, state.vertexCount, state.indexCount, state.colorComponents,</span>
+                            state.indexComponentType);
+<span class="fc" id="L545">                    continue;</span>
+                }
+            }
+<span class="fc" id="L548">            readChunkMember(key, chunk, state);</span>
+<span class="fc" id="L549">        }</span>
+<span class="fc" id="L550">        parser.endObject();</span>
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        if (stager == null) {</span>
+<span class="fc" id="L552">            completeChunk(chunk, state);</span>
+<span class="fc" id="L553">            chunksRead++;</span>
+<span class="fc" id="L554">            return new ChunkResult(chunk, null);</span>
+        }
+<span class="fc" id="L556">        return finishStaged(chunk, state, stager, maxVertices);</span>
+    }
+
+    /**
+     * Gets an array length as an {@code int}.
+     *
+     * @param elements number of elements, or a negative value if it is not known.
+     * @return the length, or -1 if it is not known.
+     * @throws GeometryDataException if the length is too large for an array.
+     */
+    public static int arrayLength(final long elements) throws GeometryDataException {
+<span class="fc bfc" id="L567" title="All 2 branches covered.">        if (elements &lt; 0) {</span>
+<span class="fc" id="L568">            return -1;</span>
+        }
+<span class="fc bfc" id="L570" title="All 2 branches covered.">        if (elements &gt; ChunkArrays.MAX_ARRAY_LENGTH) {</span>
+<span class="fc" id="L571">            throw new GeometryDataException(&quot;Too many values: &quot; + elements);</span>
+        }
+<span class="fc" id="L573">        return (int) elements;</span>
+    }
+
+    /**
+     * Reads the members of the top object that this parser needs to know before the textures and the chunks are
+     * read, and finds their positions. {@link #structureRead} is set by the caller.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
+     */
+    abstract void readDocumentStructure() throws IOException, GeometryDataException;
+
+    /**
+     * Checks what follows the last chunk. It is called once, when the array of chunks has been read and their number
+     * has been checked, and the parser is in the top object.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the document is not valid.
+     */
+    abstract void finishDocument() throws IOException, GeometryDataException;
+
+    /**
+     * Gets the keys of a material that cannot be repeated.
+     *
+     * @return known keys of a material.
+     */
+    abstract Set&lt;String&gt; materialKeys();
+
+    /**
+     * Reads the value of a member of a material that is not common to every version (the references to textures).
+     * Unknown members must be skipped.
+     *
+     * @param name     name of the member, already consumed.
+     * @param material material to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    abstract void readMaterialExtra(String name, Material material) throws IOException, GeometryDataException;
+
+    /**
+     * Called when all the members of a material have been read.
+     *
+     * @param material material that has been read.
+     * @throws GeometryDataException if the material is not valid.
+     */
+    abstract void completeMaterial(Material material) throws GeometryDataException;
+
+    /**
+     * Called for each texture of the textures array, once its size is known.
+     *
+     * @param id     id of the texture.
+     * @param width  width of the texture, or -1 if it is not known.
+     * @param height height of the texture, or -1 if it is not known.
+     */
+    abstract void textureRead(int id, int width, int height);
+
+    /**
+     * Gets the key of a chunk in the terms of version 2, which are the ones used by this class.
+     *
+     * @param name name of the member of the chunk, as it is in the document.
+     * @return key of version 2 that has the same meaning, or null if the member is unknown, which is skipped.
+     */
+    abstract String chunkKey(String name);
+
+    /**
+     * Reads the material of a chunk. It is the value of the member that {@link #chunkKey(String)} maps to
+     * {@link JsonV2Format#KEY_MATERIAL_INDEX}.
+     *
+     * @return the material.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    abstract Material readChunkMaterial() throws IOException, GeometryDataException;
+
+    /**
+     * Indicates whether the numeric arrays of a chunk can be written as base64.
+     *
+     * @return true if a string is accepted as the value of an array.
+     */
+    abstract boolean isBase64Allowed();
+
+    /**
+     * Reads a member of a texture reference or sampling, if it is one of the known ones.
+     *
+     * @param name      name of the member, already consumed.
+     * @param reference reference to be updated.
+     * @return true if the member has been read, false if it is not a member of a reference and has not been consumed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    final boolean readReferenceMember(final String name, final TextureReference reference)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L665" title="All 8 branches covered.">        switch (name) {</span>
+<span class="fc" id="L666">            case JsonV2Format.KEY_ID -&gt; reference.setId(parser.nextInt());</span>
+<span class="fc" id="L667">            case JsonV2Format.KEY_WIDTH -&gt; reference.width = readNonNegativeInt(name);</span>
+<span class="fc" id="L668">            case JsonV2Format.KEY_HEIGHT -&gt; reference.height = readNonNegativeInt(name);</span>
+<span class="fc" id="L669">            case JsonV2Format.KEY_SCALE -&gt; reference.scale = parser.nextFloats(UV);</span>
+<span class="fc" id="L670">            case JsonV2Format.KEY_OFFSET -&gt; reference.offset = parser.nextFloats(UV);</span>
+<span class="fc" id="L671">            case JsonV2Format.KEY_WRAP -&gt; reference.wrap = readWrapModes();</span>
+            case JsonV2Format.KEY_TEXTURE_COORDINATES_SET -&gt; {
+<span class="fc" id="L673">                final var set = parser.nextInt();</span>
+<span class="fc bfc" id="L674" title="All 4 branches covered.">                if (set != 0 &amp;&amp; set != 1) {</span>
+<span class="fc" id="L675">                    throw new GeometryDataException(&quot;Invalid texture coordinates set &quot; + set);</span>
+                }
+<span class="fc" id="L677">                reference.set = set;</span>
+<span class="fc" id="L678">            }</span>
+            default -&gt; {
+<span class="fc" id="L680">                return false;</span>
+            }
+        }
+<span class="fc" id="L683">        return true;</span>
+    }
+
+    /**
+     * Sets the texture of a map of a material.
+     *
+     * @param map      name of the map, one of {@link #MAP_KEYS}.
+     * @param material material to be updated.
+     * @param texture  texture of the map.
+     */
+    static void setTextureMap(final String map, final Material material, final Texture texture) {
+<span class="fc bfc" id="L694" title="All 11 branches covered.">        switch (map) {</span>
+<span class="fc" id="L695">            case JsonV2Format.MAP_AMBIENT -&gt; material.setAmbientTextureMap(texture);</span>
+<span class="fc" id="L696">            case JsonV2Format.MAP_DIFFUSE -&gt; material.setDiffuseTextureMap(texture);</span>
+<span class="fc" id="L697">            case JsonV2Format.MAP_SPECULAR -&gt; material.setSpecularTextureMap(texture);</span>
+<span class="fc" id="L698">            case JsonV2Format.MAP_ALPHA -&gt; material.setAlphaTextureMap(texture);</span>
+<span class="fc" id="L699">            case JsonV2Format.MAP_BUMP -&gt; material.setBumpTextureMap(texture);</span>
+<span class="fc" id="L700">            case JsonV2Format.MAP_BASE_COLOR -&gt; material.setBaseColorTextureMap(texture);</span>
+<span class="fc" id="L701">            case JsonV2Format.MAP_METALLIC -&gt; material.setMetallicTextureMap(texture);</span>
+<span class="fc" id="L702">            case JsonV2Format.MAP_ROUGHNESS -&gt; material.setRoughnessTextureMap(texture);</span>
+<span class="fc" id="L703">            case JsonV2Format.MAP_EMISSIVE -&gt; material.setEmissiveTextureMap(texture);</span>
+<span class="fc" id="L704">            case JsonV2Format.MAP_NORMAL -&gt; material.setNormalTextureMap(texture);</span>
+<span class="fc" id="L705">            default -&gt; material.setOcclusionTextureMap(texture);</span>
+        }
+<span class="fc" id="L707">    }</span>
+
+    /**
+     * Reads the width or the height of a texture of the array of textures.
+     *
+     * @param name name of the member, for messages.
+     * @return the size, or -1 if it is not known.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not a valid size.
+     */
+    int readTextureSize(final String name) throws IOException, GeometryDataException {
+<span class="fc" id="L718">        return readNonNegativeInt(name);</span>
+    }
+
+    /**
+     * Reads a colour of a material.
+     *
+     * @return red, green and blue between 0 and 255.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the colour is not valid.
+     */
+    short[] readColor() throws IOException, GeometryDataException {
+<span class="fc" id="L729">        return parser.nextUnsignedBytes(RGB);</span>
+    }
+
+    /**
+     * Throws an exception if a known key is repeated.
+     *
+     * @param known keys that cannot be repeated.
+     * @param seen  keys already found, which is updated.
+     * @param name  key found now.
+     * @throws GeometryDataException if the key is known and was already found.
+     */
+    static void checkRepeated(final Set&lt;String&gt; known, final Set&lt;String&gt; seen, final String name)
+            throws GeometryDataException {
+<span class="fc bfc" id="L742" title="All 4 branches covered.">        if (known.contains(name) &amp;&amp; !seen.add(name)) {</span>
+<span class="fc" id="L743">            throw new GeometryDataException(&quot;Repeated key &quot; + name);</span>
+        }
+<span class="fc" id="L745">    }</span>
+
+    /**
+     * Gets the value of an enumeration from its name.
+     *
+     * @param type type of the enumeration.
+     * @param name name of the value.
+     * @param &lt;E&gt;  type of the enumeration.
+     * @return the value.
+     * @throws GeometryDataException if there is no such value.
+     */
+    static &lt;E extends Enum&lt;E&gt;&gt; E enumValue(final Class&lt;E&gt; type, final String name) throws GeometryDataException {
+        try {
+<span class="fc" id="L758">            return Enum.valueOf(type, name);</span>
+<span class="fc" id="L759">        } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L760">            throw new GeometryDataException(&quot;Invalid &quot; + type.getSimpleName() + &quot; &quot; + name, e);</span>
+        }
+    }
+
+    /**
+     * Gets the number of values expected in an array with a number of values for each vertex.
+     *
+     * @param vertexCount number of vertices, or -1 if it is not known.
+     * @param components  number of values of each vertex, or -1 if it is not known.
+     * @return number of values, or -1 if it is not known.
+     */
+    static long expected(final long vertexCount, final long components) {
+<span class="fc bfc" id="L772" title="All 4 branches covered.">        return vertexCount &lt; 0 || components &lt; 0 ? -1 : vertexCount * components;</span>
+    }
+
+    /**
+     * Gets the size of the component type of the indices.
+     *
+     * @param type component type.
+     * @return size in bytes, or zero if the type is not valid for indices.
+     */
+    static int indexSize(final int type) {
+<span class="fc bfc" id="L782" title="All 4 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L783">            case JsonV2Format.COMPONENT_TYPE_UNSIGNED_BYTE -&gt; 1;</span>
+<span class="fc" id="L784">            case JsonV2Format.COMPONENT_TYPE_UNSIGNED_SHORT -&gt; SHORT_BYTES;</span>
+<span class="fc" id="L785">            case JsonV2Format.COMPONENT_TYPE_UNSIGNED_INT -&gt; Integer.BYTES;</span>
+<span class="fc" id="L786">            default -&gt; 0;</span>
+        };
+    }
+
+    /**
+     * Reads an integer that is not negative.
+     *
+     * @param name name of the member, for messages.
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an integer or is negative.
+     */
+    final int readNonNegativeInt(final String name) throws IOException, GeometryDataException {
+<span class="fc" id="L799">        final var value = parser.nextInt();</span>
+<span class="fc bfc" id="L800" title="All 2 branches covered.">        if (value &lt; 0) {</span>
+<span class="fc" id="L801">            throw new GeometryDataException(NEGATIVE_VALUE + name);</span>
+        }
+<span class="fc" id="L803">        return value;</span>
+    }
+
+    /**
+     * Reads a float, where {@code null} is read as {@code NaN}.
+     *
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next value is neither a number nor null.
+     */
+    final float readFloat() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L814" title="All 2 branches covered.">        if (parser.peek() == JsonParser.Token.NULL) {</span>
+<span class="fc" id="L815">            parser.nextNull();</span>
+<span class="fc" id="L816">            return Float.NaN;</span>
+        }
+<span class="fc" id="L818">        return parser.nextFloat();</span>
+    }
+
+    /**
+     * Reads a material.
+     *
+     * @return the material.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the material is not valid.
+     */
+    final Material readMaterial() throws IOException, GeometryDataException {
+<span class="fc" id="L829">        final var material = new Material();</span>
+<span class="fc" id="L830">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L831">        parser.beginObject();</span>
+<span class="fc bfc" id="L832" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L833">            final var name = parser.nextName();</span>
+<span class="fc" id="L834">            checkRepeated(materialKeys(), seen, name);</span>
+<span class="fc" id="L835">            readMaterialMember(name, material);</span>
+<span class="fc" id="L836">        }</span>
+<span class="fc" id="L837">        parser.endObject();</span>
+<span class="fc" id="L838">        completeMaterial(material);</span>
+<span class="fc" id="L839">        return material;</span>
+    }
+
+    /**
+     * Reads the two wrap modes of a texture reference.
+     *
+     * @return wrap modes along U and V.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if there are not two valid modes.
+     */
+    final TextureWrapMode[] readWrapModes() throws IOException, GeometryDataException {
+<span class="fc" id="L850">        final var result = new TextureWrapMode[UV];</span>
+<span class="fc" id="L851">        parser.beginArray();</span>
+<span class="fc bfc" id="L852" title="All 2 branches covered.">        for (var i = 0; i &lt; UV; i++) {</span>
+<span class="fc bfc" id="L853" title="All 2 branches covered.">            if (!parser.hasNext()) {</span>
+<span class="fc" id="L854">                throw new GeometryDataException(WRONG_LENGTH + JsonV2Format.KEY_WRAP);</span>
+            }
+<span class="fc" id="L856">            result[i] = enumValue(TextureWrapMode.class, parser.nextString());</span>
+        }
+<span class="fc bfc" id="L858" title="All 2 branches covered.">        if (parser.hasNext()) {</span>
+<span class="fc" id="L859">            throw new GeometryDataException(WRONG_LENGTH + JsonV2Format.KEY_WRAP);</span>
+        }
+<span class="fc" id="L861">        parser.endArray();</span>
+<span class="fc" id="L862">        return result;</span>
+    }
+
+    /**
+     * Computes the corners of the box of some coordinates, ignoring values that are not numbers.
+     *
+     * @param coords coordinates.
+     * @return 3 minimum values and 3 maximum values.
+     */
+    private static float[] computeCorners(final float[] coords) {
+<span class="fc" id="L872">        final var result = new float[BOX_VALUES];</span>
+<span class="fc" id="L873">        Arrays.fill(result, 0, XYZ, Float.POSITIVE_INFINITY);</span>
+<span class="fc" id="L874">        Arrays.fill(result, XYZ, BOX_VALUES, Float.NEGATIVE_INFINITY);</span>
+<span class="fc bfc" id="L875" title="All 2 branches covered.">        for (var i = 0; i &lt; coords.length; i += XYZ) {</span>
+<span class="fc bfc" id="L876" title="All 2 branches covered.">            for (var k = 0; k &lt; XYZ; k++) {</span>
+<span class="fc" id="L877">                final var value = coords[i + k];</span>
+<span class="fc bfc" id="L878" title="All 2 branches covered.">                if (value &lt; result[k]) {</span>
+<span class="fc" id="L879">                    result[k] = value;</span>
+                }
+<span class="fc bfc" id="L881" title="All 2 branches covered.">                if (value &gt; result[XYZ + k]) {</span>
+<span class="fc" id="L882">                    result[XYZ + k] = value;</span>
+                }
+            }
+        }
+<span class="fc" id="L886">        return result;</span>
+    }
+
+    /**
+     * Checks that the structure has been read and that chunks are not being iterated.
+     *
+     * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
+     */
+    private void requireIdle() {
+<span class="fc bfc" id="L895" title="All 2 branches covered.">        if (!structureRead) {</span>
+<span class="fc" id="L896">            throw new IllegalStateException(&quot;The structure has not been read&quot;);</span>
+        }
+<span class="fc bfc" id="L898" title="All 2 branches covered.">        if (iterating) {</span>
+<span class="fc" id="L899">            throw new IllegalStateException(&quot;Chunks are being iterated&quot;);</span>
+        }
+<span class="fc" id="L901">    }</span>
+
+    /**
+     * Finishes a chunk whose arrays have been copied to the staging file: when it fits in the limit it is read back,
+     * and otherwise it is described so that it can be divided.
+     *
+     * @param chunk       chunk with the scalars that have been read.
+     * @param state       scalars of the chunk.
+     * @param stager      stager that copied the arrays.
+     * @param maxVertices maximum number of vertices of a chunk that is returned whole.
+     * @return the chunk or its description.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not consistent.
+     */
+    private ChunkResult finishStaged(final DataChunk chunk, final ChunkState state, final JsonChunkStager stager,
+                                     final int maxVertices) throws IOException, GeometryDataException {
+<span class="fc" id="L917">        stager.end();</span>
+<span class="fc" id="L918">        final var vertexCount = stager.getVertexCount();</span>
+<span class="fc bfc" id="L919" title="All 4 branches covered.">        if (state.vertexCount &gt;= 0 &amp;&amp; state.vertexCount != vertexCount) {</span>
+<span class="fc" id="L920">            throw new GeometryDataException(VERTICES_NOT + state.vertexCount);</span>
+        }
+<span class="fc bfc" id="L922" title="All 4 branches covered.">        if (state.indexCount &gt;= 0 &amp;&amp; state.indexCount != stager.getIndexCount()) {</span>
+<span class="fc" id="L923">            throw new GeometryDataException(INDICES_NOT + state.indexCount);</span>
+        }
+
+        final ChunkResult result;
+<span class="fc bfc" id="L927" title="All 2 branches covered.">        if (vertexCount &lt;= maxVertices) {</span>
+<span class="fc" id="L928">            stager.fill(chunk);</span>
+<span class="fc" id="L929">            completeChunk(chunk, state);</span>
+<span class="fc" id="L930">            result = new ChunkResult(chunk, null);</span>
+        } else {
+<span class="fc" id="L932">            result = new ChunkResult(null, stager.describe(chunk, vertexCount, state.colorComponents));</span>
+        }
+<span class="fc" id="L934">        chunksRead++;</span>
+<span class="fc" id="L935">        return result;</span>
+    }
+
+    /**
+     * Checks the count of chunks at the end of the array, and then the end of the document.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the count is not the declared one or the end of the document is not valid.
+     */
+    private void finishChunks() throws IOException, GeometryDataException {
+<span class="fc" id="L945">        finished = true;</span>
+<span class="fc" id="L946">        iterating = false;</span>
+<span class="fc bfc" id="L947" title="All 4 branches covered.">        if (chunkCount &gt;= 0 &amp;&amp; chunkCount != chunksRead) {</span>
+<span class="fc" id="L948">            throw new GeometryDataException(&quot;The number of chunks is not &quot; + chunkCount);</span>
+        }
+<span class="fc" id="L950">        finishDocument();</span>
+<span class="fc" id="L951">    }</span>
+
+    /**
+     * Reads a texture and passes it to the handler.
+     *
+     * @param handler handler of the textures.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the texture is not valid.
+     */
+    private void readTexture(final TextureHandler handler) throws IOException, GeometryDataException {
+<span class="fc" id="L961">        var id = 0;</span>
+<span class="fc" id="L962">        var hasId = false;</span>
+<span class="fc" id="L963">        var width = -1;</span>
+<span class="fc" id="L964">        var height = -1;</span>
+<span class="fc" id="L965">        String remoteUrl = null;</span>
+<span class="fc" id="L966">        String remoteId = null;</span>
+<span class="fc" id="L967">        var dataPosition = -1L;</span>
+<span class="fc" id="L968">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L969">        parser.beginObject();</span>
+<span class="fc bfc" id="L970" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L971">            final var name = parser.nextName();</span>
+<span class="fc" id="L972">            checkRepeated(TEXTURE_KEYS, seen, name);</span>
+<span class="fc bfc" id="L973" title="All 7 branches covered.">            switch (name) {</span>
+                case JsonV2Format.KEY_ID -&gt; {
+<span class="fc" id="L975">                    id = parser.nextInt();</span>
+<span class="fc" id="L976">                    hasId = true;</span>
+<span class="fc" id="L977">                }</span>
+<span class="fc" id="L978">                case JsonV2Format.KEY_WIDTH -&gt; width = readTextureSize(name);</span>
+<span class="fc" id="L979">                case JsonV2Format.KEY_HEIGHT -&gt; height = readTextureSize(name);</span>
+<span class="fc" id="L980">                case JsonV2Format.KEY_REMOTE_URL -&gt; remoteUrl = parser.nextString();</span>
+<span class="fc" id="L981">                case JsonV2Format.KEY_REMOTE_ID -&gt; remoteId = parser.nextString();</span>
+                case JsonV2Format.KEY_DATA -&gt; {
+<span class="fc bfc" id="L983" title="All 2 branches covered.">                    if (parser.peek() != JsonParser.Token.STRING) {</span>
+<span class="fc" id="L984">                        throw new GeometryDataException(&quot;The data of a texture is not a string&quot;);</span>
+                    }
+<span class="fc" id="L986">                    dataPosition = parser.getPosition();</span>
+<span class="fc" id="L987">                    parser.skipValue();</span>
+<span class="fc" id="L988">                }</span>
+<span class="fc" id="L989">                default -&gt; parser.skipValue();</span>
+            }
+<span class="fc" id="L991">        }</span>
+<span class="fc" id="L992">        parser.endObject();</span>
+<span class="fc bfc" id="L993" title="All 2 branches covered.">        if (!hasId) {</span>
+<span class="fc" id="L994">            throw new GeometryDataException(&quot;Texture without id&quot;);</span>
+        }
+<span class="fc" id="L996">        final var position = dataPosition;</span>
+<span class="fc" id="L997">        textureRead(id, width, height);</span>
+<span class="fc" id="L998">        handler.onTexture(id, width, height, remoteUrl, remoteId,</span>
+<span class="fc bfc" id="L999" title="All 2 branches covered.">                position &lt; 0 ? null : sink -&gt; copyImage(position, sink));</span>
+<span class="fc" id="L1000">    }</span>
+
+    /**
+     * Copies the image of a texture, using another parser so that the reading of the textures is not disturbed.
+     *
+     * @param position position of the string with the base64 image.
+     * @param sink     receives the bytes of the image.
+     * @return number of bytes of the image.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image is not valid base64, or the sink fails.
+     */
+    private long copyImage(final long position, final Base64Sink sink) throws IOException, GeometryDataException {
+<span class="fc" id="L1012">        final var imageParser = new JsonParser(fileAccess, start, end);</span>
+<span class="fc" id="L1013">        imageParser.seek(position, TEXTURE_DEPTH);</span>
+<span class="fc" id="L1014">        return imageParser.nextBase64(sink);</span>
+    }
+
+    /**
+     * Reads the value of a member of a material.
+     *
+     * @param name     name of the member, already consumed.
+     * @param material material to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    private void readMaterialMember(final String name, final Material material)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1027" title="All 8 branches covered.">        switch (name) {</span>
+<span class="fc" id="L1028">            case JsonV2Format.KEY_ID -&gt; material.setId(parser.nextInt());</span>
+            case JsonV2Format.KEY_AMBIENT_COLOR -&gt; {
+<span class="fc" id="L1030">                final var color = readColor();</span>
+<span class="fc" id="L1031">                material.setAmbientColor(color[0], color[1], color[2]);</span>
+<span class="fc" id="L1032">            }</span>
+            case JsonV2Format.KEY_DIFFUSE_COLOR -&gt; {
+<span class="fc" id="L1034">                final var color = readColor();</span>
+<span class="fc" id="L1035">                material.setDiffuseColor(color[0], color[1], color[2]);</span>
+<span class="fc" id="L1036">            }</span>
+            case JsonV2Format.KEY_SPECULAR_COLOR -&gt; {
+<span class="fc" id="L1038">                final var color = readColor();</span>
+<span class="fc" id="L1039">                material.setSpecularColor(color[0], color[1], color[2]);</span>
+<span class="fc" id="L1040">            }</span>
+<span class="fc" id="L1041">            case JsonV2Format.KEY_SPECULAR_COEFFICIENT -&gt; material.setSpecularCoefficient(readFloat());</span>
+            case JsonV2Format.KEY_TRANSPARENCY -&gt; {
+<span class="fc" id="L1043">                final var transparency = parser.nextInt();</span>
+<span class="fc bfc" id="L1044" title="All 4 branches covered.">                if (transparency &lt; 0 || transparency &gt; MAX_COLOR) {</span>
+<span class="fc" id="L1045">                    throw new GeometryDataException(&quot;Invalid transparency &quot; + transparency);</span>
+                }
+<span class="fc" id="L1047">                material.setTransparency((short) transparency);</span>
+<span class="fc" id="L1048">            }</span>
+            case JsonV2Format.KEY_ILLUMINATION -&gt;
+<span class="fc" id="L1050">                    material.setIllumination(enumValue(Illumination.class, parser.nextString()));</span>
+<span class="fc" id="L1051">            default -&gt; readPbrMember(name, material);</span>
+        }
+<span class="fc" id="L1053">    }</span>
+
+    /**
+     * Reads the value of a PBR member of a material. Other members are left to {@link #readMaterialExtra}.
+     *
+     * @param name     name of the member, already consumed.
+     * @param material material to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    private void readPbrMember(final String name, final Material material) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1064" title="All 8 branches covered.">        switch (name) {</span>
+            case JsonV2Format.KEY_BASE_COLOR -&gt; {
+<span class="fc" id="L1066">                final var color = parser.nextFloats(RGBA);</span>
+<span class="fc" id="L1067">                material.setBaseColor(color[0], color[1], color[2], color[RGB]);</span>
+<span class="fc" id="L1068">            }</span>
+<span class="fc" id="L1069">            case JsonV2Format.KEY_METALLIC -&gt; material.setMetallicFactor(readFloat());</span>
+<span class="fc" id="L1070">            case JsonV2Format.KEY_ROUGHNESS -&gt; material.setRoughnessFactor(readFloat());</span>
+            case JsonV2Format.KEY_EMISSIVE_COLOR -&gt; {
+<span class="fc" id="L1072">                final var color = parser.nextFloats(RGB);</span>
+<span class="fc" id="L1073">                material.setEmissiveColor(color[0], color[1], color[2]);</span>
+<span class="fc" id="L1074">            }</span>
+            case JsonV2Format.KEY_ALPHA_MODE -&gt;
+<span class="fc" id="L1076">                    material.setAlphaMode(enumValue(AlphaMode.class, parser.nextString()));</span>
+<span class="fc" id="L1077">            case JsonV2Format.KEY_ALPHA_CUTOFF -&gt; material.setAlphaCutoff(readFloat());</span>
+<span class="fc" id="L1078">            case JsonV2Format.KEY_DOUBLE_SIDED -&gt; material.setDoubleSided(parser.nextBoolean());</span>
+<span class="fc" id="L1079">            default -&gt; readMaterialExtra(name, material);</span>
+        }
+<span class="fc" id="L1081">    }</span>
+
+    /**
+     * Reads the value of a member of a chunk. Unknown members are skipped.
+     *
+     * @param name  name of the member, already consumed.
+     * @param chunk chunk to be updated.
+     * @param state scalars of the chunk that are needed to read its arrays.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    private void readChunkMember(final String name, final DataChunk chunk, final ChunkState state)
+            throws IOException, GeometryDataException {
+<span class="pc bpc" id="L1094" title="1 of 19 branches missed.">        switch (name) {</span>
+            case JsonV2Format.KEY_PRIMITIVE_TYPE -&gt;
+<span class="fc" id="L1096">                    chunk.setPrimitiveType(enumValue(PrimitiveType.class, parser.nextString()));</span>
+<span class="fc" id="L1097">            case JsonV2Format.KEY_NAME -&gt; chunk.setName(readName());</span>
+<span class="fc" id="L1098">            case JsonV2Format.KEY_MATERIAL_INDEX -&gt; chunk.setMaterial(readChunkMaterial());</span>
+<span class="fc" id="L1099">            case JsonV2Format.KEY_VERTEX_COUNT -&gt; state.vertexCount = readNonNegativeInt(name);</span>
+<span class="fc" id="L1100">            case JsonV2Format.KEY_INDEX_COUNT -&gt; state.indexCount = readNonNegativeInt(name);</span>
+<span class="fc" id="L1101">            case JsonV2Format.KEY_MIN_CORNER -&gt; state.minCorner = parser.nextFloats(XYZ);</span>
+<span class="fc" id="L1102">            case JsonV2Format.KEY_MAX_CORNER -&gt; state.maxCorner = parser.nextFloats(XYZ);</span>
+<span class="fc" id="L1103">            case JsonV2Format.KEY_TRANSFORM -&gt; chunk.setTransform(readTransform());</span>
+            case JsonV2Format.KEY_INDEX_COMPONENT_TYPE -&gt; {
+<span class="fc" id="L1105">                state.indexComponentType = parser.nextInt();</span>
+<span class="fc bfc" id="L1106" title="All 2 branches covered.">                if (indexSize(state.indexComponentType) == 0) {</span>
+<span class="fc" id="L1107">                    throw new GeometryDataException(&quot;Invalid index component type &quot; + state.indexComponentType);</span>
+                }
+            }
+<span class="fc" id="L1110">            case JsonV2Format.KEY_INDICES -&gt; chunk.setIndicesData(readIndices(state));</span>
+            case JsonV2Format.KEY_POSITIONS -&gt;
+<span class="fc" id="L1112">                    chunk.setVerticesCoordinatesData(readFloats(expected(state.vertexCount, XYZ)));</span>
+<span class="fc" id="L1113">            case JsonV2Format.KEY_NORMALS -&gt; chunk.setNormalsData(readFloats(expected(state.vertexCount, XYZ)));</span>
+            case JsonV2Format.KEY_TEXTURE_COORDS -&gt;
+<span class="fc" id="L1115">                    chunk.setTextureCoordinatesData(readFloats(expected(state.vertexCount, UV)));</span>
+            case JsonV2Format.KEY_COLOR_COMPONENTS -&gt; {
+<span class="fc" id="L1117">                state.colorComponents = parser.nextInt();</span>
+<span class="fc bfc" id="L1118" title="All 4 branches covered.">                if (state.colorComponents &lt; DataChunk.MIN_COLOR_COMPONENTS</span>
+                        || state.colorComponents &gt; MAX_COLOR_COMPONENTS) {
+<span class="fc" id="L1120">                    throw new GeometryDataException(&quot;Invalid number of colour components &quot; + state.colorComponents);</span>
+                }
+            }
+            case JsonV2Format.KEY_COLORS -&gt;
+<span class="fc" id="L1124">                    chunk.setColorData(readColors(expected(state.vertexCount, state.colorComponents)));</span>
+            case JsonV2Format.KEY_TEXTURE_COORDS_2 -&gt;
+<span class="fc" id="L1126">                    chunk.setSecondTextureCoordinatesData(readFloats(expected(state.vertexCount, UV)));</span>
+            case JsonV2Format.KEY_FLOAT_COLORS -&gt;
+<span class="fc" id="L1128">                    chunk.setFloatColorData(readFloats(expected(state.vertexCount, state.colorComponents)));</span>
+<span class="fc" id="L1129">            case JsonV2Format.KEY_ATTRIBUTES -&gt; readAttributes(chunk, state);</span>
+<span class="nc" id="L1130">            default -&gt; parser.skipValue();</span>
+        }
+<span class="fc" id="L1132">    }</span>
+
+    /**
+     * Reads the name of a chunk.
+     *
+     * @return the name.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is too long.
+     */
+    private String readName() throws IOException, GeometryDataException {
+<span class="fc" id="L1142">        final var name = parser.nextString();</span>
+<span class="fc bfc" id="L1143" title="All 2 branches covered.">        if (name.length() &gt; BinaryV3Format.MAX_NAME_LENGTH) {</span>
+<span class="fc" id="L1144">            throw new GeometryDataException(&quot;The name is too long&quot;);</span>
+        }
+<span class="fc" id="L1146">        return name;</span>
+    }
+
+    /**
+     * Reads the transform of a chunk, which is stored column by column.
+     *
+     * @return the transform.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if there are not 16 numbers.
+     */
+    private ProjectiveTransformation3D readTransform() throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L1158">            final var matrix = new Matrix(MATRIX_SIZE, MATRIX_SIZE);</span>
+<span class="fc" id="L1159">            parser.beginArray();</span>
+<span class="fc bfc" id="L1160" title="All 2 branches covered.">            for (var i = 0; i &lt; MATRIX_VALUES; i++) {</span>
+<span class="fc bfc" id="L1161" title="All 2 branches covered.">                if (!parser.hasNext()) {</span>
+<span class="fc" id="L1162">                    throw new GeometryDataException(WRONG_LENGTH + JsonV2Format.KEY_TRANSFORM);</span>
+                }
+<span class="fc" id="L1164">                matrix.setElementAt(i % MATRIX_SIZE, i / MATRIX_SIZE, parser.nextDouble());</span>
+            }
+<span class="fc bfc" id="L1166" title="All 2 branches covered.">            if (parser.hasNext()) {</span>
+<span class="fc" id="L1167">                throw new GeometryDataException(WRONG_LENGTH + JsonV2Format.KEY_TRANSFORM);</span>
+            }
+<span class="fc" id="L1169">            parser.endArray();</span>
+<span class="fc" id="L1170">            return new ProjectiveTransformation3D(matrix);</span>
+<span class="nc" id="L1171">        } catch (final WrongSizeException e) {</span>
+<span class="nc" id="L1172">            throw new GeometryDataException(e);</span>
+        }
+    }
+
+    /**
+     * Reads the indices, as numbers or as base64.
+     *
+     * @param state scalars of the chunk.
+     * @return the indices.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the indices are not valid.
+     */
+    private int[] readIndices(final ChunkState state) throws IOException, GeometryDataException {
+<span class="fc" id="L1185">        final var expected = arrayLength(state.indexCount);</span>
+<span class="fc bfc" id="L1186" title="All 4 branches covered.">        if (!isBase64Allowed() || parser.peek() != JsonParser.Token.STRING) {</span>
+<span class="fc" id="L1187">            return parser.nextInts(expected);</span>
+        }
+<span class="fc" id="L1189">        final var size = indexSize(state.indexComponentType);</span>
+<span class="fc bfc" id="L1190" title="All 2 branches covered.">        if (size == 0) {</span>
+<span class="fc" id="L1191">            throw new GeometryDataException(&quot;Base64 indices without a valid index component type&quot;);</span>
+        }
+<span class="fc" id="L1193">        checkBase64Capacity(expected, size);</span>
+<span class="fc" id="L1194">        final var sink = new IntSink(size, expected);</span>
+<span class="fc" id="L1195">        parser.nextBase64(sink);</span>
+<span class="fc" id="L1196">        return sink.result();</span>
+    }
+
+    /**
+     * Reads an array of floats, as numbers or as base64.
+     *
+     * @param elements expected number of values, or -1 if it is not known.
+     * @return the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private float[] readFloats(final long elements) throws IOException, GeometryDataException {
+<span class="fc" id="L1208">        final var expected = arrayLength(elements);</span>
+<span class="fc bfc" id="L1209" title="All 4 branches covered.">        if (!isBase64Allowed() || parser.peek() != JsonParser.Token.STRING) {</span>
+<span class="fc" id="L1210">            return parser.nextFloats(expected);</span>
+        }
+<span class="fc" id="L1212">        checkBase64Capacity(expected, Float.BYTES);</span>
+<span class="fc" id="L1213">        final var sink = new FloatSink(expected);</span>
+<span class="fc" id="L1214">        parser.nextBase64(sink);</span>
+<span class="fc" id="L1215">        return sink.result();</span>
+    }
+
+    /**
+     * Reads the colours as bytes, as numbers or as base64.
+     *
+     * @param elements expected number of values, or -1 if it is not known.
+     * @return the values, between 0 and 255.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private short[] readColors(final long elements) throws IOException, GeometryDataException {
+<span class="fc" id="L1227">        final var expected = arrayLength(elements);</span>
+<span class="fc bfc" id="L1228" title="All 4 branches covered.">        if (!isBase64Allowed() || parser.peek() != JsonParser.Token.STRING) {</span>
+<span class="fc" id="L1229">            return parser.nextUnsignedBytes(expected);</span>
+        }
+<span class="fc" id="L1231">        checkBase64Capacity(expected, 1);</span>
+<span class="fc" id="L1232">        final var sink = new ByteSink(expected);</span>
+<span class="fc" id="L1233">        parser.nextBase64(sink);</span>
+<span class="fc" id="L1234">        return sink.result();</span>
+    }
+
+    /**
+     * Checks that a base64 string can hold the expected values, before allocating them.
+     *
+     * @param elements    expected number of values, or -1 if it is not known.
+     * @param elementSize size of each value in bytes.
+     * @throws GeometryDataException if the string cannot be so long, given the bytes left in the document.
+     */
+    private void checkBase64Capacity(final int elements, final int elementSize) throws GeometryDataException {
+<span class="fc bfc" id="L1245" title="All 2 branches covered.">        if (elements &lt; 0) {</span>
+<span class="fc" id="L1246">            return;</span>
+        }
+<span class="fc" id="L1248">        final var bytes = (long) elements * elementSize;</span>
+<span class="fc" id="L1249">        final var characters = (bytes + BASE64_GROUP_BYTES - 1) / BASE64_GROUP_BYTES * BASE64_GROUP_CHARS;</span>
+<span class="fc bfc" id="L1250" title="All 2 branches covered.">        if (characters &gt; end - parser.getPosition()) {</span>
+<span class="fc" id="L1251">            throw new GeometryDataException(&quot;The base64 data is shorter than the expected &quot; + elements</span>
+                    + ATTRIBUTE_VALUES);
+        }
+<span class="fc" id="L1254">    }</span>
+
+    /**
+     * Reads the extra attributes of a chunk.
+     *
+     * @param chunk chunk to be updated.
+     * @param state scalars of the chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an attribute is not valid.
+     */
+    private void readAttributes(final DataChunk chunk, final ChunkState state)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1266">        final var names = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L1267">        parser.beginArray();</span>
+<span class="fc bfc" id="L1268" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L1269">            final var attribute = readAttribute(state);</span>
+<span class="fc bfc" id="L1270" title="All 2 branches covered.">            if (!names.add(attribute.getName())) {</span>
+<span class="fc" id="L1271">                throw new GeometryDataException(&quot;Duplicated attribute name &quot; + attribute.getName());</span>
+            }
+<span class="fc" id="L1273">            chunk.addVertexAttribute(attribute);</span>
+<span class="fc" id="L1274">        }</span>
+<span class="fc" id="L1275">        parser.endArray();</span>
+<span class="fc" id="L1276">    }</span>
+
+    /**
+     * Reads an extra attribute.
+     *
+     * @param state scalars of the chunk.
+     * @return the attribute.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the attribute is not valid.
+     */
+    private VertexAttribute readAttribute(final ChunkState state) throws IOException, GeometryDataException {
+<span class="fc" id="L1287">        String name = null;</span>
+<span class="fc" id="L1288">        var components = -1;</span>
+<span class="fc" id="L1289">        float[] values = null;</span>
+<span class="fc" id="L1290">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L1291">        parser.beginObject();</span>
+<span class="fc bfc" id="L1292" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L1293">            final var key = parser.nextName();</span>
+<span class="fc" id="L1294">            checkRepeated(ATTRIBUTE_KEYS, seen, key);</span>
+<span class="fc bfc" id="L1295" title="All 5 branches covered.">            switch (key) {</span>
+<span class="fc" id="L1296">                case JsonV2Format.KEY_NAME -&gt; name = readName();</span>
+                case JsonV2Format.KEY_COMPONENT_TYPE -&gt; {
+<span class="fc" id="L1298">                    final var type = parser.nextInt();</span>
+<span class="fc bfc" id="L1299" title="All 2 branches covered.">                    if (type != JsonV2Format.COMPONENT_TYPE_FLOAT) {</span>
+<span class="fc" id="L1300">                        throw new GeometryDataException(&quot;Invalid component type &quot; + type + &quot; of an attribute&quot;);</span>
+                    }
+<span class="fc" id="L1302">                }</span>
+                case JsonV2Format.KEY_COMPONENTS -&gt; {
+<span class="fc" id="L1304">                    components = parser.nextInt();</span>
+<span class="fc bfc" id="L1305" title="All 2 branches covered.">                    if (components &lt; 1) {</span>
+<span class="fc" id="L1306">                        throw new GeometryDataException(&quot;Invalid number of components of an attribute&quot;);</span>
+                    }
+                }
+<span class="fc" id="L1309">                case JsonV2Format.KEY_VALUES -&gt; values = readFloats(expected(state.vertexCount, components));</span>
+<span class="fc" id="L1310">                default -&gt; parser.skipValue();</span>
+            }
+<span class="fc" id="L1312">        }</span>
+<span class="fc" id="L1313">        parser.endObject();</span>
+<span class="fc bfc" id="L1314" title="All 10 branches covered.">        if (name == null || name.isEmpty() || components &lt; 1 || values == null</span>
+                || values.length % components != 0) {
+<span class="fc" id="L1316">            throw new GeometryDataException(&quot;Invalid attribute&quot;);</span>
+        }
+<span class="fc" id="L1318">        return new VertexAttribute(name, components, values);</span>
+    }
+
+    /**
+     * Sets what was found in the chunk apart from its arrays, and checks that the chunk is consistent.
+     *
+     * @param chunk chunk to be completed.
+     * @param state scalars of the chunk.
+     * @throws GeometryDataException if the counts, lengths, indices or colours are not consistent.
+     */
+    private void completeChunk(final DataChunk chunk, final ChunkState state) throws GeometryDataException {
+<span class="fc" id="L1329">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L1330">        final var vertexCount = ChunkChecks.checkVertexCount(coords);</span>
+<span class="fc bfc" id="L1331" title="All 4 branches covered.">        if (state.vertexCount &gt;= 0 &amp;&amp; state.vertexCount != vertexCount) {</span>
+<span class="fc" id="L1332">            throw new GeometryDataException(VERTICES_NOT + state.vertexCount);</span>
+        }
+<span class="fc" id="L1334">        final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L1335" title="All 6 branches covered.">        if (state.indexCount &gt;= 0 &amp;&amp; (indices == null ? 0 : indices.length) != state.indexCount) {</span>
+<span class="fc" id="L1336">            throw new GeometryDataException(INDICES_NOT + state.indexCount);</span>
+        }
+<span class="fc bfc" id="L1338" title="All 2 branches covered.">        if (state.colorComponents &gt;= 0) {</span>
+<span class="fc" id="L1339">            chunk.setColorComponents(state.colorComponents);</span>
+        }
+<span class="fc bfc" id="L1341" title="All 2 branches covered.">        if (!chunk.isPrimitiveTypeAvailable()) {</span>
+<span class="fc bfc" id="L1342" title="All 2 branches covered.">            chunk.setPrimitiveType(indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS);</span>
+        }
+<span class="fc" id="L1344">        ChunkChecks.check(chunk);</span>
+<span class="fc bfc" id="L1345" title="All 2 branches covered.">        if (state.minCorner != null) {</span>
+<span class="fc" id="L1346">            chunk.setMinX(state.minCorner[0]);</span>
+<span class="fc" id="L1347">            chunk.setMinY(state.minCorner[1]);</span>
+<span class="fc" id="L1348">            chunk.setMinZ(state.minCorner[2]);</span>
+        }
+<span class="fc bfc" id="L1350" title="All 2 branches covered.">        if (state.maxCorner != null) {</span>
+<span class="fc" id="L1351">            chunk.setMaxX(state.maxCorner[0]);</span>
+<span class="fc" id="L1352">            chunk.setMaxY(state.maxCorner[1]);</span>
+<span class="fc" id="L1353">            chunk.setMaxZ(state.maxCorner[2]);</span>
+        }
+<span class="fc bfc" id="L1355" title="All 6 branches covered.">        if (vertexCount &gt; 0 &amp;&amp; (state.minCorner == null || state.maxCorner == null)) {</span>
+<span class="fc" id="L1356">            final var corners = computeCorners(coords);</span>
+<span class="fc bfc" id="L1357" title="All 2 branches covered.">            if (state.minCorner == null) {</span>
+<span class="fc" id="L1358">                chunk.setMinX(corners[0]);</span>
+<span class="fc" id="L1359">                chunk.setMinY(corners[1]);</span>
+<span class="fc" id="L1360">                chunk.setMinZ(corners[2]);</span>
+            }
+<span class="fc bfc" id="L1362" title="All 2 branches covered.">            if (state.maxCorner == null) {</span>
+<span class="fc" id="L1363">                chunk.setMaxX(corners[XYZ]);</span>
+<span class="fc" id="L1364">                chunk.setMaxY(corners[XYZ + 1]);</span>
+<span class="fc" id="L1365">                chunk.setMaxZ(corners[XYZ + 2]);</span>
+            }
+        }
+<span class="fc" id="L1368">    }</span>
+
+    /**
+     * Description of the reference of a material to a texture, with its sampling.
+     */
+<span class="fc" id="L1373">    static final class TextureReference {</span>
+
+        /**
+         * Id of the texture.
+         */
+        private int id;
+
+        /**
+         * Indicates that the id has been set.
+         */
+        private boolean hasId;
+
+        /**
+         * Width of the texture, or -1.
+         */
+<span class="fc" id="L1388">        private int width = -1;</span>
+
+        /**
+         * Height of the texture, or -1.
+         */
+<span class="fc" id="L1393">        private int height = -1;</span>
+
+        /**
+         * Scale along U and V, or null for the default.
+         */
+        private float[] scale;
+
+        /**
+         * Offset along U and V, or null for the default.
+         */
+        private float[] offset;
+
+        /**
+         * Wrap modes along U and V, or null for the default.
+         */
+        private TextureWrapMode[] wrap;
+
+        /**
+         * Set of texture coordinates.
+         */
+        private int set;
+
+        /**
+         * Sets the id of the texture.
+         *
+         * @param id id of the texture.
+         */
+        void setId(final int id) {
+<span class="fc" id="L1421">            this.id = id;</span>
+<span class="fc" id="L1422">            hasId = true;</span>
+<span class="fc" id="L1423">        }</span>
+
+        /**
+         * Indicates whether the id has been set.
+         *
+         * @return true if the id has been set.
+         */
+        boolean hasId() {
+<span class="fc" id="L1431">            return hasId;</span>
+        }
+
+        /**
+         * Gets the id of the texture.
+         *
+         * @return id of the texture.
+         */
+        int getId() {
+<span class="fc" id="L1440">            return id;</span>
+        }
+
+        /**
+         * Sets the size of the texture, when it is not known by the reference.
+         *
+         * @param newWidth  width of the texture.
+         * @param newHeight height of the texture.
+         */
+        void setSize(final int newWidth, final int newHeight) {
+<span class="fc" id="L1450">            width = newWidth;</span>
+<span class="fc" id="L1451">            height = newHeight;</span>
+<span class="fc" id="L1452">        }</span>
+
+        /**
+         * Creates the texture described by this reference.
+         *
+         * @return the texture.
+         */
+        Texture toTexture() {
+<span class="fc" id="L1460">            final var texture = new Texture(id);</span>
+<span class="fc" id="L1461">            texture.setWidth(width);</span>
+<span class="fc" id="L1462">            texture.setHeight(height);</span>
+<span class="fc bfc" id="L1463" title="All 2 branches covered.">            if (scale != null) {</span>
+<span class="fc" id="L1464">                texture.setScaleU(scale[0]);</span>
+<span class="fc" id="L1465">                texture.setScaleV(scale[1]);</span>
+            }
+<span class="fc bfc" id="L1467" title="All 2 branches covered.">            if (offset != null) {</span>
+<span class="fc" id="L1468">                texture.setOffsetU(offset[0]);</span>
+<span class="fc" id="L1469">                texture.setOffsetV(offset[1]);</span>
+            }
+<span class="fc bfc" id="L1471" title="All 2 branches covered.">            if (wrap != null) {</span>
+<span class="fc" id="L1472">                texture.setWrapModeU(wrap[0]);</span>
+<span class="fc" id="L1473">                texture.setWrapModeV(wrap[1]);</span>
+            }
+<span class="fc" id="L1475">            texture.setTextureCoordinatesSet(set);</span>
+<span class="fc" id="L1476">            return texture;</span>
+        }
+    }
+
+    /**
+     * Scalars of a chunk that are needed to read its arrays and to check them.
+     */
+<span class="fc" id="L1483">    private static final class ChunkState {</span>
+
+        /**
+         * Declared number of vertices, or -1.
+         */
+<span class="fc" id="L1488">        private int vertexCount = -1;</span>
+
+        /**
+         * Declared number of indices, or -1.
+         */
+<span class="fc" id="L1493">        private int indexCount = -1;</span>
+
+        /**
+         * Declared number of colour components, or -1.
+         */
+<span class="fc" id="L1498">        private int colorComponents = -1;</span>
+
+        /**
+         * Declared component type of the base64 indices, or -1.
+         */
+<span class="fc" id="L1503">        private int indexComponentType = -1;</span>
+
+        /**
+         * Declared minimum corner, or null.
+         */
+        private float[] minCorner;
+
+        /**
+         * Declared maximum corner, or null.
+         */
+        private float[] maxCorner;
+    }
+
+    /**
+     * Receives the blocks of a base64 string as the elements of an array.
+     */
+    private abstract static class ArraySink implements Base64Sink {
+
+        /**
+         * Size of each element in bytes.
+         */
+        private final int elementSize;
+
+        /**
+         * Expected number of elements, or -1.
+         */
+        private final int expected;
+
+        /**
+         * Number of elements received.
+         */
+        private int count;
+
+        /**
+         * Constructor.
+         *
+         * @param elementSize size of each element in bytes.
+         * @param expected    expected number of elements, or -1 if it is not known.
+         */
+<span class="fc" id="L1542">        ArraySink(final int elementSize, final int expected) {</span>
+<span class="fc" id="L1543">            this.elementSize = elementSize;</span>
+<span class="fc" id="L1544">            this.expected = expected;</span>
+<span class="fc" id="L1545">        }</span>
+
+        @Override
+        public void accept(final byte[] block, final int length) throws GeometryDataException {
+<span class="fc bfc" id="L1549" title="All 2 branches covered.">            if (length % elementSize != 0) {</span>
+<span class="fc" id="L1550">                throw new GeometryDataException(&quot;The base64 data is not a multiple of &quot; + elementSize + &quot; bytes&quot;);</span>
+            }
+<span class="fc" id="L1552">            final var elements = length / elementSize;</span>
+<span class="fc" id="L1553">            final var required = (long) count + elements;</span>
+<span class="fc bfc" id="L1554" title="All 4 branches covered.">            if (expected &gt;= 0 &amp;&amp; required &gt; expected) {</span>
+<span class="fc" id="L1555">                throw new GeometryDataException(&quot;The base64 data has more than the expected &quot; + expected</span>
+                        + ATTRIBUTE_VALUES);
+            }
+<span class="fc bfc" id="L1558" title="All 2 branches covered.">            if (required &gt; capacity()) {</span>
+<span class="fc bfc" id="L1559" title="All 2 branches covered.">                allocate(expected &gt;= 0 ? expected</span>
+<span class="fc" id="L1560">                        : ChunkArrays.grow(Math.max(capacity(), INITIAL_CAPACITY), required,</span>
+                        ChunkArrays.MAX_ARRAY_LENGTH));
+            }
+<span class="fc" id="L1563">            copy(block, length, count);</span>
+<span class="fc" id="L1564">            count += elements;</span>
+<span class="fc" id="L1565">        }</span>
+
+        /**
+         * Checks that the expected number of elements was received.
+         *
+         * @return number of elements received.
+         * @throws GeometryDataException if the number of elements is not the expected one.
+         */
+        final int finish() throws GeometryDataException {
+<span class="pc bpc" id="L1574" title="1 of 4 branches missed.">            if (expected &gt;= 0 &amp;&amp; count != expected) {</span>
+<span class="nc" id="L1575">                throw new GeometryDataException(&quot;The base64 data has less than the expected &quot; + expected</span>
+                        + ATTRIBUTE_VALUES);
+            }
+<span class="fc" id="L1578">            return count;</span>
+        }
+
+        /**
+         * Allocates the array with a capacity, keeping its content. It is called when the first block arrives.
+         *
+         * @param capacity number of elements.
+         */
+        abstract void allocate(int capacity);
+
+        /**
+         * Gets the capacity of the array.
+         *
+         * @return number of elements.
+         */
+        abstract int capacity();
+
+        /**
+         * Copies the elements of a block.
+         *
+         * @param block  block of little-endian bytes.
+         * @param length number of valid bytes of the block.
+         * @param offset position of the array where the first element is stored.
+         */
+        abstract void copy(byte[] block, int length, int offset);
+    }
+
+    /**
+     * Sink of floats.
+     */
+    private static final class FloatSink extends ArraySink {
+
+        /**
+         * Values received.
+         */
+        private float[] values;
+
+        /**
+         * Constructor.
+         *
+         * @param expected expected number of elements, or -1 if it is not known.
+         */
+        FloatSink(final int expected) {
+<span class="fc" id="L1621">            super(Float.BYTES, expected);</span>
+<span class="fc" id="L1622">        }</span>
+
+        /**
+         * Gets the values.
+         *
+         * @return array with exactly the values received.
+         * @throws GeometryDataException if the number of values is not the expected one.
+         */
+        float[] result() throws GeometryDataException {
+<span class="fc" id="L1631">            final var count = finish();</span>
+<span class="fc bfc" id="L1632" title="All 2 branches covered.">            if (values == null) {</span>
+<span class="fc" id="L1633">                return new float[0];</span>
+            }
+<span class="fc bfc" id="L1635" title="All 2 branches covered.">            return count == values.length ? values : Arrays.copyOf(values, count);</span>
+        }
+
+        @Override
+        void allocate(final int capacity) {
+<span class="fc bfc" id="L1640" title="All 2 branches covered.">            values = values == null ? new float[capacity] : Arrays.copyOf(values, capacity);</span>
+<span class="fc" id="L1641">        }</span>
+
+        @Override
+        int capacity() {
+<span class="fc bfc" id="L1645" title="All 2 branches covered.">            return values == null ? 0 : values.length;</span>
+        }
+
+        @Override
+        void copy(final byte[] block, final int length, final int offset) {
+<span class="fc" id="L1650">            ByteBuffer.wrap(block, 0, length).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()</span>
+<span class="fc" id="L1651">                    .get(values, offset, length / Float.BYTES);</span>
+<span class="fc" id="L1652">        }</span>
+    }
+
+    /**
+     * Sink of unsigned bytes, as shorts.
+     */
+    private static final class ByteSink extends ArraySink {
+
+        /**
+         * Values received.
+         */
+        private short[] values;
+
+        /**
+         * Constructor.
+         *
+         * @param expected expected number of elements, or -1 if it is not known.
+         */
+        ByteSink(final int expected) {
+<span class="fc" id="L1671">            super(1, expected);</span>
+<span class="fc" id="L1672">        }</span>
+
+        /**
+         * Gets the values.
+         *
+         * @return array with exactly the values received.
+         * @throws GeometryDataException if the number of values is not the expected one.
+         */
+        short[] result() throws GeometryDataException {
+<span class="fc" id="L1681">            final var count = finish();</span>
+<span class="fc bfc" id="L1682" title="All 2 branches covered.">            if (values == null) {</span>
+<span class="fc" id="L1683">                return new short[0];</span>
+            }
+<span class="fc bfc" id="L1685" title="All 2 branches covered.">            return count == values.length ? values : Arrays.copyOf(values, count);</span>
+        }
+
+        @Override
+        void allocate(final int capacity) {
+<span class="pc bpc" id="L1690" title="1 of 2 branches missed.">            values = values == null ? new short[capacity] : Arrays.copyOf(values, capacity);</span>
+<span class="fc" id="L1691">        }</span>
+
+        @Override
+        int capacity() {
+<span class="pc bpc" id="L1695" title="1 of 2 branches missed.">            return values == null ? 0 : values.length;</span>
+        }
+
+        @Override
+        void copy(final byte[] block, final int length, final int offset) {
+<span class="fc bfc" id="L1700" title="All 2 branches covered.">            for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L1701">                values[offset + i] = (short) (block[i] &amp; BYTE_MASK);</span>
+            }
+<span class="fc" id="L1703">        }</span>
+    }
+
+    /**
+     * Sink of unsigned integers of 1, 2 or 4 bytes.
+     */
+    private static final class IntSink extends ArraySink {
+
+        /**
+         * Size of each value in bytes.
+         */
+        private final int size;
+
+        /**
+         * Values received.
+         */
+        private int[] values;
+
+        /**
+         * Constructor.
+         *
+         * @param size     size of each value in bytes.
+         * @param expected expected number of elements, or -1 if it is not known.
+         */
+        IntSink(final int size, final int expected) {
+<span class="fc" id="L1728">            super(size, expected);</span>
+<span class="fc" id="L1729">            this.size = size;</span>
+<span class="fc" id="L1730">        }</span>
+
+        /**
+         * Gets the values.
+         *
+         * @return array with exactly the values received.
+         * @throws GeometryDataException if the number of values is not the expected one.
+         */
+        int[] result() throws GeometryDataException {
+<span class="fc" id="L1739">            final var count = finish();</span>
+<span class="fc bfc" id="L1740" title="All 2 branches covered.">            if (values == null) {</span>
+<span class="fc" id="L1741">                return new int[0];</span>
+            }
+<span class="fc bfc" id="L1743" title="All 2 branches covered.">            return count == values.length ? values : Arrays.copyOf(values, count);</span>
+        }
+
+        @Override
+        void allocate(final int capacity) {
+<span class="fc bfc" id="L1748" title="All 2 branches covered.">            values = values == null ? new int[capacity] : Arrays.copyOf(values, capacity);</span>
+<span class="fc" id="L1749">        }</span>
+
+        @Override
+        int capacity() {
+<span class="fc bfc" id="L1753" title="All 2 branches covered.">            return values == null ? 0 : values.length;</span>
+        }
+
+        @Override
+        void copy(final byte[] block, final int length, final int offset) {
+<span class="fc" id="L1758">            final var buffer = ByteBuffer.wrap(block, 0, length).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L1759">            final var elements = length / size;</span>
+<span class="fc bfc" id="L1760" title="All 2 branches covered.">            for (var i = 0; i &lt; elements; i++) {</span>
+<span class="fc bfc" id="L1761" title="All 3 branches covered.">                values[offset + i] = switch (size) {</span>
+<span class="fc" id="L1762">                    case 1 -&gt; buffer.get() &amp; BYTE_MASK;</span>
+<span class="fc" id="L1763">                    case SHORT_BYTES -&gt; buffer.getShort() &amp; SHORT_MASK;</span>
+<span class="fc" id="L1764">                    default -&gt; buffer.getInt();</span>
+                };
+            }
+<span class="fc" id="L1767">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

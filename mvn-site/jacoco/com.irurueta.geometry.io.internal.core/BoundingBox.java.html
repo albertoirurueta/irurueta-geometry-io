@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BoundingBox.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">BoundingBox.java</span></div><h1>BoundingBox.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+
+/**
+ * Accumulates the axis aligned bounding box of a set of data chunks.
+ * &lt;p&gt;
+ * This class is kept instead of using {@code Box3D} of irurueta-geometry
+ * because it accumulates in place the {@code float} bounds of each
+ * {@link DataChunk}, while {@code Box3D} stores {@code double} {@code Point3D}
+ * corners, which would require allocating objects for each chunk.
+ */
+<span class="fc" id="L28">public final class BoundingBox {</span>
+
+    /**
+     * Minimum X coordinate.
+     */
+<span class="fc" id="L33">    private float minX = Float.MAX_VALUE;</span>
+
+    /**
+     * Minimum Y coordinate.
+     */
+<span class="fc" id="L38">    private float minY = Float.MAX_VALUE;</span>
+
+    /**
+     * Minimum Z coordinate.
+     */
+<span class="fc" id="L43">    private float minZ = Float.MAX_VALUE;</span>
+
+    /**
+     * Maximum X coordinate.
+     */
+<span class="fc" id="L48">    private float maxX = -Float.MAX_VALUE;</span>
+
+    /**
+     * Maximum Y coordinate.
+     */
+<span class="fc" id="L53">    private float maxY = -Float.MAX_VALUE;</span>
+
+    /**
+     * Maximum Z coordinate.
+     */
+<span class="fc" id="L58">    private float maxZ = -Float.MAX_VALUE;</span>
+
+    /**
+     * Expands this bounding box so that it contains provided chunk. If the
+     * chunk has a node transform, the 8 transformed corners of its local box
+     * are used.
+     *
+     * @param chunk chunk of data to be included.
+     */
+    public void add(final DataChunk chunk) {
+<span class="fc" id="L68">        var chunkMinX = chunk.getMinX();</span>
+<span class="fc" id="L69">        var chunkMinY = chunk.getMinY();</span>
+<span class="fc" id="L70">        var chunkMinZ = chunk.getMinZ();</span>
+<span class="fc" id="L71">        var chunkMaxX = chunk.getMaxX();</span>
+<span class="fc" id="L72">        var chunkMaxY = chunk.getMaxY();</span>
+<span class="fc" id="L73">        var chunkMaxZ = chunk.getMaxZ();</span>
+<span class="fc bfc" id="L74" title="All 4 branches covered.">        if (chunk.isTransformAvailable() &amp;&amp; chunkMinX &lt;= chunkMaxX) {</span>
+<span class="fc" id="L75">            final var box = new ChunkTransformer(chunk.getTransform())</span>
+<span class="fc" id="L76">                    .transformBox(chunkMinX, chunkMinY, chunkMinZ, chunkMaxX, chunkMaxY, chunkMaxZ);</span>
+<span class="fc" id="L77">            chunkMinX = box[ChunkTransformer.MIN_X];</span>
+<span class="fc" id="L78">            chunkMinY = box[ChunkTransformer.MIN_Y];</span>
+<span class="fc" id="L79">            chunkMinZ = box[ChunkTransformer.MIN_Z];</span>
+<span class="fc" id="L80">            chunkMaxX = box[ChunkTransformer.MAX_X];</span>
+<span class="fc" id="L81">            chunkMaxY = box[ChunkTransformer.MAX_Y];</span>
+<span class="fc" id="L82">            chunkMaxZ = box[ChunkTransformer.MAX_Z];</span>
+        }
+
+<span class="fc" id="L85">        minX = Math.min(minX, chunkMinX);</span>
+<span class="fc" id="L86">        minY = Math.min(minY, chunkMinY);</span>
+<span class="fc" id="L87">        minZ = Math.min(minZ, chunkMinZ);</span>
+<span class="fc" id="L88">        maxX = Math.max(maxX, chunkMaxX);</span>
+<span class="fc" id="L89">        maxY = Math.max(maxY, chunkMaxY);</span>
+<span class="fc" id="L90">        maxZ = Math.max(maxZ, chunkMaxZ);</span>
+<span class="fc" id="L91">    }</span>
+
+    /**
+     * Gets minimum X coordinate.
+     *
+     * @return minimum X coordinate.
+     */
+    public float getMinX() {
+<span class="fc" id="L99">        return minX;</span>
+    }
+
+    /**
+     * Gets minimum Y coordinate.
+     *
+     * @return minimum Y coordinate.
+     */
+    public float getMinY() {
+<span class="fc" id="L108">        return minY;</span>
+    }
+
+    /**
+     * Gets minimum Z coordinate.
+     *
+     * @return minimum Z coordinate.
+     */
+    public float getMinZ() {
+<span class="fc" id="L117">        return minZ;</span>
+    }
+
+    /**
+     * Gets maximum X coordinate.
+     *
+     * @return maximum X coordinate.
+     */
+    public float getMaxX() {
+<span class="fc" id="L126">        return maxX;</span>
+    }
+
+    /**
+     * Gets maximum Y coordinate.
+     *
+     * @return maximum Y coordinate.
+     */
+    public float getMaxY() {
+<span class="fc" id="L135">        return maxY;</span>
+    }
+
+    /**
+     * Gets maximum Z coordinate.
+     *
+     * @return maximum Z coordinate.
+     */
+    public float getMaxZ() {
+<span class="fc" id="L144">        return maxZ;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

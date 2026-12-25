@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>OBJ Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How to read Wavefront OBJ mesh files in Java with OBJReader, including automatic mtllib material resolution and related classes.">
+    <meta name="keywords" content="OBJ format, Wavefront OBJ, OBJReader, mtllib materials, Java OBJ reader, 3D mesh reading, triangulation">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-obj.html">OBJ</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-obj.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">OBJ Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>The Wavefront OBJ format is read by <code>OBJReader</code> and written by <code>OBJWriter</code> (see <a href="#_writing_an_obj_file">Writing an OBJ file</a>). What each
+conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_an_obj_file"><a class="anchor" href="#_reading_an_obj_file"></a>Reading an OBJ file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new OBJReader(new File("model.obj"));
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] vertices = chunk.getVerticesCoordinatesData();
+    final float[] normals = chunk.getNormalsData();
+    final float[] textureCoords = chunk.getTextureCoordinatesData();
+    final int[] indices = chunk.getIndicesData();
+    // process the chunk's geometry here
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>OBJReader(File)</code> constructor throws <code>IOException</code>; <code>read()</code> throws <code>LockedException</code>, <code>NotReadyException</code>,
+<code>IOException</code> and <code>GeometryDataException</code>; <code>DataChunkIterator.next()</code> throws <code>NotAvailableException</code>, <code>GeometryDataException</code>
+and <code>IOException</code> (omitted above for brevity).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_materials_mtllib"><a class="anchor" href="#_materials_mtllib"></a>Materials (<code>mtllib</code>)</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>If the OBJ file references a <code>.mtl</code> material library, <code>OBJReader</code> resolves and reads it automatically while
+scanning the file. Without a listener, an absolute path is used as written and a relative path is resolved against
+the folder that contains the OBJ file (not the working directory). A library that does not exist still fails the read
+with <code>IOException</code>. Only one file name per <code>mtllib</code> line is supported. To control resolution yourself, implement
+<code>OBJReaderListener</code> and set it on the reader before calling <code>read()</code>. The listener receives the path exactly as it is
+written in the <code>mtllib</code> statement and is responsible for resolving it:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">reader.setListener(new OBJReaderListener() {
+    @Override
+    public OBJMaterialReader onMaterialReaderRequested(final OBJReader reader, final String path) {
+        return new OBJMaterialReader(new File(objFile.getParentFile(), path));
+    }
+
+    @Override
+    public void onReadStart(final GeometryReader reader) {
+        // optional
+    }
+
+    @Override
+    public void onReadEnd(final GeometryReader reader) {
+        // optional
+    }
+
+    @Override
+    public void onReadProgressChange(final GeometryReader reader, final float progress) {
+        // optional
+    }
+});</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Once read, materials are available through <code>reader.getMaterials()</code>, and any chunk whose faces reference a
+material exposes it via <code>chunk.getMaterial()</code> / <code>chunk.isMaterialAvailable()</code>.</p>
+</div>
+<div class="sect2">
+<h3 id="_mtl_statements"><a class="anchor" href="#_mtl_statements"></a>MTL statements</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 75%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Statement</th>
+<th class="tableblock halign-left valign-top">How it is read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>newmtl</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Starts a material. Any other statement before the first <code>newmtl</code> fails the read with <code>GeometryDataException</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Ka</code>, <code>Kd</code>, <code>Ks</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ambient, diffuse and specular colours (0 to 1 scaled to 0-255).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Ns</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Specular coefficient.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>d</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Opacity (1 is opaque, 0 is fully transparent). It is stored as the material transparency <code>round((1 - d) * 100)</code>,
+clamped to 0-100, so 0 is opaque, as in STL files.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Tr</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Inverse of <code>d</code> (0 is opaque, 1 is fully transparent). It is stored as the material transparency <code>round(Tr * 100)</code>,
+clamped to 0-100.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>illum</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Illumination model.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>map_Kd</code>, <code>map_Ka</code>, <code>map_Ks</code>, <code>map_d</code>, <code>map_bump</code> / <code>bump</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Diffuse, ambient, specular, alpha and bump texture maps. The options <code>-s u [v [w]]</code> (scale, <code>Texture.setScaleU/V</code>),
+<code>-o u [v [w]]</code> (offset) and <code>-clamp on</code> (both wrap modes become <code>CLAMP_TO_EDGE</code>; <code>off</code> keeps <code>REPEAT</code>) are stored in the
+<code>Texture</code>. A missing <code>v</code> is <code>1</code> for <code>-s</code> and <code>0</code> for <code>-o</code>. The other options (<code>-bm</code>, <code>-mm</code>, <code>-t</code>, <code>-blendu</code>&#8230;&#8203;) are parsed
+and dropped.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Pm</code>, <code>Pr</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Metallic and roughness factors (<code>Material.setMetallicFactor</code>, <code>setRoughnessFactor</code>), one <code>float</code> each. A statement
+with a missing or malformed value is ignored.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Ke</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Emissive colour, 3 linear <code>float</code> values (<code>setEmissiveColor</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>map_Pm</code>, <code>map_Pr</code>, <code>map_Ke</code>, <code>norm</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Metallic, roughness, emissive and normal texture maps, with the same options as the others. They are validated like the
+other maps, but a map rejected by <code>onValidateTexture</code> is dropped instead of failing the read (see the note in
+<a href="index.html#_material" class="xref page">Material</a>), so a listener can get more <code>onValidateTexture</code> calls than before.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Ni</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored. Before, it overwrote the specular coefficient set by <code>Ns</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Any other statement</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunkIterator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunkIterator.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunkIterator.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJReaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJReaderListener.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJReaderListener.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJMaterialReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJMaterialReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJMaterialReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LockedException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LockedException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LockedException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NotReadyException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NotReadyException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotReadyException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NotAvailableException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NotAvailableException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotAvailableException.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_triangulating_polygon_faces"><a class="anchor" href="#_triangulating_polygon_faces"></a>Triangulating polygon faces</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. <code>OBJReader</code> has
+these options, which can only be changed while it is not reading (otherwise <code>LockedException</code> is thrown):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>triangulationEnabled</code> (default <code>true</code>). When it is <code>false</code>, polygon faces are not triangulated: they are skipped
+and the rest of the file is read.</p>
+</li>
+<li>
+<p><code>triangulatorMethod</code> (default <code>TriangulatorMethod.VAN_GOGH_TRIANGULATOR</code>, ear clipping). Any
+<code>TriangulatorMethod</code> of <code>irurueta-geometry</code> is accepted. The face boundary is kept (except in huge faces, see below), so concave
+faces do not produce triangles outside the face. <code>DELAUNAY_TRIANGULATOR</code> and <code>CONSTRAINED_DELAUNAY_TRIANGULATOR</code> work well on
+faces, and <code>AUTOMATIC_TRIANGULATOR</code> picks a method per face (the triangle itself, the best diagonal of a quad,
+Delaunay for convex faces, constrained Delaunay for concave ones, and ear clipping as a fallback). The point-cloud
+methods (<code>CONVEX_HULL_TRIANGULATOR</code>, <code>ALPHA_SHAPE_TRIANGULATOR</code> and <code>COCONE_TRIANGULATOR</code>) are accepted, but for a
+face they behave as constrained Delaunay.</p>
+</li>
+<li>
+<p><strong>Large faces.</strong> The time of ear clipping grows with the cube of the number of vertices, so with
+<code>VAN_GOGH_TRIANGULATOR</code> a face with more than 512 vertices is divided with <code>CONSTRAINED_DELAUNAY_TRIANGULATOR</code>, which
+keeps the boundary too. A face with more than 8192 vertices becomes a fan around its first vertex whatever the
+method: it is immediate, but the triangles of a concave face can then overlap or fall outside the face.</p>
+</li>
+<li>
+<p><code>continueIfTriangulationError</code> (default <code>true</code>). A face that cannot be triangulated, or that is skipped because
+triangulation is disabled, is skipped when it is <code>true</code>; the read fails with <code>GeometryDataException</code> when it is <code>false</code>.</p>
+</li>
+<li>
+<p><code>getSkippedFaces()</code> returns how many polygon faces were skipped during the last <code>read()</code>. It is reset by each
+<code>read()</code>.</p>
+</li>
+</ul>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new OBJReader(new File("model.obj"));
+reader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
+// reader.setTriangulationEnabled(false);   // skip polygon faces instead
+// reader.setContinueIfTriangulationError(false);   // fail instead of skipping
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    // process the chunk's geometry here
+}
+final long skipped = reader.getSkippedFaces();</code></pre>
+</div>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+OpenGL ES, WebGL, Vulkan and Metal only draw triangles, so disabling triangulation drops polygon faces instead
+of keeping them.
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_names_lines_and_points"><a class="anchor" href="#_names_lines_and_points"></a>Names, lines and points</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Two settings, both off by default so that the chunks returned by existing code do not change, and which can only be
+changed while the reader is not reading (<code>LockedException</code> otherwise):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>splitByNameEnabled</code> (<code>setSplitByNameEnabled</code>, default <code>DEFAULT_SPLIT_BY_NAME_ENABLED</code> = <code>false</code>). When it is <code>true</code>, a
+face with another object or group name than the faces of the current chunk starts a new chunk, so that every chunk has
+one name. When it is <code>false</code>, chunks are split as always (by material or by <code>maxVerticesInChunk</code>) and a chunk has a
+name only if all its faces share it: with a mix of names it has none.</p>
+</li>
+<li>
+<p><code>linesAndPointsEnabled</code> (<code>setLinesAndPointsEnabled</code>, default <code>DEFAULT_LINES_AND_POINTS_ENABLED</code> = <code>false</code>). When it is
+<code>true</code>, the chunks of lines and then those of points follow those of faces. A polyline <code>l 1 2 3</code> becomes the
+independent segments <code>1-2</code> and <code>2-3</code>, so each chunk has 2 indices for each segment and <code>getPrimitiveType()</code> is <code>LINES</code>.
+Each vertex of a <code>p</code> statement is a point, in a chunk of <code>POINTS</code> (with indices). A chunk of lines or points has the
+material and the name in force, a line with fewer than 2 vertices makes the read fail with <code>GeometryDataException</code>, and a
+file without faces is valid when it has lines or points.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Because the chunks of lines and points come after all the faces, the file is read once for each kind of statement that it
+has (faces, lines, points: up to three passes), and a pass is skipped when the file has no statement of that kind. The
+reader remembers at the start of each pass the material, the name and the counts used by negative indices. Memory stays
+bounded by <code>maxVerticesInChunk</code>, but time grows with every pass: in a benchmark an OBJ with 3 million <code>l</code> statements took
+2.6 s with the default (lines ignored) and 6.3 s with lines enabled, and returned 276 chunks instead of 92 (lines are
+returned in separate chunks).</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new OBJReader(new File("model.obj"));
+reader.setSplitByNameEnabled(true);
+reader.setLinesAndPointsEnabled(true);
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final var type = chunk.getPrimitiveType();    // TRIANGLES, LINES or POINTS
+    final var name = chunk.getName();             // null without o or g
+}</code></pre>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Statement</th>
+<th class="tableblock halign-left valign-top">Status</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>v x y z</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vertex position.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>v x y z w</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A line with exactly 4 values is homogeneous: the coordinates are divided by <code>w</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>v x y z r g b</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vertex colour, either as floats from 0 to 1 (as written by MeshLab) or as values from 0 to 255, clamped and rounded to
+0-255 RGB. The range is decided for the whole file: it is 0 to 255 when all the colour components are whole numbers and
+at least one is larger than 1. In a file with coloured vertices, a vertex without colour is white.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>vt u v</code>, <code>vt u v w</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture coordinates. The texture coordinate array has 2 values per vertex; with 3 values the coordinates are divided
+by <code>w</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>vn</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vertex normal.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>f</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Positive and negative (relative) indices, with <code>v</code>, <code>v/vt</code>, <code>v//vn</code> and <code>v/vt/vn</code> elements. Faces with more than 3
+vertices are triangulated (see <a href="#_triangulating_polygon_faces">Triangulating polygon faces</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>mtllib</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">See <a href="#_materials_mtllib">Materials (<code>mtllib</code>)</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>usemtl</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Selects the material of the following faces. A change of material starts a new chunk. Faces before the first
+<code>usemtl</code> have no material.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>o</code>, <code>g</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The latest <code>o</code> or <code>g</code> is the name of the following faces (<code>chunk.getName()</code>). A <code>g</code> without arguments goes back to the
+name of the latest <code>o</code>. By default a chunk gets a name only if all its faces share it and a change of name does not start
+a chunk; see <a href="#_names_lines_and_points">Names, lines and points</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>l</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read if enabled</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lines, as chunks of <code>PrimitiveType.LINES</code> (see <a href="#_names_lines_and_points">Names, lines and points</a>). Ignored by default.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read if enabled</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Points, as chunks of <code>PrimitiveType.POINTS</code>. Ignored by default.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>s</code>, <code>mg</code>, <code>vp</code>, <code>usemap</code>, <code>maplib</code> and the free-form statements (<code>cstype</code>, <code>curv</code>, <code>surf</code>, &#8230;&#8203;)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Unknown statements</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>When duplicate vertices are not allowed in a chunk, a vertex is reused only when its position, normal and texture
+coordinates all match the vertex already stored.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_notes"><a class="anchor" href="#_notes"></a>Notes</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Faces with more than 3 vertices are triangulated by default (see <a href="#_triangulating_polygon_faces">Triangulating polygon faces</a>).</p>
+</li>
+<li>
+<p>Statements can be separated by any run of blanks or tabs, can be indented and can be continued on the next line with
+a trailing backslash.</p>
+</li>
+<li>
+<p><code>isValidFile()</code> returns <code>true</code> when the first statement that is not a comment is a known OBJ statement and the first
+<code>v</code> line has at least 3 numeric values, and <code>false</code> when an unknown statement or a NUL character comes first.</p>
+</li>
+<li>
+<p>Large files are read a chunk at a time (<code>maxVerticesInChunk</code>, default <code>65535</code>, see
+<a href="reference.html#_chunk_size_limits" class="xref page">Chunk size limits</a> to change it) instead of being held entirely
+in memory. See <a href="reference.html#_memory_and_size_limits" class="xref page">Memory and size limits</a>.</p>
+</li>
+<li>
+<p><code>chunk.getColorData()</code> is <code>null</code> unless the file has vertex lines with colour (<code>v x y z r g b</code>).</p>
+</li>
+<li>
+<p>Text is read as UTF-8, so non-ASCII material and texture names in <code>mtllib</code>, <code>usemtl</code>, <code>newmtl</code> and <code>map_Kd</code> lines are
+decoded correctly. Malformed bytes become <code>U+FFFD</code>, and other encodings are not supported.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_an_obj_file"><a class="anchor" href="#_writing_an_obj_file"></a>Writing an OBJ file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>OBJWriter</code> wraps any <code>GeometryReader</code> and writes its chunks as OBJ. Each chunk is written as <code>g</code> (when the name changes; a bare
+<code>g</code> for a chunk without name), <code>v</code>, <code>vt</code> and <code>vn</code>, <code>usemtl</code> (when the material changes) and <code>f</code>, <code>l</code> or <code>p</code> lines. Indices
+are 1-based and global to the file. Transforms are applied to a copy of the coordinates and normals.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new OBJWriter(GeometryReader.create(new File("model.ply")), new File("model.obj"));
+writer.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The material library (<code>.mtl</code>) is written next to the <code>.obj</code> and referenced by one <code>mtllib</code> statement, and the images of the
+textures are copied next to it. Images already in that folder are never overwritten: an image with the same name and
+other contents gets a suffix. The library cannot have the name of the output or of the file being read. A mesh without materials refers to no library. Without a listener, the writer finds the
+<code>.mtl</code> and the images in the folder of the source OBJ or PLY.</p>
+</div>
+<div class="paragraph">
+<p>To write to an <code>OutputStream</code>, give an <code>OBJWriterListener</code>, which supplies the stream of the library
+(<code>onMaterialLibraryRequested</code>, named <code>materials.mtl</code> by default, see <code>setMaterialLibraryName</code>) and the stream of each
+image (<code>onTextureRequested</code>). The writer closes those streams. Without such a listener the library is not written, the
+materials are reported as lost and textures are only referenced by name.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 42.8571%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Setter</th>
+<th class="tableblock halign-left valign-top">Effect</th>
+<th class="tableblock halign-left valign-top">Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setVertexColorsEnabled(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Writes colours as <code>v x y z r g b</code>, a non-standard extension. Otherwise they are reported as lost.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setTextureCopyEnabled(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Copies the images next to the output, or gives them to the listener. Otherwise they are referenced by their original name.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setMaterialLibraryName(String)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name of the library written to a stream.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>materials.mtl</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setStrict(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Throws <code>LostDataException</code> instead of reporting. See <a href="conversion.html" class="xref page">Format conversion</a>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Phong colours are written as <code>Kd</code>, <code>Ka</code> and <code>Ks</code>, and the PBR base colour is approximated with
+<code>MaterialConverter.fillPhong</code> (and still reported as lost, because it is not the same data). Reading lines and points back
+needs <code>linesAndPointsEnabled</code> in <code>OBJReader</code>, and names need <code>splitByNameEnabled</code>.</p>
+</div>
+<div class="paragraph">
+<p>Memory does not depend on the size of the mesh. Speed and memory with <code>-Xmx200m</code> are in <a href="reference.html#_writers_memory_and_speed" class="xref page">Writers: memory and speed</a>.</p>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

@@ -1,0 +1,861 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDMaterialWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDMaterialWriter.java</span></div><h1>USDMaterialWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Writes the materials of a USD layer through a {@link USDLayerWriter}, as {@code Material} prims with a
+ * {@code UsdPreviewSurface} shader, so the text and the crate encodings always hold the same prims. It mirrors
+ * {@link GLTFMaterialWriter}.
+ * &lt;p&gt;
+ * Each material is written once for each instance (and each combination of the sets of texture coordinates and
+ * colours of the chunk that uses it) as a child of the prim that is open in the layer (the root prim), so the layer can
+ * be streamed. Images must be registered before the materials that use them (see
+ * {@link #registerImage(Texture, String)}), because where an image is stored depends on the output, which this class
+ * does not know. A map whose image has not been registered is not written and is reported as a lost
+ * {@link GeometryFeature#TEXTURES}.
+ * &lt;p&gt;
+ * Metallic and roughness maps can be different images. Following the convention of {@link Material}, roughness is
+ * read from the green channel and metallic from the blue one, and occlusion from the red channel. Emissive colors are
+ * not limited to 1, because {@code UsdPreviewSurface} has no emissive strength.
+ * &lt;p&gt;
+ * Chunks with vertex colors and no base color texture use a material whose {@code diffuseColor} reads the
+ * {@code displayColor} primvar. A constant base color of the material multiplies nothing in that case: the colors
+ * win. A black base color with a base color texture (Phong {@code Kd 0 0 0} next to {@code map_Kd}) is not
+ * applied as a factor, because it would hide the texture.
+ * &lt;p&gt;
+ * Texture coordinates are not flipped, because USD and {@link DataChunk} both have the origin of V at the bottom.
+ */
+public class USDMaterialWriter {
+
+    /**
+     * Name of the shader that holds the {@code UsdPreviewSurface}.
+     */
+    private static final String SURFACE = &quot;Surface&quot;;
+
+    /**
+     * Name of the shader that reads the vertex colors.
+     */
+    private static final String COLOR_READER = &quot;DisplayColorReader&quot;;
+
+    /**
+     * Name of the shader that reads the opacity of the vertices.
+     */
+    private static final String OPACITY_READER = &quot;DisplayOpacityReader&quot;;
+
+    /**
+     * Suffix of the name of the shader that transforms the texture coordinates of a texture.
+     */
+    private static final String TRANSFORM_SUFFIX = &quot;Transform&quot;;
+
+    /**
+     * Suffix of the name of the shader that reads the texture coordinates of a set.
+     */
+    private static final String READER_SUFFIX = &quot;Reader&quot;;
+
+    /**
+     * Fallback name of a material.
+     */
+    private static final String MATERIAL_FALLBACK = &quot;Material&quot;;
+
+    /**
+     * Name of the shader of the base color texture.
+     */
+    private static final String BASE_COLOR_TEXTURE = &quot;BaseColorTexture&quot;;
+
+    /**
+     * Name of the shader of the metallic and roughness texture, when both maps are the same image.
+     */
+    private static final String METALLIC_ROUGHNESS_TEXTURE = &quot;MetallicRoughnessTexture&quot;;
+
+    /**
+     * Name of the shader of the metallic texture.
+     */
+    private static final String METALLIC_TEXTURE = &quot;MetallicTexture&quot;;
+
+    /**
+     * Name of the shader of the roughness texture.
+     */
+    private static final String ROUGHNESS_TEXTURE = &quot;RoughnessTexture&quot;;
+
+    /**
+     * Name of the shader of the normal texture.
+     */
+    private static final String NORMAL_TEXTURE = &quot;NormalTexture&quot;;
+
+    /**
+     * Name of the shader of the occlusion texture.
+     */
+    private static final String OCCLUSION_TEXTURE = &quot;OcclusionTexture&quot;;
+
+    /**
+     * Name of the shader of the emissive texture.
+     */
+    private static final String EMISSIVE_TEXTURE = &quot;EmissiveTexture&quot;;
+
+    /**
+     * USD type of a string.
+     */
+    private static final String TYPE_STRING = &quot;string&quot;;
+
+    /**
+     * USD type of a vector of four floats.
+     */
+    private static final String TYPE_FLOAT4 = &quot;float4&quot;;
+
+    /**
+     * USD type of a normal.
+     */
+    private static final String TYPE_NORMAL3F = &quot;normal3f&quot;;
+
+    /**
+     * Separator between a prim and an attribute in a path.
+     */
+    private static final char ATTRIBUTE_SEPARATOR = '.';
+
+    /**
+     * Separator between prims in a path.
+     */
+    private static final char PATH_SEPARATOR = '/';
+
+    /**
+     * Number of the second set of texture coordinates.
+     */
+    private static final int SECOND_SET = 1;
+
+    /**
+     * Number of sets of texture coordinates.
+     */
+    private static final int SETS = 2;
+
+    /**
+     * Number of combinations of the flags of a chunk (two sets of texture coordinates, colors and opacity).
+     */
+    private static final int COMBINATIONS = 16;
+
+    /**
+     * Bit of the flag of the first set of texture coordinates.
+     */
+    private static final int FIRST_SET_BIT = 1;
+
+    /**
+     * Bit of the flag of the second set of texture coordinates.
+     */
+    private static final int SECOND_SET_BIT = 2;
+
+    /**
+     * Bit of the flag of vertex colors.
+     */
+    private static final int COLORS_BIT = 4;
+
+    /**
+     * Bit of the combination for vertex colors that are not opaque.
+     */
+    private static final int OPACITY_BIT = 8;
+
+    /**
+     * Position of the blue component.
+     */
+    private static final int BLUE = 2;
+
+    /**
+     * Position of the alpha component.
+     */
+    private static final int ALPHA = 3;
+
+    /**
+     * Scale of a normal map, which maps 0..1 to -1..1 together with {@link #NORMAL_BIAS}.
+     */
+    private static final float NORMAL_SCALE = 2.0f;
+
+    /**
+     * Bias of a normal map.
+     */
+    private static final float NORMAL_BIAS = -1.0f;
+
+    /**
+     * Alpha cutoff used when a material in mask mode has none (the default of glTF).
+     */
+    private static final float DEFAULT_ALPHA_CUTOFF = 0.5f;
+
+    /**
+     * Layer where the materials are written.
+     */
+    private final USDLayerWriter layer;
+
+    /**
+     * Names of the prims that are siblings of the materials.
+     */
+    private final USDNames.Unique names;
+
+    /**
+     * Asset path of the image of each key.
+     */
+<span class="fc" id="L224">    private final Map&lt;String, String&gt; images = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Written materials by instance, and by combination of flags of the chunk.
+     */
+<span class="fc" id="L229">    private final Map&lt;Material, Binding[]&gt; written = new IdentityHashMap&lt;&gt;();</span>
+
+    /**
+     * Material of the chunks with opaque colors and no material, or null if it has not been written.
+     */
+    private Binding colorsOnly;
+
+    /**
+     * Material of the chunks with translucent colors and no material, or null if it has not been written.
+     */
+    private Binding translucentColorsOnly;
+
+    /**
+     * Constructor.
+     *
+     * @param layer layer where the materials are written. The prim that is open when {@link #write} is called is the
+     *              parent of the materials.
+     * @param names names used by the siblings of the materials, shared with the writer of chunks so that no name
+     *              repeats.
+     */
+<span class="fc" id="L249">    public USDMaterialWriter(final USDLayerWriter layer, final USDNames.Unique names) {</span>
+<span class="fc" id="L250">        this.layer = layer;</span>
+<span class="fc" id="L251">        this.names = names;</span>
+<span class="fc" id="L252">    }</span>
+
+    /**
+     * Registers an image, so that the textures that use it can be written. An image that is already registered is
+     * not replaced.
+     *
+     * @param texture   texture that uses the image.
+     * @param assetPath path of the image as it is written in the layer (relative to it).
+     */
+    public void registerImage(final Texture texture, final String assetPath) {
+<span class="fc" id="L262">        images.putIfAbsent(GLTFMaterialWriter.imageKeyOf(texture), assetPath);</span>
+<span class="fc" id="L263">    }</span>
+
+    /**
+     * Writes a material once, and returns the path of its prim and the features that it loses. A material that has
+     * already been written for the same combination of flags is not written again.
+     * &lt;p&gt;
+     * The material is written in the prim that is open in the layer, which must have no open child.
+     * &lt;p&gt;
+     * {@code UsdPreviewSurface} cannot multiply the vertex colors by the base color, so the binding has the factor by
+     * which the colors of the chunk must be multiplied when they are written.
+     *
+     * @param material   material to be written. It is never modified. It can be null for the chunks that have none.
+     * @param hasSt      true if the chunk using the material has the first set of texture coordinates.
+     * @param hasSt1     true if the chunk using the material has the second set of texture coordinates.
+     * @param hasColors  true if the chunk using the material has vertex colors.
+     * @param hasOpacity true if the vertex colors of the chunk using the material are not all opaque.
+     * @return the path and the lost features, or null if there is no material and the chunk has no colors (it needs
+     * no binding).
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value of the material is not valid.
+     */
+    public Binding write(final Material material, final boolean hasSt, final boolean hasSt1, final boolean hasColors,
+                  final boolean hasOpacity) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        if (material == null) {</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">            if (!hasColors) {</span>
+<span class="fc" id="L288">                return null;</span>
+            }
+<span class="fc bfc" id="L290" title="All 2 branches covered.">            if (hasOpacity) {</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">                if (translucentColorsOnly == null) {</span>
+<span class="fc" id="L292">                    final var translucent = new Material();</span>
+<span class="fc" id="L293">                    translucent.setAlphaMode(AlphaMode.BLEND);</span>
+<span class="fc" id="L294">                    translucentColorsOnly = writeMaterial(translucent, new Flags(false, false, true, true, true));</span>
+                }
+<span class="fc" id="L296">                return translucentColorsOnly;</span>
+            }
+<span class="fc bfc" id="L298" title="All 2 branches covered.">            if (colorsOnly == null) {</span>
+<span class="fc" id="L299">                colorsOnly = writeMaterial(new Material(), new Flags(false, false, true, false, true));</span>
+            }
+<span class="fc" id="L301">            return colorsOnly;</span>
+        }
+<span class="fc bfc" id="L303" title="All 6 branches covered.">        final var slot = (hasSt ? FIRST_SET_BIT : 0) | (hasSt1 ? SECOND_SET_BIT : 0) | (hasColors ? COLORS_BIT : 0)</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">                | (hasOpacity ? OPACITY_BIT : 0);</span>
+<span class="fc" id="L305">        final var bindings = written.computeIfAbsent(material, k -&gt; new Binding[COMBINATIONS]);</span>
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        if (bindings[slot] == null) {</span>
+<span class="fc" id="L307">            bindings[slot] = writeMaterial(material, new Flags(hasSt, hasSt1, hasColors, hasOpacity, false));</span>
+        }
+<span class="fc" id="L309">        return bindings[slot];</span>
+    }
+
+    /**
+     * Writes the prim of a material.
+     *
+     * @param material material.
+     * @param flags    data of the chunk using the material.
+     * @return the path and the lost features.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private Binding writeMaterial(final Material material, final Flags flags)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L323">        final var lost = EnumSet.noneOf(GeometryFeature.class);</span>
+<span class="fc" id="L324">        final var phong = GLTFMaterialWriter.hasPhongProperty(material);</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        if (phong) {</span>
+            // the conversion from Phong is an approximation
+<span class="fc" id="L327">            lost.add(GeometryFeature.MATERIALS);</span>
+        }
+<span class="fc bfc" id="L329" title="All 2 branches covered.">        final var source = phong ? GLTFMaterialWriter.withPbr(material) : material;</span>
+<span class="fc" id="L330">        final var originalName = GLTFMaterialWriter.nameOf(material);</span>
+<span class="fc" id="L331">        final var id = names.next(originalName, MATERIAL_FALLBACK);</span>
+<span class="fc bfc" id="L332" title="All 4 branches covered.">        final var options = originalName != null &amp;&amp; !originalName.equals(id)</span>
+<span class="fc" id="L333">                ? new USDLayerWriter.PrimOptions(null, originalName, null) : USDLayerWriter.PrimOptions.NONE;</span>
+
+<span class="fc" id="L335">        layer.beginPrim(USDFormat.TYPE_MATERIAL, id, options);</span>
+<span class="fc" id="L336">        final var path = layer.getCurrentPath();</span>
+<span class="fc" id="L337">        layer.connection(USDFormat.TYPE_TOKEN, USDFormat.OUT_SURFACE,</span>
+                path + PATH_SEPARATOR + SURFACE + ATTRIBUTE_SEPARATOR + USDFormat.OUT_SURFACE);
+<span class="fc" id="L339">        final var scope = new Scope(new boolean[]{flags.hasSt(), flags.hasSt1()}, lost);</span>
+<span class="fc" id="L340">        final var inputs = new ArrayList&lt;Input&gt;();</span>
+<span class="fc" id="L341">        final var colorFactor = addBaseColor(source, scope, flags, phong, inputs);</span>
+<span class="fc bfc" id="L342" title="All 4 branches covered.">        addMetallicRoughness(source, scope, !flags.generated() &amp;&amp; source.isPbrAvailable(), inputs);</span>
+<span class="fc" id="L343">        addNormal(source, scope, inputs);</span>
+<span class="fc" id="L344">        addOcclusion(source, scope, inputs);</span>
+<span class="fc" id="L345">        addEmissive(source, scope, inputs);</span>
+<span class="fc" id="L346">        checkUnsupportedMaps(source, lost);</span>
+
+<span class="fc" id="L348">        layer.beginPrim(USDFormat.TYPE_SHADER, SURFACE, USDLayerWriter.PrimOptions.NONE);</span>
+<span class="fc" id="L349">        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, USDFormat.SHADER_PREVIEW_SURFACE);</span>
+<span class="fc" id="L350">        layer.declaration(USDFormat.TYPE_TOKEN, USDFormat.OUT_SURFACE);</span>
+<span class="fc bfc" id="L351" title="All 2 branches covered.">        for (final var input : inputs) {</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">            if (input.target() != null) {</span>
+<span class="fc" id="L353">                layer.connection(input.type(), USDFormat.INPUTS_PREFIX + input.name(), input.target());</span>
+            } else {
+<span class="fc" id="L355">                layer.attribute(input.type(), USDFormat.INPUTS_PREFIX + input.name(), false, input.value());</span>
+            }
+<span class="fc" id="L357">        }</span>
+<span class="fc" id="L358">        layer.endPrim();</span>
+<span class="fc" id="L359">        layer.endPrim();</span>
+<span class="fc" id="L360">        return new Binding(path, lost, colorFactor);</span>
+    }
+
+    /**
+     * Adds the inputs of the base color and the opacity. The surface reads either the texture, the vertex colors or the
+     * constant base color.
+     *
+     * @param source material with PBR fields.
+     * @param scope  scope of the material.
+     * @param flags  data of the chunk using the material.
+     * @param phong  true if the base color comes from a Phong material.
+     * @param inputs list where the inputs are added.
+     * @return red, green, blue and alpha factors to be applied to the vertex colors, or null if there are none.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private float[] addBaseColor(final Material source, final Scope scope, final Flags flags, final boolean phong,
+                                 final List&lt;Input&gt; inputs) throws IOException, GeometryDataException {
+<span class="fc" id="L378">        final var color = MaterialColors.baseColorToWrite(source);</span>
+<span class="fc" id="L379">        final var map = source.getBaseColorTextureMap();</span>
+<span class="pc bpc" id="L380" title="1 of 8 branches missed.">        final var visible = color != null &amp;&amp; (color[0] &gt; 0.0f || color[1] &gt; 0.0f || color[2] &gt; 0.0f);</span>
+<span class="fc" id="L381">        String shader = null;</span>
+<span class="fc" id="L382">        float[] colorFactor = null;</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        if (map != null) {</span>
+            // a black factor would hide the texture (an OBJ with &quot;Kd 0 0 0&quot; and &quot;map_Kd&quot; is common): the map wins
+<span class="fc bfc" id="L385" title="All 2 branches covered.">            final var scale = visible</span>
+<span class="fc" id="L386">                    ? new float[]{clamp(color[0]), clamp(color[1]), clamp(color[2]), clamp(color[ALPHA])}</span>
+<span class="fc bfc" id="L387" title="All 2 branches covered.">                    : new float[]{1.0f, 1.0f, 1.0f, color != null ? clamp(color[ALPHA]) : 1.0f};</span>
+<span class="fc" id="L388">            shader = writeTexture(scope, BASE_COLOR_TEXTURE, map, USDFormat.COLOR_SPACE_SRGB, scale, null);</span>
+        }
+<span class="fc bfc" id="L390" title="All 2 branches covered.">        if (shader != null) {</span>
+<span class="fc" id="L391">            inputs.add(connect(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_DIFFUSE_COLOR, shader, USDFormat.OUT_RGB));</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        } else if (flags.hasColors()) {</span>
+<span class="fc" id="L393">            inputs.add(connect(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_DIFFUSE_COLOR,</span>
+<span class="fc" id="L394">                    writePrimvarReader(COLOR_READER, USDFormat.SHADER_PRIMVAR_READER_FLOAT3, USDFormat.TYPE_FLOAT3,</span>
+                            USDFormat.DISPLAY_COLOR), USDFormat.OUT_RESULT));
+<span class="fc bfc" id="L396" title="All 6 branches covered.">            if (visible || color != null &amp;&amp; !phong) {</span>
+                // a black Phong diffuse color next to vertex colors means that it is not used, as with a texture
+<span class="fc" id="L398">                colorFactor = new float[]{clamp(color[0]), clamp(color[1]), clamp(color[2]), 1.0f};</span>
+            }
+<span class="fc bfc" id="L400" title="All 2 branches covered.">        } else if (color != null) {</span>
+<span class="fc" id="L401">            inputs.add(value(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_DIFFUSE_COLOR,</span>
+<span class="fc" id="L402">                    new float[]{clamp(color[0]), clamp(color[1]), clamp(color[2])}));</span>
+        }
+
+<span class="fc bfc" id="L405" title="All 2 branches covered.">        final var mode = source.isAlphaModeAvailable() ? source.getAlphaMode() : AlphaMode.OPAQUE;</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        if (mode != AlphaMode.OPAQUE) {</span>
+<span class="fc bfc" id="L407" title="All 2 branches covered.">            if (shader != null) {</span>
+<span class="fc" id="L408">                inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_OPACITY, shader, USDFormat.OUT_A));</span>
+<span class="fc bfc" id="L409" title="All 4 branches covered.">            } else if (flags.hasColors() &amp;&amp; flags.hasOpacity()) {</span>
+<span class="fc" id="L410">                inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_OPACITY,</span>
+<span class="fc" id="L411">                        writePrimvarReader(OPACITY_READER, USDFormat.SHADER_PRIMVAR_READER_FLOAT, USDFormat.TYPE_FLOAT,</span>
+                                USDFormat.DISPLAY_OPACITY), USDFormat.OUT_RESULT));
+<span class="fc bfc" id="L413" title="All 2 branches covered.">                if (color != null) {</span>
+<span class="pc bpc" id="L414" title="1 of 2 branches missed.">                    colorFactor = colorFactor != null ? colorFactor : new float[]{1.0f, 1.0f, 1.0f, 1.0f};</span>
+<span class="fc" id="L415">                    colorFactor[ALPHA] = clamp(color[ALPHA]);</span>
+                }
+<span class="fc bfc" id="L417" title="All 2 branches covered.">            } else if (color != null) {</span>
+<span class="fc" id="L418">                inputs.add(value(USDFormat.TYPE_FLOAT, USDFormat.INPUT_OPACITY, clamp(color[ALPHA])));</span>
+            }
+<span class="fc bfc" id="L420" title="All 2 branches covered.">            if (mode == AlphaMode.MASK) {</span>
+<span class="fc bfc" id="L421" title="All 2 branches covered.">                final var cutoff = source.isAlphaCutoffAvailable() ? source.getAlphaCutoff() : DEFAULT_ALPHA_CUTOFF;</span>
+<span class="fc" id="L422">                inputs.add(value(USDFormat.TYPE_FLOAT, USDFormat.INPUT_OPACITY_THRESHOLD, clamp(cutoff)));</span>
+            }
+        }
+<span class="fc" id="L425">        checkAlphaMap(source, scope.lost);</span>
+<span class="fc" id="L426">        return colorFactor;</span>
+    }
+
+    /**
+     * Reports as lost an alpha map that is not the image of the base color, or that has no registered image.
+     *
+     * @param source material with PBR fields.
+     * @param lost   set where lost features are added.
+     */
+    private void checkAlphaMap(final Material source, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L436">        final var alpha = source.getAlphaTextureMap();</span>
+<span class="fc bfc" id="L437" title="All 2 branches covered.">        if (alpha != null) {</span>
+<span class="fc" id="L438">            final var base = source.getBaseColorTextureMap();</span>
+<span class="fc bfc" id="L439" title="All 4 branches covered.">            if (base == null || !GLTFMaterialWriter.imageKeyOf(alpha).equals(GLTFMaterialWriter.imageKeyOf(base))</span>
+<span class="fc bfc" id="L440" title="All 2 branches covered.">                    || !images.containsKey(GLTFMaterialWriter.imageKeyOf(alpha))) {</span>
+<span class="fc" id="L441">                lost.add(GeometryFeature.TEXTURES);</span>
+            }
+        }
+<span class="fc" id="L444">    }</span>
+
+    /**
+     * Adds the inputs of metallic and roughness, as values and as channels of textures.
+     *
+     * @param source        material with PBR fields.
+     * @param scope         scope of the material.
+     * @param writesMissing true to write 1 for a factor that the material lacks, which is what it means in this
+     *                      library and in glTF, as the fallbacks of USD are different (0 and 0.5).
+     * @param inputs        list where the inputs are added.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private void addMetallicRoughness(final Material source, final Scope scope, final boolean writesMissing,
+                                      final List&lt;Input&gt; inputs) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L459" title="All 2 branches covered.">        final var metallicFactor = source.isMetallicFactorAvailable() ? clamp(source.getMetallicFactor()) : 1.0f;</span>
+<span class="fc bfc" id="L460" title="All 2 branches covered.">        final var roughnessFactor = source.isRoughnessFactorAvailable() ? clamp(source.getRoughnessFactor()) : 1.0f;</span>
+<span class="fc" id="L461">        final var metallicMap = source.getMetallicTextureMap();</span>
+<span class="fc" id="L462">        final var roughnessMap = source.getRoughnessTextureMap();</span>
+<span class="fc" id="L463">        String metallicShader = null;</span>
+<span class="fc" id="L464">        String roughnessShader = null;</span>
+<span class="fc bfc" id="L465" title="All 6 branches covered.">        if (metallicMap != null &amp;&amp; roughnessMap != null &amp;&amp; sameSampling(metallicMap, roughnessMap)) {</span>
+<span class="fc" id="L466">            metallicShader = writeTexture(scope, METALLIC_ROUGHNESS_TEXTURE, metallicMap,</span>
+                    USDFormat.COLOR_SPACE_RAW, new float[]{1.0f, roughnessFactor, metallicFactor, 1.0f}, null);
+<span class="fc" id="L468">            roughnessShader = metallicShader;</span>
+        } else {
+<span class="fc bfc" id="L470" title="All 2 branches covered.">            if (metallicMap != null) {</span>
+<span class="fc" id="L471">                metallicShader = writeTexture(scope, METALLIC_TEXTURE, metallicMap, USDFormat.COLOR_SPACE_RAW,</span>
+                        new float[]{1.0f, 1.0f, metallicFactor, 1.0f}, null);
+            }
+<span class="fc bfc" id="L474" title="All 2 branches covered.">            if (roughnessMap != null) {</span>
+<span class="fc" id="L475">                roughnessShader = writeTexture(scope, ROUGHNESS_TEXTURE, roughnessMap, USDFormat.COLOR_SPACE_RAW,</span>
+                        new float[]{1.0f, roughnessFactor, 1.0f, 1.0f}, null);
+            }
+        }
+<span class="fc bfc" id="L479" title="All 2 branches covered.">        if (metallicShader != null) {</span>
+<span class="fc" id="L480">            inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_METALLIC, metallicShader, USDFormat.OUT_B));</span>
+<span class="pc bpc" id="L481" title="1 of 4 branches missed.">        } else if (writesMissing || source.isMetallicFactorAvailable()) {</span>
+<span class="fc" id="L482">            inputs.add(value(USDFormat.TYPE_FLOAT, USDFormat.INPUT_METALLIC, metallicFactor));</span>
+        }
+<span class="fc bfc" id="L484" title="All 2 branches covered.">        if (roughnessShader != null) {</span>
+<span class="fc" id="L485">            inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_ROUGHNESS, roughnessShader, USDFormat.OUT_G));</span>
+<span class="pc bpc" id="L486" title="1 of 4 branches missed.">        } else if (writesMissing || source.isRoughnessFactorAvailable()) {</span>
+<span class="fc" id="L487">            inputs.add(value(USDFormat.TYPE_FLOAT, USDFormat.INPUT_ROUGHNESS, roughnessFactor));</span>
+        }
+<span class="fc" id="L489">    }</span>
+
+    /**
+     * Adds the input of the normal map.
+     *
+     * @param source material with PBR fields.
+     * @param scope  scope of the material.
+     * @param inputs list where the inputs are added.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private void addNormal(final Material source, final Scope scope, final List&lt;Input&gt; inputs)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L502">        final var map = source.getNormalTextureMap();</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">        if (map == null) {</span>
+<span class="fc" id="L504">            return;</span>
+        }
+<span class="fc" id="L506">        final var shader = writeTexture(scope, NORMAL_TEXTURE, map, USDFormat.COLOR_SPACE_RAW,</span>
+                new float[]{NORMAL_SCALE, NORMAL_SCALE, NORMAL_SCALE, 1.0f},
+                new float[]{NORMAL_BIAS, NORMAL_BIAS, NORMAL_BIAS, 0.0f});
+<span class="fc bfc" id="L509" title="All 2 branches covered.">        if (shader != null) {</span>
+<span class="fc" id="L510">            inputs.add(connect(TYPE_NORMAL3F, USDFormat.INPUT_NORMAL, shader, USDFormat.OUT_RGB));</span>
+        }
+<span class="fc" id="L512">    }</span>
+
+    /**
+     * Adds the input of the occlusion map, read from its red channel.
+     *
+     * @param source material with PBR fields.
+     * @param scope  scope of the material.
+     * @param inputs list where the inputs are added.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private void addOcclusion(final Material source, final Scope scope, final List&lt;Input&gt; inputs)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L525">        final var map = source.getOcclusionTextureMap();</span>
+<span class="fc bfc" id="L526" title="All 2 branches covered.">        if (map == null) {</span>
+<span class="fc" id="L527">            return;</span>
+        }
+<span class="fc" id="L529">        final var shader = writeTexture(scope, OCCLUSION_TEXTURE, map, USDFormat.COLOR_SPACE_RAW, null, null);</span>
+<span class="fc bfc" id="L530" title="All 2 branches covered.">        if (shader != null) {</span>
+<span class="fc" id="L531">            inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_OCCLUSION, shader, USDFormat.OUT_R));</span>
+        }
+<span class="fc" id="L533">    }</span>
+
+    /**
+     * Adds the input of the emissive color, as a value or as a texture that it multiplies.
+     *
+     * @param source material with PBR fields.
+     * @param scope  scope of the material.
+     * @param inputs list where the inputs are added.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private void addEmissive(final Material source, final Scope scope, final List&lt;Input&gt; inputs)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L546">        final var color = MaterialColors.emissiveColorToWrite(source);</span>
+<span class="fc bfc" id="L547" title="All 2 branches covered.">        final var factor = color != null</span>
+<span class="fc" id="L548">                ? new float[]{positive(color[0]), positive(color[1]), positive(color[2])}</span>
+<span class="fc" id="L549">                : new float[]{1.0f, 1.0f, 1.0f};</span>
+<span class="fc" id="L550">        final var map = source.getEmissiveTextureMap();</span>
+<span class="fc" id="L551">        String shader = null;</span>
+<span class="fc bfc" id="L552" title="All 2 branches covered.">        if (map != null) {</span>
+<span class="fc" id="L553">            shader = writeTexture(scope, EMISSIVE_TEXTURE, map, USDFormat.COLOR_SPACE_SRGB,</span>
+                    new float[]{factor[0], factor[1], factor[BLUE], 1.0f}, null);
+        }
+<span class="fc bfc" id="L556" title="All 2 branches covered.">        if (shader != null) {</span>
+<span class="fc" id="L557">            inputs.add(connect(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_EMISSIVE_COLOR, shader, USDFormat.OUT_RGB));</span>
+<span class="fc bfc" id="L558" title="All 2 branches covered.">        } else if (color != null) {</span>
+<span class="fc" id="L559">            inputs.add(value(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_EMISSIVE_COLOR, factor));</span>
+        }
+<span class="fc" id="L561">    }</span>
+
+    /**
+     * Reports as lost the maps that this writer does not write: ambient, specular and bump maps.
+     *
+     * @param source material with PBR fields.
+     * @param lost   set where lost features are added.
+     */
+    private static void checkUnsupportedMaps(final Material source, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L570" title="All 4 branches covered.">        if (source.isAmbientTextureMapAvailable() || source.isSpecularTextureMapAvailable()</span>
+<span class="fc bfc" id="L571" title="All 2 branches covered.">                || source.isBumpTextureMapAvailable()) {</span>
+<span class="fc" id="L572">            lost.add(GeometryFeature.TEXTURES);</span>
+        }
+<span class="fc" id="L574">    }</span>
+
+    /**
+     * Writes the shaders of a texture: the reader of the texture coordinates (once for each set), the transformation
+     * of the coordinates when the texture has scale or offset, and the texture.
+     *
+     * @param scope      scope of the material.
+     * @param name       name of the shader of the texture.
+     * @param texture    texture.
+     * @param colorSpace color space of the image.
+     * @param scale      scale of the values read, or null for none.
+     * @param bias       bias of the values read, or null for none.
+     * @return path of the shader of the texture, or null if the texture cannot be written (and it is reported as lost).
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private String writeTexture(final Scope scope, final String name, final Texture texture,
+                                final String colorSpace, final float[] scale, final float[] bias)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L593">        final var set = texture.getTextureCoordinatesSet();</span>
+<span class="fc" id="L594">        final var asset = images.get(GLTFMaterialWriter.imageKeyOf(texture));</span>
+<span class="pc bpc" id="L595" title="2 of 8 branches missed.">        if (asset == null || set &lt; 0 || set &gt;= SETS || !scope.sets[set]) {</span>
+<span class="fc" id="L596">            scope.lost.add(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L597">            return null;</span>
+        }
+<span class="fc" id="L599">        var coordinates = writeReader(scope, set) + ATTRIBUTE_SEPARATOR + USDFormat.OUT_RESULT;</span>
+<span class="pc bpc" id="L600" title="2 of 6 branches missed.">        if (texture.getScaleU() != 1.0f || texture.getScaleV() != 1.0f || texture.getOffsetU() != 0.0f</span>
+<span class="pc bpc" id="L601" title="1 of 2 branches missed.">                || texture.getOffsetV() != 0.0f) {</span>
+<span class="fc" id="L602">            coordinates = writeTransform(name + TRANSFORM_SUFFIX, texture, coordinates);</span>
+        }
+
+<span class="fc" id="L605">        layer.beginPrim(USDFormat.TYPE_SHADER, name, USDLayerWriter.PrimOptions.NONE);</span>
+<span class="fc" id="L606">        final var path = layer.getCurrentPath();</span>
+<span class="fc" id="L607">        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, USDFormat.SHADER_UV_TEXTURE);</span>
+<span class="fc" id="L608">        layer.declaration(USDFormat.TYPE_FLOAT3, USDFormat.OUT_RGB);</span>
+<span class="fc" id="L609">        layer.declaration(USDFormat.TYPE_FLOAT, USDFormat.OUT_R);</span>
+<span class="fc" id="L610">        layer.declaration(USDFormat.TYPE_FLOAT, USDFormat.OUT_G);</span>
+<span class="fc" id="L611">        layer.declaration(USDFormat.TYPE_FLOAT, USDFormat.OUT_B);</span>
+<span class="fc" id="L612">        layer.declaration(USDFormat.TYPE_FLOAT, USDFormat.OUT_A);</span>
+<span class="fc" id="L613">        layer.attribute(USDFormat.TYPE_ASSET, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_FILE, false, asset);</span>
+<span class="fc" id="L614">        layer.connection(USDFormat.TYPE_FLOAT2, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_ST, coordinates);</span>
+<span class="fc" id="L615">        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_WRAP_S, false,</span>
+<span class="fc" id="L616">                wrapOf(texture.getWrapModeU()));</span>
+<span class="fc" id="L617">        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_WRAP_T, false,</span>
+<span class="fc" id="L618">                wrapOf(texture.getWrapModeV()));</span>
+<span class="fc bfc" id="L619" title="All 2 branches covered.">        if (scale != null) {</span>
+<span class="fc" id="L620">            layer.attribute(TYPE_FLOAT4, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_SCALE, false, scale);</span>
+        }
+<span class="fc bfc" id="L622" title="All 2 branches covered.">        if (bias != null) {</span>
+<span class="fc" id="L623">            layer.attribute(TYPE_FLOAT4, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_BIAS, false, bias);</span>
+        }
+<span class="fc" id="L625">        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_SOURCE_COLOR_SPACE, false,</span>
+                colorSpace);
+<span class="fc" id="L627">        layer.endPrim();</span>
+<span class="fc" id="L628">        return path;</span>
+    }
+
+    /**
+     * Writes the shader that reads the texture coordinates of a set, if it has not been written in the material.
+     *
+     * @param scope scope of the material.
+     * @param set   number of the set.
+     * @return path of the shader.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private String writeReader(final Scope scope, final int set) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L641" title="All 2 branches covered.">        if (scope.readers[set] == null) {</span>
+<span class="fc bfc" id="L642" title="All 2 branches covered.">            final var varName = set == SECOND_SET ? USDFormat.ST1 : USDFormat.ST;</span>
+<span class="fc" id="L643">            layer.beginPrim(USDFormat.TYPE_SHADER, varName + READER_SUFFIX, USDLayerWriter.PrimOptions.NONE);</span>
+<span class="fc" id="L644">            scope.readers[set] = layer.getCurrentPath();</span>
+<span class="fc" id="L645">            layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, USDFormat.SHADER_PRIMVAR_READER_FLOAT2);</span>
+<span class="fc" id="L646">            layer.declaration(USDFormat.TYPE_FLOAT2, USDFormat.OUT_RESULT);</span>
+<span class="fc" id="L647">            layer.attribute(TYPE_STRING, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_VARNAME, false, varName);</span>
+<span class="fc" id="L648">            layer.endPrim();</span>
+        }
+<span class="fc" id="L650">        return scope.readers[set];</span>
+    }
+
+    /**
+     * Writes a shader that reads the color or the opacity of the vertices.
+     *
+     * @param name    name of the shader.
+     * @param id      identifier of the shader.
+     * @param type    USD type of its output.
+     * @param primvar primvar that it reads, without namespace.
+     * @return path of the shader.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private String writePrimvarReader(final String name, final String id, final String type, final String primvar)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L666">        layer.beginPrim(USDFormat.TYPE_SHADER, name, USDLayerWriter.PrimOptions.NONE);</span>
+<span class="fc" id="L667">        final var path = layer.getCurrentPath();</span>
+<span class="fc" id="L668">        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, id);</span>
+<span class="fc" id="L669">        layer.declaration(type, USDFormat.OUT_RESULT);</span>
+<span class="fc" id="L670">        layer.attribute(TYPE_STRING, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_VARNAME, false, primvar);</span>
+<span class="fc" id="L671">        layer.endPrim();</span>
+<span class="fc" id="L672">        return path;</span>
+    }
+
+    /**
+     * Writes the shader that scales and moves the texture coordinates of a texture.
+     *
+     * @param name        name of the shader.
+     * @param texture     texture with the scale and the offset.
+     * @param coordinates path of the output with the original coordinates.
+     * @return path of the output with the transformed coordinates.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private String writeTransform(final String name, final Texture texture, final String coordinates)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L687">        layer.beginPrim(USDFormat.TYPE_SHADER, name, USDLayerWriter.PrimOptions.NONE);</span>
+<span class="fc" id="L688">        final var path = layer.getCurrentPath();</span>
+<span class="fc" id="L689">        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, USDFormat.SHADER_TRANSFORM_2D);</span>
+<span class="fc" id="L690">        layer.declaration(USDFormat.TYPE_FLOAT2, USDFormat.OUT_RESULT);</span>
+<span class="fc" id="L691">        layer.connection(USDFormat.TYPE_FLOAT2, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_IN, coordinates);</span>
+<span class="fc" id="L692">        layer.attribute(USDFormat.TYPE_FLOAT, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_ROTATION, false, 0.0f);</span>
+<span class="fc" id="L693">        layer.attribute(USDFormat.TYPE_FLOAT2, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_SCALE, false,</span>
+<span class="fc" id="L694">                new float[]{finite(texture.getScaleU()), finite(texture.getScaleV())});</span>
+<span class="fc" id="L695">        layer.attribute(USDFormat.TYPE_FLOAT2, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_TRANSLATION, false,</span>
+<span class="fc" id="L696">                new float[]{finite(texture.getOffsetU()), finite(texture.getOffsetV())});</span>
+<span class="fc" id="L697">        layer.endPrim();</span>
+<span class="fc" id="L698">        return path + ATTRIBUTE_SEPARATOR + USDFormat.OUT_RESULT;</span>
+    }
+
+    /**
+     * Indicates if two textures read the same image in the same way.
+     *
+     * @param a first texture.
+     * @param b second texture.
+     * @return true if they have the same image, set of coordinates, wrap modes, scale and offset.
+     */
+    private static boolean sameSampling(final Texture a, final Texture b) {
+<span class="fc bfc" id="L709" title="All 2 branches covered.">        return GLTFMaterialWriter.imageKeyOf(a).equals(GLTFMaterialWriter.imageKeyOf(b))</span>
+<span class="pc bpc" id="L710" title="1 of 2 branches missed.">                &amp;&amp; a.getTextureCoordinatesSet() == b.getTextureCoordinatesSet()</span>
+<span class="pc bpc" id="L711" title="1 of 4 branches missed.">                &amp;&amp; a.getWrapModeU() == b.getWrapModeU() &amp;&amp; a.getWrapModeV() == b.getWrapModeV()</span>
+<span class="pc bpc" id="L712" title="2 of 4 branches missed.">                &amp;&amp; a.getScaleU() == b.getScaleU() &amp;&amp; a.getScaleV() == b.getScaleV()</span>
+<span class="pc bpc" id="L713" title="2 of 4 branches missed.">                &amp;&amp; a.getOffsetU() == b.getOffsetU() &amp;&amp; a.getOffsetV() == b.getOffsetV();</span>
+    }
+
+    /**
+     * Gets the token of a wrap mode.
+     *
+     * @param mode wrap mode.
+     * @return token of USD.
+     */
+    private static String wrapOf(final TextureWrapMode mode) {
+<span class="fc bfc" id="L723" title="All 3 branches covered.">        return switch (mode) {</span>
+<span class="fc" id="L724">            case CLAMP_TO_EDGE -&gt; USDFormat.WRAP_CLAMP;</span>
+<span class="fc" id="L725">            case MIRRORED_REPEAT -&gt; USDFormat.WRAP_MIRROR;</span>
+<span class="fc" id="L726">            default -&gt; USDFormat.WRAP_REPEAT;</span>
+        };
+    }
+
+    /**
+     * Creates an input connected to an output of a shader.
+     *
+     * @param type   USD type of the input.
+     * @param name   name of the input, without namespace.
+     * @param shader path of the shader.
+     * @param output name of the output, with its namespace (e.g. {@code outputs:rgb}).
+     * @return input.
+     */
+    private static Input connect(final String type, final String name, final String shader, final String output) {
+<span class="fc" id="L740">        return new Input(type, name, null, shader + ATTRIBUTE_SEPARATOR + output);</span>
+    }
+
+    /**
+     * Creates an input with a value.
+     *
+     * @param type  USD type of the input.
+     * @param name  name of the input, without namespace.
+     * @param value value.
+     * @return input.
+     */
+    private static Input value(final String type, final String name, final Object value) {
+<span class="fc" id="L752">        return new Input(type, name, value, null);</span>
+    }
+
+    /**
+     * Clamps a factor to the range 0 to 1.
+     *
+     * @param value value.
+     * @return value in the range, 0 if it is not a number.
+     */
+    private static float clamp(final float value) {
+<span class="pc bpc" id="L762" title="1 of 2 branches missed.">        if (Float.isNaN(value)) {</span>
+<span class="nc" id="L763">            return 0.0f;</span>
+        }
+<span class="fc" id="L765">        return Math.min(Math.max(value, 0.0f), 1.0f);</span>
+    }
+
+    /**
+     * Gets a value that is finite and not negative.
+     *
+     * @param value value.
+     * @return the value, or 0 if it is negative or not finite.
+     */
+    private static float positive(final float value) {
+<span class="pc bpc" id="L775" title="1 of 2 branches missed.">        return Float.isFinite(value) ? Math.max(value, 0.0f) : 0.0f;</span>
+    }
+
+    /**
+     * Gets a value that is finite.
+     *
+     * @param value value.
+     * @return the value, or 0 if it is not finite.
+     */
+    private static float finite(final float value) {
+<span class="fc bfc" id="L785" title="All 2 branches covered.">        return Float.isFinite(value) ? value : 0.0f;</span>
+    }
+
+    /**
+     * Result of writing a material.
+     *
+     * @param path         path of the prim of the material, to be used as target of {@code material:binding}.
+     * @param lostFeatures features of the material that the layer cannot hold.
+     * @param colorFactor  red, green, blue and alpha factors to be applied to the vertex colors of the chunk, or null
+     *                     if they are written as they are.
+     */
+    public record Binding(String path, Set&lt;GeometryFeature&gt; lostFeatures, float[] colorFactor) {
+
+        /**
+         * Constructor that copies the set of lost features.
+         */
+<span class="fc" id="L801">        public Binding {</span>
+<span class="fc" id="L802">            lostFeatures = Set.copyOf(lostFeatures);</span>
+<span class="fc" id="L803">        }</span>
+    }
+
+    /**
+     * Data of the chunk that uses a material.
+     *
+     * @param hasSt      availability of the first set of texture coordinates.
+     * @param hasSt1     availability of the second set of texture coordinates.
+     * @param hasColors  availability of vertex colors.
+     * @param hasOpacity true if the vertex colors are not all opaque.
+     * @param generated  true if the chunk has no material, and the one written only shows its colors.
+     */
+<span class="fc" id="L815">    private record Flags(boolean hasSt, boolean hasSt1, boolean hasColors, boolean hasOpacity, boolean generated) {</span>
+    }
+
+    /**
+     * Input of the surface shader: a value, or a connection to an output of another shader.
+     *
+     * @param type   USD type of the input.
+     * @param name   name of the input, without namespace.
+     * @param value  value, or null when it is connected.
+     * @param target path of the output that it reads, or null when it has a value.
+     */
+<span class="fc" id="L826">    private record Input(String type, String name, Object value, String target) {</span>
+    }
+
+    /**
+     * State of the material that is being written.
+     */
+    private static final class Scope {
+
+        /**
+         * Availability of each set of texture coordinates.
+         */
+        private final boolean[] sets;
+
+        /**
+         * Features lost by the material.
+         */
+        private final Set&lt;GeometryFeature&gt; lost;
+
+        /**
+         * Paths of the readers of texture coordinates written, by set.
+         */
+<span class="fc" id="L847">        private final String[] readers = new String[SETS];</span>
+
+        /**
+         * Constructor.
+         *
+         * @param sets availability of each set of texture coordinates.
+         * @param lost set where lost features are added.
+         */
+<span class="fc" id="L855">        Scope(final boolean[] sets, final Set&lt;GeometryFeature&gt; lost) {</span>
+<span class="fc" id="L856">            this.sets = sets;</span>
+<span class="fc" id="L857">            this.lost = lost;</span>
+<span class="fc" id="L858">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

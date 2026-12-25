@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PCDLzf.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.pcd</a> &gt; <span class="el_source">PCDLzf.java</span></div><h1>PCDLzf.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.pcd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Arrays;
+
+/**
+ * LZF codec used by the {@code binary_compressed} data of PCD files.
+ * A control byte below 32 copies that value plus 1 literal bytes. Otherwise the length is the 3 high bits (plus the
+ * next byte when they are 7) plus 2, the offset is the 5 low bits times 256 plus the next byte, plus 1, and the
+ * bytes are copied from the output that far back.
+ * Local implementation because no irurueta dependency covers it and the JDK has no LZF codec.
+ */
+public final class PCDLzf {
+
+    /**
+     * Maximum offset of a back reference, which is also the window that the decoder keeps.
+     */
+    static final int WINDOW = 8192;
+
+    /**
+     * Message of the exception for a compressed block that ends too soon.
+     */
+    private static final String TRUNCATED = &quot;LZF input is truncated&quot;;
+
+    /**
+     * Maximum number of literal bytes of a run.
+     */
+    private static final int MAX_LITERALS = 32;
+
+    /**
+     * Minimum length of a back reference.
+     */
+    private static final int MIN_MATCH = 3;
+
+    /**
+     * Value of the 3 high bits of the control byte when the length continues in the next byte.
+     */
+    private static final int LONG_LENGTH = 7;
+
+    /**
+     * Maximum length of a back reference.
+     */
+    private static final int MAX_MATCH = LONG_LENGTH + 255 + 2;
+
+    /**
+     * Number of bits of the high part of the length in a control byte.
+     */
+    private static final int LENGTH_SHIFT = 5;
+
+    /**
+     * Mask of the 5 low bits of a control byte.
+     */
+    private static final int OFFSET_MASK = 0x1F;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Number of bits of a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Number of bits of the hash table of the encoder.
+     */
+    private static final int HASH_BITS = 15;
+
+    /**
+     * Multiplier of the hash of the encoder.
+     */
+    private static final int HASH_MULTIPLIER = 0x9E3779B1;
+
+    /**
+     * Size of the buffers that read and write.
+     */
+    private static final int BUFFER_SIZE = 16384;
+
+    /**
+     * Constructor to prevent instantiation.
+     */
+    private PCDLzf() {
+    }
+
+    /**
+     * Decodes an LZF block keeping only a window of the output in memory.
+     *
+     * @param in                     stream with the compressed block, which is read for exactly
+     *                               {@code compressedSize} bytes.
+     * @param compressedSize         size in bytes of the compressed block.
+     * @param out                    stream where the decoded bytes are written.
+     * @param uncompressedSize       expected size in bytes of the decoded block.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the input ends before {@code compressedSize} bytes or in the middle of an
+     *                               instruction, a reference points before the start of the output, or the decoded
+     *                               size is not {@code uncompressedSize}.
+     */
+    public static void decode(final InputStream in, final long compressedSize, final OutputStream out,
+                       final long uncompressedSize) throws IOException, GeometryDataException {
+<span class="fc" id="L120">        final var decoder = new Decoder(in, compressedSize, out, uncompressedSize);</span>
+<span class="fc" id="L121">        decoder.run();</span>
+<span class="fc" id="L122">    }</span>
+
+    /**
+     * Encodes a block with literal runs and back references found with a hash of 3 bytes. It is meant for tests
+     * and does not look for the best matches.
+     *
+     * @param data bytes to encode.
+     * @return the LZF block.
+     */
+    public static byte[] encode(final byte[] data) {
+<span class="fc" id="L132">        final var out = new ByteArrayOutputStream(data.length + data.length / MAX_LITERALS + 1);</span>
+<span class="fc" id="L133">        final var table = new int[1 &lt;&lt; HASH_BITS];</span>
+<span class="fc" id="L134">        Arrays.fill(table, -1);</span>
+<span class="fc" id="L135">        final var n = data.length;</span>
+<span class="fc" id="L136">        var literalStart = 0;</span>
+<span class="fc" id="L137">        var i = 0;</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        while (i &lt; n) {</span>
+<span class="fc" id="L139">            var length = 0;</span>
+<span class="fc" id="L140">            var offset = 0;</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            if (i + MIN_MATCH &lt;= n) {</span>
+<span class="fc" id="L142">                final var h = hash(data, i);</span>
+<span class="fc" id="L143">                final var candidate = table[h];</span>
+<span class="fc" id="L144">                table[h] = i;</span>
+<span class="fc bfc" id="L145" title="All 4 branches covered.">                if (candidate &gt;= 0 &amp;&amp; i - candidate &lt;= WINDOW) {</span>
+<span class="fc" id="L146">                    final var max = Math.min(MAX_MATCH, n - i);</span>
+<span class="fc bfc" id="L147" title="All 4 branches covered.">                    while (length &lt; max &amp;&amp; data[candidate + length] == data[i + length]) {</span>
+<span class="fc" id="L148">                        length++;</span>
+                    }
+<span class="fc" id="L150">                    offset = i - candidate;</span>
+                }
+            }
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            if (length &gt;= MIN_MATCH) {</span>
+<span class="fc" id="L154">                writeLiterals(out, data, literalStart, i);</span>
+<span class="fc" id="L155">                writeReference(out, length, offset);</span>
+<span class="fc" id="L156">                final var end = i + length;</span>
+<span class="fc bfc" id="L157" title="All 4 branches covered.">                for (var j = i + 1; j &lt; end &amp;&amp; j + MIN_MATCH &lt;= n; j++) {</span>
+<span class="fc" id="L158">                    table[hash(data, j)] = j;</span>
+                }
+<span class="fc" id="L160">                i = end;</span>
+<span class="fc" id="L161">                literalStart = i;</span>
+<span class="fc" id="L162">            } else {</span>
+<span class="fc" id="L163">                i++;</span>
+            }
+<span class="fc" id="L165">        }</span>
+<span class="fc" id="L166">        writeLiterals(out, data, literalStart, n);</span>
+<span class="fc" id="L167">        return out.toByteArray();</span>
+    }
+
+    /**
+     * Hashes 3 bytes.
+     *
+     * @param data bytes.
+     * @param pos  position of the first of the 3 bytes.
+     * @return index in the hash table.
+     */
+    private static int hash(final byte[] data, final int pos) {
+<span class="fc" id="L178">        final var value = ((data[pos] &amp; BYTE_MASK) &lt;&lt; (2 * BYTE_BITS)) | ((data[pos + 1] &amp; BYTE_MASK) &lt;&lt; BYTE_BITS)</span>
+                | (data[pos + 2] &amp; BYTE_MASK);
+<span class="fc" id="L180">        return (value * HASH_MULTIPLIER) &gt;&gt;&gt; (Integer.SIZE - HASH_BITS);</span>
+    }
+
+    /**
+     * Writes literal bytes as runs of up to 32.
+     *
+     * @param out   stream to write to.
+     * @param data  bytes.
+     * @param start position of the first literal.
+     * @param end   position after the last literal.
+     */
+    private static void writeLiterals(final ByteArrayOutputStream out, final byte[] data, final int start,
+                                      final int end) {
+<span class="fc" id="L193">        var pos = start;</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        while (pos &lt; end) {</span>
+<span class="fc" id="L195">            final var run = Math.min(MAX_LITERALS, end - pos);</span>
+<span class="fc" id="L196">            out.write(run - 1);</span>
+<span class="fc" id="L197">            out.write(data, pos, run);</span>
+<span class="fc" id="L198">            pos += run;</span>
+<span class="fc" id="L199">        }</span>
+<span class="fc" id="L200">    }</span>
+
+    /**
+     * Writes a back reference.
+     *
+     * @param out    stream to write to.
+     * @param length length of the copy, from 3 to 264.
+     * @param offset distance back, from 1 to 8192.
+     */
+    private static void writeReference(final ByteArrayOutputStream out, final int length, final int offset) {
+<span class="fc" id="L210">        final var code = length - 2;</span>
+<span class="fc" id="L211">        final var distance = offset - 1;</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        if (code &lt; LONG_LENGTH) {</span>
+<span class="fc" id="L213">            out.write((code &lt;&lt; LENGTH_SHIFT) | (distance &gt;&gt; BYTE_BITS));</span>
+        } else {
+<span class="fc" id="L215">            out.write((LONG_LENGTH &lt;&lt; LENGTH_SHIFT) | (distance &gt;&gt; BYTE_BITS));</span>
+<span class="fc" id="L216">            out.write(code - LONG_LENGTH);</span>
+        }
+<span class="fc" id="L218">        out.write(distance &amp; BYTE_MASK);</span>
+<span class="fc" id="L219">    }</span>
+
+    /**
+     * State of one decoding.
+     */
+    private static final class Decoder {
+
+        /**
+         * Compressed stream.
+         */
+        private final InputStream in;
+
+        /**
+         * Size of the compressed block.
+         */
+        private final long compressedSize;
+
+        /**
+         * Decoded stream.
+         */
+        private final OutputStream out;
+
+        /**
+         * Expected size of the decoded block.
+         */
+        private final long uncompressedSize;
+
+        /**
+         * Buffer of compressed bytes.
+         */
+<span class="fc" id="L249">        private final byte[] input = new byte[BUFFER_SIZE];</span>
+
+        /**
+         * Last bytes of the output, as a ring.
+         */
+<span class="fc" id="L254">        private final byte[] window = new byte[WINDOW];</span>
+
+        /**
+         * Pending output bytes.
+         */
+<span class="fc" id="L259">        private final byte[] pending = new byte[BUFFER_SIZE];</span>
+
+        /**
+         * Number of valid bytes in the input buffer.
+         */
+        private int inputLimit;
+
+        /**
+         * Next byte to read in the input buffer.
+         */
+        private int inputPos;
+
+        /**
+         * Number of compressed bytes consumed.
+         */
+        private long consumed;
+
+        /**
+         * Number of decoded bytes.
+         */
+        private long produced;
+
+        /**
+         * Number of bytes in the pending output.
+         */
+        private int pendingCount;
+
+        /**
+         * Constructor.
+         *
+         * @param in               compressed stream.
+         * @param compressedSize   size of the compressed block.
+         * @param out              decoded stream.
+         * @param uncompressedSize expected size of the decoded block.
+         */
+        Decoder(final InputStream in, final long compressedSize, final OutputStream out,
+<span class="fc" id="L295">                final long uncompressedSize) {</span>
+<span class="fc" id="L296">            this.in = in;</span>
+<span class="fc" id="L297">            this.compressedSize = compressedSize;</span>
+<span class="fc" id="L298">            this.out = out;</span>
+<span class="fc" id="L299">            this.uncompressedSize = uncompressedSize;</span>
+<span class="fc" id="L300">        }</span>
+
+        /**
+         * Decodes the whole block.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the block is not valid.
+         */
+        void run() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L309" title="All 2 branches covered.">            while (consumed &lt; compressedSize) {</span>
+<span class="fc" id="L310">                final var control = next();</span>
+<span class="fc bfc" id="L311" title="All 2 branches covered.">                if (control &lt; MAX_LITERALS) {</span>
+<span class="fc" id="L312">                    final var run = control + 1;</span>
+<span class="fc" id="L313">                    ensureOutput(run);</span>
+<span class="fc bfc" id="L314" title="All 2 branches covered.">                    for (var k = 0; k &lt; run; k++) {</span>
+<span class="fc" id="L315">                        emit((byte) next());</span>
+                    }
+<span class="fc" id="L317">                } else {</span>
+<span class="fc" id="L318">                    var length = control &gt;&gt; LENGTH_SHIFT;</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">                    if (length == LONG_LENGTH) {</span>
+<span class="fc" id="L320">                        length += next();</span>
+                    }
+<span class="fc" id="L322">                    length += 2;</span>
+<span class="fc" id="L323">                    final var offset = ((control &amp; OFFSET_MASK) &lt;&lt; BYTE_BITS) + next() + 1;</span>
+<span class="fc bfc" id="L324" title="All 2 branches covered.">                    if (offset &gt; produced) {</span>
+<span class="fc" id="L325">                        throw new GeometryDataException(&quot;LZF reference before the start of the data&quot;);</span>
+                    }
+<span class="fc" id="L327">                    ensureOutput(length);</span>
+<span class="fc bfc" id="L328" title="All 2 branches covered.">                    for (var k = 0; k &lt; length; k++) {</span>
+<span class="fc" id="L329">                        emit(window[(int) ((produced - offset) % WINDOW)]);</span>
+                    }
+                }
+<span class="fc" id="L332">            }</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">            if (produced != uncompressedSize) {</span>
+<span class="fc" id="L334">                throw new GeometryDataException(&quot;LZF size does not match: expected &quot; + uncompressedSize + &quot; but got &quot;</span>
+                        + produced);
+            }
+<span class="fc" id="L337">            out.write(pending, 0, pendingCount);</span>
+<span class="fc" id="L338">            pendingCount = 0;</span>
+<span class="fc" id="L339">        }</span>
+
+        /**
+         * Checks that a number of bytes can still be written.
+         *
+         * @param count number of bytes about to be written.
+         * @throws GeometryDataException if they exceed the expected size.
+         */
+        private void ensureOutput(final int count) throws GeometryDataException {
+<span class="fc bfc" id="L348" title="All 2 branches covered.">            if (produced + count &gt; uncompressedSize) {</span>
+<span class="fc" id="L349">                throw new GeometryDataException(&quot;LZF data is longer than the expected &quot; + uncompressedSize + &quot; bytes&quot;);</span>
+            }
+<span class="fc" id="L351">        }</span>
+
+        /**
+         * Writes a decoded byte.
+         *
+         * @param value byte to write.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void emit(final byte value) throws IOException {
+<span class="fc" id="L360">            window[(int) (produced % WINDOW)] = value;</span>
+<span class="fc" id="L361">            produced++;</span>
+<span class="fc bfc" id="L362" title="All 2 branches covered.">            if (pendingCount == pending.length) {</span>
+<span class="fc" id="L363">                out.write(pending, 0, pendingCount);</span>
+<span class="fc" id="L364">                pendingCount = 0;</span>
+            }
+<span class="fc" id="L366">            pending[pendingCount++] = value;</span>
+<span class="fc" id="L367">        }</span>
+
+        /**
+         * Reads the next compressed byte.
+         *
+         * @return the unsigned byte.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the block ends.
+         */
+        private int next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L377" title="All 2 branches covered.">            if (consumed &gt;= compressedSize) {</span>
+<span class="fc" id="L378">                throw new GeometryDataException(TRUNCATED);</span>
+            }
+<span class="fc bfc" id="L380" title="All 2 branches covered.">            if (inputPos == inputLimit) {</span>
+<span class="fc" id="L381">                final var wanted = (int) Math.min(input.length, compressedSize - consumed);</span>
+<span class="fc" id="L382">                final var read = in.read(input, 0, wanted);</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">                if (read &lt;= 0) {</span>
+<span class="fc" id="L384">                    throw new GeometryDataException(TRUNCATED);</span>
+                }
+<span class="fc" id="L386">                inputLimit = read;</span>
+<span class="fc" id="L387">                inputPos = 0;</span>
+            }
+<span class="fc" id="L389">            consumed++;</span>
+<span class="fc" id="L390">            return input[inputPos++] &amp; BYTE_MASK;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

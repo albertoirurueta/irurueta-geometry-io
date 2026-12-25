@@ -1,0 +1,647 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFMaterialWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFMaterialWriter.java</span></div><h1>GLTFMaterialWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MaterialConverter;
+import com.irurueta.geometry.io.OBJMaterial;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.ThreeDSMaterial;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Keeps the JSON of the images, samplers, textures and materials of a glTF document. Each element is stored once by
+ * content, so equal materials, textures and samplers share their index. The JSON is built with plain strings, because
+ * no JSON library is used.
+ * &lt;p&gt;
+ * Images must be registered before the materials that use them (see {@link #registerImage}), because where an image
+ * is stored (a URI or a buffer view) depends on the storage mode, which this class does not know. A map whose image
+ * has not been registered is not written and is reported as a lost {@link GeometryFeature#TEXTURES}.
+ */
+<span class="fc" id="L47">public class GLTFMaterialWriter {</span>
+
+    /**
+     * Opening brace of a JSON object.
+     */
+    private static final String OPEN_BRACE = &quot;{&quot;;
+
+    /**
+     * Quote of a JSON string.
+     */
+    private static final String QUOTE = &quot;\&quot;&quot;;
+
+    /**
+     * Opening bracket of a JSON array.
+     */
+    private static final String OPEN_BRACKET = &quot;[&quot;;
+
+    /**
+     * Closing bracket of a JSON array.
+     */
+    private static final String CLOSE_BRACKET = &quot;]&quot;;
+
+    /**
+     * Separator of JSON elements.
+     */
+    private static final String COMMA = &quot;,&quot;;
+
+    /**
+     * Prefix of the key of a texture that has no file name. It is the same prefix that {@link TextureOutput} uses.
+     */
+    private static final String ID_KEY_PREFIX = &quot;#&quot;;
+
+    /**
+     * Number of the second texture coordinates set.
+     */
+    private static final int SECOND_SET = 1;
+
+    /**
+     * Number of color components of a base color (red, green, blue and alpha).
+     */
+    private static final int BASE_COLOR_LENGTH = 4;
+
+    /**
+     * Number of hexadecimal digits of a unicode escape.
+     */
+    private static final int UNICODE_DIGITS = 4;
+
+    /**
+     * Material of the chunks that have none.
+     */
+    private static final String DEFAULT_MATERIAL =
+            &quot;{\&quot;pbrMetallicRoughness\&quot;:{\&quot;metallicFactor\&quot;:0.0,\&quot;roughnessFactor\&quot;:1.0}}&quot;;
+
+    /**
+     * Index of the image of each key.
+     */
+<span class="fc" id="L103">    private final Map&lt;String, Integer&gt; imageIndices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * JSON of the images, in order of registration.
+     */
+<span class="fc" id="L108">    private final List&lt;String&gt; images = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * JSON of the samplers, stored once by content.
+     */
+<span class="fc" id="L113">    private final Map&lt;String, Integer&gt; samplers = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * JSON of the textures, stored once by content.
+     */
+<span class="fc" id="L118">    private final Map&lt;String, Integer&gt; textures = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * JSON of the materials, stored once by content.
+     */
+<span class="fc" id="L123">    private final Map&lt;String, Integer&gt; materials = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Extensions that have been written.
+     */
+<span class="fc" id="L128">    private final Set&lt;String&gt; extensionsUsed = new TreeSet&lt;&gt;();</span>
+
+    /**
+     * Gets the key that identifies the image of a texture. It is the file name, or the id when there is none, as in
+     * {@link TextureOutput}.
+     *
+     * @param texture texture.
+     * @return key of its image.
+     */
+    public static String imageKeyOf(final Texture texture) {
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        return texture.isFileNameAvailable() ? texture.getFileName() : ID_KEY_PREFIX + texture.getId();</span>
+    }
+
+    /**
+     * Registers an image, so that the textures that use it can be written. An image that is already registered with
+     * the same key is not added again.
+     *
+     * @param key        key of the image (see {@link #imageKeyOf(Texture)}).
+     * @param uri        URI of the image, already encoded, or null if the image is stored in a buffer view.
+     * @param bufferView index of the buffer view that holds the image, used when the URI is null.
+     * @param mimeType   media type of the image, either &quot;image/png&quot; or &quot;image/jpeg&quot;.
+     * @return index of the image.
+     */
+    public int registerImage(final String key, final String uri, final int bufferView, final String mimeType) {
+<span class="fc" id="L152">        final var existing = imageIndices.get(key);</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        if (existing != null) {</span>
+<span class="fc" id="L154">            return existing;</span>
+        }
+<span class="fc" id="L156">        final var json = new StringBuilder(OPEN_BRACE);</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        if (uri != null) {</span>
+<span class="fc" id="L158">            json.append(&quot;\&quot;uri\&quot;:&quot;).append(quote(uri));</span>
+        } else {
+<span class="fc" id="L160">            json.append(&quot;\&quot;bufferView\&quot;:&quot;).append(bufferView);</span>
+        }
+<span class="fc" id="L162">        json.append(&quot;,\&quot;mimeType\&quot;:&quot;).append(quote(mimeType)).append('}');</span>
+<span class="fc" id="L163">        final var index = images.size();</span>
+<span class="fc" id="L164">        images.add(json.toString());</span>
+<span class="fc" id="L165">        imageIndices.put(key, index);</span>
+<span class="fc" id="L166">        return index;</span>
+    }
+
+    /**
+     * Registers the material of the chunks that have none: white, not metallic and rough. It has to be written because
+     * the default material of glTF is fully metallic, which viewers without an environment map draw almost black.
+     *
+     * @return index of the material.
+     */
+    public int registerDefault() {
+<span class="fc" id="L176">        return indexOf(materials, DEFAULT_MATERIAL);</span>
+    }
+
+    /**
+     * Registers a material.
+     *
+     * @param material material to be written. It is never modified.
+     * @param hasUv0   true if the chunk using the material has the first set of texture coordinates.
+     * @param hasUv1   true if the chunk using the material has the second set of texture coordinates.
+     * @return index of the material and the features that have been lost.
+     */
+    public Registration register(final Material material, final boolean hasUv0, final boolean hasUv1) {
+<span class="fc" id="L188">        final var lost = EnumSet.noneOf(GeometryFeature.class);</span>
+<span class="fc" id="L189">        final var phong = hasPhongProperty(material);</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (phong) {</span>
+            // the conversion from Phong is an approximation
+<span class="fc" id="L192">            lost.add(GeometryFeature.MATERIALS);</span>
+        }
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        final var source = phong ? withPbr(material) : material;</span>
+<span class="fc" id="L195">        final var uvs = new boolean[]{hasUv0, hasUv1};</span>
+<span class="fc" id="L196">        final var written = new ArrayList&lt;String&gt;();</span>
+
+<span class="fc" id="L198">        final var json = new StringBuilder(OPEN_BRACE);</span>
+<span class="fc" id="L199">        var first = true;</span>
+<span class="fc" id="L200">        final var name = nameOf(material);</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L202">            json.append(&quot;\&quot;name\&quot;:&quot;).append(quote(name));</span>
+<span class="fc" id="L203">            first = false;</span>
+        }
+
+<span class="fc" id="L206">        final var pbr = buildPbr(source, uvs, lost, written);</span>
+<span class="fc bfc" id="L207" title="All 2 branches covered.">        if (pbr != null) {</span>
+<span class="fc" id="L208">            first = append(json, first, &quot;\&quot;pbrMetallicRoughness\&quot;:&quot; + pbr);</span>
+        }
+<span class="fc" id="L210">        final var normal = textureInfo(source.getNormalTextureMap(), uvs, lost, written);</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        if (normal != null) {</span>
+<span class="fc" id="L212">            first = append(json, first, &quot;\&quot;normalTexture\&quot;:&quot; + normal);</span>
+        }
+<span class="fc" id="L214">        final var occlusion = textureInfo(source.getOcclusionTextureMap(), uvs, lost, written);</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        if (occlusion != null) {</span>
+<span class="fc" id="L216">            first = append(json, first, &quot;\&quot;occlusionTexture\&quot;:&quot; + occlusion);</span>
+        }
+<span class="fc" id="L218">        final var emissiveMap = textureInfo(source.getEmissiveTextureMap(), uvs, lost, written);</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (emissiveMap != null) {</span>
+<span class="fc" id="L220">            first = append(json, first, &quot;\&quot;emissiveTexture\&quot;:&quot; + emissiveMap);</span>
+        }
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        final var emissive = buildEmissive(source, emissiveMap != null);</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        if (emissive != null) {</span>
+<span class="fc" id="L224">            first = append(json, first, &quot;\&quot;emissiveFactor\&quot;:&quot; + emissive);</span>
+        }
+<span class="fc bfc" id="L226" title="All 4 branches covered.">        if (source.isAlphaModeAvailable() &amp;&amp; source.getAlphaMode() != AlphaMode.OPAQUE) {</span>
+<span class="fc" id="L227">            first = append(json, first, &quot;\&quot;alphaMode\&quot;:&quot; + quote(source.getAlphaMode().name()));</span>
+        }
+        // the validator warns (MATERIAL_ALPHA_CUTOFF_INVALID_MODE) when a cutoff accompanies another mode, and the
+        // reader always gives the default cutoff of 0.5
+<span class="fc bfc" id="L231" title="All 4 branches covered.">        if (source.isAlphaCutoffAvailable() &amp;&amp; source.isAlphaModeAvailable()</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">                &amp;&amp; source.getAlphaMode() == AlphaMode.MASK) {</span>
+<span class="fc" id="L233">            first = append(json, first, &quot;\&quot;alphaCutoff\&quot;:&quot; + number(Math.max(source.getAlphaCutoff(), 0.0f)));</span>
+        }
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (source.isDoubleSided()) {</span>
+<span class="fc" id="L236">            first = append(json, first, &quot;\&quot;doubleSided\&quot;:true&quot;);</span>
+        }
+<span class="fc" id="L238">        final var strength = emissiveStrength(source);</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">        if (strength &gt; 1.0f) {</span>
+<span class="fc" id="L240">            written.add(GLTFFormat.EXT_EMISSIVE_STRENGTH);</span>
+<span class="fc" id="L241">            first = append(json, first, &quot;\&quot;extensions\&quot;:{\&quot;&quot; + GLTFFormat.EXT_EMISSIVE_STRENGTH</span>
+<span class="fc" id="L242">                    + &quot;\&quot;:{\&quot;emissiveStrength\&quot;:&quot; + number(strength) + &quot;}}&quot;);</span>
+        }
+<span class="fc" id="L244">        checkUnsupportedMaps(source, lost);</span>
+<span class="fc" id="L245">        json.append('}');</span>
+
+<span class="fc" id="L247">        extensionsUsed.addAll(written);</span>
+<span class="fc" id="L248">        return new Registration(indexOf(materials, json.toString()), lost);</span>
+    }
+
+    /**
+     * Gets the JSON of the images.
+     *
+     * @return one JSON object for each image.
+     */
+    public List&lt;String&gt; getImages() {
+<span class="fc" id="L257">        return Collections.unmodifiableList(images);</span>
+    }
+
+    /**
+     * Gets the JSON of the samplers.
+     *
+     * @return one JSON object for each sampler.
+     */
+    public List&lt;String&gt; getSamplers() {
+<span class="fc" id="L266">        return List.copyOf(samplers.keySet());</span>
+    }
+
+    /**
+     * Gets the JSON of the textures.
+     *
+     * @return one JSON object for each texture.
+     */
+    public List&lt;String&gt; getTextures() {
+<span class="fc" id="L275">        return List.copyOf(textures.keySet());</span>
+    }
+
+    /**
+     * Gets the JSON of the materials.
+     *
+     * @return one JSON object for each material.
+     */
+    public List&lt;String&gt; getMaterials() {
+<span class="fc" id="L284">        return List.copyOf(materials.keySet());</span>
+    }
+
+    /**
+     * Gets the names of the extensions that have been written, so that they can be listed in
+     * {@code extensionsUsed}.
+     *
+     * @return sorted names of the extensions.
+     */
+    public List&lt;String&gt; getExtensionsUsed() {
+<span class="fc" id="L294">        return List.copyOf(extensionsUsed);</span>
+    }
+
+    /**
+     * Indicates whether a material has any Phong property or diffuse map, and so its PBR fields must be derived.
+     *
+     * @param material material.
+     * @return true if it has any.
+     */
+    public static boolean hasPhongProperty(final Material material) {
+<span class="pc bpc" id="L304" title="1 of 4 branches missed.">        return material.isAmbientRedColorAvailable() || material.isAmbientGreenColorAvailable()</span>
+<span class="pc bpc" id="L305" title="1 of 4 branches missed.">                || material.isAmbientBlueColorAvailable() || material.isDiffuseRedColorAvailable()</span>
+<span class="pc bpc" id="L306" title="2 of 4 branches missed.">                || material.isDiffuseGreenColorAvailable() || material.isDiffuseBlueColorAvailable()</span>
+<span class="pc bpc" id="L307" title="2 of 4 branches missed.">                || material.isSpecularRedColorAvailable() || material.isSpecularGreenColorAvailable()</span>
+<span class="pc bpc" id="L308" title="2 of 4 branches missed.">                || material.isSpecularBlueColorAvailable() || material.isSpecularCoefficientAvailable()</span>
+<span class="pc bpc" id="L309" title="2 of 4 branches missed.">                || material.isTransparencyAvailable() || material.isIlluminationAvailable()</span>
+<span class="fc bfc" id="L310" title="All 4 branches covered.">                || material.isAmbientTextureMapAvailable() || material.isDiffuseTextureMapAvailable()</span>
+<span class="fc bfc" id="L311" title="All 4 branches covered.">                || material.isSpecularTextureMapAvailable() || material.isAlphaTextureMapAvailable()</span>
+<span class="fc bfc" id="L312" title="All 2 branches covered.">                || material.isBumpTextureMapAvailable();</span>
+    }
+
+    /**
+     * Creates a temporary copy of a material whose missing PBR fields are derived from its Phong fields.
+     *
+     * @param material source material, which is not modified.
+     * @return temporary material.
+     */
+    public static Material withPbr(final Material material) {
+<span class="fc" id="L322">        final var copy = new Material();</span>
+<span class="fc" id="L323">        copy.setId(material.getId());</span>
+<span class="fc" id="L324">        copy.setDiffuseRedColor(material.getDiffuseRedColor());</span>
+<span class="fc" id="L325">        copy.setDiffuseGreenColor(material.getDiffuseGreenColor());</span>
+<span class="fc" id="L326">        copy.setDiffuseBlueColor(material.getDiffuseBlueColor());</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        if (material.isSpecularCoefficientAvailable()) {</span>
+<span class="fc" id="L328">            copy.setSpecularCoefficient(material.getSpecularCoefficient());</span>
+        }
+<span class="fc" id="L330">        copy.setTransparency(material.getTransparency());</span>
+<span class="fc" id="L331">        copy.setDiffuseTextureMap(material.getDiffuseTextureMap());</span>
+<span class="fc" id="L332">        copy.setAlphaTextureMap(material.getAlphaTextureMap());</span>
+<span class="fc" id="L333">        copy.setAmbientTextureMap(material.getAmbientTextureMap());</span>
+<span class="fc" id="L334">        copy.setSpecularTextureMap(material.getSpecularTextureMap());</span>
+<span class="fc" id="L335">        copy.setBumpTextureMap(material.getBumpTextureMap());</span>
+<span class="fc" id="L336">        copy.setBaseColorRed(material.getBaseColorRed());</span>
+<span class="fc" id="L337">        copy.setBaseColorGreen(material.getBaseColorGreen());</span>
+<span class="fc" id="L338">        copy.setBaseColorBlue(material.getBaseColorBlue());</span>
+<span class="fc" id="L339">        copy.setBaseColorAlpha(material.getBaseColorAlpha());</span>
+<span class="fc" id="L340">        copy.setMetallicFactor(material.getMetallicFactor());</span>
+<span class="fc" id="L341">        copy.setRoughnessFactor(material.getRoughnessFactor());</span>
+<span class="fc" id="L342">        copy.setAlphaCutoff(material.getAlphaCutoff());</span>
+<span class="fc" id="L343">        copy.setEmissiveColorRed(material.getEmissiveColorRed());</span>
+<span class="fc" id="L344">        copy.setEmissiveColorGreen(material.getEmissiveColorGreen());</span>
+<span class="fc" id="L345">        copy.setEmissiveColorBlue(material.getEmissiveColorBlue());</span>
+<span class="fc" id="L346">        copy.setAlphaMode(material.getAlphaMode());</span>
+<span class="fc" id="L347">        copy.setDoubleSided(material.isDoubleSided());</span>
+<span class="fc" id="L348">        copy.setBaseColorTextureMap(material.getBaseColorTextureMap());</span>
+<span class="fc" id="L349">        copy.setMetallicTextureMap(material.getMetallicTextureMap());</span>
+<span class="fc" id="L350">        copy.setRoughnessTextureMap(material.getRoughnessTextureMap());</span>
+<span class="fc" id="L351">        copy.setEmissiveTextureMap(material.getEmissiveTextureMap());</span>
+<span class="fc" id="L352">        copy.setNormalTextureMap(material.getNormalTextureMap());</span>
+<span class="fc" id="L353">        copy.setOcclusionTextureMap(material.getOcclusionTextureMap());</span>
+<span class="fc" id="L354">        MaterialConverter.fillPbr(copy);</span>
+<span class="fc" id="L355">        return copy;</span>
+    }
+
+    /**
+     * Gets the name of a material.
+     *
+     * @param material material.
+     * @return its name, or null if it has none.
+     */
+    public static String nameOf(final Material material) {
+<span class="pc bpc" id="L365" title="1 of 4 branches missed.">        if (material instanceof OBJMaterial obj &amp;&amp; obj.isMaterialNameAvailable()) {</span>
+<span class="fc" id="L366">            return obj.getMaterialName();</span>
+        }
+<span class="pc bpc" id="L368" title="1 of 4 branches missed.">        if (material instanceof ThreeDSMaterial threeDS &amp;&amp; threeDS.isMaterialNameAvailable()) {</span>
+<span class="fc" id="L369">            return threeDS.getMaterialName();</span>
+        }
+<span class="fc" id="L371">        return null;</span>
+    }
+
+    /**
+     * Formats a number as JSON.
+     *
+     * @param value value.
+     * @return text of the value, 0 if it is not finite.
+     */
+    public static String number(final float value) {
+<span class="pc bpc" id="L381" title="1 of 2 branches missed.">        return Float.isFinite(value) ? Float.toString(value) : &quot;0.0&quot;;</span>
+    }
+
+    /**
+     * Quotes and escapes a text as a JSON string.
+     *
+     * @param text text.
+     * @return JSON string.
+     */
+    public static String quote(final String text) {
+<span class="fc" id="L391">        final var result = new StringBuilder(QUOTE);</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        for (var i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc" id="L393">            final var c = text.charAt(i);</span>
+<span class="pc bpc" id="L394" title="2 of 6 branches missed.">            switch (c) {</span>
+<span class="fc" id="L395">                case '&quot;' -&gt; result.append(&quot;\\\&quot;&quot;);</span>
+<span class="fc" id="L396">                case '\\' -&gt; result.append(&quot;\\\\&quot;);</span>
+<span class="fc" id="L397">                case '\n' -&gt; result.append(&quot;\\n&quot;);</span>
+<span class="nc" id="L398">                case '\r' -&gt; result.append(&quot;\\r&quot;);</span>
+<span class="nc" id="L399">                case '\t' -&gt; result.append(&quot;\\t&quot;);</span>
+                default -&gt; {
+<span class="fc bfc" id="L401" title="All 2 branches covered.">                    if (c &lt; ' ') {</span>
+<span class="fc" id="L402">                        final var hex = Integer.toHexString(c);</span>
+<span class="fc" id="L403">                        result.append(&quot;\\u&quot;).append(&quot;0&quot;.repeat(UNICODE_DIGITS - hex.length())).append(hex);</span>
+<span class="fc" id="L404">                    } else {</span>
+<span class="fc" id="L405">                        result.append(c);</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L410">        return result.append(QUOTE).toString();</span>
+    }
+
+    /**
+     * Builds the JSON of the metallic-roughness section.
+     *
+     * @param source  material with PBR fields.
+     * @param uvs     availability of the sets of texture coordinates.
+     * @param lost    set where lost features are added.
+     * @param written list where the used extensions are added.
+     * @return JSON object, or null if the section is empty.
+     */
+    private String buildPbr(final Material source, final boolean[] uvs, final Set&lt;GeometryFeature&gt; lost,
+                            final List&lt;String&gt; written) {
+<span class="fc" id="L424">        final var json = new StringBuilder(OPEN_BRACE);</span>
+<span class="fc" id="L425">        var first = true;</span>
+<span class="fc" id="L426">        final var color = MaterialColors.baseColorToWrite(source);</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        if (color != null) {</span>
+<span class="fc" id="L428">            final var factor = new StringBuilder(OPEN_BRACKET);</span>
+<span class="fc bfc" id="L429" title="All 2 branches covered.">            for (var i = 0; i &lt; BASE_COLOR_LENGTH; i++) {</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">                factor.append(i &gt; 0 ? COMMA : &quot;&quot;).append(number(clamp(color[i])));</span>
+            }
+<span class="fc" id="L432">            first = append(json, first, &quot;\&quot;baseColorFactor\&quot;:&quot; + factor + CLOSE_BRACKET);</span>
+        }
+<span class="fc" id="L434">        final var baseMap = textureInfo(source.getBaseColorTextureMap(), uvs, lost, written);</span>
+<span class="fc bfc" id="L435" title="All 2 branches covered.">        if (baseMap != null) {</span>
+<span class="fc" id="L436">            first = append(json, first, &quot;\&quot;baseColorTexture\&quot;:&quot; + baseMap);</span>
+        }
+<span class="fc bfc" id="L438" title="All 2 branches covered.">        if (source.isMetallicFactorAvailable()) {</span>
+<span class="fc" id="L439">            first = append(json, first, &quot;\&quot;metallicFactor\&quot;:&quot; + number(clamp(source.getMetallicFactor())));</span>
+        }
+<span class="fc bfc" id="L441" title="All 2 branches covered.">        if (source.isRoughnessFactorAvailable()) {</span>
+<span class="fc" id="L442">            first = append(json, first, &quot;\&quot;roughnessFactor\&quot;:&quot; + number(clamp(source.getRoughnessFactor())));</span>
+        }
+<span class="fc" id="L444">        final var metallicRoughness = metallicRoughnessInfo(source, uvs, lost, written);</span>
+<span class="fc bfc" id="L445" title="All 2 branches covered.">        if (metallicRoughness != null) {</span>
+<span class="fc" id="L446">            first = append(json, first, &quot;\&quot;metallicRoughnessTexture\&quot;:&quot; + metallicRoughness);</span>
+        }
+<span class="fc bfc" id="L448" title="All 2 branches covered.">        if (first) {</span>
+<span class="fc" id="L449">            return null;</span>
+        }
+<span class="fc" id="L451">        return json.append('}').toString();</span>
+    }
+
+    /**
+     * Builds the JSON of the metallic-roughness texture. glTF needs both maps in one image, so maps with different
+     * images, or only one of them, are lost.
+     *
+     * @param source  material with PBR fields.
+     * @param uvs     availability of the sets of texture coordinates.
+     * @param lost    set where lost features are added.
+     * @param written list where the used extensions are added.
+     * @return JSON object, or null if there is nothing to write.
+     */
+    private String metallicRoughnessInfo(final Material source, final boolean[] uvs,
+                                         final Set&lt;GeometryFeature&gt; lost, final List&lt;String&gt; written) {
+<span class="fc" id="L466">        final var metallic = source.getMetallicTextureMap();</span>
+<span class="fc" id="L467">        final var roughness = source.getRoughnessTextureMap();</span>
+<span class="fc bfc" id="L468" title="All 4 branches covered.">        if (metallic == null &amp;&amp; roughness == null) {</span>
+<span class="fc" id="L469">            return null;</span>
+        }
+<span class="pc bpc" id="L471" title="1 of 6 branches missed.">        if (metallic == null || roughness == null || !imageKeyOf(metallic).equals(imageKeyOf(roughness))) {</span>
+<span class="fc" id="L472">            lost.add(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L473">            return null;</span>
+        }
+<span class="fc" id="L475">        return textureInfo(metallic, uvs, lost, written);</span>
+    }
+
+    /**
+     * Builds the JSON of the emissive factor.
+     *
+     * @param source material with PBR fields.
+     * @param hasMap true if the emissive map has been written.
+     * @return JSON array, or null if there is nothing to write.
+     */
+    private static String buildEmissive(final Material source, final boolean hasMap) {
+<span class="fc" id="L486">        final var color = MaterialColors.emissiveColorToWrite(source);</span>
+<span class="fc bfc" id="L487" title="All 2 branches covered.">        if (color == null) {</span>
+<span class="fc bfc" id="L488" title="All 2 branches covered.">            return hasMap ? &quot;[1.0,1.0,1.0]&quot; : null;</span>
+        }
+<span class="fc" id="L490">        final var strength = Math.max(1.0f, emissiveStrength(source));</span>
+<span class="fc" id="L491">        return OPEN_BRACKET + number(clamp(color[0] / strength)) + COMMA + number(clamp(color[1] / strength)) + COMMA</span>
+<span class="fc" id="L492">                + number(clamp(color[2] / strength)) + CLOSE_BRACKET;</span>
+    }
+
+    /**
+     * Gets the largest component of the emissive color.
+     *
+     * @param source material.
+     * @return largest component, or 0 if the emissive color is not available.
+     */
+    private static float emissiveStrength(final Material source) {
+<span class="fc" id="L502">        final var color = MaterialColors.emissiveColorToWrite(source);</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">        if (color == null) {</span>
+<span class="fc" id="L504">            return 0.0f;</span>
+        }
+<span class="fc" id="L506">        final var max = Math.max(color[0], Math.max(color[1], color[2]));</span>
+<span class="pc bpc" id="L507" title="1 of 2 branches missed.">        return Float.isFinite(max) ? max : 0.0f;</span>
+    }
+
+    /**
+     * Reports as lost the maps that glTF cannot hold: ambient, specular, bump and alpha maps that are not the image
+     * of the base color.
+     *
+     * @param source material with PBR fields.
+     * @param lost   set where lost features are added.
+     */
+    private void checkUnsupportedMaps(final Material source, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L518" title="All 4 branches covered.">        if (source.isAmbientTextureMapAvailable() || source.isSpecularTextureMapAvailable()</span>
+<span class="fc bfc" id="L519" title="All 2 branches covered.">                || source.isBumpTextureMapAvailable()) {</span>
+<span class="fc" id="L520">            lost.add(GeometryFeature.TEXTURES);</span>
+        }
+<span class="fc" id="L522">        final var alpha = source.getAlphaTextureMap();</span>
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (alpha != null) {</span>
+<span class="fc" id="L524">            final var base = source.getBaseColorTextureMap();</span>
+<span class="fc bfc" id="L525" title="All 4 branches covered.">            if (base == null || !imageKeyOf(alpha).equals(imageKeyOf(base))</span>
+<span class="pc bpc" id="L526" title="1 of 2 branches missed.">                    || !imageIndices.containsKey(imageKeyOf(alpha))) {</span>
+<span class="fc" id="L527">                lost.add(GeometryFeature.TEXTURES);</span>
+            }
+        }
+<span class="fc" id="L530">    }</span>
+
+    /**
+     * Builds the JSON of a texture reference, registering the sampler and the texture.
+     *
+     * @param texture texture, which can be null.
+     * @param uvs     availability of the sets of texture coordinates.
+     * @param lost    set where lost features are added.
+     * @param written list where the used extensions are added.
+     * @return JSON object, or null if there is no texture or it cannot be written.
+     */
+    private String textureInfo(final Texture texture, final boolean[] uvs, final Set&lt;GeometryFeature&gt; lost,
+                               final List&lt;String&gt; written) {
+<span class="fc bfc" id="L543" title="All 2 branches covered.">        if (texture == null) {</span>
+<span class="fc" id="L544">            return null;</span>
+        }
+<span class="fc" id="L546">        final var set = texture.getTextureCoordinatesSet();</span>
+<span class="fc" id="L547">        final var image = imageIndices.get(imageKeyOf(texture));</span>
+<span class="pc bpc" id="L548" title="2 of 8 branches missed.">        if (image == null || set &lt; 0 || set &gt;= uvs.length || !uvs[set]) {</span>
+<span class="fc" id="L549">            lost.add(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L550">            return null;</span>
+        }
+<span class="fc" id="L552">        final var textureJson = new StringBuilder(&quot;{\&quot;source\&quot;:&quot;).append(image);</span>
+<span class="fc" id="L553">        final var wrapS = texture.getWrapModeU();</span>
+<span class="fc" id="L554">        final var wrapT = texture.getWrapModeV();</span>
+<span class="fc bfc" id="L555" title="All 4 branches covered.">        if (wrapS != TextureWrapMode.REPEAT || wrapT != TextureWrapMode.REPEAT) {</span>
+<span class="fc" id="L556">            final var sampler = &quot;{\&quot;wrapS\&quot;:&quot; + wrapValue(wrapS) + &quot;,\&quot;wrapT\&quot;:&quot; + wrapValue(wrapT) + &quot;}&quot;;</span>
+<span class="fc" id="L557">            textureJson.append(&quot;,\&quot;sampler\&quot;:&quot;).append(indexOf(samplers, sampler));</span>
+        }
+<span class="fc" id="L559">        final var index = indexOf(textures, textureJson.append('}').toString());</span>
+
+<span class="fc" id="L561">        final var info = new StringBuilder(&quot;{\&quot;index\&quot;:&quot;).append(index);</span>
+<span class="fc bfc" id="L562" title="All 2 branches covered.">        if (set == SECOND_SET) {</span>
+<span class="fc" id="L563">            info.append(&quot;,\&quot;texCoord\&quot;:&quot;).append(set);</span>
+        }
+<span class="pc bpc" id="L565" title="2 of 6 branches missed.">        if (texture.getScaleU() != 1.0f || texture.getScaleV() != 1.0f || texture.getOffsetU() != 0.0f</span>
+<span class="pc bpc" id="L566" title="1 of 2 branches missed.">                || texture.getOffsetV() != 0.0f) {</span>
+<span class="fc" id="L567">            written.add(GLTFFormat.EXT_TEXTURE_TRANSFORM);</span>
+<span class="fc" id="L568">            info.append(&quot;,\&quot;extensions\&quot;:{\&quot;&quot;).append(GLTFFormat.EXT_TEXTURE_TRANSFORM).append(&quot;\&quot;:{\&quot;offset\&quot;:[&quot;)</span>
+<span class="fc" id="L569">                    .append(number(texture.getOffsetU())).append(',')</span>
+<span class="fc" id="L570">                    .append(number(1.0f - texture.getScaleV() - texture.getOffsetV())).append(&quot;],\&quot;scale\&quot;:[&quot;)</span>
+<span class="fc" id="L571">                    .append(number(texture.getScaleU())).append(',').append(number(texture.getScaleV()))</span>
+<span class="fc" id="L572">                    .append(&quot;]}}&quot;);</span>
+        }
+<span class="fc" id="L574">        return info.append('}').toString();</span>
+    }
+
+    /**
+     * Gets the glTF value of a wrap mode.
+     *
+     * @param mode wrap mode.
+     * @return glTF value.
+     */
+    private static int wrapValue(final TextureWrapMode mode) {
+<span class="fc bfc" id="L584" title="All 3 branches covered.">        return switch (mode) {</span>
+<span class="fc" id="L585">            case CLAMP_TO_EDGE -&gt; GLTFFormat.WRAP_CLAMP_TO_EDGE;</span>
+<span class="fc" id="L586">            case MIRRORED_REPEAT -&gt; GLTFFormat.WRAP_MIRRORED_REPEAT;</span>
+<span class="fc" id="L587">            default -&gt; GLTFFormat.WRAP_REPEAT;</span>
+        };
+    }
+
+    /**
+     * Gets the index of a JSON element, adding it if it is new.
+     *
+     * @param map  elements and their indices.
+     * @param json JSON of the element.
+     * @return index of the element.
+     */
+    private static int indexOf(final Map&lt;String, Integer&gt; map, final String json) {
+<span class="fc" id="L599">        return map.computeIfAbsent(json, k -&gt; map.size());</span>
+    }
+
+    /**
+     * Appends a member to a JSON object.
+     *
+     * @param json   object being built.
+     * @param first  true if no member has been added yet.
+     * @param member text of the member.
+     * @return always false.
+     */
+    private static boolean append(final StringBuilder json, final boolean first, final String member) {
+<span class="fc bfc" id="L611" title="All 2 branches covered.">        if (!first) {</span>
+<span class="fc" id="L612">            json.append(',');</span>
+        }
+<span class="fc" id="L614">        json.append(member);</span>
+<span class="fc" id="L615">        return false;</span>
+    }
+
+    /**
+     * Clamps a factor to the range 0 to 1.
+     *
+     * @param value value.
+     * @return value in the range, 0 if it is not a number.
+     */
+    private static float clamp(final float value) {
+<span class="pc bpc" id="L625" title="1 of 2 branches missed.">        if (Float.isNaN(value)) {</span>
+<span class="nc" id="L626">            return 0.0f;</span>
+        }
+<span class="fc" id="L628">        return Math.min(Math.max(value, 0.0f), 1.0f);</span>
+    }
+
+    /**
+     * Result of the registration of a material.
+     *
+     * @param index        index of the material in the glTF document.
+     * @param lostFeatures features of the material that the document cannot hold.
+     */
+    public record Registration(int index, Set&lt;GeometryFeature&gt; lostFeatures) {
+
+        /**
+         * Constructor that copies the set of lost features.
+         */
+<span class="fc" id="L642">        public Registration {</span>
+<span class="fc" id="L643">            lostFeatures = Set.copyOf(lostFeatures);</span>
+<span class="fc" id="L644">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,1089 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MappedFileAccess.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">MappedFileAccess.java</span></div><h1>MappedFileAccess.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.TextBuffer;
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
+
+/**
+ * This class provides methods to access file data at random positions using
+ * memory mapping for faster data access.
+ * Files of any size are supported. Since a memory mapped buffer is limited to
+ * 2 GB, files are mapped in sections. Mapped data is not stored in the Java
+ * heap: the operating system loads the portions of the file that are used and
+ * discards them when memory is needed.
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public class MappedFileAccess extends AbstractFileAccess {
+
+    /**
+     * Default size in bytes of each section of the file.
+     */
+    static final int DEFAULT_SECTION_SIZE = 0x40000000;
+
+    /**
+     * Additional bytes mapped at the end of each section, which are the first
+     * ones of the next section, so that any value that starts in a section can
+     * be read from it.
+     */
+    private static final int SECTION_OVERLAP = Long.BYTES;
+
+    /**
+     * Underlying input file.
+     */
+    private final RandomAccessFile randomAccessFile;
+
+    /**
+     * Sections of the file.
+     */
+    private final MappedByteBuffer[] sections;
+
+    /**
+     * Size in bytes of each section, without the overlap.
+     */
+    private final int sectionSize;
+
+    /**
+     * Length in bytes of the mapped file.
+     */
+    private final long mappedLength;
+
+    /**
+     * Indicates whether the file can only be read, so its length is constant.
+     */
+    private final boolean readOnly;
+
+    /**
+     * Buffer reused to read lines and words.
+     */
+<span class="fc" id="L76">    private final TextBuffer textBuffer = new TextBuffer();</span>
+
+    /**
+     * Section containing the current read position.
+     */
+    private MappedByteBuffer buffer;
+
+    /**
+     * Index of the section containing the current read position.
+     */
+    private int sectionIndex;
+
+    /**
+     * Internal value indicating if read has been produced.
+     */
+    private boolean read;
+
+    /**
+     * Constructor.
+     *
+     * @param f    file to read from or write to.
+     * @param mode file opening mode (read only or read write).
+     * @throws IOException if an I/O error occurs.
+     */
+    public MappedFileAccess(final File f, final FileChannel.MapMode mode) throws IOException {
+<span class="fc" id="L101">        this(f, mode, DEFAULT_SECTION_SIZE);</span>
+<span class="fc" id="L102">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f           file to read from or write to.
+     * @param mode        file opening mode (read only or read write).
+     * @param sectionSize size in bytes of each mapped section.
+     * @throws IOException if an I/O error occurs.
+     */
+    MappedFileAccess(final File f, final FileChannel.MapMode mode, final int sectionSize)
+<span class="fc" id="L113">            throws IOException {</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        readOnly = mode == FileChannel.MapMode.READ_ONLY;</span>
+<span class="fc" id="L115">        this.sectionSize = sectionSize;</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        randomAccessFile = new RandomAccessFile(f, readOnly ? &quot;r&quot; : &quot;rw&quot;);</span>
+        try {
+<span class="fc" id="L118">            mappedLength = randomAccessFile.length();</span>
+            // an empty file has a single empty section
+<span class="fc" id="L120">            sections = new MappedByteBuffer[(int) Math.max(1L, Math.ceilDiv(mappedLength, sectionSize))];</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">            for (var i = 0; i &lt; sections.length; i++) {</span>
+<span class="fc" id="L122">                final var start = (long) i * sectionSize;</span>
+<span class="fc" id="L123">                sections[i] = randomAccessFile.getChannel().map(mode, start,</span>
+<span class="fc" id="L124">                        Math.min((long) sectionSize + SECTION_OVERLAP, mappedLength - start));</span>
+            }
+<span class="fc" id="L126">            buffer = sections[0];</span>
+<span class="nc" id="L127">        } catch (final IOException | RuntimeException e) {</span>
+            // do not leak file descriptor if file cannot be mapped
+<span class="nc" id="L129">            randomAccessFile.close();</span>
+<span class="nc" id="L130">            throw e;</span>
+<span class="fc" id="L131">        }</span>
+<span class="fc" id="L132">    }</span>
+
+    /**
+     * Reads one byte at current file position and advances one position.
+     *
+     * @return Next byte of data or -1 if end of file is reached.
+     * @throws IOException if an I/O error occurs. Not thrown if end-of-file has
+     *                     been reached.
+     */
+    @Override
+    public int read() throws IOException {
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        if (isEndOfStream()) {</span>
+<span class="fc" id="L144">            return -1;</span>
+        }
+<span class="fc" id="L146">        read = true;</span>
+<span class="fc" id="L147">        return Byte.toUnsignedInt(current().get());</span>
+    }
+
+    /**
+     * Reads up to b.length bytes of data from this file into an array of bytes.
+     * This method blocks until at least one byte of input is available.
+     *
+     * @param b The buffer into which the data is read.
+     * @return The total number of bytes read into the buffer, or -1 if there is
+     * no more data because the end of the file has been reached.
+     * @throws IOException If the first byte cannot be read for any reason other
+     *                     than end of file, or if the file has been closed, or if some other I/O
+     *                     error occurs.
+     */
+    @Override
+    public int read(final byte[] b) throws IOException {
+<span class="fc bfc" id="L163" title="All 2 branches covered.">        if (isEndOfStream()) {</span>
+<span class="fc" id="L164">            return -1;</span>
+        }
+<span class="fc" id="L166">        return readArray(b, 0, b.length);</span>
+    }
+
+    /**
+     * Reads up to len bytes of data from this file into an array of bytes. This
+     * method blocks until at least one byte of input is available.
+     * This method behaves in exactly the same way as the
+     * InputStream.read(byte[], int, int) method of InputStream.
+     *
+     * @param b   the buffer into which the data is read.
+     * @param off the start offset in array b at which the data is written.
+     * @param len the maximum number of bytes read.
+     * @return the total number of bytes read into the buffer, or -1 if there is
+     * no more data because the end of the file has been reached.
+     * @throws IOException If the first byte cannot be read for any reason other
+     *                     than end of file, or if the random access file has been closed, or if
+     *                     some other I/O error occurs.
+     */
+    @Override
+    public int read(final byte[] b, final int off, final int len) throws IOException {
+<span class="fc bfc" id="L186" title="All 2 branches covered.">        if (isEndOfStream()) {</span>
+<span class="fc" id="L187">            return -1;</span>
+        }
+<span class="fc" id="L189">        return readArray(b, off, len);</span>
+    }
+
+    /**
+     * Attempts to skip over n byte of input discarding the skipped bytes.
+     * &lt;p&gt;
+     * This method may skip over some number of bytes, possibly zero. This may
+     * result from any of a number of conditions; reaching end of file before n
+     * bytes have been skipped is only one possibility. The actual number of
+     * bytes skipped is returned. If n is negative, no bytes are skipped.
+     *
+     * @param n the number of bytes to be skipped.
+     * @return the actual number of bytes skipped.
+     */
+    @Override
+    public long skip(final long n) {
+<span class="fc bfc" id="L205" title="All 2 branches covered.">        if (n &lt; 0) {</span>
+<span class="fc" id="L206">            return 0;</span>
+        }
+
+<span class="fc" id="L209">        final var position = mappedPosition();</span>
+<span class="fc" id="L210">        final var skipped = Math.min(mappedLength - position, n);</span>
+<span class="fc" id="L211">        seek(position + skipped);</span>
+<span class="fc" id="L212">        return skipped;</span>
+    }
+
+    /**
+     * Writes the specified byte to this file. The write starts at the current
+     * file pointer.
+     *
+     * @param b the byte to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void write(final int b) throws IOException {
+<span class="fc" id="L224">        randomAccessFile.write(b);</span>
+<span class="fc" id="L225">        read = false;</span>
+<span class="fc" id="L226">    }</span>
+
+    /**
+     * Writes b.length bytes from the specified byte array to this file,
+     * starting at the current file pointer.
+     *
+     * @param b the data.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void write(final byte[] b) throws IOException {
+<span class="fc" id="L237">        randomAccessFile.write(b);</span>
+<span class="fc" id="L238">        read = false;</span>
+<span class="fc" id="L239">    }</span>
+
+    /**
+     * Writes len bytes from the specified byte array starting at offset off to
+     * this file.
+     *
+     * @param b   the data.
+     * @param off the start offset in the data.
+     * @param len the number of bytes to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void write(final byte[] b, final int off, final int len) throws IOException {
+<span class="fc" id="L252">        randomAccessFile.write(b, off, len);</span>
+<span class="fc" id="L253">        read = false;</span>
+<span class="fc" id="L254">    }</span>
+
+    /**
+     * Returns the current offset in this file.
+     *
+     * @return the offset from the beginning of the file, in bytes, at which the
+     * next read or write occurs.
+     * @throws IOException in an I/O error occurs.
+     */
+    @Override
+    public long getPosition() throws IOException {
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        if (read) {</span>
+<span class="fc" id="L266">            return mappedPosition();</span>
+        } else {
+<span class="fc" id="L268">            return randomAccessFile.getFilePointer();</span>
+        }
+    }
+
+    /**
+     * Determines whether end of file has been reached (next read() will return
+     * -1). or not.
+     *
+     * @return True if end of file has been reached, false otherwise.
+     * @throws IOException if an I/O error occurs..
+     */
+    @Override
+    public boolean isEndOfStream() throws IOException {
+        // readers call this method after reading each value, so the length of
+        // the file is not requested to the operating system when it is constant
+<span class="pc bpc" id="L283" title="1 of 4 branches missed.">        return getPosition() &gt;= (readOnly ? mappedLength : randomAccessFile.length());</span>
+    }
+
+    /**
+     * Sets the file-pointer offset, measured from the beginning of this file,
+     * at which the next read or write occurs. Setting the offset beyond the end
+     * of the file will raise an {@link IllegalArgumentException}.
+     *
+     * @param pos the offset position, measured in bytes from the beginning of
+     *            the file, at which to set the file pointer.
+     */
+    @Override
+    public void seek(final long pos) {
+<span class="fc bfc" id="L296" title="All 4 branches covered.">        if (pos &lt; 0 || pos &gt; mappedLength) {</span>
+<span class="fc" id="L297">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L299">        sectionIndex = (int) Math.min(pos / sectionSize, sections.length - 1L);</span>
+<span class="fc" id="L300">        buffer = sections[sectionIndex];</span>
+<span class="fc" id="L301">        buffer.position((int) (pos - (long) sectionIndex * sectionSize));</span>
+<span class="fc" id="L302">        read = true;</span>
+<span class="fc" id="L303">    }</span>
+
+    /**
+     * Closes this file stream and releases any system resources associated with
+     * the stream. A closed file cannot perform input or output operations and
+     * cannot be reopened.
+     * If this file has an associated channel then the channel is closed as
+     * well.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc bfc" id="L316" title="All 2 branches covered.">        if (!readOnly) {</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">            for (final var section : sections) {</span>
+<span class="fc" id="L318">                section.force();</span>
+            }
+        }
+<span class="fc" id="L321">        randomAccessFile.close();</span>
+<span class="fc" id="L322">    }</span>
+
+    /**
+     * Reads a boolean from this file. This method reads a single byte from the
+     * file, starting at the current file pointer. A value of 0 represents
+     * false. Any other value represents true. This method blocks until the byte
+     * is read, the end of the stream is detected, or an exception is thrown.
+     *
+     * @return the boolean value read.
+     */
+    @Override
+    public boolean readBoolean() {
+<span class="fc" id="L334">        read = true;</span>
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        return current().get() != 0;</span>
+    }
+
+    /**
+     * Reads a signed eight-bit value from this file. This method reads a byte
+     * from the file, starting from the current file pointer. If the byte read
+     * is b, where 0 &amp;lt;= b &amp;lt;= 255, then the result is: (byte)(b)
+     * This method blocks until the byte is read, the end of the stream is
+     * detected, or an exception is thrown.
+     *
+     * @return the next byte of this file is a signed eight-bit byte.
+     */
+    @Override
+    public byte readByte() {
+<span class="fc" id="L349">        read = true;</span>
+<span class="fc" id="L350">        return current().get();</span>
+    }
+
+    /**
+     * Reads an unsigned eight-bit number from this file. This method reads a
+     * byte from this file, starting at the current file pointer, and returns
+     * that byte.
+     * This method blocks until the byte is read, the end of the stream is
+     * detected, or an exception is thrown.
+     *
+     * @return the next byte of this file, interpreted as an unsigned eight-bit
+     * number.
+     */
+    @Override
+    public short readUnsignedByte() {
+<span class="fc" id="L365">        read = true;</span>
+<span class="fc" id="L366">        return (short) Byte.toUnsignedInt(current().get());</span>
+    }
+
+    /**
+     * Reads a signed 16-bit number from this file. The method reads two byte
+     * from this file, starting at the current file pointer. If the two bytes
+     * read, in order, are b1 and b2, where each of the two values is between 0
+     * and 255, inclusive, then the result is equal to: (short)(b1 &amp;lt;&amp;lt; 8 |
+     * b2).
+     * This method blocks until the two bytes are read, the end of the stream is
+     * detected, or an exception is thrown.
+     *
+     * @return the next two bytes of this file, interpreted as a signed 16-bit
+     * number.
+     */
+    @Override
+    public short readShort() {
+<span class="fc" id="L383">        read = true;</span>
+<span class="fc" id="L384">        return current().getShort();</span>
+    }
+
+    /**
+     * Reads a signed 16-bit number from this file assuming that file is encoded
+     * using provided endian type. If endian type is big endian type, then
+     * natural binary order is preserved, otherwise byte order is reversed.
+     * This method blocks until the two bytes of the 16-bit number are read, the
+     * end of the stream is detected, or an exception is thrown.
+     *
+     * @param endianType Endian type. Big endian preserves natural binary order,
+     *                   little endian reverses byte order.
+     * @return the next two bytes of this file, interpreted as a signed 16-bit
+     * number encoded in provided endian type.
+     */
+    @Override
+    public short readShort(final EndianType endianType) {
+<span class="fc" id="L401">        read = true;</span>
+<span class="fc" id="L402">        return Util.fromEndianType(endianType, current().getShort());</span>
+    }
+
+    /**
+     * Reads an unsigned 16-bit number from this file. This method reads two
+     * bytes from this file, starting at the current file pointer. If the bytes
+     * read, in order, are b1 and b2, where 0 &amp;lt;= b1, b2 &amp;lt;= 255, then the
+     * result is equal to: (b1 &amp;lt;&amp;lt; 8) | b2
+     * This method blocks until the two bytes are read, the end of the stream is
+     * detected, or an exception is thrown.
+     *
+     * @return the next two bytes of this file, interpreted as an unsigned
+     * 16-bit integer.
+     */
+    @Override
+    public int readUnsignedShort() {
+<span class="fc" id="L418">        read = true;</span>
+<span class="fc" id="L419">        final var value = current().getShort();</span>
+
+<span class="fc" id="L421">        return Short.toUnsignedInt(value);</span>
+    }
+
+    /**
+     * Reads an unsigned 16-bit number from this file. This method reads two
+     * bytes from this file, starting at the current file pointer and using
+     * provided endian type. If endian type is big endian, then natural binary
+     * order is preserved, otherwise byte order is reversed.
+     * This method blocks until the two bytes are read, the end of the stream is
+     * detected, or an exception is thrown.
+     *
+     * @param endianType Endian type. Big endian preserves natural binary order,
+     *                   little endian reverses byte order.
+     * @return the next two bytes of this file, interpreted as an unsigned
+     * 16-bit integer.
+     */
+    @Override
+    public int readUnsignedShort(final EndianType endianType) {
+<span class="fc" id="L439">        read = true;</span>
+<span class="fc" id="L440">        final var streamValue = current().getShort();</span>
+<span class="fc" id="L441">        final var value = Util.fromEndianType(endianType, streamValue);</span>
+
+<span class="fc" id="L443">        return Short.toUnsignedInt(value);</span>
+    }
+
+    /**
+     * Reads a signed 32-bit integer from this file. This method reads 4 bytes
+     * from the file, starting at the current file pointer. If the bytes read,
+     * in order, are b1, b2, b3, and b4, where 0 &amp;lt;= b1, b3, b4 &amp;lt;= 255, then
+     * the result is equal to: (b1 &amp;lt;&amp;lt; 24) | (b2 &amp;lt;&amp;lt; 16) + (b3 &amp;lt;&amp;lt; 8) +
+     * b4.
+     * This method blocks until the four bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @return the next four bytes of this file, interpreted as an int.
+     */
+    @Override
+    public int readInt() {
+<span class="fc" id="L459">        read = true;</span>
+<span class="fc" id="L460">        return current().getInt();</span>
+    }
+
+    /**
+     * Reads a signed 32-bit integer from this file. This method reads 4 bytes
+     * from the file, starting at the current file pointer and using provided
+     * endian type. If endian type is big endian, then natural binary order is
+     * preserved, otherwise byte order is reversed.
+     * This method blocks until the four bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @param endianType Endian type. Big endian preserves natural binary order,
+     *                   little endian reverses byte order.
+     * @return the next four bytes of this file, interpreted as an int.
+     */
+    @Override
+    public int readInt(final EndianType endianType) {
+<span class="fc" id="L477">        read = true;</span>
+<span class="fc" id="L478">        return Util.fromEndianType(endianType, current().getInt());</span>
+    }
+
+    /**
+     * Reads an unsigned 32-bit integer from this file. This method reads 4
+     * bytes from the file, starting at the current file pointer. If the bytes
+     * read, in order, are b1, b2, b3, and b4, where 0 &amp;lt;= b1, b3, b4 &amp;lt;= 255,
+     * then the result is equal to: (b1 &amp;lt;&amp;lt; 24) | (b2 &amp;lt;&amp;lt; 16) +
+     * (b3 &amp;lt;&amp;lt; 8) + b4.
+     * This method blocks until the four bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @return the next four bytes of this file, interpreted as a long.
+     */
+    @Override
+    public long readUnsignedInt() {
+<span class="fc" id="L494">        read = true;</span>
+<span class="fc" id="L495">        final var value = current().getInt();</span>
+
+<span class="fc" id="L497">        return Integer.toUnsignedLong(value);</span>
+    }
+
+    /**
+     * Reads an unsigned 32-bit integer from this file. This method reads 4
+     * bytes from the file, starting at the current file pointer and using
+     * provided endian type. If endian type is big endian, then natural binary
+     * order is preserved, otherwise byte order is reversed.
+     * This method blocks until the four bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @param endianType Endian type. Big endian preserves natural binary order,
+     *                   little endian reverses byte order.
+     * @return the next four bytes of this file, interpreted as an int.
+     */
+    @Override
+    public long readUnsignedInt(final EndianType endianType) {
+<span class="fc" id="L514">        read = true;</span>
+<span class="fc" id="L515">        final var streamValue = current().getInt();</span>
+<span class="fc" id="L516">        final var value = Util.fromEndianType(endianType, streamValue);</span>
+
+<span class="fc" id="L518">        return Integer.toUnsignedLong(value);</span>
+    }
+
+    /**
+     * Reads a signed 64-bit integer from this file. This method reads eight
+     * bytes from the file, starting at the current file pointer. If the bytes
+     * read, in order, are b1, b2, b3, b4, b5, b6, b7, and b8, where:
+     * 0 &amp;lt;= b1, b2, b3, b4. b5. b6. b7. b8 &amp;lt;= 255,
+     * then the result is equal to:
+     * ((long)b1 &amp;lt;&amp;lt; 56) + ((long)b2 &amp;lt;&amp;lt; 48)
+     * + ((long)b3 &amp;lt;&amp;lt; 40) + ((long)b4 &amp;lt;&amp;lt; 32)
+     * + ((long)b5 &amp;lt;&amp;lt; 24) + ((long)b6 &amp;lt;&amp;lt; 16)
+     * + ((long)b7 &amp;lt;&amp;lt; 8) + b8
+     * This method blocks until the eight bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @return the next eight bytes of this file, interpreted as a long
+     */
+    @Override
+    public long readLong() {
+<span class="fc" id="L538">        read = true;</span>
+<span class="fc" id="L539">        return current().getLong();</span>
+    }
+
+    /**
+     * Reads a signed 64-bit integer from this file. This method reads eight
+     * bytes from the file, starting at the current file pointer and using
+     * provided endian type. If endian type is big endian, then natural binary
+     * order is preserved, otherwise byte order is reversed.
+     * This method blocks until the eight bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @param endianType Endian type. Big endian preserves natural binary order,
+     *                   little endian reverses byte order.
+     * @return the next eight bytes of this file, interpreted as a long
+     */
+    @Override
+    public long readLong(final EndianType endianType) {
+<span class="fc" id="L556">        read = true;</span>
+<span class="fc" id="L557">        return Util.fromEndianType(endianType, current().getLong());</span>
+    }
+
+    /**
+     * Reads a float from this file. This method reads an int value, starting at
+     * the current file pointer, as if by the readInt method and then converts
+     * that in to a float using the intBitsToFloat method in class Float.
+     * This method blocks until the four bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @return the next four bytes of this file, interpreted as a float.
+     */
+    @Override
+    public float readFloat() {
+<span class="fc" id="L571">        read = true;</span>
+<span class="fc" id="L572">        return current().getFloat();</span>
+    }
+
+    /**
+     * Reads a float from this file. This method reads four bytes using
+     * provided endian type. If endian type is big endian, then natural binary
+     * order is preserved, otherwise byte order is reversed.
+     * This method blocks until the four bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @param endianType Endian type. Big endian preserves natural binary order,
+     *                   little endian reverses byte order.
+     * @return the next four bytes of this file, interpreted as a float.
+     */
+    @Override
+    public float readFloat(final EndianType endianType) {
+<span class="fc" id="L588">        read = true;</span>
+<span class="fc" id="L589">        return Util.fromEndianType(endianType, current().getFloat());</span>
+    }
+
+    /**
+     * Reads a double from this file. This method reads a long value, starting
+     * at the current file pointer, as if by the readLong method and then
+     * converts that long to a double using the longBitsToDouble method in class
+     * Double.
+     * This method blocks until the eight bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @return the next eight bytes of this file, interpreted as a double.
+     */
+    @Override
+    public double readDouble() {
+<span class="fc" id="L604">        read = true;</span>
+<span class="fc" id="L605">        return current().getDouble();</span>
+    }
+
+    /**
+     * Reads a double from this file. This method reads eight bytes using
+     * provided endian type. If endian type is big endian, then natural binary
+     * order is preserved, otherwise byte order is reversed.
+     * This method blocks until the eight bytes are read, the end of the stream
+     * is detected, or an exception is thrown.
+     *
+     * @param endianType Endian type. Big endian preserves natural binary order,
+     *                   little endian reverses byte order.
+     * @return the next eight bytes of this file, interpreted as a double.
+     */
+    @Override
+    public double readDouble(final EndianType endianType) {
+<span class="fc" id="L621">        read = true;</span>
+<span class="fc" id="L622">        return Util.fromEndianType(endianType, current().getDouble());</span>
+    }
+
+    /**
+     * Reads the next line of text from this file. This method successively
+     * reads bytes from the file, starting at the current file pointer, until it
+     * reaches a line terminator of the end of the file. Bytes are decoded as
+     * UTF-8 text, so multi-byte characters are supported, and malformed input
+     * is replaced by the Unicode replacement character (U+FFFD).
+     * A line of text is terminated by a carriage-return character ('\r'), a
+     * newline character('\n'), a carriage-return character immediately followed
+     * by a newline character, or the end of the file. Line-terminating
+     * characters are discarded and are not included as part of the string
+     * returned.
+     * This method blocks until a newline character is read, a carriage return
+     * and the byte following it are read (to see if it is a newline), the end
+     * of the file is reached, or an exception is thrown.
+     *
+     * @return the next line of text from this file, or null if end of file is
+     * encountered before even one byte is read.
+     */
+    @Override
+    public String readLine() {
+<span class="fc bfc" id="L645" title="All 2 branches covered.">        return readLineInto(textBuffer) ? textBuffer.toString() : null;</span>
+    }
+
+    /**
+     * Sequentially reads characters starting at current file position until one
+     * of the characters in provided pattern is found.
+     * All characters read so far will be returned without including any of the
+     * pattern characters.
+     * Bytes are decoded as UTF-8 text and malformed input is replaced by the
+     * Unicode replacement character (U+FFFD). Stop characters must be ASCII.
+     *
+     * @param pattern Stop characters (ASCII) to stop reading when they are found.
+     * @return String read so far until any of the pattern characters was found
+     * or an empty string if the first character is contained in provided
+     * pattern.
+     * @throws IllegalArgumentException if no pattern characters are provided.
+     */
+    @Override
+    public String readUntilAnyOfTheseCharactersIsFound(final String pattern) {
+<span class="fc bfc" id="L664" title="All 2 branches covered.">        if (pattern.isEmpty()) {</span>
+<span class="fc" id="L665">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L668">        read = true;</span>
+
+<span class="fc" id="L670">        textBuffer.clear();</span>
+<span class="fc" id="L671">        readUntil(textBuffer, pattern);</span>
+<span class="fc" id="L672">        return textBuffer.toString();</span>
+    }
+
+    /**
+     * Writes a boolean to the file as a one-byte value. The value true is
+     * written out as the value (byte)1; the value false is written out as the
+     * value (byte)0. The write starts at the current position of the file
+     * pointer.
+     *
+     * @param v a boolean value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeBoolean(final boolean v) throws IOException {
+<span class="fc" id="L686">        randomAccessFile.writeBoolean(v);</span>
+<span class="fc" id="L687">        read = false;</span>
+<span class="fc" id="L688">    }</span>
+
+    /**
+     * Writes a byte to the file as a one-byte value. The write starts at the
+     * current position of the file pointer.
+     *
+     * @param v a byte value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeByte(final byte v) throws IOException {
+<span class="fc" id="L699">        randomAccessFile.writeByte(v);</span>
+<span class="fc" id="L700">        read = false;</span>
+<span class="fc" id="L701">    }</span>
+
+    /**
+     * Writes provided value in the range 0-255 as an unsigned byte. The write
+     * starts at the current position of the file pointer.
+     *
+     * @param v a value to be written as an unsigned byte.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeUnsignedByte(final short v) throws IOException {
+<span class="fc" id="L712">        final var data = (byte) v;</span>
+<span class="fc" id="L713">        randomAccessFile.writeByte(data);</span>
+<span class="fc" id="L714">        read = false;</span>
+<span class="fc" id="L715">    }</span>
+
+    /**
+     * Writes a short to the file as two bytes, high byte first. The write
+     * starts at the current position of the file pointer.
+     *
+     * @param v a short to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeShort(final short v) throws IOException {
+<span class="fc" id="L726">        randomAccessFile.writeShort(v);</span>
+<span class="fc" id="L727">        read = false;</span>
+<span class="fc" id="L728">    }</span>
+
+    /**
+     * Writes a short to the file as two bytes using provided endian type.
+     * If endian type is big endian, then natural byte order is preserved (and
+     * high byte is written first), if little endian order is chosen, then byte
+     * order is reversed
+     *
+     * @param v          a short to be written
+     * @param endianType endian type. If it is big endian, natural byte order is
+     *                   preserved, otherwise byte order is reversed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeShort(final short v, final EndianType endianType) throws IOException {
+<span class="fc" id="L743">        final var value = Util.toEndianType(endianType, v);</span>
+<span class="fc" id="L744">        randomAccessFile.writeShort(value);</span>
+<span class="fc" id="L745">        read = false;</span>
+<span class="fc" id="L746">    }</span>
+
+    /**
+     * Writes an unsigned short to the file as two bytes, high byte first.
+     * Provided integer value is converted to an unsigned short by taking into
+     * account only the two lower bytes. The write starts at the current
+     * position of the file pointer.
+     *
+     * @param v an unsigned short to be written (int is converted to unsigned
+     *          short).
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeUnsignedShort(final int v) throws IOException {
+<span class="fc" id="L760">        final var value = (short) v;</span>
+
+<span class="fc" id="L762">        randomAccessFile.writeShort(value);</span>
+<span class="fc" id="L763">        read = false;</span>
+<span class="fc" id="L764">    }</span>
+
+    /**
+     * Writes an unsigned short to the file as two bytes, using provided endian
+     * type.
+     * Provided integer value is converted to an unsigned short by taking into
+     * account only the two lower bytes.
+     * If endian type is big endian, then natural byte order is preserved (and
+     * high byte is written first), if little endian order is chosen, then byte
+     * order is reversed
+     * The write starts at the current position of the file pointer.
+     *
+     * @param v          an unsigned short to be written (int is converted to unsigned
+     *                   short).
+     * @param endianType endian type. If it is big endian, natural byte order is
+     *                   preserved, otherwise byte order is reversed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeUnsignedShort(final int v, final EndianType endianType) throws IOException {
+<span class="fc" id="L784">        final var machineValue = (short) v;</span>
+<span class="fc" id="L785">        final var value = Util.toEndianType(endianType, machineValue);</span>
+
+<span class="fc" id="L787">        randomAccessFile.writeShort(value);</span>
+<span class="fc" id="L788">        read = false;</span>
+<span class="fc" id="L789">    }</span>
+
+    /**
+     * Writes an int to the file as four bytes, high byte first. The write
+     * starts at the current position of the file pointer.
+     *
+     * @param v an int to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeInt(final int v) throws IOException {
+<span class="fc" id="L800">        randomAccessFile.writeInt(v);</span>
+<span class="fc" id="L801">        read = false;</span>
+<span class="fc" id="L802">    }</span>
+
+    /**
+     * Writes an int to the file as four bytes, using provided endian type.
+     * If endian type is big endian, then natural byte order is preserved (and
+     * high byte is written first), if little endian order is chosen, then byte
+     * order is reversed.
+     * The write starts at the current position of the file pointer.
+     *
+     * @param v          an int to be written.
+     * @param endianType endian type. If it is big endian, natural byte order is
+     *                   preserved, otherwise byte order is reversed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeInt(final int v, final EndianType endianType) throws IOException {
+<span class="fc" id="L818">        final var value = Util.toEndianType(endianType, v);</span>
+<span class="fc" id="L819">        randomAccessFile.writeInt(value);</span>
+<span class="fc" id="L820">        read = false;</span>
+<span class="fc" id="L821">    }</span>
+
+    /**
+     * Writes an unsigned int to the file as four bytes, high byte first.
+     * Provided integer value is converted to an unsigned int by taking into
+     * account only the four lower bytes. The write starts at the current
+     * position of the file pointer.
+     *
+     * @param v an unsigned int to be written (long is converted to unsigned
+     *          int).
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeUnsignedInt(final long v) throws IOException {
+<span class="fc" id="L835">        final var value = (int) v;</span>
+
+<span class="fc" id="L837">        randomAccessFile.writeInt(value);</span>
+<span class="fc" id="L838">        read = false;</span>
+<span class="fc" id="L839">    }</span>
+
+    /**
+     * Writes an unsigned int to the file as four bytes, using provided endian
+     * type.
+     * Provided integer value is converted to an unsigned int by taking into
+     * account only the four lower bytes.
+     * If endian type is big endian, then natural byte order is preserved (and
+     * high byte is written first), if little endian order is chosen, then byte
+     * order is reversed.
+     * The write starts at the current position of the file pointer.
+     *
+     * @param v          an unsigned int to be written (long is converted to unsigned
+     *                   short).
+     * @param endianType endian type. If it is big endian, natural byte order is
+     *                   preserved, otherwise byte order is reversed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeUnsignedInt(final long v, final EndianType endianType) throws IOException {
+<span class="fc" id="L859">        final var machineValue = (int) v;</span>
+<span class="fc" id="L860">        final var value = Util.toEndianType(endianType, machineValue);</span>
+
+<span class="fc" id="L862">        randomAccessFile.writeInt(value);</span>
+<span class="fc" id="L863">        read = false;</span>
+<span class="fc" id="L864">    }</span>
+
+    /**
+     * Writes a long to the file as eight bytes, high byte first. The write
+     * starts at the current position of the file pointer.
+     *
+     * @param v a long to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeLong(final long v) throws IOException {
+<span class="fc" id="L875">        randomAccessFile.writeLong(v);</span>
+<span class="fc" id="L876">        read = false;</span>
+<span class="fc" id="L877">    }</span>
+
+    /**
+     * Writes a long to the file as eight bytes, using provided endian type.
+     * If endian type is big endian, then natural byte order is preserved (and
+     * high byte is written first), if little endian order is chosen, then byte
+     * order is reversed.
+     * The write starts at the current position of the file pointer.
+     *
+     * @param v          a long to be written.
+     * @param endianType endian type. If it is big endian, natural byte order is
+     *                   preserved, otherwise byte order is reversed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeLong(final long v, final EndianType endianType) throws IOException {
+<span class="fc" id="L893">        final var value = Util.toEndianType(endianType, v);</span>
+<span class="fc" id="L894">        randomAccessFile.writeLong(value);</span>
+<span class="fc" id="L895">        read = false;</span>
+<span class="fc" id="L896">    }</span>
+
+    /**
+     * Converts the float argument to an int using the floatToIntBits method in
+     * class Float, and then write that int value to the file as a four-byte
+     * quantity, high byte first. The write starts at the current position of
+     * the file pointer.
+     *
+     * @param v a float value to be written
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeFloat(final float v) throws IOException {
+<span class="fc" id="L909">        randomAccessFile.writeFloat(v);</span>
+<span class="fc" id="L910">        read = false;</span>
+<span class="fc" id="L911">    }</span>
+
+    /**
+     * Converts the float argument to an int using the floatToIntBits method in
+     * class Float, and then write that int value to the file as a four-byte
+     * quantity, using provided endian type.
+     * If endian type is big endian, then natural byte order is preserved (and
+     * high byte is written first), if little endian order is chosen, then byte
+     * order is reversed.
+     * The write starts at the current position of the file pointer.
+     *
+     * @param v          a float value to be written
+     * @param endianType endian type. If it is big endian, natural byte order is
+     *                   preserved, otherwise byte order is reversed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeFloat(final float v, final EndianType endianType) throws IOException {
+<span class="fc" id="L929">        final var value = Util.toEndianType(endianType, v);</span>
+<span class="fc" id="L930">        randomAccessFile.writeFloat(value);</span>
+<span class="fc" id="L931">        read = false;</span>
+<span class="fc" id="L932">    }</span>
+
+    /**
+     * Converts the double argument to a long using the doubleToLongBits method
+     * in class Double, and then writes that long value to the file as an eight
+     * byte quantity, high byte first. The write starts at the current position
+     * of the file pointer.
+     *
+     * @param v a double value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeDouble(final double v) throws IOException {
+<span class="fc" id="L945">        randomAccessFile.writeDouble(v);</span>
+<span class="fc" id="L946">        read = false;</span>
+<span class="fc" id="L947">    }</span>
+
+    /**
+     * Converts the double argument to a long using the doubleToLongBits method
+     * in class Double, and then writes that long value to the file as an eight
+     * byte quantity, using provided endian type.
+     * If endian type is big endian, then natural byte order is preserved (and
+     * high byte is written first), if little endian order is chosen, then byte
+     * order is reversed.
+     * The write starts at the current position of the file pointer.
+     *
+     * @param v          a double value to be written.
+     * @param endianType endian type. If it is big endian, natural byte order is
+     *                   preserved, otherwise byte order is reversed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeDouble(final double v, final EndianType endianType) throws IOException {
+<span class="fc" id="L965">        final var value = Util.toEndianType(endianType, v);</span>
+<span class="fc" id="L966">        randomAccessFile.writeDouble(value);</span>
+<span class="fc" id="L967">        read = false;</span>
+<span class="fc" id="L968">    }</span>
+
+    /**
+     * Writes the string to the file as a sequence of bytes. Each character in
+     * the string is written out, in sequence, by discarding its high eight
+     * bits. The write starts at the current position of the file pointer.
+     *
+     * @param s a string of bytes to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void writeASCII(final String s) throws IOException {
+<span class="fc" id="L980">        randomAccessFile.writeBytes(s);</span>
+<span class="fc" id="L981">        read = false;</span>
+<span class="fc" id="L982">    }</span>
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    boolean readLineInto(final TextBuffer text) {
+<span class="fc" id="L989">        read = true;</span>
+<span class="fc" id="L990">        text.clear();</span>
+<span class="fc bfc" id="L991" title="All 2 branches covered.">        if (!current().hasRemaining()) {</span>
+<span class="fc" id="L992">            return false;</span>
+        }
+
+        // a line feed right after a carriage return belongs to the same terminator, even in another section
+<span class="fc bfc" id="L996" title="All 4 branches covered.">        if (readUntil(text, LINE_TERMINATORS) == '\r' &amp;&amp; current().hasRemaining()</span>
+<span class="fc bfc" id="L997" title="All 2 branches covered.">                &amp;&amp; buffer.get(buffer.position()) == '\n') {</span>
+<span class="fc" id="L998">            buffer.get();</span>
+        }
+<span class="fc" id="L1000">        return true;</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    boolean readWordInto(final TextBuffer text) throws IOException {
+<span class="fc" id="L1008">        text.clear();</span>
+<span class="fc bfc" id="L1009" title="All 2 branches covered.">        if (isEndOfStream()) {</span>
+<span class="fc" id="L1010">            return false;</span>
+        }
+
+<span class="fc" id="L1013">        read = true;</span>
+<span class="fc" id="L1014">        readUntil(text, WORD_DELIMITERS);</span>
+<span class="fc" id="L1015">        return true;</span>
+    }
+
+    /**
+     * Gets the section where the next value must be read, which is the next one
+     * when the current position has reached the overlap of the current section.
+     *
+     * @return section where the next value must be read.
+     */
+    private MappedByteBuffer current() {
+<span class="fc bfc" id="L1025" title="All 4 branches covered.">        if (buffer.position() &gt;= sectionSize &amp;&amp; sectionIndex &lt; sections.length - 1) {</span>
+<span class="fc" id="L1026">            seek(mappedPosition());</span>
+        }
+<span class="fc" id="L1028">        return buffer;</span>
+    }
+
+    /**
+     * Gets the position in the file of the next value to be read.
+     *
+     * @return position in the file.
+     */
+    private long mappedPosition() {
+<span class="fc" id="L1037">        return (long) sectionIndex * sectionSize + buffer.position();</span>
+    }
+
+    /**
+     * Reads up to {@code len} bytes, which can belong to several sections. Less
+     * bytes are only read at the end of the file.
+     *
+     * @param b   array where data is stored.
+     * @param off position of the array where the first byte is stored.
+     * @param len maximum number of bytes to be read.
+     * @return number of bytes read.
+     */
+    private int readArray(final byte[] b, final int off, final int len) {
+<span class="fc" id="L1050">        read = true;</span>
+<span class="fc" id="L1051">        var count = 0;</span>
+<span class="fc bfc" id="L1052" title="All 4 branches covered.">        while (count &lt; len &amp;&amp; current().hasRemaining()) {</span>
+<span class="fc" id="L1053">            final var length = Math.min(buffer.remaining(), len - count);</span>
+<span class="fc" id="L1054">            buffer.get(b, off + count, length);</span>
+<span class="fc" id="L1055">            count += length;</span>
+<span class="fc" id="L1056">        }</span>
+<span class="fc" id="L1057">        return count;</span>
+    }
+
+    /**
+     * Reads bytes of text until a stop character or the end of the file is found, scanning each section of the file
+     * directly. The stop character is consumed but not stored.
+     *
+     * @param text  buffer where read bytes are appended.
+     * @param stops ASCII stop characters.
+     * @return the stop character that was found, or -1 if the end of the file was reached.
+     */
+    private int readUntil(final TextBuffer text, final String stops) {
+<span class="fc" id="L1069">        final var highest = highestCharacter(stops);</span>
+<span class="fc" id="L1070">        var section = current();</span>
+<span class="fc bfc" id="L1071" title="All 2 branches covered.">        while (section.hasRemaining()) {</span>
+<span class="fc" id="L1072">            final var end = section.limit();</span>
+<span class="fc" id="L1073">            var index = section.position();</span>
+<span class="fc bfc" id="L1074" title="All 2 branches covered.">            while (index &lt; end) {</span>
+<span class="fc" id="L1075">                final var value = section.get(index);</span>
+<span class="fc" id="L1076">                index++;</span>
+<span class="fc bfc" id="L1077" title="All 2 branches covered.">                if (isStopCharacter(value, stops, highest)) {</span>
+<span class="fc" id="L1078">                    section.position(index);</span>
+<span class="fc" id="L1079">                    return value;</span>
+                }
+<span class="fc" id="L1081">                text.append(value);</span>
+<span class="fc" id="L1082">            }</span>
+<span class="fc" id="L1083">            section.position(index);</span>
+<span class="fc" id="L1084">            section = current();</span>
+<span class="fc" id="L1085">        }</span>
+<span class="fc" id="L1086">        return -1;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

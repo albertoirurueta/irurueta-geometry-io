@@ -1,0 +1,480 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AbstractStagedReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">AbstractStagedReader.java</span></div><h1>AbstractStagedReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import java.io.File;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.List;
+
+/**
+ * Base of the readers whose files are not in a convenient order (the coordinates can come after the faces that use
+ * them, and faces can have any number of corners). In {@link #read()} the subclass reads the whole file into a
+ * {@link StagedScene}, whose data is in temporary files, and the iterator then builds the chunks of each instance of a
+ * mesh with an {@link IndexedChunkBuilder}, applying the transform of the instance, so chunks have no transform.
+ * Memory does not depend on the size of the file. Temporary files are deleted when the iterator finishes or fails,
+ * and by {@link #close()} and when reading is abandoned.
+ * &lt;p&gt;
+ * Progress is notified with the bytes read while staging (half of the progress) and with the primitives returned over
+ * the total (the other half), and never goes back.
+ */
+abstract class AbstractStagedReader extends GeometryReader {
+
+    /**
+     * Progress that is reached when the file has been read and staged.
+     */
+    static final float STAGING_PROGRESS = 0.5f;
+
+    /**
+     * Minimum change of progress that is notified while reading.
+     */
+    private static final float PROGRESS_STEP = 0.005f;
+
+    /**
+     * Last progress notified while reading. Progress never goes back.
+     */
+    private float lastProgress;
+
+    /**
+     * Scene that is being returned, or null if no reading has started or it has finished.
+     */
+    private StagedScene scene;
+
+    /**
+     * Materials with a texture declared by file name in the last file that has been staged.
+     */
+<span class="fc" id="L64">    private List&lt;Material&gt; textureMaterials = List.of();</span>
+
+    /**
+     * Constructor.
+     */
+    protected AbstractStagedReader() {
+<span class="fc" id="L70">        super();</span>
+<span class="fc" id="L71">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    protected AbstractStagedReader(final File f) throws IOException {
+<span class="fc" id="L80">        super(f);</span>
+<span class="fc" id="L81">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading progress.
+     */
+    protected AbstractStagedReader(final GeometryReaderListener listener) {
+<span class="fc" id="L89">        super(listener);</span>
+<span class="fc" id="L90">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
+     * @throws IOException if an I/O error occurs.
+     */
+    protected AbstractStagedReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L100">        super(f, listener);</span>
+<span class="fc" id="L101">    }</span>
+
+    /**
+     * Indicates whether this reader is ready to read a file.
+     *
+     * @return true if a file has been set.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L110">        return hasFile();</span>
+    }
+
+    /**
+     * Reads the file: stages it, and returns an iterator over its chunks.
+     *
+     * @return iterator over the chunks.
+     * @throws LockedException       if this reader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L124">        prepareReading();</span>
+<span class="fc" id="L125">        lastProgress = 0.0f;</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L128">        final var iterator = readReleasingLockOnFailure(this::startReading);</span>
+<span class="fc bfc" id="L129" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without geometry ends at once
+<span class="fc" id="L131">            iterator.finish();</span>
+        }
+<span class="fc" id="L133">        return iterator;</span>
+    }
+
+    /**
+     * Deletes the temporary files and closes the file.
+     *
+     * @throws IOException if the file cannot be closed.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L143">        releaseResources();</span>
+<span class="fc" id="L144">        super.close();</span>
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Indicates whether there are temporary files that have not been deleted.
+     *
+     * @return true if a staged scene is held.
+     */
+    boolean hasTemporaryFiles() {
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        return scene != null;</span>
+    }
+
+    /**
+     * Gets the materials of the last file that have a texture declared by file name.
+     *
+     * @return materials.
+     */
+    @Override
+    List&lt;Material&gt; getTextureMaterials() {
+<span class="fc" id="L163">        return textureMaterials;</span>
+    }
+
+    /**
+     * Abandons the reading process and deletes the temporary files.
+     */
+    @Override
+    void abandonReading() {
+<span class="fc" id="L171">        releaseResources();</span>
+<span class="fc" id="L172">        super.abandonReading();</span>
+<span class="fc" id="L173">    }</span>
+
+    /**
+     * Reads the file and stages its meshes. Called while this reader is locked.
+     *
+     * @param progress object to notify the progress of reading.
+     * @return scene with the staged meshes. This class deletes its temporary files.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
+     */
+    abstract StagedScene stage(Progress progress) throws IOException, GeometryDataException;
+
+    /**
+     * Starts the reading process.
+     *
+     * @return iterator over the chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file cannot be read.
+     */
+    private StagedIterator startReading() throws IOException, GeometryDataException {
+<span class="fc" id="L193">        releaseResources();</span>
+<span class="fc" id="L194">        textureMaterials = List.of();</span>
+        try {
+<span class="fc" id="L196">            scene = stage(new Progress());</span>
+<span class="fc" id="L197">            textureMaterials = List.copyOf(scene.getTextureMaterials());</span>
+<span class="fc" id="L198">            notifyProgress(STAGING_PROGRESS);</span>
+<span class="fc" id="L199">            return new StagedIterator(createRestartingIteratorListener());</span>
+<span class="fc" id="L200">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L201">            releaseResources();</span>
+<span class="fc" id="L202">            throw e;</span>
+        }
+    }
+
+    /**
+     * Deletes the temporary files.
+     */
+    private void releaseResources() {
+<span class="fc bfc" id="L210" title="All 2 branches covered.">        if (scene != null) {</span>
+<span class="fc" id="L211">            scene.close();</span>
+<span class="fc" id="L212">            scene = null;</span>
+        }
+<span class="fc" id="L214">    }</span>
+
+    /**
+     * Notifies a progress that is never lower than the previous one.
+     *
+     * @param progress progress between 0 and 1.
+     */
+    private void notifyProgress(final float progress) {
+<span class="fc" id="L222">        lastProgress = Math.max(lastProgress, progress);</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L224">            listener.onReadProgressChange(this, lastProgress);</span>
+        }
+<span class="fc" id="L226">    }</span>
+
+    /**
+     * Notifies the progress of reading the file, which is the first half of the total progress.
+     */
+    final class Progress {
+
+        /**
+         * Constructor.
+         */
+<span class="fc" id="L236">        private Progress() {</span>
+<span class="fc" id="L237">        }</span>
+
+        /**
+         * Notifies the fraction of the file that has been read.
+         *
+         * @param fraction fraction between 0 and 1. Values out of range are clamped.
+         */
+        void report(final double fraction) {
+<span class="fc" id="L245">            final var progress = (float) (STAGING_PROGRESS * Math.min(1.0, Math.max(0.0, fraction)));</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">            if (progress - lastProgress &gt;= PROGRESS_STEP) {</span>
+<span class="fc" id="L247">                notifyProgress(progress);</span>
+            }
+<span class="fc" id="L249">        }</span>
+
+        /**
+         * Wraps a stream so that the bytes that are read are notified as progress.
+         *
+         * @param in    stream to be read.
+         * @param total expected total number of bytes, or 0 if it is not known (no progress is notified).
+         * @return stream that notifies the progress.
+         */
+        InputStream wrap(final InputStream in, final long total) {
+<span class="fc" id="L259">            return new FilterInputStream(in) {</span>
+
+                /**
+                 * Number of bytes read.
+                 */
+                private long count;
+
+                @Override
+                public int read() throws IOException {
+<span class="fc" id="L268">                    final var result = super.read();</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">                    if (result &gt;= 0) {</span>
+<span class="fc" id="L270">                        advance(1);</span>
+                    }
+<span class="fc" id="L272">                    return result;</span>
+                }
+
+                @Override
+                public int read(final byte[] b, final int off, final int len) throws IOException {
+<span class="fc" id="L277">                    final var result = super.read(b, off, len);</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">                    if (result &gt; 0) {</span>
+<span class="fc" id="L279">                        advance(result);</span>
+                    }
+<span class="fc" id="L281">                    return result;</span>
+                }
+
+                /**
+                 * Adds bytes to the count and notifies the progress.
+                 *
+                 * @param bytes number of bytes read.
+                 */
+                private void advance(final int bytes) {
+<span class="fc" id="L290">                    count += bytes;</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">                    if (total &gt; 0) {</span>
+<span class="fc" id="L292">                        report(count / (double) total);</span>
+                    }
+<span class="fc" id="L294">                }</span>
+            };
+        }
+    }
+
+    /**
+     * Iterator over the chunks of the instances of the staged scene.
+     */
+    private final class StagedIterator implements DataChunkIterator {
+
+        /**
+         * Listener to be notified when the iterator finishes.
+         */
+        private final DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Total number of primitives, to compute the progress.
+         */
+        private final double totalUnits;
+
+        /**
+         * Index of the instance being returned.
+         */
+        private int index;
+
+        /**
+         * Builder of the chunks of the current instance, or null.
+         */
+        private IndexedChunkBuilder&lt;?&gt; builder;
+
+        /**
+         * Primitives of the instances that have been completed.
+         */
+        private double completedUnits;
+
+        /**
+         * Constructor.
+         *
+         * @param iteratorListener listener to be notified when the iterator finishes.
+         */
+<span class="fc" id="L334">        StagedIterator(final DataChunkIteratorListener iteratorListener) {</span>
+<span class="fc" id="L335">            this.iteratorListener = iteratorListener;</span>
+<span class="fc" id="L336">            var units = 0.0;</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">            for (final var instance : scene.getInstances()) {</span>
+<span class="fc" id="L338">                units += unitsOf(instance.mesh());</span>
+<span class="fc" id="L339">            }</span>
+<span class="fc" id="L340">            totalUnits = units;</span>
+<span class="fc" id="L341">            skipEmpty();</span>
+<span class="fc" id="L342">        }</span>
+
+        /**
+         * Indicates whether there are more chunks.
+         *
+         * @return true if there are more chunks.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L351" title="All 4 branches covered.">            return scene != null &amp;&amp; index &lt; scene.getInstances().size();</span>
+        }
+
+        /**
+         * Gets the next chunk.
+         *
+         * @return chunk.
+         * @throws NotAvailableException if there are no more chunks.
+         * @throws GeometryDataException if the staged data cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L364" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L365">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+<span class="fc" id="L369">            final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+<span class="fc bfc" id="L370" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L371">                finish();</span>
+            }
+<span class="fc" id="L373">            return chunk;</span>
+        }
+
+        /**
+         * Releases the temporary files, notifies the end and unlocks the reader.
+         */
+        void finish() {
+<span class="fc" id="L380">            releaseResources();</span>
+<span class="fc" id="L381">            notifyProgress(1.0f);</span>
+<span class="fc" id="L382">            iteratorListener.onIteratorFinished(this);</span>
+<span class="fc" id="L383">        }</span>
+
+        /**
+         * Reads the next chunk.
+         *
+         * @return chunk.
+         * @throws GeometryDataException if the data cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+            try {
+<span class="fc" id="L394">                final var instance = scene.getInstances().get(index);</span>
+<span class="fc" id="L395">                return nextChunkOf(instance);</span>
+<span class="fc" id="L396">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L397">                index = scene.getInstances().size();</span>
+<span class="fc" id="L398">                releaseResources();</span>
+<span class="fc" id="L399">                throw e;</span>
+            }
+        }
+
+        /**
+         * Reads the next chunk of an instance.
+         *
+         * @param instance instance.
+         * @param &lt;K&gt;      type of the keys of the groups of its mesh.
+         * @return chunk with the transform of the instance applied.
+         * @throws GeometryDataException if the data cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private &lt;K&gt; DataChunk nextChunkOf(final StagedScene.Instance&lt;K&gt; instance)
+                throws GeometryDataException, IOException {
+<span class="fc bfc" id="L414" title="All 2 branches covered.">            if (builder == null) {</span>
+<span class="fc" id="L415">                builder = new IndexedChunkBuilder&lt;&gt;(instance.mesh(), instance.materials(),</span>
+<span class="fc" id="L416">                        getEffectiveMaxVerticesInChunk());</span>
+            }
+<span class="fc" id="L418">            final var current = builder;</span>
+<span class="fc" id="L419">            final var chunk = current.next();</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">            if (instance.name() != null) {</span>
+<span class="fc" id="L421">                chunk.setName(instance.name());</span>
+            }
+<span class="fc bfc" id="L423" title="All 2 branches covered.">            if (instance.transform() != null) {</span>
+<span class="fc" id="L424">                final var transform = GLTFScene.transformOf(instance.transform());</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">                if (transform != null) {</span>
+<span class="fc" id="L426">                    chunk.setTransform(transform);</span>
+<span class="fc" id="L427">                    chunk.applyTransform();</span>
+                }
+            }
+<span class="fc bfc" id="L430" title="All 2 branches covered.">            if (current.hasNext()) {</span>
+<span class="fc" id="L431">                notifyReturned(completedUnits + current.getReturnedPrimitives());</span>
+            } else {
+<span class="fc" id="L433">                completedUnits += current.getTotalPrimitives();</span>
+<span class="fc" id="L434">                builder = null;</span>
+<span class="fc" id="L435">                index++;</span>
+<span class="fc" id="L436">                skipEmpty();</span>
+<span class="fc" id="L437">                notifyReturned(completedUnits);</span>
+            }
+<span class="fc" id="L439">            return chunk;</span>
+        }
+
+        /**
+         * Notifies the progress of the chunks that have been returned.
+         *
+         * @param units number of primitives returned.
+         */
+        private void notifyReturned(final double units) {
+<span class="pc bpc" id="L448" title="1 of 2 branches missed.">            if (totalUnits &gt; 0.0) {</span>
+<span class="fc" id="L449">                notifyProgress((float) (STAGING_PROGRESS</span>
+<span class="fc" id="L450">                        + (1.0f - STAGING_PROGRESS) * Math.min(1.0, units / totalUnits)));</span>
+            }
+<span class="fc" id="L452">        }</span>
+
+        /**
+         * Skips the instances that have no primitives.
+         */
+        private void skipEmpty() {
+<span class="fc bfc" id="L458" title="All 4 branches covered.">            while (index &lt; scene.getInstances().size() &amp;&amp; unitsOf(scene.getInstances().get(index).mesh()) == 0.0) {</span>
+<span class="fc" id="L459">                index++;</span>
+            }
+<span class="fc" id="L461">        }</span>
+
+        /**
+         * Counts the primitives of a mesh.
+         *
+         * @param mesh mesh.
+         * @return number of primitives.
+         */
+        private static double unitsOf(final StagedMesh&lt;?&gt; mesh) {
+<span class="fc" id="L470">            var units = 0.0;</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">            for (final var group : mesh.getGroups()) {</span>
+<span class="fc bfc" id="L472" title="All 2 branches covered.">                for (final var count : group.counts()) {</span>
+<span class="fc" id="L473">                    units += count;</span>
+                }
+<span class="fc" id="L475">            }</span>
+<span class="fc" id="L476">            return units;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

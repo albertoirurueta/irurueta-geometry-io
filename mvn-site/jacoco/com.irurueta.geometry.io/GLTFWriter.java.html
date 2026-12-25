@@ -1,0 +1,1123 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">GLTFWriter.java</span></div><h1>GLTFWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
+import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import java.io.BufferedOutputStream;
+import java.io.Closeable;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.FilterOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Writes a mesh as a glTF 2.0 file, either to a file or to a stream. The mesh is read once from the reader, one
+ * chunk at a time, so memory does not depend on the number of vertices or faces: every {@link DataChunk} becomes a node
+ * with a mesh with a single primitive.
+ * &lt;p&gt;
+ * There are three storage modes (see {@link GLTFStorageMode}):
+ * &lt;ul&gt;
+ * &lt;li&gt;{@link GLTFStorageMode#GLB} (default): a single binary file. The JSON goes before the data, so the data is
+ * staged in a temporary file that needs about the size of the mesh, and is deleted when writing ends (also after a
+ * failure). A {@code .glb} cannot exceed 4 GiB (32-bit lengths): writing fails with a {@link GeometryDataException} as
+ * soon as the data exceeds it, and the {@code SEPARATE} mode is recommended instead;&lt;/li&gt;
+ * &lt;li&gt;{@link GLTFStorageMode#SEPARATE}: a {@code .gltf} file with the data in {@code &lt;name&gt;.bin},
+ * {@code &lt;name&gt;_1.bin}... (another one is started before a buffer would exceed 1 GiB, because viewers cannot read
+ * larger buffers) and the images next to it. The JSON is written last. When writing to a stream, the listener must be a
+ * {@link GLTFWriterListener}, which gives the streams of the buffers and the images;&lt;/li&gt;
+ * &lt;li&gt;{@link GLTFStorageMode#EMBEDDED}: a {@code .gltf} file whose single buffer, which contains the images, is a
+ *     base64
+ * data URI. The JSON has to be written after the data, so the base64 text is staged in a temporary file.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * A {@link File} that ends in {@code .gltf} uses {@code SEPARATE} by default, and anything else (also a stream) uses
+ * {@code GLB}.
+ * &lt;p&gt;
+ * Images must be PNG or JPEG (found by their signature); other images are reported as lost. In {@code GLB} and
+ * {@code EMBEDDED} modes they are copied to the buffer when they arrive, because a listener can delete them afterwards.
+ * Images embedded in binary or JSON sources are kept in temporary files that are deleted once copied. Without a
+ * listener, the material library and the images of an OBJ source are found next to it, as {@link OBJWriter} does.
+ * &lt;p&gt;
+ * Features that glTF cannot hold are reported through {@link #getLostFeatures()} (see {@link GeometryWriter}). The
+ * output is never written over the file read by the reader.
+ */
+public class GLTFWriter extends GeometryWriter {
+
+    /**
+     * Base name of the {@code .bin} files when writing to a stream.
+     */
+    public static final String DEFAULT_STREAM_NAME = &quot;model&quot;;
+
+    /**
+     * Extension of the glTF files with a JSON document.
+     */
+    private static final String GLTF_EXTENSION = &quot;.gltf&quot;;
+
+    /**
+     * Extension of the files with the binary data.
+     */
+    private static final String BIN_EXTENSION = &quot;.bin&quot;;
+
+    /**
+     * Prefix of the temporary file that stages the data.
+     */
+    private static final String TEMPORARY_PREFIX = &quot;gltf-staging-&quot;;
+
+    /**
+     * Prefix of the temporary files that keep the images embedded in the source.
+     */
+    private static final String TEXTURE_PREFIX = &quot;gltf-texture-&quot;;
+
+    /**
+     * Suffix of the temporary files.
+     */
+    private static final String TEMPORARY_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Start of the data URI of an embedded buffer.
+     */
+    private static final String DATA_URI_START = GLTFFormat.DATA_URI_PREFIX + GLTFFormat.MIME_BIN + &quot;;base64,&quot;;
+
+    /**
+     * Message of the failure when a buffer file would overwrite the file read by the reader.
+     */
+    private static final String BUFFER_IS_SOURCE = &quot;The buffer file would overwrite the file read by the reader&quot;;
+
+    /**
+     * Number of hexadecimal digits of a percent-encoded byte.
+     */
+    private static final int HEX_RADIX = 16;
+
+    /**
+     * Number of bits of a hexadecimal digit.
+     */
+    private static final int HEX_BITS = 4;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * File where the glTF is written, or null when writing to a stream.
+     */
+    private final File file;
+
+    /**
+     * Storage mode set by the user, or null to use the default one.
+     */
+    private GLTFStorageMode storageMode;
+
+    /**
+     * Folder of the temporary files, or null to use the default one.
+     */
+    private File temporaryFolder;
+
+    /**
+     * Maximum length in bytes of a {@code .glb} file.
+     */
+<span class="fc" id="L147">    private long maxGlbLength = GLTFFormat.GLB_MAX_LENGTH;</span>
+
+    /**
+     * Maximum size in bytes of a {@code .bin} file.
+     */
+<span class="fc" id="L152">    private long maxBufferBytes = GLTFFormat.MAX_BUFFER_BYTES;</span>
+
+    /**
+     * Mode of the writing in progress.
+     */
+    private GLTFStorageMode mode;
+
+    /**
+     * Destination of the binary data of the writing in progress.
+     */
+    private GLTFBufferOutput output;
+
+    /**
+     * Stream of the staging file of the writing in progress.
+     */
+    private OutputStream stagingStream;
+
+    /**
+     * Stream that limits the size of a {@code .glb}, or null.
+     */
+    private LimitedOutputStream limited;
+
+    /**
+     * Staging file of the writing in progress, or null.
+     */
+    private File staged;
+
+    /**
+     * Writer of the chunks of the writing in progress.
+     */
+    private GLTFChunkWriter chunkWriter;
+
+    /**
+     * Writer of the materials of the writing in progress.
+     */
+    private GLTFMaterialWriter materials;
+
+    /**
+     * Copier of the images in {@code SEPARATE} mode.
+     */
+    private TextureOutput textureOutput;
+
+    /**
+     * Texture whose image is being copied in {@code SEPARATE} mode.
+     */
+    private Texture currentTexture;
+
+    /**
+     * Stream of the image being copied in {@code SEPARATE} mode when writing to a stream.
+     */
+    private OutputStream textureStream;
+
+    /**
+     * Indicates that the listener refused the image being copied.
+     */
+    private boolean textureSkipped;
+
+    /**
+     * Keys of the images that have been written.
+     */
+<span class="fc" id="L212">    private final Set&lt;String&gt; imageKeys = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Names of the buffers that have been requested, in order.
+     */
+<span class="fc" id="L217">    private final List&lt;String&gt; bufferNames = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * {@code .bin} files created by the writing in progress.
+     */
+<span class="fc" id="L222">    private final List&lt;File&gt; createdBuffers = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Temporary files holding images embedded in the source that have not been processed yet.
+     */
+<span class="fc" id="L227">    private final List&lt;File&gt; temporaryTextures = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Indicates that the writing in progress has finished successfully.
+     */
+    private boolean completed;
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the mesh to be written.
+     * @param file   file where the glTF is written.
+     */
+    public GLTFWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L241">        super(reader, null);</span>
+<span class="fc" id="L242">        this.file = file;</span>
+<span class="fc" id="L243">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader of the mesh to be written.
+     * @param file     file where the glTF is written.
+     * @param listener listener to be notified of events (it can be a {@link GLTFWriterListener}).
+     */
+    public GLTFWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L253">        super(reader, null, listener);</span>
+<span class="fc" id="L254">        this.file = file;</span>
+<span class="fc" id="L255">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the mesh to be written.
+     * @param stream stream where the glTF is written. It is not closed.
+     */
+    public GLTFWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L264">        super(reader, stream);</span>
+<span class="fc" id="L265">        this.file = null;</span>
+<span class="fc" id="L266">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader of the mesh to be written.
+     * @param stream   stream where the glTF is written. It is not closed.
+     * @param listener listener to be notified of events (it must be a {@link GLTFWriterListener} to write to a stream
+     *                 in {@link GLTFStorageMode#SEPARATE} mode).
+     */
+    public GLTFWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+<span class="fc" id="L277">        super(reader, stream, listener);</span>
+<span class="fc" id="L278">        this.file = null;</span>
+<span class="fc" id="L279">    }</span>
+
+    /**
+     * Gets the file where the glTF is written.
+     *
+     * @return file, or null when writing to a stream.
+     */
+    public File getFile() {
+<span class="fc" id="L287">        return file;</span>
+    }
+
+    /**
+     * Indicates if this writer is ready to write.
+     *
+     * @return true if there is a reader and either a file or a stream.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L297" title="All 6 branches covered.">        return reader != null &amp;&amp; (file != null || stream != null);</span>
+    }
+
+    /**
+     * Gets the storage mode.
+     *
+     * @return the mode set by {@link #setStorageMode(GLTFStorageMode)} or, by default, {@code SEPARATE} for a file that
+     * ends in {@code .gltf} and {@code GLB} otherwise.
+     */
+    public GLTFStorageMode getStorageMode() {
+<span class="fc bfc" id="L307" title="All 2 branches covered.">        if (storageMode != null) {</span>
+<span class="fc" id="L308">            return storageMode;</span>
+        }
+<span class="fc bfc" id="L310" title="All 4 branches covered.">        return file != null &amp;&amp; file.getName().toLowerCase(Locale.ROOT).endsWith(GLTF_EXTENSION)</span>
+<span class="fc" id="L311">                ? GLTFStorageMode.SEPARATE : GLTFStorageMode.GLB;</span>
+    }
+
+    /**
+     * Sets the storage mode.
+     *
+     * @param storageMode storage mode, or null to use the default one (see {@link #getStorageMode()}).
+     * @throws LockedException if this writer is locked.
+     */
+    public void setStorageMode(final GLTFStorageMode storageMode) throws LockedException {
+<span class="fc bfc" id="L321" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L322">            throw new LockedException();</span>
+        }
+<span class="fc" id="L324">        this.storageMode = storageMode;</span>
+<span class="fc" id="L325">    }</span>
+
+    /**
+     * Gets the folder of the temporary files.
+     *
+     * @return temporary folder, or null (default) to use the folder of the output file or, when writing to a stream,
+     * the temporary folder of the system.
+     */
+    public File getTemporaryFolder() {
+<span class="fc" id="L334">        return temporaryFolder;</span>
+    }
+
+    /**
+     * Sets the folder of the temporary files, which are needed in {@code GLB} and {@code EMBEDDED} modes to stage the
+     * data (about the size of the mesh) and to keep the images embedded in binary or JSON sources.
+     *
+     * @param temporaryFolder temporary folder, or null to use the folder of the output file or, when writing to a
+     *                        stream, the temporary folder of the system.
+     * @throws LockedException if this writer is locked.
+     */
+    public void setTemporaryFolder(final File temporaryFolder) throws LockedException {
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L347">            throw new LockedException();</span>
+        }
+<span class="fc" id="L349">        this.temporaryFolder = temporaryFolder;</span>
+<span class="fc" id="L350">    }</span>
+
+    /**
+     * Writes the mesh read by the reader.
+     *
+     * @throws GeometryDataException if reading fails, a {@code .glb} exceeds 4 GiB, or writing to a stream in
+     *                               {@code SEPARATE} mode without a {@link GLTFWriterListener}.
+     * @throws IOException           if an I/O error occurs, or the output would overwrite the file read by the reader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L363">        checkCanWrite();</span>
+<span class="fc" id="L364">        checkTargets();</span>
+
+        try {
+<span class="fc" id="L367">            runWriting(this::writeGltf);</span>
+        } finally {
+<span class="fc" id="L369">            release();</span>
+        }
+<span class="fc" id="L371">    }</span>
+
+    /**
+     * Copies the image of a texture to the output.
+     *
+     * @param texture     texture whose image is copied.
+     * @param textureFile file containing the image.
+     * @throws IOException if the image cannot be copied.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+        try {
+<span class="pc bpc" id="L383" title="1 of 4 branches missed.">            if (chunkWriter != null &amp;&amp; textureFile.exists()) {</span>
+<span class="fc" id="L384">                addImage(texture, textureFile);</span>
+            }
+        } finally {
+<span class="fc" id="L387">            deleteTemporaryTexture(textureFile);</span>
+<span class="fc" id="L388">            closeTextureStream();</span>
+        }
+<span class="fc" id="L390">    }</span>
+
+    /**
+     * Gets the material library of an OBJ source, found next to it.
+     *
+     * @param sourceReader reader of the OBJ file.
+     * @param path         path of the library, as written by the source.
+     * @return reader of the library, or null if it cannot be read.
+     */
+    @Override
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+<span class="fc" id="L401">        return WriterHooks.materialReader(sourceReader.file, path, (MaterialReaderListener) getInternalListeners());</span>
+    }
+
+    /**
+     * Gets the image of a texture, found next to the source.
+     *
+     * @param texture texture to be found.
+     * @return file containing the image, or null if it is not available.
+     */
+    @Override
+    File defaultTextureFile(final Texture texture) {
+<span class="fc" id="L412">        return findSourceImage(texture);</span>
+    }
+
+    /**
+     * Creates a temporary file where the reader writes an image embedded in the source.
+     *
+     * @return temporary file, or null if it cannot be created.
+     */
+    @Override
+    File defaultReceivedTextureFile() {
+<span class="fc" id="L422">        return WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, temporaryFolderOrDefault(),</span>
+                temporaryTextures);
+    }
+
+    /**
+     * Sets the maximum length of a {@code .glb}, so that the limit can be tested.
+     *
+     * @param maxGlbLength maximum length in bytes.
+     */
+    void setMaxGlbLength(final long maxGlbLength) {
+<span class="fc" id="L432">        this.maxGlbLength = maxGlbLength;</span>
+<span class="fc" id="L433">    }</span>
+
+    /**
+     * Sets the maximum size of a {@code .bin} file, so that the limit can be tested.
+     *
+     * @param maxBufferBytes maximum size in bytes.
+     */
+    void setMaxBufferBytes(final long maxBufferBytes) {
+<span class="fc" id="L441">        this.maxBufferBytes = maxBufferBytes;</span>
+<span class="fc" id="L442">    }</span>
+
+    /**
+     * Percent-encodes a file name so that it is a valid relative URI.
+     *
+     * @param name name of a file.
+     * @return encoded name.
+     */
+    static String encodeUri(final String name) {
+<span class="fc" id="L451">        final var builder = new StringBuilder(name.length());</span>
+<span class="fc bfc" id="L452" title="All 2 branches covered.">        for (final var value : name.getBytes(StandardCharsets.UTF_8)) {</span>
+<span class="fc" id="L453">            final var c = value &amp; BYTE_MASK;</span>
+<span class="fc bfc" id="L454" title="All 20 branches covered.">            if (c &gt;= 'a' &amp;&amp; c &lt;= 'z' || c &gt;= 'A' &amp;&amp; c &lt;= 'Z' || c &gt;= '0' &amp;&amp; c &lt;= '9' || c == '-' || c == '.'</span>
+                    || c == '_' || c == '~') {
+<span class="fc" id="L456">                builder.append((char) c);</span>
+            } else {
+<span class="fc" id="L458">                builder.append('%').append(Character.toUpperCase(Character.forDigit(c &gt;&gt; HEX_BITS, HEX_RADIX)))</span>
+<span class="fc" id="L459">                        .append(Character.toUpperCase(Character.forDigit(c &amp; (HEX_RADIX - 1), HEX_RADIX)));</span>
+            }
+        }
+<span class="fc" id="L462">        return builder.toString();</span>
+    }
+
+    /**
+     * Checks that nothing will be written over the source and that the listener can provide the streams that are
+     * needed, before anything is written.
+     *
+     * @throws GeometryDataException if a stream cannot be provided.
+     * @throws IOException           if an output file is the file read by the reader.
+     */
+    private void checkTargets() throws GeometryDataException, IOException {
+<span class="fc bfc" id="L473" title="All 2 branches covered.">        final var separate = getStorageMode() == GLTFStorageMode.SEPARATE;</span>
+<span class="fc bfc" id="L474" title="All 2 branches covered.">        if (file == null) {</span>
+<span class="fc bfc" id="L475" title="All 4 branches covered.">            if (separate &amp;&amp; !(listener instanceof GLTFWriterListener)) {</span>
+<span class="fc" id="L476">                throw new GeometryDataException(&quot;A GLTFWriterListener is needed to write to a stream in SEPARATE mode&quot;);</span>
+            }
+<span class="fc" id="L478">            return;</span>
+        }
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        if (isReaderFile(file)) {</span>
+<span class="fc" id="L481">            throw new IOException(&quot;The output file is the file read by the reader&quot;);</span>
+        }
+<span class="fc bfc" id="L483" title="All 2 branches covered.">        if (separate) {</span>
+<span class="fc" id="L484">            final var first = bufferName(0);</span>
+<span class="fc bfc" id="L485" title="All 2 branches covered.">            if (first.equalsIgnoreCase(file.getName())) {</span>
+<span class="fc" id="L486">                throw new IOException(&quot;The buffer file would overwrite the output file&quot;);</span>
+            }
+<span class="fc bfc" id="L488" title="All 2 branches covered.">            if (isReaderFile(new File(folder(), first))) {</span>
+<span class="fc" id="L489">                throw new IOException(BUFFER_IS_SOURCE);</span>
+            }
+        }
+<span class="fc" id="L492">    }</span>
+
+    /**
+     * Reads the mesh and writes the glTF.
+     *
+     * @throws GeometryIOException   if reading or writing fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeGltf() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L503">        completed = false;</span>
+<span class="fc" id="L504">        mode = getStorageMode();</span>
+        try {
+<span class="fc" id="L506">            open();</span>
+<span class="fc" id="L507">            final var iter = readChunks();</span>
+<span class="fc" id="L508">            writeDeclaredTextures();</span>
+<span class="fc" id="L509">            writeChunks(iter);</span>
+<span class="fc" id="L510">            output.align();</span>
+<span class="fc" id="L511">            chunkWriter.alignBufferLengths();</span>
+<span class="fc" id="L512">            final var dataLength = output.getPosition();</span>
+<span class="fc" id="L513">            closeOutput();</span>
+<span class="fc" id="L514">            writeDocument(dataLength);</span>
+<span class="fc" id="L515">        } catch (final IOException ex) {</span>
+<span class="pc bpc" id="L516" title="1 of 4 branches missed.">            if (limited != null &amp;&amp; limited.exceeded) {</span>
+<span class="fc" id="L517">                throw limitError(ex);</span>
+            }
+<span class="fc" id="L519">            throw ex;</span>
+<span class="fc" id="L520">        }</span>
+<span class="fc" id="L521">        completed = true;</span>
+<span class="fc" id="L522">    }</span>
+
+    /**
+     * Creates the destination of the binary data.
+     *
+     * @throws IOException if a file cannot be created.
+     */
+    private void open() throws IOException {
+<span class="fc" id="L530">        materials = new GLTFMaterialWriter();</span>
+<span class="fc" id="L531">        imageKeys.clear();</span>
+<span class="fc" id="L532">        bufferNames.clear();</span>
+<span class="fc bfc" id="L533" title="All 2 branches covered.">        if (mode == GLTFStorageMode.GLB) {</span>
+<span class="fc" id="L534">            staged = createTemporaryFile();</span>
+<span class="fc" id="L535">            limited = new LimitedOutputStream(new BufferedOutputStream(new FileOutputStream(staged),</span>
+                    GeometryOutput.BUFFER_SIZE),
+                    maxGlbLength - GLTFFormat.GLB_HEADER_SIZE - 2L * GLTFFormat.GLB_CHUNK_HEADER_SIZE);
+<span class="fc" id="L538">            output = new GLTFBufferOutput.FileOutput(limited);</span>
+<span class="fc bfc" id="L539" title="All 2 branches covered.">        } else if (mode == GLTFStorageMode.EMBEDDED) {</span>
+<span class="fc" id="L540">            staged = createTemporaryFile();</span>
+<span class="fc" id="L541">            stagingStream = new BufferedOutputStream(new FileOutputStream(staged), GeometryOutput.BUFFER_SIZE);</span>
+<span class="fc" id="L542">            output = new GLTFBufferOutput.EmbeddedOutput(stagingStream);</span>
+        } else {
+<span class="fc bfc" id="L544" title="All 2 branches covered.">            textureOutput = file != null ? new TextureOutput(folder()) : new TextureOutput(this::openTexture);</span>
+<span class="fc" id="L545">            output = new GLTFBufferOutput.SeparateOutput(this::openBuffer, maxBufferBytes);</span>
+        }
+<span class="fc" id="L547">        chunkWriter = new GLTFChunkWriter(output, materials);</span>
+<span class="fc" id="L548">    }</span>
+
+    /**
+     * Writes the chunks of the mesh to the destination of the data.
+     *
+     * @param iter iterator of the chunks.
+     * @throws GeometryIOException   if a chunk is not valid or a feature is lost in strict mode.
+     * @throws IOException           if the data cannot be written.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeChunks(final DataChunkIterator iter)
+            throws GeometryIOException, IOException, NotAvailableException {
+<span class="fc bfc" id="L560" title="All 2 branches covered.">        while (iter.hasNext()) {</span>
+<span class="fc" id="L561">            final var chunk = iter.next();</span>
+<span class="fc bfc" id="L562" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L563">                listener.onChunkAvailable(this, chunk);</span>
+            }
+
+            // so that no more textures are written
+<span class="fc" id="L567">            ignoreTextureValidation = true;</span>
+
+<span class="fc" id="L569">            throwPendingLoss();</span>
+<span class="fc bfc" id="L570" title="All 2 branches covered.">            for (final var feature : chunkWriter.writeChunk(chunk)) {</span>
+<span class="fc" id="L571">                reportLost(feature);</span>
+<span class="fc" id="L572">            }</span>
+<span class="fc" id="L573">            checkLimit();</span>
+<span class="fc" id="L574">        }</span>
+<span class="fc" id="L575">    }</span>
+
+    /**
+     * Closes the destination of the data.
+     *
+     * @throws IOException if it cannot be closed.
+     */
+    private void closeOutput() throws IOException {
+<span class="fc" id="L583">        final var closing = output;</span>
+<span class="fc" id="L584">        final var stream = stagingStream;</span>
+<span class="fc" id="L585">        output = null;</span>
+<span class="fc" id="L586">        stagingStream = null;</span>
+<span class="pc bpc" id="L587" title="1 of 2 branches missed.">        if (closing != null) {</span>
+<span class="fc" id="L588">            closing.close();</span>
+        }
+<span class="fc bfc" id="L590" title="All 2 branches covered.">        if (stream != null) {</span>
+<span class="fc" id="L591">            stream.close();</span>
+        }
+<span class="fc" id="L593">    }</span>
+
+    /**
+     * Writes the JSON document and, in {@code GLB} mode, the data.
+     *
+     * @param dataLength length in bytes of the data, padding included.
+     * @throws GeometryIOException if a {@code .glb} is too large.
+     * @throws IOException         if the document cannot be written.
+     */
+    private void writeDocument(final long dataLength) throws GeometryIOException, IOException {
+<span class="fc bfc" id="L603" title="All 2 branches covered.">        if (mode == GLTFStorageMode.GLB) {</span>
+<span class="fc" id="L604">            writeGlb(dataLength);</span>
+<span class="fc" id="L605">            return;</span>
+        }
+<span class="pc bpc" id="L607" title="2 of 8 branches missed.">        if (mode == GLTFStorageMode.SEPARATE &amp;&amp; dataLength == 0 &amp;&amp; file != null &amp;&amp; !createdBuffers.isEmpty()) {</span>
+            // the buffer was created but nothing was written to it
+<span class="fc" id="L609">            Files.deleteIfExists(createdBuffers.removeFirst().toPath());</span>
+<span class="fc" id="L610">            bufferNames.clear();</span>
+        }
+
+<span class="fc bfc" id="L613" title="All 2 branches covered.">        final var uris = mode == GLTFStorageMode.SEPARATE ? new SeparateUris() : new EmbeddedUris();</span>
+<span class="fc bfc" id="L614" title="All 2 branches covered.">        final var target = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);</span>
+<span class="fc" id="L615">        try (var out = target.open()) {</span>
+<span class="fc" id="L616">            chunkWriter.writeDocument(out, uris);</span>
+        }
+<span class="fc" id="L618">    }</span>
+
+    /**
+     * Writes a {@code .glb}: header, JSON padded with spaces and data padded with zeros.
+     *
+     * @param dataLength length in bytes of the data, padding included.
+     * @throws GeometryIOException if the file would exceed the maximum length.
+     * @throws IOException         if the file cannot be written.
+     */
+    private void writeGlb(final long dataLength) throws GeometryIOException, IOException {
+<span class="fc" id="L628">        final var counter = new CountingOutputStream();</span>
+<span class="fc" id="L629">        chunkWriter.writeDocument(counter);</span>
+<span class="fc" id="L630">        final var jsonLength = padded(counter.count);</span>
+<span class="fc" id="L631">        final var binLength = padded(dataLength);</span>
+<span class="fc" id="L632">        var total = GLTFFormat.GLB_HEADER_SIZE + GLTFFormat.GLB_CHUNK_HEADER_SIZE + jsonLength;</span>
+<span class="fc bfc" id="L633" title="All 2 branches covered.">        if (dataLength &gt; 0) {</span>
+<span class="fc" id="L634">            total += GLTFFormat.GLB_CHUNK_HEADER_SIZE + binLength;</span>
+        }
+<span class="fc bfc" id="L636" title="All 2 branches covered.">        if (total &gt; maxGlbLength) {</span>
+<span class="fc" id="L637">            throw limitError(null);</span>
+        }
+
+<span class="fc bfc" id="L640" title="All 2 branches covered.">        final var target = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);</span>
+<span class="fc" id="L641">        try (var out = target.open()) {</span>
+<span class="fc" id="L642">            final var header = ByteBuffer.allocate(GLTFFormat.GLB_HEADER_SIZE + GLTFFormat.GLB_CHUNK_HEADER_SIZE)</span>
+<span class="fc" id="L643">                    .order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L644">            header.putInt(GLTFFormat.GLB_MAGIC).putInt(GLTFFormat.GLB_VERSION).putInt((int) total)</span>
+<span class="fc" id="L645">                    .putInt((int) jsonLength).putInt(GLTFFormat.GLB_CHUNK_TYPE_JSON);</span>
+<span class="fc" id="L646">            out.write(header.array());</span>
+<span class="fc" id="L647">            chunkWriter.writeDocument(out);</span>
+<span class="fc" id="L648">            writePadding(out, jsonLength - counter.count, GLTFFormat.JSON_PADDING);</span>
+
+<span class="fc bfc" id="L650" title="All 2 branches covered.">            if (dataLength &gt; 0) {</span>
+<span class="fc" id="L651">                final var binHeader = ByteBuffer.allocate(GLTFFormat.GLB_CHUNK_HEADER_SIZE)</span>
+<span class="fc" id="L652">                        .order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L653">                binHeader.putInt((int) binLength).putInt(GLTFFormat.GLB_CHUNK_TYPE_BIN);</span>
+<span class="fc" id="L654">                out.write(binHeader.array());</span>
+<span class="fc" id="L655">                Files.copy(staged.toPath(), out);</span>
+<span class="fc" id="L656">                writePadding(out, binLength - dataLength, (byte) 0);</span>
+            }
+        }
+<span class="fc" id="L659">    }</span>
+
+    /**
+     * Finds out if the limit of the size of a {@code .glb} has been exceeded.
+     *
+     * @throws GeometryDataException if it has.
+     */
+    private void checkLimit() throws GeometryDataException {
+<span class="pc bpc" id="L667" title="1 of 4 branches missed.">        if (limited != null &amp;&amp; limited.exceeded) {</span>
+<span class="nc" id="L668">            throw limitError(null);</span>
+        }
+<span class="fc" id="L670">    }</span>
+
+    /**
+     * Creates the error for a {@code .glb} that is too large.
+     *
+     * @param cause cause, or null.
+     * @return error.
+     */
+    private static GeometryDataException limitError(final IOException cause) {
+<span class="fc" id="L679">        final var message = &quot;A GLB file cannot exceed 4 GiB: use GLTFStorageMode.SEPARATE for this mesh&quot;;</span>
+<span class="fc bfc" id="L680" title="All 2 branches covered.">        return cause != null ? new GeometryDataException(message, cause) : new GeometryDataException(message);</span>
+    }
+
+    /**
+     * Adds the image of a texture to the output, if it is a PNG or a JPEG.
+     *
+     * @param texture texture whose image is added.
+     * @param image   file containing the image.
+     * @throws IOException if the image cannot be copied.
+     */
+    private void addImage(final Texture texture, final File image) throws IOException {
+<span class="fc" id="L691">        final var key = GLTFMaterialWriter.imageKeyOf(texture);</span>
+<span class="fc bfc" id="L692" title="All 2 branches covered.">        if (imageKeys.contains(key)) {</span>
+<span class="fc" id="L693">            return;</span>
+        }
+<span class="fc" id="L695">        final var mime = mimeOf(TextureOutput.extensionOf(image));</span>
+<span class="fc bfc" id="L696" title="All 2 branches covered.">        if (mime == null) {</span>
+<span class="fc" id="L697">            recordLost(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L698">            return;</span>
+        }
+
+<span class="fc bfc" id="L701" title="All 2 branches covered.">        if (mode == GLTFStorageMode.SEPARATE) {</span>
+<span class="fc" id="L702">            currentTexture = texture;</span>
+<span class="fc" id="L703">            textureSkipped = false;</span>
+<span class="fc" id="L704">            final var name = textureOutput.register(texture, image);</span>
+<span class="fc bfc" id="L705" title="All 2 branches covered.">            if (textureSkipped) {</span>
+<span class="fc" id="L706">                recordLost(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L707">                return;</span>
+            }
+<span class="fc" id="L709">            materials.registerImage(key, encodeUri(name), -1, mime);</span>
+<span class="fc" id="L710">        } else {</span>
+<span class="fc" id="L711">            final var view = chunkWriter.registerBufferView(copyToBuffer(image));</span>
+<span class="fc" id="L712">            materials.registerImage(key, null, view, mime);</span>
+        }
+<span class="fc" id="L714">        imageKeys.add(key);</span>
+<span class="fc" id="L715">    }</span>
+
+    /**
+     * Copies a file to the buffer by blocks.
+     *
+     * @param image file to copy.
+     * @return location of the data.
+     * @throws IOException if the file cannot be copied.
+     */
+    private GLTFBufferOutput.Location copyToBuffer(final File image) throws IOException {
+<span class="fc" id="L725">        final var start = output.beginArray(image.length());</span>
+<span class="fc" id="L726">        var written = 0L;</span>
+<span class="fc" id="L727">        try (var input = new FileInputStream(image)) {</span>
+<span class="fc" id="L728">            final var block = new byte[GLTFBufferOutput.BLOCK_SIZE];</span>
+            int read;
+<span class="fc bfc" id="L730" title="All 2 branches covered.">            while ((read = input.read(block)) &gt; 0) {</span>
+<span class="fc" id="L731">                output.appendBytes(block, 0, read);</span>
+<span class="fc" id="L732">                written += read;</span>
+            }
+        }
+<span class="fc" id="L735">        return output.endArray(start, written);</span>
+    }
+
+    /**
+     * Gets the media type of an image.
+     *
+     * @param extension extension found by the signature of the image.
+     * @return media type, or null if it is not PNG or JPEG.
+     */
+    private static String mimeOf(final String extension) {
+<span class="fc bfc" id="L745" title="All 3 branches covered.">        return switch (extension) {</span>
+<span class="fc" id="L746">            case &quot;.png&quot; -&gt; GLTFFormat.MIME_PNG;</span>
+<span class="fc" id="L747">            case &quot;.jpg&quot; -&gt; GLTFFormat.MIME_JPEG;</span>
+<span class="fc" id="L748">            default -&gt; null;</span>
+        };
+    }
+
+    /**
+     * Opens the stream of a {@code .bin} file.
+     *
+     * @param index index of the buffer.
+     * @return stream where the buffer is written.
+     * @throws IOException if the stream cannot be opened.
+     */
+    private OutputStream openBuffer(final int index) throws IOException {
+<span class="fc" id="L760">        final var name = bufferName(index);</span>
+<span class="fc" id="L761">        bufferNames.add(name);</span>
+<span class="fc bfc" id="L762" title="All 2 branches covered.">        if (file != null) {</span>
+<span class="fc" id="L763">            final var target = new File(folder(), name);</span>
+<span class="fc bfc" id="L764" title="All 2 branches covered.">            if (isReaderFile(target)) {</span>
+<span class="fc" id="L765">                throw new IOException(BUFFER_IS_SOURCE);</span>
+            }
+<span class="fc" id="L767">            final var result = new BufferedOutputStream(new FileOutputStream(target), GeometryOutput.BUFFER_SIZE);</span>
+<span class="fc" id="L768">            createdBuffers.add(target);</span>
+<span class="fc" id="L769">            return result;</span>
+        }
+        // a listener of this type is required before writing to a stream in SEPARATE mode (see checkTargets)
+<span class="fc" id="L772">        final var result = ((GLTFWriterListener) listener).onBufferRequested(this, name);</span>
+<span class="fc bfc" id="L773" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L774">            throw new IOException(&quot;No stream was provided for the buffer &quot; + name);</span>
+        }
+<span class="fc" id="L776">        return result;</span>
+    }
+
+    /**
+     * Opens the stream of an image when writing to a stream.
+     *
+     * @param name name of the image.
+     * @return stream where the image is written, or null if it is skipped.
+     */
+    private OutputStream openTexture(final String name) {
+        // a listener of this type is required before writing to a stream in SEPARATE mode (see checkTargets)
+<span class="fc" id="L787">        textureStream = ((GLTFWriterListener) listener).onTextureRequested(this, currentTexture, name);</span>
+<span class="fc bfc" id="L788" title="All 2 branches covered.">        textureSkipped = textureStream == null;</span>
+<span class="fc" id="L789">        return textureStream;</span>
+    }
+
+    /**
+     * Closes the stream of the image that has been copied.
+     *
+     * @throws IOException if it cannot be closed.
+     */
+    private void closeTextureStream() throws IOException {
+<span class="fc" id="L798">        final var opened = textureStream;</span>
+<span class="fc" id="L799">        textureStream = null;</span>
+<span class="fc bfc" id="L800" title="All 2 branches covered.">        if (opened != null) {</span>
+<span class="fc" id="L801">            opened.close();</span>
+        }
+<span class="fc" id="L803">    }</span>
+
+    /**
+     * Gets the name of a {@code .bin} file.
+     *
+     * @param index index of the buffer.
+     * @return name, without a folder.
+     */
+    private String bufferName(final int index) {
+<span class="fc" id="L812">        var base = DEFAULT_STREAM_NAME;</span>
+<span class="fc bfc" id="L813" title="All 2 branches covered.">        if (file != null) {</span>
+<span class="fc" id="L814">            final var name = file.getName();</span>
+<span class="fc bfc" id="L815" title="All 2 branches covered.">            final var dot = name.toLowerCase(Locale.ROOT).endsWith(GLTF_EXTENSION)</span>
+<span class="fc" id="L816">                    ? name.length() - GLTF_EXTENSION.length() : name.lastIndexOf('.');</span>
+<span class="fc bfc" id="L817" title="All 4 branches covered.">            final var stem = cleanName(dot &gt; 0 ? name.substring(0, dot) : dot == 0 ? &quot;&quot; : name);</span>
+<span class="fc bfc" id="L818" title="All 2 branches covered.">            base = stem.isBlank() ? DEFAULT_STREAM_NAME : stem;</span>
+        }
+<span class="fc bfc" id="L820" title="All 2 branches covered.">        return base + (index &gt; 0 ? &quot;_&quot; + index : &quot;&quot;) + BIN_EXTENSION;</span>
+    }
+
+    /**
+     * Gets the folder of the output file.
+     *
+     * @return folder.
+     */
+    private File folder() {
+<span class="fc" id="L829">        return file.getAbsoluteFile().getParentFile();</span>
+    }
+
+    /**
+     * Gets the folder of the temporary files.
+     *
+     * @return folder, or null to use the one of the system.
+     */
+    private File temporaryFolderOrDefault() {
+<span class="fc bfc" id="L838" title="All 2 branches covered.">        if (temporaryFolder != null) {</span>
+<span class="fc" id="L839">            return temporaryFolder;</span>
+        }
+<span class="fc bfc" id="L841" title="All 2 branches covered.">        return file != null ? folder() : null;</span>
+    }
+
+    /**
+     * Creates the temporary file that stages the data.
+     *
+     * @return created file.
+     * @throws IOException if the file cannot be created.
+     */
+    private File createTemporaryFile() throws IOException {
+<span class="fc" id="L851">        return File.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX, temporaryFolderOrDefault());</span>
+    }
+
+    /**
+     * Deletes a temporary file that kept an image embedded in the source.
+     *
+     * @param textureFile file that has been processed, which is deleted only if it is temporary.
+     */
+    private void deleteTemporaryTexture(final File textureFile) {
+<span class="fc bfc" id="L860" title="All 2 branches covered.">        if (temporaryTextures.remove(textureFile)) {</span>
+<span class="fc" id="L861">            deleteQuietly(textureFile);</span>
+        }
+<span class="fc" id="L863">    }</span>
+
+    /**
+     * Releases everything used by the last writing, which also happens after a failure.
+     */
+    private void release() {
+<span class="fc" id="L869">        closeQuietly(output);</span>
+<span class="fc" id="L870">        closeQuietly(stagingStream);</span>
+<span class="fc" id="L871">        closeQuietly(textureStream);</span>
+<span class="fc" id="L872">        deleteQuietly(staged);</span>
+<span class="pc bpc" id="L873" title="1 of 2 branches missed.">        for (final var temporary : temporaryTextures) {</span>
+<span class="nc" id="L874">            deleteQuietly(temporary);</span>
+<span class="nc" id="L875">        }</span>
+<span class="fc bfc" id="L876" title="All 2 branches covered.">        if (!completed) {</span>
+<span class="fc bfc" id="L877" title="All 2 branches covered.">            for (final var created : createdBuffers) {</span>
+<span class="fc" id="L878">                deleteQuietly(created);</span>
+<span class="fc" id="L879">            }</span>
+<span class="fc bfc" id="L880" title="All 2 branches covered.">            if (textureOutput != null) {</span>
+<span class="fc" id="L881">                textureOutput.deleteUnused(Set.of());</span>
+            }
+        }
+
+<span class="fc" id="L885">        output = null;</span>
+<span class="fc" id="L886">        stagingStream = null;</span>
+<span class="fc" id="L887">        limited = null;</span>
+<span class="fc" id="L888">        staged = null;</span>
+<span class="fc" id="L889">        chunkWriter = null;</span>
+<span class="fc" id="L890">        materials = null;</span>
+<span class="fc" id="L891">        textureOutput = null;</span>
+<span class="fc" id="L892">        currentTexture = null;</span>
+<span class="fc" id="L893">        textureStream = null;</span>
+<span class="fc" id="L894">        temporaryTextures.clear();</span>
+<span class="fc" id="L895">        createdBuffers.clear();</span>
+<span class="fc" id="L896">        imageKeys.clear();</span>
+<span class="fc" id="L897">        bufferNames.clear();</span>
+<span class="fc" id="L898">        completed = false;</span>
+<span class="fc" id="L899">    }</span>
+
+    /**
+     * Closes a resource ignoring failures.
+     *
+     * @param closeable resource, which can be null.
+     */
+    private static void closeQuietly(final Closeable closeable) {
+<span class="fc bfc" id="L907" title="All 2 branches covered.">        if (closeable != null) {</span>
+            try {
+<span class="fc" id="L909">                closeable.close();</span>
+<span class="nc" id="L910">            } catch (final IOException ignored) {</span>
+                // best effort: the writing has already failed or finished
+<span class="fc" id="L912">            }</span>
+        }
+<span class="fc" id="L914">    }</span>
+
+    /**
+     * Deletes a file ignoring failures.
+     *
+     * @param target file, which can be null.
+     */
+    private static void deleteQuietly(final File target) {
+<span class="fc bfc" id="L922" title="All 2 branches covered.">        if (target != null) {</span>
+            try {
+<span class="fc" id="L924">                Files.deleteIfExists(target.toPath());</span>
+<span class="nc" id="L925">            } catch (final IOException ignored) {</span>
+                // best effort: a file that cannot be deleted stays as a leftover
+<span class="fc" id="L927">            }</span>
+        }
+<span class="fc" id="L929">    }</span>
+
+    /**
+     * Rounds a length up to a multiple of 4.
+     *
+     * @param length length in bytes.
+     * @return padded length.
+     */
+    private static long padded(final long length) {
+<span class="fc" id="L938">        return (length + GLTFFormat.GLB_ALIGNMENT - 1) / GLTFFormat.GLB_ALIGNMENT * GLTFFormat.GLB_ALIGNMENT;</span>
+    }
+
+    /**
+     * Writes padding.
+     *
+     * @param out   destination.
+     * @param count number of bytes.
+     * @param value value of every byte.
+     * @throws IOException if it cannot be written.
+     */
+    private static void writePadding(final OutputStream out, final long count, final byte value)
+            throws IOException {
+<span class="fc bfc" id="L951" title="All 2 branches covered.">        for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L952">            out.write(value);</span>
+        }
+<span class="fc" id="L954">    }</span>
+
+    /**
+     * Replaces control characters of a name.
+     *
+     * @param name name to clean.
+     * @return clean name.
+     */
+    private static String cleanName(final String name) {
+<span class="fc" id="L963">        final var builder = new StringBuilder(name.length());</span>
+<span class="fc bfc" id="L964" title="All 2 branches covered.">        for (var i = 0; i &lt; name.length(); i++) {</span>
+<span class="fc" id="L965">            final var c = name.charAt(i);</span>
+<span class="fc bfc" id="L966" title="All 2 branches covered.">            builder.append(Character.isISOControl(c) ? '_' : c);</span>
+        }
+<span class="fc" id="L968">        return builder.toString();</span>
+    }
+
+    /**
+     * URIs of the {@code .bin} files of the {@code SEPARATE} mode.
+     */
+<span class="fc" id="L974">    private final class SeparateUris implements GLTFChunkWriter.BufferUris {</span>
+
+        /**
+         * Indicates that every buffer has a URI.
+         *
+         * @param bufferIndex index of the buffer.
+         * @return always true.
+         */
+        @Override
+        public boolean hasUri(final int bufferIndex) {
+<span class="fc" id="L984">            return true;</span>
+        }
+
+        /**
+         * Writes the percent-encoded name of a buffer.
+         *
+         * @param bufferIndex index of the buffer.
+         * @param out         destination.
+         * @throws IOException if it cannot be written.
+         */
+        @Override
+        public void writeUri(final int bufferIndex, final OutputStream out) throws IOException {
+<span class="fc" id="L996">            out.write(encodeUri(bufferNames.get(bufferIndex)).getBytes(StandardCharsets.US_ASCII));</span>
+<span class="fc" id="L997">        }</span>
+    }
+
+    /**
+     * URI of the buffer of the {@code EMBEDDED} mode, which is streamed from the staging file.
+     */
+<span class="fc" id="L1003">    private final class EmbeddedUris implements GLTFChunkWriter.BufferUris {</span>
+
+        /**
+         * Indicates that the buffer has a URI.
+         *
+         * @param bufferIndex index of the buffer.
+         * @return always true.
+         */
+        @Override
+        public boolean hasUri(final int bufferIndex) {
+<span class="fc" id="L1013">            return true;</span>
+        }
+
+        /**
+         * Writes the data URI.
+         *
+         * @param bufferIndex index of the buffer.
+         * @param out         destination.
+         * @throws IOException if it cannot be written.
+         */
+        @Override
+        public void writeUri(final int bufferIndex, final OutputStream out) throws IOException {
+<span class="fc" id="L1025">            out.write(DATA_URI_START.getBytes(StandardCharsets.US_ASCII));</span>
+<span class="fc" id="L1026">            Files.copy(staged.toPath(), out);</span>
+<span class="fc" id="L1027">        }</span>
+    }
+
+    /**
+     * Stream that fails when more than a number of bytes are written.
+     */
+    private static final class LimitedOutputStream extends FilterOutputStream {
+
+        /**
+         * Maximum number of bytes.
+         */
+        private final long limit;
+
+        /**
+         * Number of bytes written.
+         */
+        private long count;
+
+        /**
+         * Indicates that the limit has been exceeded.
+         */
+        private boolean exceeded;
+
+        /**
+         * Constructor.
+         *
+         * @param out   destination, which is closed with this stream.
+         * @param limit maximum number of bytes.
+         */
+        LimitedOutputStream(final OutputStream out, final long limit) {
+<span class="fc" id="L1057">            super(out);</span>
+<span class="fc" id="L1058">            this.limit = limit;</span>
+<span class="fc" id="L1059">        }</span>
+
+        /**
+         * Writes bytes.
+         *
+         * @param bytes  array containing the bytes.
+         * @param offset index of the first byte.
+         * @param length number of bytes.
+         * @throws IOException if the limit is exceeded or they cannot be written.
+         */
+        @Override
+        public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L1071">            check(length);</span>
+<span class="fc" id="L1072">            out.write(bytes, offset, length);</span>
+<span class="fc" id="L1073">        }</span>
+
+        /**
+         * Counts bytes and fails if they exceed the limit.
+         *
+         * @param length number of bytes about to be written.
+         * @throws IOException if the limit is exceeded.
+         */
+        private void check(final long length) throws IOException {
+<span class="fc" id="L1082">            count += length;</span>
+<span class="fc bfc" id="L1083" title="All 2 branches covered.">            if (count &gt; limit) {</span>
+<span class="fc" id="L1084">                exceeded = true;</span>
+<span class="fc" id="L1085">                throw new IOException(&quot;The size limit of the file has been exceeded&quot;);</span>
+            }
+<span class="fc" id="L1087">        }</span>
+    }
+
+    /**
+     * Stream that only counts the bytes written to it.
+     */
+    private static final class CountingOutputStream extends OutputStream {
+
+        /**
+         * Number of bytes written.
+         */
+        private long count;
+
+        /**
+         * Counts a byte.
+         *
+         * @param value byte written.
+         */
+        @Override
+        public void write(final int value) {
+<span class="nc" id="L1107">            count++;</span>
+<span class="nc" id="L1108">        }</span>
+
+        /**
+         * Counts bytes.
+         *
+         * @param bytes  array containing the bytes.
+         * @param offset index of the first byte.
+         * @param length number of bytes.
+         */
+        @Override
+        public void write(final byte[] bytes, final int offset, final int length) {
+<span class="fc" id="L1119">            count += length;</span>
+<span class="fc" id="L1120">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

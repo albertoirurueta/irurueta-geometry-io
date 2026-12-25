@@ -1,0 +1,745 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFFormat.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFFormat.java</span></div><h1>GLTFFormat.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.GLTFReader;
+import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
+
+/**
+ * Constants of the glTF 2.0 and GLB formats shared by the writer and the reader: container layout, numeric tags of the
+ * specification, JSON keys and extension names. It also detects glTF and GLB files from their leading bytes.
+ */
+public final class GLTFFormat {
+
+    /**
+     * Magic of a GLB header: the ASCII text {@code glTF} read as a little-endian integer.
+     */
+    public static final int GLB_MAGIC = 0x46546C67;
+
+    /**
+     * Version of the GLB container and of the glTF specification written and read.
+     */
+    public static final int GLB_VERSION = 2;
+
+    /**
+     * Size in bytes of the GLB header (magic, version and total length).
+     */
+    public static final int GLB_HEADER_SIZE = 12;
+
+    /**
+     * Size in bytes of the header of a GLB chunk (length and type).
+     */
+    public static final int GLB_CHUNK_HEADER_SIZE = 8;
+
+    /**
+     * Type of the JSON chunk of a GLB: the ASCII text {@code JSON} read as a little-endian integer.
+     */
+    public static final int GLB_CHUNK_TYPE_JSON = 0x4E4F534A;
+
+    /**
+     * Type of the binary chunk of a GLB: the ASCII text {@code BIN} followed by a zero byte, read as a
+     * little-endian integer.
+     */
+    public static final int GLB_CHUNK_TYPE_BIN = 0x004E4942;
+
+    /**
+     * Alignment in bytes of the chunks of a GLB and of the data of the buffer views.
+     */
+    public static final int GLB_ALIGNMENT = 4;
+
+    /**
+     * Maximum length in bytes of a GLB file, because its lengths are unsigned 32-bit integers.
+     */
+    public static final long GLB_MAX_LENGTH = 0xFFFFFFFFL;
+
+    /**
+     * Byte used to pad the JSON chunk of a GLB, which is a space.
+     */
+    public static final byte JSON_PADDING = ' ';
+
+    /**
+     * Maximum size in bytes of a {@code .bin} file written in the separate mode, because viewers cannot read
+     * larger buffers.
+     */
+    public static final long MAX_BUFFER_BYTES = 1_073_741_824L;
+
+    /**
+     * Value written in the generator of the asset.
+     */
+    public static final String GENERATOR = &quot;irurueta-geometry-io&quot;;
+
+    /**
+     * Value written in the version of the asset.
+     */
+    public static final String GLTF_VERSION = &quot;2.0&quot;;
+
+    /**
+     * Component type of unsigned bytes.
+     */
+    public static final int COMPONENT_TYPE_UNSIGNED_BYTE = 5121;
+
+    /**
+     * Component type of unsigned shorts.
+     */
+    public static final int COMPONENT_TYPE_UNSIGNED_SHORT = 5123;
+
+    /**
+     * Component type of unsigned integers.
+     */
+    public static final int COMPONENT_TYPE_UNSIGNED_INT = 5125;
+
+    /**
+     * Component type of floats.
+     */
+    public static final int COMPONENT_TYPE_FLOAT = 5126;
+
+    /**
+     * Primitive mode of points.
+     */
+    public static final int MODE_POINTS = 0;
+
+    /**
+     * Primitive mode of lines.
+     */
+    public static final int MODE_LINES = 1;
+
+    /**
+     * Primitive mode of line loops.
+     */
+    public static final int MODE_LINE_LOOP = 2;
+
+    /**
+     * Primitive mode of line strips.
+     */
+    public static final int MODE_LINE_STRIP = 3;
+
+    /**
+     * Primitive mode of triangles.
+     */
+    public static final int MODE_TRIANGLES = 4;
+
+    /**
+     * Primitive mode of triangle strips.
+     */
+    public static final int MODE_TRIANGLE_STRIP = 5;
+
+    /**
+     * Primitive mode of triangle fans.
+     */
+    public static final int MODE_TRIANGLE_FAN = 6;
+
+    /**
+     * Buffer view target of vertex attributes.
+     */
+    public static final int TARGET_ARRAY_BUFFER = 34962;
+
+    /**
+     * Buffer view target of indices.
+     */
+    public static final int TARGET_ELEMENT_ARRAY_BUFFER = 34963;
+
+    /**
+     * Accessor type of one component.
+     */
+    public static final String TYPE_SCALAR = &quot;SCALAR&quot;;
+
+    /**
+     * Accessor type of two components.
+     */
+    public static final String TYPE_VEC2 = &quot;VEC2&quot;;
+
+    /**
+     * Accessor type of three components.
+     */
+    public static final String TYPE_VEC3 = &quot;VEC3&quot;;
+
+    /**
+     * Accessor type of four components.
+     */
+    public static final String TYPE_VEC4 = &quot;VEC4&quot;;
+
+    /**
+     * Media type of PNG images.
+     */
+    public static final String MIME_PNG = &quot;image/png&quot;;
+
+    /**
+     * Media type of JPEG images.
+     */
+    public static final String MIME_JPEG = &quot;image/jpeg&quot;;
+
+    /**
+     * Media type of buffers.
+     */
+    public static final String MIME_BIN = &quot;application/octet-stream&quot;;
+
+    /**
+     * Prefix of a data URI.
+     */
+    public static final String DATA_URI_PREFIX = &quot;data:&quot;;
+
+    /**
+     * Name of the position attribute.
+     */
+    public static final String ATTRIBUTE_POSITION = &quot;POSITION&quot;;
+
+    /**
+     * Name of the normal attribute.
+     */
+    public static final String ATTRIBUTE_NORMAL = &quot;NORMAL&quot;;
+
+    /**
+     * Name of the first texture coordinates attribute.
+     */
+    public static final String ATTRIBUTE_TEXCOORD_0 = &quot;TEXCOORD_0&quot;;
+
+    /**
+     * Name of the second texture coordinates attribute.
+     */
+    public static final String ATTRIBUTE_TEXCOORD_1 = &quot;TEXCOORD_1&quot;;
+
+    /**
+     * Name of the colour attribute.
+     */
+    public static final String ATTRIBUTE_COLOR_0 = &quot;COLOR_0&quot;;
+
+    /**
+     * Component type of signed bytes.
+     */
+    static final int COMPONENT_TYPE_BYTE = 5120;
+
+    /**
+     * Component type of signed shorts.
+     */
+    static final int COMPONENT_TYPE_SHORT = 5122;
+
+    /**
+     * Component type of signed integers (not allowed by glTF, kept to reject it).
+     */
+    static final int COMPONENT_TYPE_INT = 5124;
+
+    /**
+     * Sampler filter {@code NEAREST}.
+     */
+    static final int FILTER_NEAREST = 9728;
+
+    /**
+     * Sampler filter {@code LINEAR}.
+     */
+    static final int FILTER_LINEAR = 9729;
+
+    /**
+     * Sampler wrap mode {@code REPEAT}, the default one.
+     */
+    static final int WRAP_REPEAT = 10497;
+
+    /**
+     * Sampler wrap mode {@code CLAMP_TO_EDGE}.
+     */
+    static final int WRAP_CLAMP_TO_EDGE = 33071;
+
+    /**
+     * Sampler wrap mode {@code MIRRORED_REPEAT}.
+     */
+    static final int WRAP_MIRRORED_REPEAT = 33648;
+
+    /**
+     * Accessor type of a 4x4 matrix.
+     */
+    static final String TYPE_MAT4 = &quot;MAT4&quot;;
+
+    /**
+     * Text that ends the prefix of a base64 data URI, before its data.
+     */
+    static final String DATA_URI_BASE64_SUFFIX = &quot;;base64,&quot;;
+
+    /**
+     * Alpha mode of opaque materials.
+     */
+    static final String ALPHA_OPAQUE = &quot;OPAQUE&quot;;
+
+    /**
+     * Alpha mode of masked materials.
+     */
+    static final String ALPHA_MASK = &quot;MASK&quot;;
+
+    /**
+     * Alpha mode of blended materials.
+     */
+    static final String ALPHA_BLEND = &quot;BLEND&quot;;
+
+    /**
+     * Name of the emissive strength extension.
+     */
+    static final String EXT_EMISSIVE_STRENGTH = &quot;KHR_materials_emissive_strength&quot;;
+
+    /**
+     * Name of the texture transform extension.
+     */
+    static final String EXT_TEXTURE_TRANSFORM = &quot;KHR_texture_transform&quot;;
+
+    /**
+     * Name of the unlit materials extension.
+     */
+    static final String EXT_MATERIALS_UNLIT = &quot;KHR_materials_unlit&quot;;
+
+    /**
+     * Name of the specular extension.
+     */
+    static final String EXT_MATERIALS_SPECULAR = &quot;KHR_materials_specular&quot;;
+
+    /**
+     * Name of the index of refraction extension.
+     */
+    static final String EXT_MATERIALS_IOR = &quot;KHR_materials_ior&quot;;
+
+    /**
+     * Name of the transmission extension.
+     */
+    static final String EXT_MATERIALS_TRANSMISSION = &quot;KHR_materials_transmission&quot;;
+
+    /**
+     * Name of the volume extension.
+     */
+    static final String EXT_MATERIALS_VOLUME = &quot;KHR_materials_volume&quot;;
+
+    /**
+     * Name of the clear coat extension.
+     */
+    static final String EXT_MATERIALS_CLEARCOAT = &quot;KHR_materials_clearcoat&quot;;
+
+    /**
+     * Name of the sheen extension.
+     */
+    static final String EXT_MATERIALS_SHEEN = &quot;KHR_materials_sheen&quot;;
+
+    /**
+     * Name of the iridescence extension.
+     */
+    static final String EXT_MATERIALS_IRIDESCENCE = &quot;KHR_materials_iridescence&quot;;
+
+    /**
+     * Name of the anisotropy extension.
+     */
+    static final String EXT_MATERIALS_ANISOTROPY = &quot;KHR_materials_anisotropy&quot;;
+
+    /**
+     * Name of the dispersion extension.
+     */
+    static final String EXT_MATERIALS_DISPERSION = &quot;KHR_materials_dispersion&quot;;
+
+    /**
+     * Name of the diffuse transmission extension.
+     */
+    static final String EXT_MATERIALS_DIFFUSE_TRANSMISSION = &quot;KHR_materials_diffuse_transmission&quot;;
+
+    /**
+     * Name of the (archived) specular glossiness extension.
+     */
+    static final String EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS = &quot;KHR_materials_pbrSpecularGlossiness&quot;;
+
+    /**
+     * JSON key {@code asset}.
+     */
+    static final String KEY_ASSET = &quot;asset&quot;;
+
+    /**
+     * JSON key {@code version}.
+     */
+    static final String KEY_VERSION = &quot;version&quot;;
+
+    /**
+     * JSON key {@code generator}.
+     */
+    static final String KEY_GENERATOR = &quot;generator&quot;;
+
+    /**
+     * JSON key {@code scene}.
+     */
+    static final String KEY_SCENE = &quot;scene&quot;;
+
+    /**
+     * JSON key {@code scenes}.
+     */
+    static final String KEY_SCENES = &quot;scenes&quot;;
+
+    /**
+     * JSON key {@code nodes}.
+     */
+    static final String KEY_NODES = &quot;nodes&quot;;
+
+    /**
+     * JSON key {@code meshes}.
+     */
+    static final String KEY_MESHES = &quot;meshes&quot;;
+
+    /**
+     * JSON key {@code primitives}.
+     */
+    static final String KEY_PRIMITIVES = &quot;primitives&quot;;
+
+    /**
+     * JSON key {@code attributes}.
+     */
+    static final String KEY_ATTRIBUTES = &quot;attributes&quot;;
+
+    /**
+     * JSON key {@code indices}.
+     */
+    static final String KEY_INDICES = &quot;indices&quot;;
+
+    /**
+     * JSON key {@code mode}.
+     */
+    static final String KEY_MODE = &quot;mode&quot;;
+
+    /**
+     * JSON key {@code material}.
+     */
+    static final String KEY_MATERIAL = &quot;material&quot;;
+
+    /**
+     * JSON key {@code materials}.
+     */
+    static final String KEY_MATERIALS = &quot;materials&quot;;
+
+    /**
+     * JSON key {@code accessors}.
+     */
+    static final String KEY_ACCESSORS = &quot;accessors&quot;;
+
+    /**
+     * JSON key {@code bufferViews}.
+     */
+    static final String KEY_BUFFER_VIEWS = &quot;bufferViews&quot;;
+
+    /**
+     * JSON key {@code buffers}.
+     */
+    static final String KEY_BUFFERS = &quot;buffers&quot;;
+
+    /**
+     * JSON key {@code buffer}.
+     */
+    static final String KEY_BUFFER = &quot;buffer&quot;;
+
+    /**
+     * JSON key {@code byteOffset}.
+     */
+    static final String KEY_BYTE_OFFSET = &quot;byteOffset&quot;;
+
+    /**
+     * JSON key {@code byteLength}.
+     */
+    static final String KEY_BYTE_LENGTH = &quot;byteLength&quot;;
+
+    /**
+     * JSON key {@code byteStride}.
+     */
+    static final String KEY_BYTE_STRIDE = &quot;byteStride&quot;;
+
+    /**
+     * JSON key {@code target}.
+     */
+    static final String KEY_TARGET = &quot;target&quot;;
+
+    /**
+     * JSON key {@code componentType}.
+     */
+    static final String KEY_COMPONENT_TYPE = &quot;componentType&quot;;
+
+    /**
+     * JSON key {@code count}.
+     */
+    static final String KEY_COUNT = &quot;count&quot;;
+
+    /**
+     * JSON key {@code type}.
+     */
+    static final String KEY_TYPE = &quot;type&quot;;
+
+    /**
+     * JSON key {@code min}.
+     */
+    static final String KEY_MIN = &quot;min&quot;;
+
+    /**
+     * JSON key {@code max}.
+     */
+    static final String KEY_MAX = &quot;max&quot;;
+
+    /**
+     * JSON key {@code normalized}.
+     */
+    static final String KEY_NORMALIZED = &quot;normalized&quot;;
+
+    /**
+     * JSON key {@code uri}.
+     */
+    static final String KEY_URI = &quot;uri&quot;;
+
+    /**
+     * JSON key {@code mimeType}.
+     */
+    static final String KEY_MIME_TYPE = &quot;mimeType&quot;;
+
+    /**
+     * JSON key {@code images}.
+     */
+    static final String KEY_IMAGES = &quot;images&quot;;
+
+    /**
+     * JSON key {@code samplers}.
+     */
+    static final String KEY_SAMPLERS = &quot;samplers&quot;;
+
+    /**
+     * JSON key {@code textures}.
+     */
+    static final String KEY_TEXTURES = &quot;textures&quot;;
+
+    /**
+     * JSON key {@code sampler}.
+     */
+    static final String KEY_SAMPLER = &quot;sampler&quot;;
+
+    /**
+     * JSON key {@code source}.
+     */
+    static final String KEY_SOURCE = &quot;source&quot;;
+
+    /**
+     * JSON key {@code magFilter}.
+     */
+    static final String KEY_MAG_FILTER = &quot;magFilter&quot;;
+
+    /**
+     * JSON key {@code minFilter}.
+     */
+    static final String KEY_MIN_FILTER = &quot;minFilter&quot;;
+
+    /**
+     * JSON key {@code wrapS}.
+     */
+    static final String KEY_WRAP_S = &quot;wrapS&quot;;
+
+    /**
+     * JSON key {@code wrapT}.
+     */
+    static final String KEY_WRAP_T = &quot;wrapT&quot;;
+
+    /**
+     * JSON key {@code name}.
+     */
+    static final String KEY_NAME = &quot;name&quot;;
+
+    /**
+     * JSON key {@code mesh}.
+     */
+    static final String KEY_MESH = &quot;mesh&quot;;
+
+    /**
+     * JSON key {@code children}.
+     */
+    static final String KEY_CHILDREN = &quot;children&quot;;
+
+    /**
+     * JSON key {@code matrix}.
+     */
+    static final String KEY_MATRIX = &quot;matrix&quot;;
+
+    /**
+     * JSON key {@code translation}.
+     */
+    static final String KEY_TRANSLATION = &quot;translation&quot;;
+
+    /**
+     * JSON key {@code rotation}.
+     */
+    static final String KEY_ROTATION = &quot;rotation&quot;;
+
+    /**
+     * JSON key {@code scale}.
+     */
+    static final String KEY_SCALE = &quot;scale&quot;;
+
+    /**
+     * JSON key {@code extensions}.
+     */
+    static final String KEY_EXTENSIONS = &quot;extensions&quot;;
+
+    /**
+     * JSON key {@code extensionsUsed}.
+     */
+    static final String KEY_EXTENSIONS_USED = &quot;extensionsUsed&quot;;
+
+    /**
+     * JSON key {@code extensionsRequired}.
+     */
+    static final String KEY_EXTENSIONS_REQUIRED = &quot;extensionsRequired&quot;;
+
+    /**
+     * JSON key {@code extras}.
+     */
+    static final String KEY_EXTRAS = &quot;extras&quot;;
+
+    /**
+     * JSON key {@code pbrMetallicRoughness}.
+     */
+    static final String KEY_PBR_METALLIC_ROUGHNESS = &quot;pbrMetallicRoughness&quot;;
+
+    /**
+     * JSON key {@code baseColorFactor}.
+     */
+    static final String KEY_BASE_COLOR_FACTOR = &quot;baseColorFactor&quot;;
+
+    /**
+     * JSON key {@code baseColorTexture}.
+     */
+    static final String KEY_BASE_COLOR_TEXTURE = &quot;baseColorTexture&quot;;
+
+    /**
+     * JSON key {@code metallicFactor}.
+     */
+    static final String KEY_METALLIC_FACTOR = &quot;metallicFactor&quot;;
+
+    /**
+     * JSON key {@code roughnessFactor}.
+     */
+    static final String KEY_ROUGHNESS_FACTOR = &quot;roughnessFactor&quot;;
+
+    /**
+     * JSON key {@code metallicRoughnessTexture}.
+     */
+    static final String KEY_METALLIC_ROUGHNESS_TEXTURE = &quot;metallicRoughnessTexture&quot;;
+
+    /**
+     * JSON key {@code normalTexture}.
+     */
+    static final String KEY_NORMAL_TEXTURE = &quot;normalTexture&quot;;
+
+    /**
+     * JSON key {@code occlusionTexture}.
+     */
+    static final String KEY_OCCLUSION_TEXTURE = &quot;occlusionTexture&quot;;
+
+    /**
+     * JSON key {@code emissiveTexture}.
+     */
+    static final String KEY_EMISSIVE_TEXTURE = &quot;emissiveTexture&quot;;
+
+    /**
+     * JSON key {@code emissiveFactor}.
+     */
+    static final String KEY_EMISSIVE_FACTOR = &quot;emissiveFactor&quot;;
+
+    /**
+     * JSON key {@code alphaMode}.
+     */
+    static final String KEY_ALPHA_MODE = &quot;alphaMode&quot;;
+
+    /**
+     * JSON key {@code alphaCutoff}.
+     */
+    static final String KEY_ALPHA_CUTOFF = &quot;alphaCutoff&quot;;
+
+    /**
+     * JSON key {@code doubleSided}.
+     */
+    static final String KEY_DOUBLE_SIDED = &quot;doubleSided&quot;;
+
+    /**
+     * JSON key {@code index}.
+     */
+    static final String KEY_INDEX = &quot;index&quot;;
+
+    /**
+     * JSON key {@code texCoord}.
+     */
+    static final String KEY_TEX_COORD = &quot;texCoord&quot;;
+
+    /**
+     * JSON key {@code strength}.
+     */
+    static final String KEY_STRENGTH = &quot;strength&quot;;
+
+    /**
+     * JSON key {@code emissiveStrength}.
+     */
+    static final String KEY_EMISSIVE_STRENGTH = &quot;emissiveStrength&quot;;
+
+    /**
+     * JSON key {@code offset}.
+     */
+    static final String KEY_OFFSET = &quot;offset&quot;;
+
+    /**
+     * Number of bytes of the magic of a GLB.
+     */
+    private static final int MAGIC_SIZE = 4;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Prevents instantiation.
+     */
+    private GLTFFormat() {
+    }
+
+    /**
+     * Indicates whether the leading bytes of a file are the magic of a {@code .glb}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return true if the bytes start with {@code glTF}.
+     */
+    public static boolean isGlbHead(final byte[] head, final int length) {
+<span class="fc bfc" id="L713" title="All 2 branches covered.">        if (length &lt; MAGIC_SIZE) {</span>
+<span class="fc" id="L714">            return false;</span>
+        }
+<span class="fc" id="L716">        final var magic = GLB_MAGIC;</span>
+<span class="fc bfc" id="L717" title="All 2 branches covered.">        for (var i = 0; i &lt; MAGIC_SIZE; i++) {</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">            if ((head[i] &amp; BYTE_MASK) != ((magic &gt;&gt;&gt; (Byte.SIZE * i)) &amp; BYTE_MASK)) {</span>
+<span class="fc" id="L719">                return false;</span>
+            }
+        }
+<span class="fc" id="L722">        return true;</span>
+    }
+
+    /**
+     * Indicates whether the leading bytes of a file are the start of the JSON of a glTF file: after white space and an
+     * optional byte order mark there is an object with the member {@code asset}, which has a {@code version} that is a
+     * string. See {@link GLTFReader#isValidFile()}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return true if the bytes look like the start of a glTF file.
+     */
+    public static boolean isGltfHead(final byte[] head, final int length) {
+<span class="fc bfc" id="L735" title="All 2 branches covered.">        var pos = JsonHeadScanner.hasBom(head, length) ? JsonHeadScanner.BOM_LENGTH : 0;</span>
+<span class="fc" id="L736">        pos = JsonHeadScanner.skipWhiteSpace(head, pos, length);</span>
+<span class="fc" id="L737">        final var asset = JsonHeadScanner.findMember(head, pos, length, KEY_ASSET);</span>
+<span class="fc bfc" id="L738" title="All 2 branches covered.">        if (asset &lt; 0) {</span>
+<span class="fc" id="L739">            return false;</span>
+        }
+<span class="fc" id="L741">        final var version = JsonHeadScanner.findMember(head, asset, length, KEY_VERSION);</span>
+<span class="fc bfc" id="L742" title="All 4 branches covered.">        return version &gt;= 0 &amp;&amp; head[version] == '&quot;';</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,1000 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>E57Document.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.e57</a> &gt; <span class="el_source">E57Document.java</span></div><h1>E57Document.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.e57;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.XmlReaders;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+import javax.xml.stream.XMLStreamWriter;
+
+/**
+ * XML section of an E57 file (ASTM E2807).
+ * Only the scans of {@code data3D} are kept: everything else (images, extensions, unknown elements) is skipped.
+ * The XML is read with a hardened reader that rejects DTDs and external entities.
+ */
+public final class E57Document {
+
+    /**
+     * Namespace of the E57 elements.
+     */
+    private static final String NAMESPACE_E57 = &quot;http://www.astm.org/COMMIT/E57/2010-e57-v1.0&quot;;
+
+    /**
+     * Prefix of the extension of the normals.
+     */
+    private static final String PREFIX_NORMALS = &quot;nor&quot;;
+
+    /**
+     * Namespace of the extension of the normals.
+     */
+    private static final String NAMESPACE_NORMALS = &quot;http://www.libe57.org/E57_NOR_surface_normals.xsd&quot;;
+
+    /**
+     * Name of the root element.
+     */
+    private static final String ROOT = &quot;e57Root&quot;;
+
+    /**
+     * Name of the element with the scans.
+     */
+    private static final String DATA_3D = &quot;data3D&quot;;
+
+    /**
+     * Name of the element with the images, written empty and read.
+     */
+    private static final String IMAGES_2D = &quot;images2D&quot;;
+
+    /**
+     * Name of the element with the guid of the scan associated to an image.
+     */
+    private static final String ASSOCIATED_GUID = &quot;associatedData3DGuid&quot;;
+
+    /**
+     * Name of the element with the pinhole representation of an image.
+     */
+    private static final String PINHOLE_REPRESENTATION = &quot;pinholeRepresentation&quot;;
+
+    /**
+     * Name of the element with the spherical representation of an image.
+     */
+    private static final String SPHERICAL_REPRESENTATION = &quot;sphericalRepresentation&quot;;
+
+    /**
+     * Name of the element with the cylindrical representation of an image.
+     */
+    private static final String CYLINDRICAL_REPRESENTATION = &quot;cylindricalRepresentation&quot;;
+
+    /**
+     * Name of the element with the width of an image.
+     */
+    private static final String IMAGE_WIDTH = &quot;imageWidth&quot;;
+
+    /**
+     * Name of the element with the height of an image.
+     */
+    private static final String IMAGE_HEIGHT = &quot;imageHeight&quot;;
+
+    /**
+     * Name of the element with the focal length of a pinhole image.
+     */
+    private static final String FOCAL_LENGTH = &quot;focalLength&quot;;
+
+    /**
+     * Name of the element with the width of a pixel.
+     */
+    private static final String PIXEL_WIDTH = &quot;pixelWidth&quot;;
+
+    /**
+     * Name of the element with the height of a pixel.
+     */
+    private static final String PIXEL_HEIGHT = &quot;pixelHeight&quot;;
+
+    /**
+     * Name of the element with the horizontal principal point.
+     */
+    private static final String PRINCIPAL_POINT_X = &quot;principalPointX&quot;;
+
+    /**
+     * Name of the element with the vertical principal point.
+     */
+    private static final String PRINCIPAL_POINT_Y = &quot;principalPointY&quot;;
+
+    /**
+     * Name of the elements of a vector.
+     */
+    private static final String VECTOR_CHILD = &quot;vectorChild&quot;;
+
+    /**
+     * Name of the element with the name of a scan.
+     */
+    private static final String NAME = &quot;name&quot;;
+
+    /**
+     * Name of the element with a unique identifier.
+     */
+    private static final String GUID = &quot;guid&quot;;
+
+    /**
+     * Name of the element with the pose of a scan.
+     */
+    private static final String POSE = &quot;pose&quot;;
+
+    /**
+     * Name of the element with the rotation of a pose.
+     */
+    private static final String ROTATION = &quot;rotation&quot;;
+
+    /**
+     * Name of the element with the translation of a pose.
+     */
+    private static final String TRANSLATION = &quot;translation&quot;;
+
+    /**
+     * Name of the element with the Cartesian bounds.
+     */
+    private static final String CARTESIAN_BOUNDS = &quot;cartesianBounds&quot;;
+
+    /**
+     * Name of the element with the colour limits.
+     */
+    private static final String COLOR_LIMITS = &quot;colorLimits&quot;;
+
+    /**
+     * Name of the element with the intensity limits.
+     */
+    private static final String INTENSITY_LIMITS = &quot;intensityLimits&quot;;
+
+    /**
+     * Name of the element with the points.
+     */
+    private static final String POINTS = &quot;points&quot;;
+
+    /**
+     * Name of the element with the prototype of the points.
+     */
+    private static final String PROTOTYPE = &quot;prototype&quot;;
+
+    /**
+     * Name of the element with the codecs of the points.
+     */
+    private static final String CODECS = &quot;codecs&quot;;
+
+    /**
+     * Name of the attribute with the type of an element.
+     */
+    private static final String ATTR_TYPE = &quot;type&quot;;
+
+    /**
+     * Name of the attribute with the physical offset of the binary section.
+     */
+    private static final String ATTR_FILE_OFFSET = &quot;fileOffset&quot;;
+
+    /**
+     * Name of the attribute with the number of records.
+     */
+    private static final String ATTR_RECORD_COUNT = &quot;recordCount&quot;;
+
+    /**
+     * Name of the attribute with the precision of a float.
+     */
+    private static final String ATTR_PRECISION = &quot;precision&quot;;
+
+    /**
+     * Name of the attribute with the minimum of an integer.
+     */
+    private static final String ATTR_MINIMUM = &quot;minimum&quot;;
+
+    /**
+     * Name of the attribute with the maximum of an integer.
+     */
+    private static final String ATTR_MAXIMUM = &quot;maximum&quot;;
+
+    /**
+     * Name of the attribute with the scale of a scaled integer.
+     */
+    private static final String ATTR_SCALE = &quot;scale&quot;;
+
+    /**
+     * Name of the attribute with the offset of a scaled integer.
+     */
+    private static final String ATTR_OFFSET = &quot;offset&quot;;
+
+    /**
+     * Type of the elements that hold floats.
+     */
+    private static final String TYPE_FLOAT = &quot;Float&quot;;
+
+    /**
+     * Type of the elements that hold integers.
+     */
+    private static final String TYPE_INTEGER = &quot;Integer&quot;;
+
+    /**
+     * Type of the elements that hold scaled integers.
+     */
+    private static final String TYPE_SCALED_INTEGER = &quot;ScaledInteger&quot;;
+
+    /**
+     * Type of the elements that hold structures.
+     */
+    private static final String TYPE_STRUCTURE = &quot;Structure&quot;;
+
+    /**
+     * Type of the elements that hold vectors.
+     */
+    private static final String TYPE_VECTOR = &quot;Vector&quot;;
+
+    /**
+     * Type of the elements that hold strings.
+     */
+    private static final String TYPE_STRING = &quot;String&quot;;
+
+    /**
+     * Value of the precision of single precision floats.
+     */
+    private static final String PRECISION_SINGLE = &quot;single&quot;;
+
+    /**
+     * Value of the precision of double precision floats.
+     */
+    private static final String PRECISION_DOUBLE = &quot;double&quot;;
+
+    /**
+     * Name of the x element.
+     */
+    private static final String NAME_X = &quot;x&quot;;
+
+    /**
+     * Name of the y element.
+     */
+    private static final String NAME_Y = &quot;y&quot;;
+
+    /**
+     * Name of the z element.
+     */
+    private static final String NAME_Z = &quot;z&quot;;
+
+    /**
+     * Value of the boolean attributes and of the major version.
+     */
+    private static final String ONE = &quot;1&quot;;
+
+    /**
+     * Attribute that allows children of different types in a vector.
+     */
+    private static final String ATTR_HETEROGENEOUS = &quot;allowHeterogeneousChildren&quot;;
+
+    /**
+     * Opening brace of a GUID.
+     */
+    private static final String BRACE_OPEN = &quot;{&quot;;
+
+    /**
+     * Closing brace of a GUID.
+     */
+    private static final String BRACE_CLOSE = &quot;}&quot;;
+
+    /**
+     * Separator of a namespace prefix.
+     */
+    private static final String PREFIX_SEPARATOR = &quot;:&quot;;
+
+    /**
+     * Start of the message about a field.
+     */
+    private static final String FIELD_MESSAGE = &quot;The E57 field &quot;;
+
+    /**
+     * Names of the elements of a rotation.
+     */
+<span class="fc" id="L314">    private static final String[] ROTATION_NAMES = {&quot;w&quot;, NAME_X, NAME_Y, NAME_Z};</span>
+
+    /**
+     * Names of the elements of a translation.
+     */
+<span class="fc" id="L319">    private static final String[] TRANSLATION_NAMES = {NAME_X, NAME_Y, NAME_Z};</span>
+
+    /**
+     * Names of the elements of the Cartesian bounds.
+     */
+<span class="fc" id="L324">    private static final String[] BOUNDS_NAMES = {</span>
+        &quot;xMinimum&quot;, &quot;xMaximum&quot;, &quot;yMinimum&quot;, &quot;yMaximum&quot;, &quot;zMinimum&quot;, &quot;zMaximum&quot;
+    };
+
+    /**
+     * Names of the elements of the colour limits.
+     */
+<span class="fc" id="L331">    private static final String[] COLOR_NAMES = {</span>
+        &quot;colorRedMinimum&quot;, &quot;colorRedMaximum&quot;, &quot;colorGreenMinimum&quot;, &quot;colorGreenMaximum&quot;, &quot;colorBlueMinimum&quot;,
+        &quot;colorBlueMaximum&quot;
+    };
+
+    /**
+     * Names of the elements of the intensity limits.
+     */
+<span class="fc" id="L339">    private static final String[] INTENSITY_NAMES = {&quot;intensityMinimum&quot;, &quot;intensityMaximum&quot;};</span>
+
+    /**
+     * Version of the E57 format written.
+     */
+    private static final String VERSION_MAJOR = ONE;
+
+    /**
+     * Scans of the document.
+     */
+    private final List&lt;E57Scan&gt; scans;
+
+    /**
+     * Images of the document. Only read: {@link #write(OutputStream)} writes an empty {@code images2D}.
+     */
+    private final List&lt;E57Image&gt; images;
+
+    /**
+     * Constructor.
+     *
+     * @param scans scans of the document.
+     */
+    public E57Document(final List&lt;E57Scan&gt; scans) {
+<span class="fc" id="L362">        this(scans, List.of());</span>
+<span class="fc" id="L363">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param scans  scans of the document.
+     * @param images images of the document.
+     */
+<span class="fc" id="L371">    E57Document(final List&lt;E57Scan&gt; scans, final List&lt;E57Image&gt; images) {</span>
+<span class="fc" id="L372">        this.scans = List.copyOf(scans);</span>
+<span class="fc" id="L373">        this.images = List.copyOf(images);</span>
+<span class="fc" id="L374">    }</span>
+
+    /**
+     * Gets the scans of the document.
+     *
+     * @return scans.
+     */
+    public List&lt;E57Scan&gt; getScans() {
+<span class="fc" id="L382">        return scans;</span>
+    }
+
+    /**
+     * Gets the images of the document ({@code images2D}).
+     *
+     * @return images, empty when the file has none.
+     */
+    public List&lt;E57Image&gt; getImages() {
+<span class="fc" id="L391">        return images;</span>
+    }
+
+    /**
+     * Reads the XML section of an E57 file, keeping only the scans and the images.
+     *
+     * @param xml stream with the XML. It is not closed.
+     * @return document.
+     * @throws GeometryDataException if the XML is malformed, a {@code points} element has no {@code fileOffset},
+     *                         {@code recordCount} or {@code prototype}, an integer field has more than 64 bits, or a
+     *                         field has another type (e.g. {@code String}).
+     */
+    public static E57Document read(final InputStream xml) throws GeometryDataException {
+<span class="fc" id="L404">        final var result = new ArrayList&lt;E57Scan&gt;();</span>
+<span class="fc" id="L405">        final var imageList = new ArrayList&lt;E57Image&gt;();</span>
+        try {
+<span class="fc" id="L407">            final var reader = XmlReaders.newReader(xml);</span>
+            try {
+<span class="pc bpc" id="L409" title="1 of 4 branches missed.">                while (reader.hasNext() &amp;&amp; !reader.isStartElement()) {</span>
+<span class="fc" id="L410">                    reader.next();</span>
+                }
+<span class="pc bpc" id="L412" title="1 of 2 branches missed.">                if (!reader.isStartElement()) {</span>
+<span class="nc" id="L413">                    throw new GeometryDataException(&quot;The E57 XML has no root element&quot;);</span>
+                }
+<span class="fc" id="L415">                children(reader, name -&gt; {</span>
+<span class="fc bfc" id="L416" title="All 2 branches covered.">                    if (DATA_3D.equals(name)) {</span>
+<span class="fc" id="L417">                        children(reader, scanName -&gt; result.add(readScan(reader)));</span>
+<span class="fc bfc" id="L418" title="All 2 branches covered.">                    } else if (IMAGES_2D.equals(name)) {</span>
+<span class="fc" id="L419">                        children(reader, imageName -&gt; imageList.add(readImage(reader)));</span>
+                    } else {
+<span class="fc" id="L421">                        skip(reader);</span>
+                    }
+<span class="fc" id="L423">                });</span>
+            } finally {
+<span class="fc" id="L425">                reader.close();</span>
+            }
+<span class="fc" id="L427">        } catch (final XMLStreamException e) {</span>
+<span class="fc" id="L428">            throw new GeometryDataException(&quot;Malformed E57 XML: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L429">        }</span>
+<span class="fc" id="L430">        return new E57Document(result, imageList);</span>
+    }
+
+    /**
+     * Writes the XML section of an E57 file: the root with its scans, their bounds and limits, an empty
+     * {@code images2D}, and the declaration of the namespace of the normals when a field is a normal.
+     *
+     * @param out stream to write to. It is not closed.
+     * @throws GeometryDataException if the XML cannot be written.
+     */
+    public void write(final OutputStream out) throws GeometryDataException {
+        try {
+<span class="fc" id="L442">            final var writer = XMLOutputFactory.newFactory().createXMLStreamWriter(out, StandardCharsets.UTF_8.name());</span>
+            try {
+<span class="fc" id="L444">                writer.writeStartDocument(StandardCharsets.UTF_8.name(), &quot;1.0&quot;);</span>
+<span class="fc" id="L445">                writer.writeStartElement(ROOT);</span>
+<span class="fc" id="L446">                writer.writeAttribute(ATTR_TYPE, TYPE_STRUCTURE);</span>
+<span class="fc" id="L447">                writer.writeDefaultNamespace(NAMESPACE_E57);</span>
+<span class="fc bfc" id="L448" title="All 2 branches covered.">                if (hasNormals()) {</span>
+<span class="fc" id="L449">                    writer.writeNamespace(PREFIX_NORMALS, NAMESPACE_NORMALS);</span>
+                }
+<span class="fc" id="L451">                writeString(writer, &quot;formatName&quot;, &quot;ASTM E57 3D Imaging Data File&quot;);</span>
+<span class="fc" id="L452">                writeString(writer, GUID, BRACE_OPEN + UUID.randomUUID() + BRACE_CLOSE);</span>
+<span class="fc" id="L453">                writeInteger(writer, &quot;versionMajor&quot;, VERSION_MAJOR);</span>
+<span class="fc" id="L454">                writeInteger(writer, &quot;versionMinor&quot;, &quot;0&quot;);</span>
+<span class="fc" id="L455">                writer.writeStartElement(DATA_3D);</span>
+<span class="fc" id="L456">                writer.writeAttribute(ATTR_TYPE, TYPE_VECTOR);</span>
+<span class="fc" id="L457">                writer.writeAttribute(ATTR_HETEROGENEOUS, ONE);</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">                for (final var scan : scans) {</span>
+<span class="fc" id="L459">                    writeScan(writer, scan);</span>
+<span class="fc" id="L460">                }</span>
+<span class="fc" id="L461">                writer.writeEndElement();</span>
+<span class="fc" id="L462">                writer.writeStartElement(IMAGES_2D);</span>
+<span class="fc" id="L463">                writer.writeAttribute(ATTR_TYPE, TYPE_VECTOR);</span>
+<span class="fc" id="L464">                writer.writeAttribute(ATTR_HETEROGENEOUS, ONE);</span>
+<span class="fc" id="L465">                writer.writeEndElement();</span>
+<span class="fc" id="L466">                writer.writeEndElement();</span>
+<span class="fc" id="L467">                writer.writeEndDocument();</span>
+<span class="fc" id="L468">                writer.flush();</span>
+            } finally {
+<span class="fc" id="L470">                writer.close();</span>
+            }
+<span class="fc" id="L472">        } catch (final XMLStreamException e) {</span>
+<span class="fc" id="L473">            throw new GeometryDataException(&quot;The E57 XML cannot be written: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L474">        }</span>
+<span class="fc" id="L475">    }</span>
+
+    /**
+     * Indicates whether any field of any scan belongs to the extension of the normals.
+     *
+     * @return true if there is one.
+     */
+    private boolean hasNormals() {
+<span class="fc" id="L483">        return scans.stream().flatMap(scan -&gt; scan.fields().stream())</span>
+<span class="fc" id="L484">                .anyMatch(field -&gt; field.name().startsWith(PREFIX_NORMALS + PREFIX_SEPARATOR));</span>
+    }
+
+    /**
+     * Writes a scan.
+     *
+     * @param writer writer.
+     * @param scan   scan.
+     * @throws XMLStreamException if it cannot be written.
+     */
+    private static void writeScan(final XMLStreamWriter writer, final E57Scan scan) throws XMLStreamException {
+<span class="fc" id="L495">        writer.writeStartElement(VECTOR_CHILD);</span>
+<span class="fc" id="L496">        writer.writeAttribute(ATTR_TYPE, TYPE_STRUCTURE);</span>
+<span class="fc bfc" id="L497" title="All 2 branches covered.">        if (scan.name() != null) {</span>
+<span class="fc" id="L498">            writeString(writer, NAME, scan.name());</span>
+        }
+<span class="fc bfc" id="L500" title="All 2 branches covered.">        writeString(writer, GUID, scan.guid() != null ? scan.guid() : BRACE_OPEN + UUID.randomUUID() + BRACE_CLOSE);</span>
+<span class="fc bfc" id="L501" title="All 4 branches covered.">        if (scan.rotation() != null || scan.translation() != null) {</span>
+<span class="fc" id="L502">            writer.writeStartElement(POSE);</span>
+<span class="fc" id="L503">            writer.writeAttribute(ATTR_TYPE, TYPE_STRUCTURE);</span>
+<span class="fc bfc" id="L504" title="All 2 branches covered.">            writeFloats(writer, ROTATION, ROTATION_NAMES, scan.rotation() != null ? scan.rotation()</span>
+<span class="fc" id="L505">                    : new double[]{1.0, 0.0, 0.0, 0.0});</span>
+<span class="fc bfc" id="L506" title="All 2 branches covered.">            writeFloats(writer, TRANSLATION, TRANSLATION_NAMES, scan.translation() != null ? scan.translation()</span>
+<span class="fc" id="L507">                    : new double[TRANSLATION_NAMES.length]);</span>
+<span class="fc" id="L508">            writer.writeEndElement();</span>
+        }
+<span class="fc bfc" id="L510" title="All 2 branches covered.">        if (scan.bounds() != null) {</span>
+<span class="fc" id="L511">            writeFloats(writer, CARTESIAN_BOUNDS, BOUNDS_NAMES, scan.bounds());</span>
+        }
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        if (scan.colorLimits() != null) {</span>
+<span class="fc" id="L514">            writeFloats(writer, COLOR_LIMITS, COLOR_NAMES, scan.colorLimits());</span>
+        }
+<span class="fc bfc" id="L516" title="All 2 branches covered.">        if (scan.intensityLimits() != null) {</span>
+<span class="fc" id="L517">            writeFloats(writer, INTENSITY_LIMITS, INTENSITY_NAMES, scan.intensityLimits());</span>
+        }
+<span class="fc" id="L519">        writer.writeStartElement(POINTS);</span>
+<span class="fc" id="L520">        writer.writeAttribute(ATTR_TYPE, &quot;CompressedVector&quot;);</span>
+<span class="fc" id="L521">        writer.writeAttribute(ATTR_FILE_OFFSET, Long.toString(scan.fileOffset()));</span>
+<span class="fc" id="L522">        writer.writeAttribute(ATTR_RECORD_COUNT, Long.toString(scan.recordCount()));</span>
+<span class="fc" id="L523">        writer.writeStartElement(PROTOTYPE);</span>
+<span class="fc" id="L524">        writer.writeAttribute(ATTR_TYPE, TYPE_STRUCTURE);</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">        for (final var field : scan.fields()) {</span>
+<span class="fc" id="L526">            writeField(writer, field);</span>
+<span class="fc" id="L527">        }</span>
+<span class="fc" id="L528">        writer.writeEndElement();</span>
+<span class="fc" id="L529">        writer.writeStartElement(CODECS);</span>
+<span class="fc" id="L530">        writer.writeAttribute(ATTR_TYPE, TYPE_VECTOR);</span>
+<span class="fc" id="L531">        writer.writeAttribute(ATTR_HETEROGENEOUS, ONE);</span>
+<span class="fc" id="L532">        writer.writeEndElement();</span>
+<span class="fc" id="L533">        writer.writeEndElement();</span>
+<span class="fc" id="L534">        writer.writeEndElement();</span>
+<span class="fc" id="L535">    }</span>
+
+    /**
+     * Writes a field of the prototype.
+     *
+     * @param writer writer.
+     * @param field  field.
+     * @throws XMLStreamException if it cannot be written.
+     */
+    private static void writeField(final XMLStreamWriter writer, final E57Field field) throws XMLStreamException {
+<span class="fc" id="L545">        final var prefixLength = PREFIX_NORMALS.length() + 1;</span>
+<span class="fc bfc" id="L546" title="All 2 branches covered.">        if (field.name().startsWith(PREFIX_NORMALS + PREFIX_SEPARATOR)) {</span>
+<span class="fc" id="L547">            writer.writeStartElement(PREFIX_NORMALS, field.name().substring(prefixLength), NAMESPACE_NORMALS);</span>
+        } else {
+<span class="fc" id="L549">            writer.writeStartElement(field.name());</span>
+        }
+<span class="fc bfc" id="L551" title="All 3 branches covered.">        switch (field.kind()) {</span>
+            case FLOAT -&gt; {
+<span class="fc" id="L553">                writer.writeAttribute(ATTR_TYPE, TYPE_FLOAT);</span>
+<span class="fc bfc" id="L554" title="All 2 branches covered.">                writer.writeAttribute(ATTR_PRECISION, field.doublePrecision() ? PRECISION_DOUBLE</span>
+<span class="fc" id="L555">                        : PRECISION_SINGLE);</span>
+<span class="fc" id="L556">            }</span>
+            case INTEGER -&gt; {
+<span class="fc" id="L558">                writer.writeAttribute(ATTR_TYPE, TYPE_INTEGER);</span>
+<span class="fc" id="L559">                writer.writeAttribute(ATTR_MINIMUM, Long.toString(field.minimum()));</span>
+<span class="fc" id="L560">                writer.writeAttribute(ATTR_MAXIMUM, Long.toString(field.maximum()));</span>
+<span class="fc" id="L561">            }</span>
+            default -&gt; {
+<span class="fc" id="L563">                writer.writeAttribute(ATTR_TYPE, TYPE_SCALED_INTEGER);</span>
+<span class="fc" id="L564">                writer.writeAttribute(ATTR_MINIMUM, Long.toString(field.minimum()));</span>
+<span class="fc" id="L565">                writer.writeAttribute(ATTR_MAXIMUM, Long.toString(field.maximum()));</span>
+<span class="fc" id="L566">                writer.writeAttribute(ATTR_SCALE, Double.toString(field.scale()));</span>
+<span class="fc" id="L567">                writer.writeAttribute(ATTR_OFFSET, Double.toString(field.offset()));</span>
+            }
+        }
+<span class="fc" id="L570">        writer.writeEndElement();</span>
+<span class="fc" id="L571">    }</span>
+
+    /**
+     * Writes a structure of floats.
+     *
+     * @param writer writer.
+     * @param name   name of the structure.
+     * @param names  names of the floats.
+     * @param values values of the floats.
+     * @throws XMLStreamException if it cannot be written.
+     */
+    private static void writeFloats(final XMLStreamWriter writer, final String name, final String[] names,
+                                    final double[] values) throws XMLStreamException {
+<span class="fc" id="L584">        writer.writeStartElement(name);</span>
+<span class="fc" id="L585">        writer.writeAttribute(ATTR_TYPE, TYPE_STRUCTURE);</span>
+<span class="fc bfc" id="L586" title="All 2 branches covered.">        for (var i = 0; i &lt; names.length; i++) {</span>
+<span class="fc" id="L587">            writer.writeStartElement(names[i]);</span>
+<span class="fc" id="L588">            writer.writeAttribute(ATTR_TYPE, TYPE_FLOAT);</span>
+<span class="fc" id="L589">            writer.writeAttribute(ATTR_PRECISION, PRECISION_DOUBLE);</span>
+<span class="fc" id="L590">            writer.writeCharacters(Double.toString(values[i]));</span>
+<span class="fc" id="L591">            writer.writeEndElement();</span>
+        }
+<span class="fc" id="L593">        writer.writeEndElement();</span>
+<span class="fc" id="L594">    }</span>
+
+    /**
+     * Writes a string element.
+     *
+     * @param writer writer.
+     * @param name   name of the element.
+     * @param value  value.
+     * @throws XMLStreamException if it cannot be written.
+     */
+    private static void writeString(final XMLStreamWriter writer, final String name, final String value)
+            throws XMLStreamException {
+<span class="fc" id="L606">        writer.writeStartElement(name);</span>
+<span class="fc" id="L607">        writer.writeAttribute(ATTR_TYPE, TYPE_STRING);</span>
+<span class="fc" id="L608">        writer.writeCharacters(value);</span>
+<span class="fc" id="L609">        writer.writeEndElement();</span>
+<span class="fc" id="L610">    }</span>
+
+    /**
+     * Writes an integer element.
+     *
+     * @param writer writer.
+     * @param name   name of the element.
+     * @param value  value.
+     * @throws XMLStreamException if it cannot be written.
+     */
+    private static void writeInteger(final XMLStreamWriter writer, final String name, final String value)
+            throws XMLStreamException {
+<span class="fc" id="L622">        writer.writeStartElement(name);</span>
+<span class="fc" id="L623">        writer.writeAttribute(ATTR_TYPE, TYPE_INTEGER);</span>
+<span class="fc" id="L624">        writer.writeCharacters(value);</span>
+<span class="fc" id="L625">        writer.writeEndElement();</span>
+<span class="fc" id="L626">    }</span>
+
+    /**
+     * Reads a scan. The reader is at the start of the element and ends after its end.
+     *
+     * @param reader reader.
+     * @return scan.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if the scan is not valid.
+     */
+    private static E57Scan readScan(final XMLStreamReader reader) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L637">        final var name = new String[1];</span>
+<span class="fc" id="L638">        final var guid = new String[1];</span>
+<span class="fc" id="L639">        final var pose = new double[2][];</span>
+<span class="fc" id="L640">        final var bounds = new double[1][];</span>
+<span class="fc" id="L641">        final var color = new double[1][];</span>
+<span class="fc" id="L642">        final var intensity = new double[1][];</span>
+<span class="fc" id="L643">        final var points = new Points[1];</span>
+<span class="fc" id="L644">        children(reader, element -&gt; {</span>
+<span class="fc bfc" id="L645" title="All 8 branches covered.">            switch (element) {</span>
+<span class="fc" id="L646">                case NAME -&gt; name[0] = reader.getElementText();</span>
+<span class="fc" id="L647">                case GUID -&gt; guid[0] = reader.getElementText();</span>
+<span class="fc" id="L648">                case POSE -&gt; readPose(reader, pose);</span>
+<span class="fc" id="L649">                case CARTESIAN_BOUNDS -&gt; bounds[0] = readFloats(reader, BOUNDS_NAMES);</span>
+<span class="fc" id="L650">                case COLOR_LIMITS -&gt; color[0] = readFloats(reader, COLOR_NAMES);</span>
+<span class="fc" id="L651">                case INTENSITY_LIMITS -&gt; intensity[0] = readFloats(reader, INTENSITY_NAMES);</span>
+<span class="fc" id="L652">                case POINTS -&gt; points[0] = readPoints(reader);</span>
+<span class="fc" id="L653">                default -&gt; skip(reader);</span>
+            }
+<span class="fc" id="L655">        });</span>
+<span class="fc bfc" id="L656" title="All 2 branches covered.">        if (points[0] == null) {</span>
+<span class="fc" id="L657">            throw new GeometryDataException(&quot;An E57 scan has no points element&quot;);</span>
+        }
+<span class="fc" id="L659">        return new E57Scan(name[0], guid[0], pose[0], pose[1], bounds[0], color[0], intensity[0],</span>
+                points[0].fileOffset, points[0].recordCount, points[0].fields);
+    }
+
+    /**
+     * Reads an image. The reader is at the start of the element and ends after its end.
+     * Unknown children (such as image blobs) are skipped.
+     *
+     * @param reader reader.
+     * @return image.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
+     */
+    private static E57Image readImage(final XMLStreamReader reader) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L673">        final var name = new String[1];</span>
+<span class="fc" id="L674">        final var guid = new String[1];</span>
+<span class="fc" id="L675">        final var associated = new String[1];</span>
+<span class="fc" id="L676">        final var pose = new double[2][];</span>
+<span class="fc" id="L677">        final var kind = new E57Image.Kind[1];</span>
+<span class="fc" id="L678">        final var values = new LinkedHashMap&lt;String, Double&gt;();</span>
+<span class="fc" id="L679">        children(reader, element -&gt; {</span>
+<span class="fc bfc" id="L680" title="All 8 branches covered.">            switch (element) {</span>
+<span class="fc" id="L681">                case NAME -&gt; name[0] = reader.getElementText();</span>
+<span class="fc" id="L682">                case GUID -&gt; guid[0] = reader.getElementText();</span>
+<span class="fc" id="L683">                case ASSOCIATED_GUID -&gt; associated[0] = reader.getElementText();</span>
+<span class="fc" id="L684">                case POSE -&gt; readPose(reader, pose);</span>
+                case PINHOLE_REPRESENTATION -&gt; {
+<span class="fc" id="L686">                    kind[0] = E57Image.Kind.PINHOLE;</span>
+<span class="fc" id="L687">                    readRepresentation(reader, values);</span>
+<span class="fc" id="L688">                }</span>
+                case SPHERICAL_REPRESENTATION -&gt; {
+<span class="fc" id="L690">                    kind[0] = E57Image.Kind.SPHERICAL;</span>
+<span class="fc" id="L691">                    readRepresentation(reader, values);</span>
+<span class="fc" id="L692">                }</span>
+                case CYLINDRICAL_REPRESENTATION -&gt; {
+<span class="fc" id="L694">                    kind[0] = E57Image.Kind.CYLINDRICAL;</span>
+<span class="fc" id="L695">                    readRepresentation(reader, values);</span>
+<span class="fc" id="L696">                }</span>
+<span class="fc" id="L697">                default -&gt; skip(reader);</span>
+            }
+<span class="fc" id="L699">        });</span>
+<span class="fc" id="L700">        return new E57Image(name[0], guid[0], associated[0], pose[0], pose[1], kind[0],</span>
+<span class="fc" id="L701">                (int) value(values, IMAGE_WIDTH), (int) value(values, IMAGE_HEIGHT), value(values, FOCAL_LENGTH),</span>
+<span class="fc" id="L702">                value(values, PIXEL_WIDTH), value(values, PIXEL_HEIGHT), value(values, PRINCIPAL_POINT_X),</span>
+<span class="fc" id="L703">                value(values, PRINCIPAL_POINT_Y), values);</span>
+    }
+
+    /**
+     * Reads the numeric children of the representation of an image, skipping the others (e.g. image blobs).
+     *
+     * @param reader reader at the start of the representation. It ends after its end.
+     * @param values map that receives the numbers by name.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
+     */
+    private static void readRepresentation(final XMLStreamReader reader, final Map&lt;String, Double&gt; values)
+            throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L716">        children(reader, element -&gt; {</span>
+<span class="fc" id="L717">            final var type = reader.getAttributeValue(null, ATTR_TYPE);</span>
+<span class="fc bfc" id="L718" title="All 4 branches covered.">            if (TYPE_FLOAT.equals(type) || TYPE_INTEGER.equals(type)) {</span>
+<span class="fc" id="L719">                values.put(element, parseDouble(reader.getElementText()));</span>
+            } else {
+<span class="fc" id="L721">                skip(reader);</span>
+            }
+<span class="fc" id="L723">        });</span>
+<span class="fc" id="L724">    }</span>
+
+    /**
+     * Gets a value of a map or 0.
+     *
+     * @param values map of values.
+     * @param name   name of the value.
+     * @return value or 0 when it is missing.
+     */
+    private static double value(final Map&lt;String, Double&gt; values, final String name) {
+<span class="fc" id="L734">        return values.getOrDefault(name, 0.0);</span>
+    }
+
+    /**
+     * Reads a pose. The reader is at the start of the element and ends after its end.
+     *
+     * @param reader reader.
+     * @param pose   array of two elements that receives the rotation and the translation.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
+     */
+    private static void readPose(final XMLStreamReader reader, final double[][] pose)
+            throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L747">        pose[0] = new double[]{1.0, 0.0, 0.0, 0.0};</span>
+<span class="fc" id="L748">        pose[1] = new double[TRANSLATION_NAMES.length];</span>
+<span class="fc" id="L749">        children(reader, element -&gt; {</span>
+<span class="fc bfc" id="L750" title="All 3 branches covered.">            switch (element) {</span>
+<span class="fc" id="L751">                case ROTATION -&gt; pose[0] = readFloats(reader, ROTATION_NAMES, pose[0]);</span>
+<span class="fc" id="L752">                case TRANSLATION -&gt; pose[1] = readFloats(reader, TRANSLATION_NAMES, pose[1]);</span>
+<span class="fc" id="L753">                default -&gt; skip(reader);</span>
+            }
+<span class="fc" id="L755">        });</span>
+<span class="fc" id="L756">    }</span>
+
+    /**
+     * Reads a structure of numbers, whose missing values are 0.
+     *
+     * @param reader reader at the start of the structure. It ends after its end.
+     * @param names  names of the numbers.
+     * @return values.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
+     */
+    private static double[] readFloats(final XMLStreamReader reader, final String[] names)
+            throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L769">        return readFloats(reader, names, new double[names.length]);</span>
+    }
+
+    /**
+     * Reads a structure of numbers.
+     *
+     * @param reader   reader at the start of the structure. It ends after its end.
+     * @param names    names of the numbers.
+     * @param defaults values of the numbers that the structure does not have. It is not modified.
+     * @return values.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
+     */
+    private static double[] readFloats(final XMLStreamReader reader, final String[] names, final double[] defaults)
+            throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L784">        final var result = defaults.clone();</span>
+<span class="fc" id="L785">        children(reader, element -&gt; {</span>
+<span class="fc bfc" id="L786" title="All 2 branches covered.">            for (var i = 0; i &lt; names.length; i++) {</span>
+<span class="fc bfc" id="L787" title="All 2 branches covered.">                if (names[i].equals(element)) {</span>
+<span class="fc" id="L788">                    result[i] = parseDouble(reader.getElementText());</span>
+<span class="fc" id="L789">                    return;</span>
+                }
+            }
+<span class="fc" id="L792">            skip(reader);</span>
+<span class="fc" id="L793">        });</span>
+<span class="fc" id="L794">        return result;</span>
+    }
+
+    /**
+     * Reads the points of a scan. The reader is at the start of the element and ends after its end.
+     *
+     * @param reader reader.
+     * @return points.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if the points are not valid.
+     */
+    private static Points readPoints(final XMLStreamReader reader) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L806">        final var offset = parseLong(reader.getAttributeValue(null, ATTR_FILE_OFFSET), ATTR_FILE_OFFSET);</span>
+<span class="fc" id="L807">        final var count = parseLong(reader.getAttributeValue(null, ATTR_RECORD_COUNT), ATTR_RECORD_COUNT);</span>
+<span class="fc" id="L808">        final var fields = new ArrayList&lt;E57Field&gt;();</span>
+<span class="fc" id="L809">        final var found = new boolean[1];</span>
+<span class="fc" id="L810">        children(reader, element -&gt; {</span>
+<span class="fc bfc" id="L811" title="All 2 branches covered.">            if (PROTOTYPE.equals(element)) {</span>
+<span class="fc" id="L812">                found[0] = true;</span>
+<span class="fc" id="L813">                children(reader, field -&gt; fields.add(readField(reader)));</span>
+            } else {
+<span class="fc" id="L815">                skip(reader);</span>
+            }
+<span class="fc" id="L817">        });</span>
+<span class="fc bfc" id="L818" title="All 2 branches covered.">        if (!found[0]) {</span>
+<span class="fc" id="L819">            throw new GeometryDataException(&quot;The E57 points element has no prototype&quot;);</span>
+        }
+<span class="fc" id="L821">        return new Points(offset, count, fields);</span>
+    }
+
+    /**
+     * Reads a field of the prototype. The reader is at the start of the element and ends after its end.
+     *
+     * @param reader reader.
+     * @return field.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if the field is not valid.
+     */
+    private static E57Field readField(final XMLStreamReader reader) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L833">        final var prefix = reader.getPrefix();</span>
+<span class="pc bpc" id="L834" title="1 of 4 branches missed.">        final var name = prefix == null || prefix.isEmpty() ? reader.getLocalName()</span>
+<span class="fc" id="L835">                : prefix + PREFIX_SEPARATOR + reader.getLocalName();</span>
+<span class="fc" id="L836">        final var type = reader.getAttributeValue(null, ATTR_TYPE);</span>
+        final E57Field result;
+<span class="fc bfc" id="L838" title="All 2 branches covered.">        if (TYPE_FLOAT.equals(type)) {</span>
+<span class="fc" id="L839">            final var precision = reader.getAttributeValue(null, ATTR_PRECISION);</span>
+<span class="fc bfc" id="L840" title="All 2 branches covered.">            result = new E57Field(name, E57Field.Kind.FLOAT, !PRECISION_SINGLE.equals(precision), 0L, 0L, 1.0, 0.0);</span>
+<span class="fc bfc" id="L841" title="All 4 branches covered.">        } else if (TYPE_INTEGER.equals(type) || TYPE_SCALED_INTEGER.equals(type)) {</span>
+<span class="fc" id="L842">            final var scaled = TYPE_SCALED_INTEGER.equals(type);</span>
+<span class="fc" id="L843">            final var min = parseBound(reader.getAttributeValue(null, ATTR_MINIMUM), Long.MIN_VALUE, name);</span>
+<span class="fc" id="L844">            final var max = parseBound(reader.getAttributeValue(null, ATTR_MAXIMUM), Long.MAX_VALUE, name);</span>
+<span class="fc bfc" id="L845" title="All 2 branches covered.">            if (max.compareTo(min) &lt; 0) {</span>
+<span class="fc" id="L846">                throw new GeometryDataException(FIELD_MESSAGE + name + &quot; has a maximum below its minimum&quot;);</span>
+            }
+<span class="fc bfc" id="L848" title="All 2 branches covered.">            final var scale = scaled ? parseOptional(reader.getAttributeValue(null, ATTR_SCALE), 1.0) : 1.0;</span>
+<span class="fc bfc" id="L849" title="All 2 branches covered.">            final var offset = scaled ? parseOptional(reader.getAttributeValue(null, ATTR_OFFSET), 0.0) : 0.0;</span>
+<span class="fc bfc" id="L850" title="All 2 branches covered.">            result = new E57Field(name, scaled ? E57Field.Kind.SCALED_INTEGER : E57Field.Kind.INTEGER, false,</span>
+<span class="fc" id="L851">                    min.longValue(), max.longValue(), scale, offset);</span>
+<span class="fc" id="L852">        } else {</span>
+<span class="fc" id="L853">            throw new GeometryDataException(FIELD_MESSAGE + name + &quot; has an unsupported type: &quot; + type);</span>
+        }
+<span class="fc" id="L855">        skip(reader);</span>
+<span class="fc" id="L856">        return result;</span>
+    }
+
+    /**
+     * Parses the minimum or maximum of an integer field.
+     *
+     * @param text         text, or null when the attribute is missing.
+     * @param defaultValue value when it is missing.
+     * @param name         name of the field.
+     * @return value.
+     * @throws GeometryDataException if it is not a number or does not fit in 64 bits.
+     */
+    private static BigInteger parseBound(final String text, final long defaultValue, final String name)
+            throws GeometryDataException {
+<span class="fc bfc" id="L870" title="All 2 branches covered.">        if (text == null) {</span>
+<span class="fc" id="L871">            return BigInteger.valueOf(defaultValue);</span>
+        }
+        final BigInteger value;
+        try {
+<span class="fc" id="L875">            value = new BigInteger(text.trim());</span>
+<span class="fc" id="L876">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L877">            throw new GeometryDataException(FIELD_MESSAGE + name + &quot; has an invalid limit: &quot; + text, e);</span>
+<span class="fc" id="L878">        }</span>
+<span class="fc bfc" id="L879" title="All 2 branches covered.">        if (value.bitLength() &gt;= Long.SIZE) {</span>
+<span class="fc" id="L880">            throw new GeometryDataException(FIELD_MESSAGE + name + &quot; has more than 64 bits&quot;);</span>
+        }
+<span class="fc" id="L882">        return value;</span>
+    }
+
+    /**
+     * Parses a number that may be missing.
+     *
+     * @param text         text, or null.
+     * @param defaultValue value when the text is null.
+     * @return value.
+     * @throws GeometryDataException if it is not a number.
+     */
+    private static double parseOptional(final String text, final double defaultValue) throws GeometryDataException {
+<span class="pc bpc" id="L894" title="1 of 2 branches missed.">        return text == null ? defaultValue : parseDouble(text);</span>
+    }
+
+    /**
+     * Parses a floating point number. An empty element is the default value 0 of the E57 standard, which
+     * libE57Format writes for a zero (e.g. {@code &lt;colorRedMinimum type=&quot;Integer&quot;/&gt;}).
+     *
+     * @param text text.
+     * @return value.
+     * @throws GeometryDataException if it is not a number.
+     */
+    private static double parseDouble(final String text) throws GeometryDataException {
+<span class="fc bfc" id="L906" title="All 2 branches covered.">        if (text.isBlank()) {</span>
+<span class="fc" id="L907">            return 0.0;</span>
+        }
+        try {
+<span class="fc" id="L910">            return Double.parseDouble(text.trim());</span>
+<span class="fc" id="L911">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L912">            throw new GeometryDataException(&quot;Invalid number in the E57 XML: &quot; + text, e);</span>
+        }
+    }
+
+    /**
+     * Parses a required whole number attribute.
+     *
+     * @param text text, or null when the attribute is missing.
+     * @param name name of the attribute.
+     * @return value.
+     * @throws GeometryDataException if it is missing or not a number.
+     */
+    private static long parseLong(final String text, final String name) throws GeometryDataException {
+<span class="fc bfc" id="L925" title="All 2 branches covered.">        if (text == null) {</span>
+<span class="fc" id="L926">            throw new GeometryDataException(&quot;The E57 points element has no &quot; + name);</span>
+        }
+        try {
+<span class="fc" id="L929">            return Long.parseLong(text.trim());</span>
+<span class="fc" id="L930">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L931">            throw new GeometryDataException(&quot;The E57 points element has an invalid &quot; + name + &quot;: &quot; + text, e);</span>
+        }
+    }
+
+    /**
+     * Calls a handler for each child element of the current element, and leaves the reader after the end of the
+     * current element. The handler must consume the child it is given, through its end.
+     *
+     * @param reader  reader at the start of an element.
+     * @param handler handler, which receives the local name of the child.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if the handler fails.
+     */
+    private static void children(final XMLStreamReader reader, final Handler handler)
+            throws XMLStreamException, GeometryDataException {
+<span class="pc bpc" id="L946" title="1 of 2 branches missed.">        while (reader.hasNext()) {</span>
+<span class="fc" id="L947">            final var event = reader.next();</span>
+<span class="fc bfc" id="L948" title="All 2 branches covered.">            if (event == XMLStreamReader.START_ELEMENT) {</span>
+<span class="fc" id="L949">                handler.handle(reader.getLocalName());</span>
+<span class="pc bpc" id="L950" title="1 of 2 branches missed.">            } else if (event == XMLStreamReader.END_ELEMENT) {</span>
+<span class="fc" id="L951">                return;</span>
+            }
+<span class="fc" id="L953">        }</span>
+<span class="nc" id="L954">    }</span>
+
+    /**
+     * Skips the current element, children included.
+     *
+     * @param reader reader at the start of an element. It ends after its end.
+     * @throws XMLStreamException if the XML is malformed.
+     */
+    private static void skip(final XMLStreamReader reader) throws XMLStreamException {
+<span class="fc" id="L963">        var depth = 1;</span>
+<span class="pc bpc" id="L964" title="1 of 4 branches missed.">        while (depth &gt; 0 &amp;&amp; reader.hasNext()) {</span>
+<span class="fc" id="L965">            final var event = reader.next();</span>
+<span class="fc bfc" id="L966" title="All 2 branches covered.">            if (event == XMLStreamReader.START_ELEMENT) {</span>
+<span class="fc" id="L967">                depth++;</span>
+<span class="fc bfc" id="L968" title="All 2 branches covered.">            } else if (event == XMLStreamReader.END_ELEMENT) {</span>
+<span class="fc" id="L969">                depth--;</span>
+            }
+<span class="fc" id="L971">        }</span>
+<span class="fc" id="L972">    }</span>
+
+    /**
+     * Handler of the children of an element.
+     */
+    @FunctionalInterface
+    private interface Handler {
+
+        /**
+         * Handles a child element, consuming it through its end.
+         *
+         * @param name local name of the child.
+         * @throws XMLStreamException    if the XML is malformed.
+         * @throws GeometryDataException if the child is not valid.
+         */
+        void handle(String name) throws XMLStreamException, GeometryDataException;
+    }
+
+    /**
+     * Points of a scan.
+     *
+     * @param fileOffset  physical offset of the section.
+     * @param recordCount number of records.
+     * @param fields      fields of the prototype.
+     */
+<span class="fc" id="L997">    private record Points(long fileOffset, long recordCount, List&lt;E57Field&gt; fields) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

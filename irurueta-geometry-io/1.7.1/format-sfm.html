@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Structure from Motion: COLMAP, NVM, Bundler and Meshroom :: Irurueta Geometry I/O</title>
+    <meta name="description" content="Read the cameras, image poses, tracks and sparse points of COLMAP (text and binary), VisualSfM NVM, Bundler and Meshroom (AliceVision) reconstructions in Java with SfMReader, and write a COLMAP model with COLMAPWriter: camera model mapping, pose and pixel conventions, ids and limits.">
+    <meta name="keywords" content="COLMAP, NVM, VisualSfM, Bundler, Meshroom, AliceVision, structure from motion, SfM, sparse reconstruction, camera pose, COLMAPReader, NVMReader, BundlerReader, MeshroomReader, SfMReader, COLMAPWriter, lens distortion, Java">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-sfm.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">Structure from Motion: COLMAP, NVM, Bundler and Meshroom</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Structure-from-Motion (SfM) and photogrammetry tools output cameras, image poses, 2D observations and a sparse cloud of 3D
+points. The library reads four formats and writes one:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 22.2222%;">
+<col style="width: 22.2222%;">
+<col style="width: 33.3333%;">
+<col style="width: 22.2223%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Format</th>
+<th class="tableblock halign-left valign-top">Reader</th>
+<th class="tableblock halign-left valign-top">What it is</th>
+<th class="tableblock halign-left valign-top">Writer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP sparse model (<code>cameras</code>, <code>images</code>, <code>points3D</code>, <code>.txt</code> or <code>.bin</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>COLMAPReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A directory, or any of its files.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>COLMAPWriter</code> (text and binary)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">VisualSfM <code>.nvm</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NVMReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A text file (<code>NVM_V3</code>), with one or more models.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bundler <code>bundle.out</code> (and <code>list.txt</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BundlerReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A text file (<code># Bundle file v0.3</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Meshroom / AliceVision <code>.sfm</code> and <code>.json</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshroomReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A JSON file with <code>views</code>, <code>intrinsics</code>, <code>poses</code> and <code>structure</code>, read with the strict parser of <code>JsonReader</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><code>E57Reader</code> also extends <code>SfMReader</code> and gives the cameras of the <code>images2D</code> of an E57 file (see <a href="format-e57.html" class="xref page">E57 Format</a>). Only the JDK and the
+irurueta libraries of <code>pom.xml</code> are used.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_the_sfmreader_api"><a class="anchor" href="#_the_sfmreader_api"></a>The <code>SfMReader</code> API</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The four readers extend the public abstract class <code>SfMReader</code>, which extends <code>PointCloudReader</code>. The sparse points come through the
+usual <code>read()</code> and <code>DataChunkIterator</code>, as points chunks with colour and the extra attributes <code>error</code> (the reprojection error,
+not set by NVM and Bundler) and <code>track_length</code> (constants <code>SfMReader.ERROR_ATTRIBUTE</code> and <code>SfMReader.TRACK_LENGTH_ATTRIBUTE</code>). Like
+the other point clouds, a far origin is subtracted from the coordinates (see <a href="index.html#_point_clouds_and_the_origin" class="xref page">Point clouds and the origin</a>).</p>
+</div>
+<div class="paragraph">
+<p>Cameras, images and tracks have their own API, so that millions of observations never stay in the heap:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>getCameras()</code> and <code>getCamera(long id)</code>: a small list, read once and cached.</p>
+</li>
+<li>
+<p><code>images()</code> returns an <code>SfMImageIterator</code> and <code>tracks()</code> an <code>SfMTrackIterator</code>, streamed from the file. Each iterator opens its own file access, locks
+the reader while it is open, and must be closed (it is <code>AutoCloseable</code>).</p>
+</li>
+<li>
+<p><code>getImageCount()</code>, <code>getPointCount()</code>, <code>hasImageObservations()</code> (COLMAP only: the 2D keypoints of each image) and <code>hasTracks()</code>.</p>
+</li>
+</ul>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new COLMAPReader(new File("sparse/0"));
+
+for (final SfMCamera camera : reader.getCameras()) {
+    System.out.println(camera.getId() + " " + camera.getModelName() + " " + camera.getWidth() + "x" + camera.getHeight());
+}
+
+try (var images = reader.images()) {
+    while (images.hasNext()) {
+        final SfMImage image = images.next();
+        final SfMCamera camera = reader.getCamera(image.getCameraId());
+        if (camera.isRepresentable()) {
+            final PinholeCamera pinhole = image.toPinholeCamera(camera);   // project points with it
+        }
+        final Quaternion rotation = image.getRotation();                   // world to camera
+        final InhomogeneousPoint3D center = image.getCenter();
+    }
+}
+
+try (var tracks = reader.tracks()) {
+    while (tracks.hasNext()) {
+        final SfMTrack track = tracks.next();
+        final long[] imageIds = track.getImageIds();                       // images that see the point
+    }
+}
+
+final var points = reader.read();                                          // the sparse cloud, with colours</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Methods throw <code>LockedException</code>, <code>NotReadyException</code>, <code>IOException</code> and <code>GeometryDataException</code> (omitted above). The data types are:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>SfMCamera</code>: id, model name, width and height (0 when unknown), <code>getIntrinsics()</code> (<code>PinholeCameraIntrinsicParameters</code>, <code>null</code> when not
+representable), <code>getDistortion()</code> (a <code>com.irurueta.geometry.distortion.Distortion</code>, <code>null</code> when there is none or it is not
+representable), <code>getRawParameters()</code> (always kept) and <code>isRepresentable()</code>.</p>
+</li>
+<li>
+<p><code>SfMImage</code>: id, name, camera id, <code>getRotation()</code> (<code>Quaternion</code>), <code>getCenter()</code> (<code>InhomogeneousPoint3D</code>), the observations (<code>getObservationX()</code>,
+<code>getObservationY()</code>, <code>getObservationPointIds()</code>, with -1 for no point), <code>getObservation(int)</code> (<code>Point2D</code>) and <code>toPinholeCamera(SfMCamera)</code>.</p>
+</li>
+<li>
+<p><code>SfMTrack</code>: point id, coordinates (<code>hasCoordinates()</code>), colour, <code>getError()</code> (<code>NaN</code> when unknown), the ids of the images, the index of the keypoint in each image
+(-1 when the format has none) and the pixels of each observation.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The public API exposes the types of <code>irurueta-geometry</code> directly. A local class exists only for what it lacks: a record of an image sensor
+(size and model name), an image and a reconstruction reader.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_conventions"><a class="anchor" href="#_conventions"></a>Conventions</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><strong>Pose.</strong> An <code>SfMImage</code> always holds the world-to-camera rotation as a <code>Quaternion</code> and the camera centre, with the camera looking along +z,
+x to the right and y down (the convention of COLMAP: <code>X_cam = R X + t</code>, centre <code>-R^T t</code>). Bundler (camera looking along -z, y up) is
+multiplied by <code>diag(1, -1, -1)</code>; NVM already stores a rotation and a centre; Meshroom and E57 are converted as described below.</p>
+</div>
+<div class="paragraph">
+<p><strong>Pixels.</strong> Pixels have the origin at the top-left corner of the image and y down. NVM and Bundler store observations relative to the centre of the image
+(Bundler with y up), so their readers read the size of each image from its header (<code>javax.imageio</code>) when the file of the image is next to the model
+(<code>setImageSizeRead(boolean)</code>, true by default) and convert. When the size is unknown, <code>SfMCamera.getWidth()</code> is 0, the principal point is (0, 0) and the
+observations stay centred (y down).</p>
+</div>
+<div class="paragraph">
+<p><strong>Ids.</strong> The ids of the file are kept (<code>long</code>). NVM and Bundler have none: images and points are numbered from 0 in file order (the camera of an NVM
+image has the id of the image, and the unregistered cameras of Bundler, with <code>f = 0</code>, are left out, so ids can have gaps).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_camera_models"><a class="anchor" href="#_camera_models"></a>Camera models</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The lens distortion is the one of <code>irurueta-geometry</code> (<code>com.irurueta.geometry.distortion</code>), in normalised coordinates, with no local class. A camera that
+cannot be represented keeps its raw parameters and <code>isRepresentable()</code> is false.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 37.5%;">
+<col style="width: 25%;">
+<col style="width: 37.5%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Source model</th>
+<th class="tableblock halign-left valign-top">Intrinsics</th>
+<th class="tableblock halign-left valign-top"><code>Distortion</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP <code>SIMPLE_PINHOLE</code>, <code>PINHOLE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>f</code> or <code>fx, fy</code>, <code>cx, cy</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP <code>SIMPLE_RADIAL</code>, <code>RADIAL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>f</code>, <code>cx, cy</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>RadialDistortion(k1[, k2])</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP <code>OPENCV</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fx, fy, cx, cy</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BrownConradyDistortion(k1, k2, p1, p2, 0)</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP <code>FULL_OPENCV</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fx, fy, cx, cy</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>RationalDistortion</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP <code>OPENCV_FISHEYE</code>, <code>SIMPLE_RADIAL_FISHEYE</code>, <code>RADIAL_FISHEYE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">as above</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KannalaBrandtDistortion</code> (missing terms are 0)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP <code>FOV</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fx, fy, cx, cy</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>FieldOfViewDistortion</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP <code>THIN_PRISM_FISHEYE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fx, fy, cx, cy</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ThinPrismFisheyeDistortion</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">COLMAP <code>RAD_TAN_THIN_PRISM_FISHEYE</code>, unknown models</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none (raw parameters)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">NVM (<code>f</code>, radial <code>r</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>f</code>, principal point</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>InverseDistortion(BrownConradyDistortion(r, 0, 0, 0, 0))</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bundler (<code>f</code>, <code>k1</code>, <code>k2</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>f</code>, principal point</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>RadialDistortion(k1, k2)</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Meshroom <code>pinhole</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">from <code>pxFocalLength</code> or <code>focalLength</code>, <code>principalPoint</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Meshroom <code>radial1</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">as above</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>RadialDistortion(k1)</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Meshroom <code>radial3</code>, <code>brown</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">as above</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BrownConradyDistortion</code> (AliceVision order <code>k1, k2, k3, t1, t2</code>; <code>radial3</code> has no tangential terms, because <code>RadialDistortion</code> only has two terms)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Meshroom <code>fisheye4</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">as above</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KannalaBrandtDistortion</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Meshroom <code>equidistant</code>, <code>equidistant_r3</code>, <code>3deanamorphic4</code> and others</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none (raw parameters)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">E57 pinhole representation</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fx = focalLength / pixelWidth</code>, <code>fy = focalLength / pixelHeight</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">E57 spherical and cylindrical representations</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none (raw parameters)</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Each equation is checked against the definition of the tool in the unit tests (<code>COLMAPCameraModelTest</code> and the format tests).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_colmap"><a class="anchor" href="#_colmap"></a>COLMAP</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>COLMAPReader</code> accepts the model directory or any of its files. <code>getStorageMode()</code> returns <code>COLMAPStorageMode.TEXT</code> or <code>BINARY</code>, detected from the files
+(binary wins when both exist) and changed with <code>setStorageMode</code>. <code>read()</code> streams <code>points3D</code> skipping the tracks; <code>images()</code> gives the keypoints of each image
+(<code>hasImageObservations()</code> is true) and <code>tracks()</code> the tracks of <code>points3D</code>. The rigs and frames of COLMAP 3.12 and later are ignored.</p>
+</div>
+<div class="paragraph">
+<p>An unknown model id cannot be skipped in a binary model (its number of parameters is not known) and is a <code>GeometryDataException</code>. In a text model, a model
+named <code>UNKNOWN_n</code>, and the known <code>RAD_TAN_THIN_PRISM_FISHEYE</code>, keep their raw parameters.</p>
+</div>
+<div class="sect2">
+<h3 id="_writing_a_colmap_model"><a class="anchor" href="#_writing_a_colmap_model"></a>Writing a COLMAP model</h3>
+<div class="paragraph">
+<p><code>COLMAPWriter</code> takes any <code>SfMReader</code>, so NVM, Bundler, Meshroom and E57 can be converted to COLMAP:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var source = new NVMReader(new File("model.nvm"));
+final var writer = new COLMAPWriter(source, new File("sparse/0"));
+writer.setStorageMode(COLMAPStorageMode.TEXT);   // BINARY by default
+writer.setDefaultImageSize(1920, 1080);          // only for sources that do not know the size of the images
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored: " + feature);
+}</code></pre>
+</div>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Ids.</strong> Ids that fit COLMAP&#8217;s types (a positive <code>int</code> camera id, an unsigned 32-bit image id and an unsigned 64-bit point id) are kept; otherwise all ids of that kind are
+renumbered from 1 (Meshroom ids are random 32-bit values).</p>
+</li>
+<li>
+<p><strong>Observations.</strong> COLMAP stores them per image and NVM, Bundler and Meshroom per point. The writer does a counting sort on disk (three passes, a temporary
+file, memory proportional to the number of images), so it runs in linear time with bounded memory.</p>
+</li>
+<li>
+<p><strong>Size.</strong> COLMAP needs the width and height of every camera. If the source does not know it and <code>setDefaultImageSize</code> was not called, <code>write()</code>
+throws a <code>GeometryDataException</code> that names the image.</p>
+</li>
+<li>
+<p><strong>Distortion.</strong> A model that COLMAP cannot hold is written as the closest one and <code>GeometryFeature.LENS_DISTORTION</code> is reported: the inverse distortion of NVM is
+fitted as <code>RADIAL</code> (<code>LMSERadialDistortionEstimator</code>, over a grid of normalised points that covers the image). A camera that is not representable, such as an
+E57 spherical one, cannot be written and fails with a <code>GeometryDataException</code>.</p>
+</li>
+<li>
+<p><strong>Lost data.</strong> <code>COLMAPWriter</code> holds <code>CAMERAS</code>. Every other writer reports <code>CAMERAS</code> as lost when its source is an <code>SfMReader</code> with cameras (see <a href="conversion.html" class="xref page">Format conversion</a>).
+Strict mode throws <code>LostDataException</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_nvm_and_bundler"><a class="anchor" href="#_nvm_and_bundler"></a>NVM and Bundler</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>NVMReader</code> reads <code>NVM_V3</code>, optionally with <code>FixedK fx cx fy cy</code> (<code>getFixedIntrinsics()</code>). An NVM can hold several models:
+the reader reads model 0 by default, <code>getModelCount()</code> and <code>setModelIndex(int)</code> select another one. <code>BundlerReader</code> reads <code>bundle.out</code> and the <code>list.txt</code>
+in its directory (<code>setImageListFile(File)</code> overrides it; without a list, images are named <code>image_&lt;index&gt;</code>).</p>
+</div>
+<div class="paragraph">
+<p>Neither has per-image observations (<code>hasImageObservations()</code> is false): they have the tracks, with coordinates.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_meshroom"><a class="anchor" href="#_meshroom"></a>Meshroom</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>MeshroomReader</code> records the positions of <code>views</code>, <code>intrinsics</code>, <code>poses</code> and <code>structure</code> in one pass (any key order, numbers or strings) and streams <code>structure</code> from its
+position. A <code>cameras.sfm</code> without <code>structure</code> has cameras and images and no points. Views whose pose is missing are left out.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_findings_with_real_data"><a class="anchor" href="#_findings_with_real_data"></a>Findings with real data</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The readers were run over real files in a scratch folder (nothing is committed): the COLMAP South Building sparse model (128 images, 61 514 points,
+326 515 observations), its export to NVM and Bundler with <code>pycolmap</code>, the Kermit NVM and Bundler samples and several Meshroom <code>cameras.sfm</code> files
+(from 16 to 147 views). Counts equal those of <code>pycolmap</code>, the mean reprojection error of the tracks is between 0.21 and 0.54 px for COLMAP, NVM and Bundler, and the models
+written by <code>COLMAPWriter</code> (text and binary) are read back by <code>pycolmap</code> (COLMAP&#8217;s own reader) with the same cameras, poses and points. The real data
+showed these rules, which are now in the readers and in a unit test each:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>NVM with absolute pixels.</strong> VisualSfM stores the measurements relative to the centre, but the NVM exported by COLMAP stores absolute pixels. The reader inspects the first 100
+measurements: a centred file always has negative values, so a file whose measurements are all non-negative is taken as absolute (it needs the size of the images).</p>
+</li>
+<li>
+<p><strong>Bundler with a negative focal length.</strong> Real files have <code>f &lt; 0</code>, which mirrors the image through the principal point. It is read as <code>|f|</code> with the camera
+turned 180 degrees around its optical axis.</p>
+</li>
+<li>
+<p><strong>Meshroom rotation.</strong> The 9 values of <code>pose.transform.rotation</code> are stored column-major (as Eigen does), so read row by row they form the camera-to-world rotation.</p>
+</li>
+<li>
+<p><strong>Meshroom principal point.</strong> In files of <code>version</code> 1.2 or later (or without version) <code>principalPoint</code> is an offset from the centre of the image, and an absolute position before that;
+an offset that exceeds a quarter of the image cannot be one (a 1.2.12 file written by a third-party script has absolute pixels) and is taken as absolute. An empty <code>distortionParams</code> string is accepted.</p>
+</li>
+<li>
+<p><strong>COLMAP unknown models.</strong> See above: raw parameters in text, <code>GeometryDataException</code> in binary. The tracks of <code>COLMAPReader</code> keep the coordinates in <code>double</code>.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Two checks remain manual, because no public sample was found: the reprojection of the landmarks of a Meshroom <code>structure</code> (only a synthetic file was checked, and
+the poses of the real <code>cameras.sfm</code> files were verified through their camera axes and centres), and the camera axes of the pinhole images of an E57 file
+(the pose is converted as the ASTM E2807 text says).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_limits"><a class="anchor" href="#_limits"></a>Limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>No writers for NVM, Bundler, Meshroom or E57 images, no COLMAP databases (<code>database.db</code>), dense models or <code>project.ini</code>, no decoding of E57 image blobs and no undistortion of images.</p>
+</li>
+<li>
+<p>Memory does not depend on the size of the model: cameras are in memory and images and tracks are streamed. A COLMAP binary model of over 2 GB and an NVM with millions of
+observations written to COLMAP were measured with <code>-Xmx200m</code> with flat memory and linear time.</p>
+</li>
+<li>
+<p><code>GeometryReader.create(File)</code> recognises a directory with <code>cameras.txt</code> or <code>cameras.bin</code> (or one of the six COLMAP files) as COLMAP before XYZ, <code>NVM_V3</code> as NVM,
+<code># Bundle file v0.3</code> as Bundler, and the <code>.sfm</code> extension or a JSON head with the keys <code>views</code>, <code>intrinsics</code> or <code>poses</code> as Meshroom (before JSON v2).</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

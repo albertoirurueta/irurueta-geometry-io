@@ -1,0 +1,600 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkMesh.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">ChunkMesh.java</span></div><h1>ChunkMesh.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.mesh.TriangleMesh3D;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Joins the triangles of several data chunks into a single {@link TriangleMesh3D} and splits it back into chunks.
+ * &lt;p&gt;
+ * The mesh is in scene coordinates (after the transformation of each chunk) and has one triangle group per chunk,
+ * whose value is the position of the chunk in the list. Colours, both sets of texture coordinates and the vertex
+ * attributes are packed in the extra attributes of the mesh. Each chunk has its own layout of them, so chunks can
+ * have different attributes: values are never mixed between groups, and unused components are zero.
+ * &lt;p&gt;
+ * The chunks given to {@link #join(List)} and {@link #split(TriangleMesh3D, List)} must have passed
+ * {@link ChunkChecks#check(DataChunk)}, contain triangles (possibly none) and not have a degenerate transformation.
+ * Chunks accepted by {@link #isSimplifiable(DataChunk)} fulfill this once checked. Input chunks are never modified.
+ */
+public final class ChunkMesh {
+
+    /**
+     * Number of coordinates of a vertex or a normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of vertices of a triangle.
+     */
+    private static final int CORNERS = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Constructor.
+     */
+    private ChunkMesh() {
+    }
+
+    /**
+     * Indicates if a chunk has triangles that can be joined into a mesh.
+     *
+     * @param chunk chunk to be checked.
+     * @return true if it contains triangles, at least one, and its transformation (if any) is not degenerate.
+     */
+    public static boolean isSimplifiable(final DataChunk chunk) {
+<span class="fc" id="L69">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc bfc" id="L70" title="All 6 branches covered.">        if (coords == null || chunk.getPrimitiveType() != PrimitiveType.TRIANGLES || triangleCount(chunk) == 0) {</span>
+<span class="fc" id="L71">            return false;</span>
+        }
+<span class="fc bfc" id="L73" title="All 4 branches covered.">        return !chunk.isTransformAvailable() || !new ChunkTransformer(chunk.getTransform()).isDegenerate();</span>
+    }
+
+    /**
+     * Joins the triangles of chunks into a single mesh.
+     * &lt;p&gt;
+     * Coordinates and normals are transformed with the transformation of their chunk, and the winding is reversed for
+     * reflections. Vertices keep their order, chunk after chunk. The mesh has normals if any chunk has them (zero
+     * normals are used for the other ones), and triangle groups if there is more than one chunk.
+     *
+     * @param chunks chunks to be joined. See the class description for the requirements they must fulfill.
+     * @return a new mesh.
+     * @throws GeometryDataException    if the joined data would exceed the maximum length of a Java array.
+     * @throws IllegalArgumentException if a chunk has a degenerate transformation.
+     */
+    public static TriangleMesh3D join(final List&lt;DataChunk&gt; chunks) throws GeometryDataException {
+<span class="fc" id="L89">        var vertices = 0L;</span>
+<span class="fc" id="L90">        var triangles = 0L;</span>
+<span class="fc" id="L91">        var components = 0L;</span>
+<span class="fc" id="L92">        var hasNormals = false;</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        for (final var chunk : chunks) {</span>
+<span class="fc" id="L94">            vertices += vertexCount(chunk);</span>
+<span class="fc" id="L95">            triangles += triangleCount(chunk);</span>
+<span class="fc" id="L96">            components = Math.max(components, extraComponents(chunk));</span>
+<span class="fc" id="L97">            hasNormals |= chunk.isNormalsDataAvailable();</span>
+<span class="fc" id="L98">        }</span>
+<span class="fc" id="L99">        requireArrayLength(vertices, XYZ);</span>
+<span class="fc" id="L100">        requireArrayLength(triangles, CORNERS);</span>
+<span class="fc" id="L101">        requireArrayLength(components, 1);</span>
+<span class="fc" id="L102">        requireArrayLength(vertices, components);</span>
+
+<span class="fc" id="L104">        final var vertexCount = (int) vertices;</span>
+<span class="fc" id="L105">        final var stride = (int) components;</span>
+<span class="fc" id="L106">        final var coords = new double[vertexCount * XYZ];</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">        final var normals = hasNormals ? new double[vertexCount * XYZ] : null;</span>
+<span class="fc" id="L108">        final var indices = new int[(int) triangles * CORNERS];</span>
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        final var groups = chunks.size() &gt; 1 ? new int[(int) triangles] : null;</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">        final var extra = stride &gt; 0 ? new float[vertexCount * stride] : null;</span>
+
+<span class="fc" id="L112">        var vertex = 0;</span>
+<span class="fc" id="L113">        var triangle = 0;</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        for (var group = 0; group &lt; chunks.size(); group++) {</span>
+<span class="fc" id="L115">            final var chunk = chunks.get(group);</span>
+<span class="fc" id="L116">            final var transformer = transformer(chunk);</span>
+<span class="fc" id="L117">            final var count = vertexCount(chunk);</span>
+<span class="fc" id="L118">            final var chunkTriangles = triangleCount(chunk);</span>
+<span class="fc" id="L119">            joinGeometry(chunk, transformer, vertex, coords, normals);</span>
+<span class="fc" id="L120">            joinIndices(chunk, transformer, vertex, triangle, indices);</span>
+<span class="fc" id="L121">            joinExtra(chunk, vertex, stride, extra);</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">            if (groups != null) {</span>
+<span class="fc" id="L123">                Arrays.fill(groups, triangle, triangle + chunkTriangles, group);</span>
+            }
+<span class="fc" id="L125">            vertex += count;</span>
+<span class="fc" id="L126">            triangle += chunkTriangles;</span>
+        }
+
+<span class="fc" id="L129">        final var mesh = new TriangleMesh3D(coords, indices, normals, null, 0, null, null);</span>
+<span class="fc" id="L130">        mesh.setTriangleGroups(groups);</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        if (extra != null) {</span>
+<span class="fc" id="L132">            mesh.setExtraAttributes(extra, stride);</span>
+        }
+<span class="fc" id="L134">        return mesh;</span>
+    }
+
+    /**
+     * Splits a mesh created with {@link #join(List)}, which may have been simplified afterwards, into one chunk per
+     * group.
+     * &lt;p&gt;
+     * Each new chunk is in the local coordinates of its source, has only the attributes its source has (with the same
+     * storage type and components), and keeps its material, name, primitive type, colour components and
+     * transformation. A source with indices results in a chunk with indices, whose vertices keep the order they have
+     * in the mesh; vertices not used by any triangle are dropped. A source without indices results in a chunk without
+     * them, with three vertices per triangle. A group without triangles results in a chunk with empty arrays.
+     *
+     * @param mesh   mesh to be split. No vertex can be used by triangles of different groups.
+     * @param chunks the chunks that were joined, in the same order.
+     * @return a new list with the new chunks, in the order of the provided ones.
+     * @throws IllegalArgumentException if a vertex is used by two groups, the mesh has several chunks but no triangle
+     *                                  groups, or a chunk has a degenerate transformation.
+     */
+    public static List&lt;DataChunk&gt; split(final TriangleMesh3D mesh, final List&lt;DataChunk&gt; chunks) {
+<span class="fc" id="L154">        final var indices = mesh.getIndices();</span>
+<span class="fc" id="L155">        final var groups = mesh.getTriangleGroups();</span>
+<span class="fc" id="L156">        final var triangles = mesh.getNumberOfTriangles();</span>
+<span class="fc bfc" id="L157" title="All 6 branches covered.">        if (groups == null &amp;&amp; triangles &gt; 0 &amp;&amp; chunks.size() != 1) {</span>
+<span class="fc" id="L158">            throw new IllegalArgumentException(&quot;Triangle groups are required for several chunks&quot;);</span>
+        }
+
+        // count the triangles and vertices of each group
+<span class="fc" id="L162">        final var triangleStart = new int[chunks.size() + 1];</span>
+<span class="fc" id="L163">        final var vertexStart = new int[chunks.size() + 1];</span>
+<span class="fc" id="L164">        final var vertexGroup = new int[mesh.getNumberOfVertices()];</span>
+<span class="fc" id="L165">        Arrays.fill(vertexGroup, -1);</span>
+<span class="fc bfc" id="L166" title="All 2 branches covered.">        for (var t = 0; t &lt; triangles; t++) {</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">            final var group = groups == null ? 0 : groups[t];</span>
+<span class="fc" id="L168">            triangleStart[group + 1]++;</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">            for (var k = 0; k &lt; CORNERS; k++) {</span>
+<span class="fc" id="L170">                final var v = indices[t * CORNERS + k];</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">                if (vertexGroup[v] &lt; 0) {</span>
+<span class="fc" id="L172">                    vertexGroup[v] = group;</span>
+<span class="fc" id="L173">                    vertexStart[group + 1]++;</span>
+<span class="fc bfc" id="L174" title="All 2 branches covered.">                } else if (vertexGroup[v] != group) {</span>
+<span class="fc" id="L175">                    throw new IllegalArgumentException(&quot;A vertex is used by two groups&quot;);</span>
+                }
+            }
+        }
+<span class="fc bfc" id="L179" title="All 2 branches covered.">        for (var group = 0; group &lt; chunks.size(); group++) {</span>
+<span class="fc" id="L180">            triangleStart[group + 1] += triangleStart[group];</span>
+<span class="fc" id="L181">            vertexStart[group + 1] += vertexStart[group];</span>
+        }
+
+        // fill the triangles and vertices of each group
+<span class="fc" id="L185">        final var groupTriangles = new int[triangles];</span>
+<span class="fc" id="L186">        final var next = Arrays.copyOf(triangleStart, chunks.size());</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        for (var t = 0; t &lt; triangles; t++) {</span>
+<span class="fc bfc" id="L188" title="All 2 branches covered.">            groupTriangles[next[groups == null ? 0 : groups[t]]++] = t;</span>
+        }
+<span class="fc" id="L190">        final var groupVertices = new int[vertexStart[chunks.size()]];</span>
+<span class="fc" id="L191">        final var localIndex = new int[vertexGroup.length];</span>
+<span class="fc" id="L192">        System.arraycopy(vertexStart, 0, next, 0, chunks.size());</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexGroup.length; v++) {</span>
+<span class="fc" id="L194">            final var group = vertexGroup[v];</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">            if (group &gt;= 0) {</span>
+<span class="fc" id="L196">                localIndex[v] = next[group] - vertexStart[group];</span>
+<span class="fc" id="L197">                groupVertices[next[group]++] = v;</span>
+            }
+        }
+
+<span class="fc" id="L201">        final var coords = mesh.getCoordinates();</span>
+<span class="fc" id="L202">        final var normals = mesh.getNormals();</span>
+<span class="fc" id="L203">        final var extra = mesh.getExtraAttributes();</span>
+<span class="fc" id="L204">        final var stride = mesh.getExtraAttributeComponents();</span>
+<span class="fc" id="L205">        final var result = new ArrayList&lt;DataChunk&gt;(chunks.size());</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        for (var group = 0; group &lt; chunks.size(); group++) {</span>
+<span class="fc" id="L207">            final var source = chunks.get(group);</span>
+<span class="fc" id="L208">            final var transformer = transformer(source);</span>
+<span class="fc bfc" id="L209" title="All 4 branches covered.">            final var reflection = transformer != null &amp;&amp; transformer.isReflection();</span>
+<span class="fc" id="L210">            final var chunk = copyProperties(source);</span>
+            final int[] selection;
+<span class="fc bfc" id="L212" title="All 2 branches covered.">            if (source.isIndicesDataAvailable()) {</span>
+<span class="fc" id="L213">                selection = Arrays.copyOfRange(groupVertices, vertexStart[group], vertexStart[group + 1]);</span>
+<span class="fc" id="L214">                chunk.setIndicesData(splitIndices(indices, groupTriangles, triangleStart[group],</span>
+                        triangleStart[group + 1], localIndex, reflection));
+            } else {
+<span class="fc" id="L217">                selection = splitIndices(indices, groupTriangles, triangleStart[group], triangleStart[group + 1],</span>
+                        null, reflection);
+            }
+<span class="fc" id="L220">            splitGeometry(source, transformer, selection, coords, normals, chunk);</span>
+<span class="fc" id="L221">            splitExtra(source, selection, extra, stride, chunk);</span>
+<span class="fc" id="L222">            result.add(chunk);</span>
+        }
+<span class="fc" id="L224">        return result;</span>
+    }
+
+    /**
+     * Gets the number of vertices of a chunk.
+     *
+     * @param chunk chunk.
+     * @return number of vertices.
+     */
+    private static int vertexCount(final DataChunk chunk) {
+<span class="fc" id="L234">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        return coords == null ? 0 : coords.length / XYZ;</span>
+    }
+
+    /**
+     * Gets the number of triangles of a chunk.
+     *
+     * @param chunk chunk containing triangles.
+     * @return number of triangles.
+     */
+    private static int triangleCount(final DataChunk chunk) {
+<span class="fc" id="L245">        final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        return (indices == null ? vertexCount(chunk) : indices.length) / CORNERS;</span>
+    }
+
+    /**
+     * Gets the number of values per vertex that a chunk stores in the extra attributes of a mesh.
+     *
+     * @param chunk chunk.
+     * @return number of components.
+     */
+    private static long extraComponents(final DataChunk chunk) {
+<span class="fc" id="L256">        var result = 0L;</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">        if (chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L258">            result += chunk.getColorComponents();</span>
+        }
+<span class="fc bfc" id="L260" title="All 2 branches covered.">        if (chunk.isFloatColorDataAvailable()) {</span>
+<span class="fc" id="L261">            result += chunk.getColorComponents();</span>
+        }
+<span class="fc bfc" id="L263" title="All 2 branches covered.">        if (chunk.isTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L264">            result += UV;</span>
+        }
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        if (chunk.isSecondTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L267">            result += UV;</span>
+        }
+<span class="fc bfc" id="L269" title="All 2 branches covered.">        for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc" id="L270">            result += attribute.getComponents();</span>
+<span class="fc" id="L271">        }</span>
+<span class="fc" id="L272">        return result;</span>
+    }
+
+    /**
+     * Checks that an array can be allocated.
+     *
+     * @param count      number of elements.
+     * @param components values per element.
+     * @throws GeometryDataException if the length would exceed the maximum length of a Java array.
+     */
+    private static void requireArrayLength(final long count, final long components) throws GeometryDataException {
+<span class="fc bfc" id="L283" title="All 4 branches covered.">        if (components &gt; 0 &amp;&amp; count &gt; ChunkArrays.MAX_ARRAY_LENGTH / components) {</span>
+<span class="fc" id="L284">            throw new GeometryDataException(&quot;Chunks are too large to be joined: &quot; + count + &quot; elements of &quot;</span>
+                    + components + &quot; values exceed the maximum length of an array&quot;);
+        }
+<span class="fc" id="L287">    }</span>
+
+    /**
+     * Gets the transformer of a chunk.
+     *
+     * @param chunk chunk.
+     * @return transformer, or null if the chunk has no transformation.
+     * @throws IllegalArgumentException if the transformation is degenerate.
+     */
+    private static ChunkTransformer transformer(final DataChunk chunk) {
+<span class="fc bfc" id="L297" title="All 2 branches covered.">        if (!chunk.isTransformAvailable()) {</span>
+<span class="fc" id="L298">            return null;</span>
+        }
+<span class="fc" id="L300">        final var transformer = new ChunkTransformer(chunk.getTransform());</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        if (transformer.isDegenerate()) {</span>
+<span class="fc" id="L302">            throw new IllegalArgumentException(&quot;The transformation of a chunk is degenerate&quot;);</span>
+        }
+<span class="fc" id="L304">        return transformer;</span>
+    }
+
+    /**
+     * Copies the coordinates and normals of a chunk into the arrays of the mesh, in scene coordinates.
+     *
+     * @param chunk       chunk.
+     * @param transformer transformer of the chunk, or null.
+     * @param vertex      first vertex of the chunk in the mesh.
+     * @param coords      coordinates of the mesh.
+     * @param normals     normals of the mesh, or null.
+     */
+    private static void joinGeometry(final DataChunk chunk, final ChunkTransformer transformer, final int vertex,
+                                     final double[] coords, final double[] normals) {
+<span class="fc" id="L318">        final var from = vertex * XYZ;</span>
+<span class="fc" id="L319">        final var length = vertexCount(chunk) * XYZ;</span>
+<span class="fc" id="L320">        final var source = chunk.getVerticesCoordinatesData();</span>
+<span class="fc bfc" id="L321" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L322">            coords[from + i] = source[i];</span>
+        }
+<span class="fc" id="L324">        final var sourceNormals = chunk.getNormalsData();</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        if (sourceNormals != null) {</span>
+<span class="fc bfc" id="L326" title="All 2 branches covered.">            for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L327">                normals[from + i] = sourceNormals[i];</span>
+            }
+        }
+<span class="fc bfc" id="L330" title="All 2 branches covered.">        if (transformer != null) {</span>
+            // normals need the coordinates before being transformed
+<span class="fc bfc" id="L332" title="All 2 branches covered.">            if (sourceNormals != null) {</span>
+<span class="fc" id="L333">                transformer.transformNormals(normals, coords, from, from + length);</span>
+            }
+<span class="fc" id="L335">            transformer.transformCoordinates(coords, from, from + length);</span>
+        }
+<span class="fc" id="L337">    }</span>
+
+    /**
+     * Copies the indices of a chunk into the ones of the mesh.
+     *
+     * @param chunk       chunk.
+     * @param transformer transformer of the chunk, or null.
+     * @param vertex      first vertex of the chunk in the mesh.
+     * @param triangle    first triangle of the chunk in the mesh.
+     * @param indices     indices of the mesh.
+     */
+    private static void joinIndices(final DataChunk chunk, final ChunkTransformer transformer, final int vertex,
+                                    final int triangle, final int[] indices) {
+<span class="fc" id="L350">        final var from = triangle * CORNERS;</span>
+<span class="fc" id="L351">        final var length = triangleCount(chunk) * CORNERS;</span>
+<span class="fc" id="L352">        final var source = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L353" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L354" title="All 2 branches covered.">            indices[from + i] = vertex + (source == null ? i : source[i]);</span>
+        }
+<span class="fc bfc" id="L356" title="All 4 branches covered.">        if (transformer != null &amp;&amp; transformer.isReflection()) {</span>
+<span class="fc bfc" id="L357" title="All 2 branches covered.">            for (var i = from; i &lt; from + length; i += CORNERS) {</span>
+<span class="fc" id="L358">                final var tmp = indices[i + 1];</span>
+<span class="fc" id="L359">                indices[i + 1] = indices[i + 2];</span>
+<span class="fc" id="L360">                indices[i + 2] = tmp;</span>
+            }
+        }
+<span class="fc" id="L363">    }</span>
+
+    /**
+     * Packs the colours, texture coordinates and vertex attributes of a chunk into the extra attributes of the mesh.
+     *
+     * @param chunk  chunk.
+     * @param vertex first vertex of the chunk in the mesh.
+     * @param stride number of components of the extra attributes.
+     * @param extra  extra attributes of the mesh, or null if no chunk has any.
+     */
+    private static void joinExtra(final DataChunk chunk, final int vertex, final int stride, final float[] extra) {
+<span class="fc" id="L374">        final var count = vertexCount(chunk);</span>
+<span class="fc" id="L375">        var offset = vertex * stride;</span>
+<span class="fc" id="L376">        final var colors = chunk.getColorData();</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">        if (colors != null) {</span>
+<span class="fc" id="L378">            final var components = chunk.getColorComponents();</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">            for (var v = 0; v &lt; count; v++) {</span>
+<span class="fc bfc" id="L380" title="All 2 branches covered.">                for (var k = 0; k &lt; components; k++) {</span>
+<span class="fc" id="L381">                    extra[offset + v * stride + k] = colors[v * components + k];</span>
+                }
+            }
+<span class="fc" id="L384">            offset += components;</span>
+        }
+<span class="fc" id="L386">        offset = pack(chunk.getFloatColorData(), chunk.getColorComponents(), count, offset, stride, extra);</span>
+<span class="fc" id="L387">        offset = pack(chunk.getTextureCoordinatesData(), UV, count, offset, stride, extra);</span>
+<span class="fc" id="L388">        offset = pack(chunk.getSecondTextureCoordinatesData(), UV, count, offset, stride, extra);</span>
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc" id="L390">            offset = pack(attribute.getValues(), attribute.getComponents(), count, offset, stride, extra);</span>
+<span class="fc" id="L391">        }</span>
+<span class="fc" id="L392">    }</span>
+
+    /**
+     * Packs an array into the extra attributes of the mesh.
+     *
+     * @param values     values to be packed, or null.
+     * @param components values per vertex.
+     * @param count      number of vertices.
+     * @param offset     position of the first value in the extra attributes.
+     * @param stride     number of components of the extra attributes.
+     * @param extra      extra attributes of the mesh.
+     * @return position of the first value of the next array.
+     */
+    private static int pack(final float[] values, final int components, final int count, final int offset,
+                            final int stride, final float[] extra) {
+<span class="fc bfc" id="L407" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L408">            return offset;</span>
+        }
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        for (var v = 0; v &lt; count; v++) {</span>
+<span class="fc" id="L411">            System.arraycopy(values, v * components, extra, offset + v * stride, components);</span>
+        }
+<span class="fc" id="L413">        return offset + components;</span>
+    }
+
+    /**
+     * Creates a chunk with the properties of another one which do not depend on its vertices.
+     *
+     * @param source source chunk.
+     * @return a new chunk.
+     */
+    private static DataChunk copyProperties(final DataChunk source) {
+<span class="fc" id="L423">        final var result = new DataChunk();</span>
+<span class="fc" id="L424">        result.setMaterial(source.getMaterial());</span>
+<span class="fc" id="L425">        result.setName(source.getName());</span>
+<span class="fc bfc" id="L426" title="All 2 branches covered.">        result.setPrimitiveType(source.isPrimitiveTypeAvailable() ? source.getPrimitiveType() : null);</span>
+<span class="fc" id="L427">        result.setColorComponents(source.getColorComponents());</span>
+<span class="fc" id="L428">        result.setTransform(source.getTransform());</span>
+<span class="fc" id="L429">        return result;</span>
+    }
+
+    /**
+     * Gets the indices of the triangles of a group.
+     *
+     * @param indices        indices of the mesh.
+     * @param groupTriangles triangles of the mesh sorted by group.
+     * @param from           position of the first triangle of the group (inclusive).
+     * @param to             position of the last triangle of the group (exclusive).
+     * @param localIndex     index of each mesh vertex within its group, or null to keep mesh indices.
+     * @param reflection     true to reverse the winding.
+     * @return indices of the group.
+     */
+    private static int[] splitIndices(final int[] indices, final int[] groupTriangles, final int from, final int to,
+                                      final int[] localIndex, final boolean reflection) {
+<span class="fc" id="L445">        final var result = new int[(to - from) * CORNERS];</span>
+<span class="fc bfc" id="L446" title="All 2 branches covered.">        for (var i = from; i &lt; to; i++) {</span>
+<span class="fc" id="L447">            final var source = groupTriangles[i] * CORNERS;</span>
+<span class="fc" id="L448">            final var target = (i - from) * CORNERS;</span>
+<span class="fc bfc" id="L449" title="All 2 branches covered.">            for (var k = 0; k &lt; CORNERS; k++) {</span>
+                // a reflection swaps the second and third vertices
+<span class="fc bfc" id="L451" title="All 2 branches covered.">                final var corner = reflection ? (CORNERS - k) % CORNERS : k;</span>
+<span class="fc" id="L452">                final var v = indices[source + corner];</span>
+<span class="fc bfc" id="L453" title="All 2 branches covered.">                result[target + k] = localIndex == null ? v : localIndex[v];</span>
+            }
+        }
+<span class="fc" id="L456">        return result;</span>
+    }
+
+    /**
+     * Sets the coordinates, normals and bounding box of a new chunk.
+     *
+     * @param source      source chunk.
+     * @param transformer transformer of the source chunk, or null.
+     * @param selection   mesh vertices of the new chunk.
+     * @param coords      coordinates of the mesh.
+     * @param normals     normals of the mesh, or null.
+     * @param chunk       new chunk.
+     */
+    private static void splitGeometry(final DataChunk source, final ChunkTransformer transformer,
+                                      final int[] selection, final double[] coords, final double[] normals,
+                                      final DataChunk chunk) {
+<span class="fc bfc" id="L472" title="All 2 branches covered.">        if (!source.isVerticesCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L473">            return;</span>
+        }
+<span class="fc" id="L475">        final var chunkCoords = gather(coords, selection);</span>
+<span class="fc bfc" id="L476" title="All 2 branches covered.">        final var chunkNormals = source.isNormalsDataAvailable() ? gather(normals, selection) : null;</span>
+<span class="fc bfc" id="L477" title="All 2 branches covered.">        if (transformer != null) {</span>
+<span class="fc" id="L478">            final var inverse = transformer.inverse();</span>
+<span class="fc bfc" id="L479" title="All 2 branches covered.">            if (chunkNormals != null) {</span>
+<span class="fc" id="L480">                inverse.transformNormals(chunkNormals, chunkCoords, 0, chunkNormals.length);</span>
+            }
+<span class="fc" id="L482">            inverse.transformCoordinates(chunkCoords, 0, chunkCoords.length);</span>
+        }
+<span class="fc" id="L484">        final var result = toFloats(chunkCoords);</span>
+<span class="fc" id="L485">        chunk.setVerticesCoordinatesData(result);</span>
+<span class="fc bfc" id="L486" title="All 2 branches covered.">        if (chunkNormals != null) {</span>
+<span class="fc" id="L487">            chunk.setNormalsData(toFloats(chunkNormals));</span>
+        }
+<span class="fc" id="L489">        updateBoundingBox(chunk, result);</span>
+<span class="fc" id="L490">    }</span>
+
+    /**
+     * Sets the colours, texture coordinates and vertex attributes of a new chunk, in the order used by
+     * {@link #joinExtra}.
+     *
+     * @param source    source chunk.
+     * @param selection mesh vertices of the new chunk.
+     * @param extra     extra attributes of the mesh, or null.
+     * @param stride    number of components of the extra attributes.
+     * @param chunk     new chunk.
+     */
+    private static void splitExtra(final DataChunk source, final int[] selection, final float[] extra,
+                                   final int stride, final DataChunk chunk) {
+<span class="fc" id="L504">        final var components = source.getColorComponents();</span>
+<span class="fc" id="L505">        var offset = 0;</span>
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        if (source.isColorDataAvailable()) {</span>
+<span class="fc" id="L507">            final var values = unpack(extra, stride, offset, components, selection);</span>
+<span class="fc" id="L508">            final var colors = new short[values.length];</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L510">                colors[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(values[i])));</span>
+            }
+<span class="fc" id="L512">            chunk.setColorData(colors);</span>
+<span class="fc" id="L513">            offset += components;</span>
+        }
+<span class="fc bfc" id="L515" title="All 2 branches covered.">        if (source.isFloatColorDataAvailable()) {</span>
+<span class="fc" id="L516">            chunk.setFloatColorData(unpack(extra, stride, offset, components, selection));</span>
+<span class="fc" id="L517">            offset += components;</span>
+        }
+<span class="fc bfc" id="L519" title="All 2 branches covered.">        if (source.isTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L520">            chunk.setTextureCoordinatesData(unpack(extra, stride, offset, UV, selection));</span>
+<span class="fc" id="L521">            offset += UV;</span>
+        }
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (source.isSecondTextureCoordinatesDataAvailable()) {</span>
+<span class="fc" id="L524">            chunk.setSecondTextureCoordinatesData(unpack(extra, stride, offset, UV, selection));</span>
+<span class="fc" id="L525">            offset += UV;</span>
+        }
+<span class="fc bfc" id="L527" title="All 2 branches covered.">        for (final var attribute : source.getVertexAttributes()) {</span>
+<span class="fc" id="L528">            final var size = attribute.getComponents();</span>
+<span class="fc" id="L529">            chunk.addVertexAttribute(new VertexAttribute(attribute.getName(), size,</span>
+<span class="fc" id="L530">                    unpack(extra, stride, offset, size, selection)));</span>
+<span class="fc" id="L531">            offset += size;</span>
+<span class="fc" id="L532">        }</span>
+<span class="fc" id="L533">    }</span>
+
+    /**
+     * Gets an array of the extra attributes of the mesh.
+     *
+     * @param extra      extra attributes of the mesh.
+     * @param stride     number of components of the extra attributes.
+     * @param offset     position of the array within the components of a vertex.
+     * @param components values per vertex.
+     * @param selection  vertices to be gathered.
+     * @return values of the selected vertices.
+     */
+    private static float[] unpack(final float[] extra, final int stride, final int offset, final int components,
+                                  final int[] selection) {
+<span class="fc" id="L547">        final var result = new float[selection.length * components];</span>
+<span class="fc bfc" id="L548" title="All 2 branches covered.">        for (var i = 0; i &lt; selection.length; i++) {</span>
+<span class="fc" id="L549">            System.arraycopy(extra, selection[i] * stride + offset, result, i * components, components);</span>
+        }
+<span class="fc" id="L551">        return result;</span>
+    }
+
+    /**
+     * Gets the x, y, z values of some vertices.
+     *
+     * @param values    values of all vertices.
+     * @param selection vertices to be gathered.
+     * @return values of the selected vertices.
+     */
+    private static double[] gather(final double[] values, final int[] selection) {
+<span class="fc" id="L562">        final var result = new double[selection.length * XYZ];</span>
+<span class="fc bfc" id="L563" title="All 2 branches covered.">        for (var i = 0; i &lt; selection.length; i++) {</span>
+<span class="fc" id="L564">            System.arraycopy(values, selection[i] * XYZ, result, i * XYZ, XYZ);</span>
+        }
+<span class="fc" id="L566">        return result;</span>
+    }
+
+    /**
+     * Converts values to single precision.
+     *
+     * @param values values.
+     * @return new array.
+     */
+    private static float[] toFloats(final double[] values) {
+<span class="fc" id="L576">        final var result = new float[values.length];</span>
+<span class="fc bfc" id="L577" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L578">            result[i] = (float) values[i];</span>
+        }
+<span class="fc" id="L580">        return result;</span>
+    }
+
+    /**
+     * Sets the bounding box of a chunk from its coordinates. It is left unchanged if there are none.
+     *
+     * @param chunk  chunk.
+     * @param coords coordinates of the chunk.
+     */
+    private static void updateBoundingBox(final DataChunk chunk, final float[] coords) {
+<span class="fc bfc" id="L590" title="All 2 branches covered.">        for (var i = 0; i + 2 &lt; coords.length; i += XYZ) {</span>
+<span class="fc" id="L591">            chunk.setMinX(Math.min(chunk.getMinX(), coords[i]));</span>
+<span class="fc" id="L592">            chunk.setMinY(Math.min(chunk.getMinY(), coords[i + 1]));</span>
+<span class="fc" id="L593">            chunk.setMinZ(Math.min(chunk.getMinZ(), coords[i + 2]));</span>
+<span class="fc" id="L594">            chunk.setMaxX(Math.max(chunk.getMaxX(), coords[i]));</span>
+<span class="fc" id="L595">            chunk.setMaxY(Math.max(chunk.getMaxY(), coords[i + 1]));</span>
+<span class="fc" id="L596">            chunk.setMaxZ(Math.max(chunk.getMaxZ(), coords[i + 2]));</span>
+        }
+<span class="fc" id="L598">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

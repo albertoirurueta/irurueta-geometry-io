@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>LAS Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="LAS 1.0 to 1.4 (ASPRS) point cloud files in Java with LASReader and LASWriter: record formats 0 to 10, scale and offset, attributes, colours and their depth, the origin and precision, LAZ and what is not supported.">
+    <meta name="keywords" content="LAS format, ASPRS, LiDAR, point cloud, LASReader, LASWriter, LASAttribute, LASColorDepth, LASVersion, LAZ, georeferenced coordinates, UTM, classification, Java LAS reader">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-las.html">LAS</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-las.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">LAS Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>LAS is the ASPRS binary format of LiDAR surveys: a public header with the scale, the offset and the bounds, and records of
+32-bit integer coordinates with intensity, return numbers, classification, GPS time and, in some record formats, colours.
+<code>LASReader</code> reads LAS 1.0 to 1.4 (point data record formats 0 to 10) and <code>LASWriter</code> writes LAS 1.2 and 1.4. Both work in
+chunks, so memory does not depend on the number of points (see <a href="#_sizes_and_limits">Sizes and limits</a>). Only the JDK is used. What each
+conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_las_file"><a class="anchor" href="#_reading_a_las_file"></a>Reading a LAS file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new LASReader(new File("survey.las"));
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] points = chunk.getVerticesCoordinatesData();   // the origin is already subtracted
+    final short[] colors = chunk.getColorData();                  // null for the record formats without colours
+    final var classification = chunk.getVertexAttribute("classification");
+    final var intensity = chunk.getVertexAttribute("intensity");
+}
+final double[] origin = reader.getOrigin();   // add it back to get the coordinates of the file</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>LASReader(File)</code> constructor throws <code>IOException</code>; <code>read()</code> throws <code>LockedException</code>, <code>NotReadyException</code>,
+<code>IOException</code> and <code>GeometryDataException</code>; <code>DataChunkIterator.next()</code> throws <code>NotAvailableException</code>, <code>GeometryDataException</code>
+and <code>IOException</code> (omitted above for brevity). <code>GeometryReader.create(File)</code> returns a <code>LASReader</code> for a file that starts
+with <code>LASF</code> (or has the <code>.las</code> or <code>.laz</code> extension). Every chunk has <code>PrimitiveType.POINTS</code> and no indices.</p>
+</div>
+<div class="paragraph">
+<p><strong>LAZ is not supported.</strong> A compressed LAS file (bit 7 or 6 of the format byte, or the extension <code>.laz</code>) fails with
+<code>GeometryDataException("LAZ (compressed LAS) is not supported")</code> (<code>LASReader.LAZ_NOT_SUPPORTED</code>), and <code>isValidFile()</code> is <code>false</code>. Decompress
+it first (for example with <code>laszip</code> or PDAL).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The header has 227 (1.0 to 1.2), 235 (1.3) or 375 bytes (1.4), little endian. A record format has these lengths (formats 0
+to 10): 20, 28, 26, 34, 57, 63, 30, 36, 38, 59 and 67 bytes. A longer record has extra bytes, which are skipped. The
+number of points is the 64-bit one of 1.4 when the 32-bit one is 0.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Data</th>
+<th class="tableblock halign-left valign-top">Status</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>X</code>, <code>Y</code>, <code>Z</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">32-bit integers times the scale plus the offset of the header, computed in <code>double</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colours</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Record formats 2, 3, 5, 7, 8 and 10, as 0 to 255 (see below). There is no alpha.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normals</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not available</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LAS has none.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Attributes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LASAttribute</code> values, see below.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Names of chunks</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not available</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra bytes, waveform packets, variable length records and coordinate reference systems</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not read: the origin is the only georeferencing information, and the coordinates are those of the file.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Compressed (LAZ)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not supported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><strong>Attributes.</strong> Each one is a <code>VertexAttribute</code> of one component, with the name that <code>LASAttribute.getAttributeName()</code>
+returns (the constant in lower case). Only the attributes that are requested and that the record format has are returned.
+<code>setAttributes(Set&lt;LASAttribute&gt;)</code> chooses them (<code>LASReader.DEFAULT_ATTRIBUTES</code> by default; an empty set reads none).</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>LASAttribute</code></th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>INTENSITY</code> (<code>intensity</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Raw, 0 to 65535.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>RETURN_NUMBER</code>, <code>NUMBER_OF_RETURNS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bit fields of the record.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CLASSIFICATION</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5 bits in the formats 0 to 5, 8 bits in 6 to 10.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SCAN_ANGLE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In degrees: the rank in the formats 0 to 5, and the value times 0.006 in 6 to 10.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>USER_DATA</code>, <code>POINT_SOURCE_ID</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GPS_TIME</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Formats with GPS time. A <code>float</code> loses precision (see below).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NIR</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Near infrared of the formats 8 and 10.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CLASSIFICATION_FLAGS</code>, <code>SCANNER_CHANNEL</code>, <code>SCAN_DIRECTION</code>, <code>EDGE_OF_FLIGHT_LINE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bit fields of the record, off by default.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><strong>Colours.</strong> The colour fields are 16 bit, and many files store 0 to 255 values in them. <code>setColorDepth(LASColorDepth)</code> chooses
+how they are converted to 8 bit: <code>AUTO</code> (default) looks at the first 65 536 points that have a colour before the first chunk and takes the
+values as 8-bit when none exceeds 255 (otherwise it converts them from 16 to 8 bits). Points whose colour is 0, 0, 0 are
+skipped, because they fit both depths, so a file that starts with uncoloured points is not taken as 8-bit. <code>BITS_8</code> takes them as they are and
+<code>BITS_16</code> always converts them from 16 to 8 bits.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_origin_and_precision"><a class="anchor" href="#_origin_and_precision"></a>Origin and precision</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>LAS coordinates are integers times a scale plus an offset, and in a georeferenced survey they are large (UTM northings of
+millions of metres), while <code>DataChunk</code> holds <code>float</code> coordinates, which resolve only about 0.5 m there. So <code>LASReader</code>
+computes each coordinate in <code>double</code>, subtracts an origin and then converts to <code>float</code>. The origin is automatic by default, as in
+<a href="format-xyz.html#_origin_and_precision" class="xref page">XYZ</a> (0 for an axis whose first coordinate is below 10 000 in magnitude, otherwise
+that coordinate rounded down to a whole number), and <code>getOrigin()</code>, <code>setOrigin(x, y, z)</code>, <code>clearOrigin()</code> and
+<code>setOriginSubtracted(false)</code> are those of <code>PointCloudReader</code>. Add <code>getOrigin()</code> to the coordinates to get those of the file.</p>
+</div>
+<div class="paragraph">
+<p>Attributes are <code>float</code> values (as for every attribute of the library). The GPS time, which is a <code>double</code>, and integers above
+2^24 lose precision as a <code>float</code>: a GPS time of the order of 10^9 seconds resolves only tens of seconds, so it is a rough
+value that cannot order points acquired close in time.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_las_file"><a class="anchor" href="#_writing_a_las_file"></a>Writing a LAS file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new LASWriter(GeometryReader.create(new File("scan.e57")), new File("scan.las"));
+writer.setVersion(LASVersion.V1_4);   // V1_2 by default
+writer.setScale(0.01);                // 0.001 by default
+writer.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>LASWriter</code> writes LAS 1.2 by default (record formats 0 to 3, the most compatible) and LAS 1.4 (formats 6 to 8) on request:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The record format comes from the data. 1.2 uses 0, 1 (GPS time), 2 (colours) or 3 (both), and 1.4 uses 6, 7 (colours) or 8
+(colours and <code>nir</code>).</p>
+</li>
+<li>
+<p>With <code>V1_2</code>, an attribute <code>nir</code>, a classification above 31, or more points than 32 bits can count make <code>write()</code> throw
+a <code>GeometryDataException</code> that says to use <code>V1_4</code>.</p>
+</li>
+<li>
+<p>The offset of the header is the origin, and <code>X = round(value / scale)</code>. A value that does not fit 32 bits fails with a
+<code>GeometryDataException</code> that says to use a larger scale. <code>setScale</code> accepts a positive finite value.</p>
+</li>
+<li>
+<p>Colours are written as 8-bit values times 257. Attribute values are rounded and clamped to the range of their field.</p>
+</li>
+<li>
+<p>The header has the bounds, the counts by return, "irurueta-geometry-io" and its version as the generating software, and
+the date.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The origin is that of the source when it is a <code>PointCloudReader</code>, and <code>setOrigin(x, y, z)</code> / <code>clearOrigin()</code> override it. The
+source is read once and staged in a temporary binary v3 file (<code>setTemporaryFolder(File)</code>; <strong>free disk space of about the size
+of the cloud is needed</strong>).</p>
+</div>
+<div class="paragraph">
+<p><code>LASWriter</code> holds the attributes named as <code>LASAttribute</code> (<code>intensity</code>, <code>classification</code>, <code>gps_time</code>, <code>nir</code>&#8230;&#8203;) and reports as
+lost the other attributes (<code>EXTRA_ATTRIBUTES</code>), the normals, the alpha, the names, materials and textures. A chunk of
+triangles or lines is written as its vertices and <code>TRIANGLES</code> (or <code>LINES</code>) is reported as lost; in strict mode <code>write()</code> throws
+<code>LostDataException</code>. See <a href="conversion.html" class="xref page">Format conversion</a>. A PCD intensity from 0 to 1 is stored as a whole number in LAS, which is a
+format rule.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Files are read in blocks of whole records decoded from a <code>ByteBuffer</code>, without a system call for each value, so memory
+does not depend on the size of the file, which can be over 2 GB. With <code>-Xmx200m</code>, a LAS 1.2 file (format 3) of 100 million
+points (2.60 GB) is written in 9.1 s and read in 2.7 s, with a heap peak of 154 and 163 MB. See
+<a href="reference.html#_point_clouds_memory_and_speed" class="xref page">Point clouds: memory and speed</a>.</p>
+</li>
+<li>
+<p>A header whose point count exceeds the data of the file is rejected with a <code>GeometryDataException</code>.</p>
+</li>
+<li>
+<p>Not supported: LAZ, waveform packets, extra bytes, coordinate reference systems and a compressed writer.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LASReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LASWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LASAttribute</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASAttribute.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASAttribute.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LASColorDepth</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASColorDepth.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASColorDepth.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LASVersion</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASVersion.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASVersion.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PointCloudReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PointCloudWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

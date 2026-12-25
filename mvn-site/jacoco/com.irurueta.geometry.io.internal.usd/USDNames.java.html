@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDNames.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDNames.java</span></div><h1>USDNames.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import java.text.Normalizer;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Names and text of USD layers: valid identifiers, unique names among siblings and escaping of strings and asset
+ * paths for USDA.
+ */
+public final class USDNames {
+
+    /**
+     * Double quote delimiting string literals.
+     */
+    private static final String QUOTE = &quot;\&quot;&quot;;
+
+    /**
+     * Separator between a name and the counter that makes it unique.
+     */
+    private static final char SEPARATOR = '_';
+
+    /**
+     * Prefix added to a name that starts with a digit.
+     */
+    private static final char DIGIT_PREFIX = '_';
+
+    /**
+     * Value of the counter of the first repetition of a name.
+     */
+    private static final int FIRST_REPETITION = 1;
+
+    /**
+     * Number of hexadecimal digits of a {@code \x} escape.
+     */
+    private static final int HEX_DIGITS = 2;
+
+    /**
+     * First character that is not a control character.
+     */
+    private static final char FIRST_PRINTABLE = 0x20;
+
+    /**
+     * Character {@code DEL}.
+     */
+    private static final char DELETE = 0x7F;
+
+    /**
+     * Delimiter of an asset path.
+     */
+    private static final String ASSET_DELIMITER = &quot;@&quot;;
+
+    /**
+     * Delimiter of an asset path that contains {@code @}.
+     */
+    private static final String ASSET_TRIPLE_DELIMITER = &quot;@@@&quot;;
+
+    /**
+     * Prevents instantiation.
+     */
+    private USDNames() {
+    }
+
+    /**
+     * Gives a valid USD identifier ({@code [A-Za-z_][A-Za-z0-9_]*}) from any text. Accents are removed when they have a
+     * decomposition, and any other character becomes an underscore (one for each code point). A name that starts with
+     * a digit is prefixed by an underscore. A name without any letter or digit gives the fallback, processed in the same
+     * way (and {@code &quot;_&quot;} if it is not usable either).
+     *
+     * @param name     original name, may be {@code null}.
+     * @param fallback identifier to use when the name has no letters or digits, may be {@code null}.
+     * @return valid identifier.
+     */
+    static String identifier(final String name, final String fallback) {
+<span class="fc" id="L92">        final var result = sanitize(name);</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (result != null) {</span>
+<span class="fc" id="L94">            return result;</span>
+        }
+<span class="fc" id="L96">        final var fallbackResult = sanitize(fallback);</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        return fallbackResult != null ? fallbackResult : String.valueOf(DIGIT_PREFIX);</span>
+    }
+
+    /**
+     * Escapes a text to be written between double quotes in a USDA layer. The quotes are not added. Non-ASCII
+     * characters are kept, because USDA is UTF-8.
+     *
+     * @param text text to escape, may be {@code null}.
+     * @return escaped text; empty if the text is {@code null}.
+     */
+    static String escape(final String text) {
+<span class="fc bfc" id="L108" title="All 2 branches covered.">        if (text == null) {</span>
+<span class="fc" id="L109">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L111">        final var builder = new StringBuilder(text.length() + 2);</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        for (var i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc" id="L113">            final var c = text.charAt(i);</span>
+<span class="fc bfc" id="L114" title="All 6 branches covered.">            switch (c) {</span>
+<span class="fc" id="L115">                case '&quot;' -&gt; builder.append(&quot;\\\&quot;&quot;);</span>
+<span class="fc" id="L116">                case '\\' -&gt; builder.append(&quot;\\\\&quot;);</span>
+<span class="fc" id="L117">                case '\n' -&gt; builder.append(&quot;\\n&quot;);</span>
+<span class="fc" id="L118">                case '\r' -&gt; builder.append(&quot;\\r&quot;);</span>
+<span class="fc" id="L119">                case '\t' -&gt; builder.append(&quot;\\t&quot;);</span>
+                default -&gt; {
+<span class="fc bfc" id="L121" title="All 4 branches covered.">                    if (c &lt; FIRST_PRINTABLE || c == DELETE) {</span>
+<span class="fc" id="L122">                        builder.append(&quot;\\x&quot;);</span>
+<span class="fc" id="L123">                        final var hex = Integer.toHexString(c);</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">                        for (var j = hex.length(); j &lt; HEX_DIGITS; j++) {</span>
+<span class="fc" id="L125">                            builder.append('0');</span>
+                        }
+<span class="fc" id="L127">                        builder.append(hex);</span>
+<span class="fc" id="L128">                    } else {</span>
+<span class="fc" id="L129">                        builder.append(c);</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L134">        return builder.toString();</span>
+    }
+
+    /**
+     * Gives the text of a string literal: the escaped text between double quotes.
+     *
+     * @param text text, may be {@code null}.
+     * @return quoted text.
+     */
+    static String quote(final String text) {
+<span class="fc" id="L144">        return QUOTE + escape(text) + QUOTE;</span>
+    }
+
+    /**
+     * Gives the text of an asset path literal. It is written between {@code @}; when it contains {@code @} it is
+     * written between {@code @@@} and {@code @@@} inside it is escaped as {@code \@@@}.
+     *
+     * @param path path of the asset, may be {@code null}.
+     * @return asset path literal.
+     */
+    static String assetPath(final String path) {
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        final var text = path == null ? &quot;&quot; : path;</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (text.indexOf('@') &lt; 0) {</span>
+<span class="fc" id="L157">            return ASSET_DELIMITER + text + ASSET_DELIMITER;</span>
+        }
+<span class="fc" id="L159">        return ASSET_TRIPLE_DELIMITER + text.replace(ASSET_TRIPLE_DELIMITER, &quot;\\&quot; + ASSET_TRIPLE_DELIMITER)</span>
+                + ASSET_TRIPLE_DELIMITER;
+    }
+
+    /**
+     * Converts a text into an identifier.
+     *
+     * @param name text to convert, may be {@code null}.
+     * @return identifier, or {@code null} if the text has no letter or digit.
+     */
+    private static String sanitize(final String name) {
+<span class="fc bfc" id="L170" title="All 4 branches covered.">        if (name == null || name.isEmpty()) {</span>
+<span class="fc" id="L171">            return null;</span>
+        }
+<span class="fc" id="L173">        final var decomposed = Normalizer.normalize(name, Normalizer.Form.NFD);</span>
+<span class="fc" id="L174">        final var builder = new StringBuilder(decomposed.length() + 1);</span>
+<span class="fc" id="L175">        var valid = false;</span>
+<span class="fc" id="L176">        var i = 0;</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">        while (i &lt; decomposed.length()) {</span>
+<span class="fc" id="L178">            final var codePoint = decomposed.codePointAt(i);</span>
+<span class="fc" id="L179">            i += Character.charCount(codePoint);</span>
+<span class="fc bfc" id="L180" title="All 2 branches covered.">            if (isAsciiLetterOrDigit(codePoint)) {</span>
+<span class="fc" id="L181">                builder.append((char) codePoint);</span>
+<span class="fc" id="L182">                valid = true;</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">            } else if (codePoint == '_') {</span>
+<span class="fc" id="L184">                builder.append('_');</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">            } else if (Character.getType(codePoint) != Character.NON_SPACING_MARK</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">                    &amp;&amp; Character.getType(codePoint) != Character.ENCLOSING_MARK) {</span>
+<span class="fc" id="L187">                builder.append('_');</span>
+            }
+<span class="fc" id="L189">        }</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (!valid) {</span>
+<span class="fc" id="L191">            return null;</span>
+        }
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        if (Character.isDigit(builder.charAt(0))) {</span>
+<span class="fc" id="L194">            builder.insert(0, DIGIT_PREFIX);</span>
+        }
+<span class="fc" id="L196">        return builder.toString();</span>
+    }
+
+    /**
+     * Checks whether a code point is an ASCII letter or digit.
+     *
+     * @param codePoint code point to check.
+     * @return true if it is {@code A-Z}, {@code a-z} or {@code 0-9}.
+     */
+    private static boolean isAsciiLetterOrDigit(final int codePoint) {
+<span class="fc bfc" id="L206" title="All 12 branches covered.">        return (codePoint &gt;= 'a' &amp;&amp; codePoint &lt;= 'z') || (codePoint &gt;= 'A' &amp;&amp; codePoint &lt;= 'Z')</span>
+                || (codePoint &gt;= '0' &amp;&amp; codePoint &lt;= '9');
+    }
+
+    /**
+     * Gives unique names among the siblings of a prim. Repeated names get a counter ({@code name_1},
+     * {@code name_2}, ...). Time is linear in the number of names, even when all of them are equal.
+     */
+<span class="fc" id="L214">    public static final class Unique {</span>
+
+        /**
+         * Names already given.
+         */
+<span class="fc" id="L219">        private final Set&lt;String&gt; used = new HashSet&lt;&gt;();</span>
+
+        /**
+         * Next counter to try for each repeated base name.
+         */
+<span class="fc" id="L224">        private final Map&lt;String, Integer&gt; counters = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Gives a name that has not been given before by this instance.
+         *
+         * @param name wanted name, which should be a valid identifier.
+         * @return the same name if it is free, or the name followed by a counter.
+         */
+        public String next(final String name) {
+<span class="fc bfc" id="L233" title="All 2 branches covered.">            if (used.add(name)) {</span>
+<span class="fc" id="L234">                return name;</span>
+            }
+<span class="fc" id="L236">            var counter = counters.getOrDefault(name, FIRST_REPETITION);</span>
+            String candidate;
+            do {
+<span class="fc" id="L239">                candidate = name + SEPARATOR + counter;</span>
+<span class="fc" id="L240">                counter++;</span>
+<span class="fc bfc" id="L241" title="All 2 branches covered.">            } while (!used.add(candidate));</span>
+<span class="fc" id="L242">            counters.put(name, counter);</span>
+<span class="fc" id="L243">            return candidate;</span>
+        }
+
+        /**
+         * Gives a unique valid identifier from any text.
+         *
+         * @param name     original name, may be {@code null}.
+         * @param fallback identifier used when the name has no letters or digits.
+         * @return unique valid identifier.
+         * @see USDNames#identifier(String, String)
+         */
+        public String next(final String name, final String fallback) {
+<span class="fc" id="L255">            return next(identifier(name, fallback));</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

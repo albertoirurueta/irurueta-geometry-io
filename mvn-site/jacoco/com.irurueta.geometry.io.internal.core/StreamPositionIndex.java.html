@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StreamPositionIndex.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">StreamPositionIndex.java</span></div><h1>StreamPositionIndex.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import java.util.Arrays;
+
+/**
+ * Keeps the stream positions of the items of a given kind (e.g. vertices) of a text file, so an item can be found
+ * without reading the file from the first one.
+ * Memory is bounded, so not all the positions of a large file are kept:
+ * &lt;ul&gt;
+ * &lt;li&gt;Positions of items that are evenly spaced along the whole file. When there are too many, half of them are
+ * discarded and the spacing is doubled. Hence, the number of items to be read to reach any item is bounded, whatever
+ * the order in which items are requested.&lt;/li&gt;
+ * &lt;li&gt;Positions of the latest items, since faces usually refer to vertices close to the ones of the previous faces.
+ * &lt;/li&gt;
+ * &lt;/ul&gt;
+ * Items are expected to be added consecutively the first time that they are found.
+ */
+public final class StreamPositionIndex {
+
+    /**
+     * Maximum number of positions of latest items.
+     */
+    static final int MAX_RECENT_POSITIONS = 0x40000;
+
+    /**
+     * Maximum number of evenly spaced positions.
+     */
+    static final int MAX_SPACED_POSITIONS = 0x100000;
+
+    /**
+     * Initial number of evenly spaced positions that can be stored.
+     */
+    private static final int INITIAL_CAPACITY = 1024;
+
+    /**
+     * Minimum number of evenly spaced positions.
+     */
+    private static final int MIN_SPACED_POSITIONS = 2;
+
+    /**
+     * Maximum number of evenly spaced positions of this instance.
+     */
+    private final int maxSpacedPositions;
+
+    /**
+     * Maximum number of positions of latest items of this instance.
+     */
+    private final int maxRecentPositions;
+
+    /**
+     * Evenly spaced positions. The position of item {@code i * spacing} is stored at {@code i}.
+     */
+    private long[] spacedPositions;
+
+    /**
+     * Number of evenly spaced positions being used.
+     */
+    private int spacedCount;
+
+    /**
+     * Number of items between two evenly spaced positions.
+     */
+<span class="fc" id="L78">    private long spacing = 1;</span>
+
+    /**
+     * Items whose positions are stored in {@link #recentPositions}, or null while all positions are kept. Item
+     * {@code i} is always stored at {@code i % maxRecentPositions}.
+     */
+    private long[] recentItems;
+
+    /**
+     * Positions of the latest items.
+     */
+    private long[] recentPositions;
+
+    /**
+     * Item found in the last search.
+     */
+    private long foundItem;
+
+    /**
+     * Position of the item found in the last search.
+     */
+    private long foundPosition;
+
+    /**
+     * Constructor.
+     *
+     * @param maxPositions maximum number of positions to be kept of each type. It is limited to
+     *                     {@link #MAX_SPACED_POSITIONS} and {@link #MAX_RECENT_POSITIONS}.
+     */
+<span class="fc" id="L107">    public StreamPositionIndex(final long maxPositions) {</span>
+<span class="fc" id="L108">        maxSpacedPositions = (int) Math.clamp(maxPositions, MIN_SPACED_POSITIONS, MAX_SPACED_POSITIONS);</span>
+<span class="fc" id="L109">        maxRecentPositions = (int) Math.clamp(maxPositions, 1, MAX_RECENT_POSITIONS);</span>
+<span class="fc" id="L110">        spacedPositions = new long[Math.min(INITIAL_CAPACITY, maxSpacedPositions)];</span>
+<span class="fc" id="L111">    }</span>
+
+    /**
+     * Adds the position of an item.
+     *
+     * @param item     zero-based index of the item in the file.
+     * @param position stream position of the item.
+     */
+    public void add(final long item, final long position) {
+<span class="fc bfc" id="L120" title="All 2 branches covered.">        if (item == spacedCount * spacing) {</span>
+<span class="fc" id="L121">            addSpaced(item, position);</span>
+        }
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        if (spacing &gt; 1) {</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">            if (recentItems == null) {</span>
+<span class="fc" id="L125">                recentItems = new long[maxRecentPositions];</span>
+<span class="fc" id="L126">                recentPositions = new long[maxRecentPositions];</span>
+<span class="fc" id="L127">                Arrays.fill(recentItems, -1L);</span>
+            }
+<span class="fc" id="L129">            final var slot = (int) (item % maxRecentPositions);</span>
+<span class="fc" id="L130">            recentItems[slot] = item;</span>
+<span class="fc" id="L131">            recentPositions[slot] = position;</span>
+        }
+<span class="fc" id="L133">    }</span>
+
+    /**
+     * Finds the closest known item that is not after provided one. Result is obtained with {@link #getFoundItem()} and
+     * {@link #getFoundPosition()}.
+     *
+     * @param item zero-based index of the item in the file.
+     * @return true if an item was found, false if no position is known.
+     */
+    public boolean find(final long item) {
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        if (spacedCount == 0) {</span>
+<span class="fc" id="L144">            return false;</span>
+        }
+
+<span class="fc" id="L147">        final var spacedIndex = (int) Math.min(item / spacing, spacedCount - 1L);</span>
+<span class="fc" id="L148">        foundItem = spacedIndex * spacing;</span>
+<span class="fc" id="L149">        foundPosition = spacedPositions[spacedIndex];</span>
+
+<span class="fc bfc" id="L151" title="All 2 branches covered.">        if (recentItems != null) {</span>
+            // items that are not in the index would have to be read from the file, which is slower than checking them
+<span class="fc" id="L153">            final var first = Math.max(foundItem + 1, item - maxRecentPositions + 1);</span>
+<span class="fc bfc" id="L154" title="All 2 branches covered.">            for (var i = item; i &gt;= first; i--) {</span>
+<span class="fc" id="L155">                final var slot = (int) (i % maxRecentPositions);</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">                if (recentItems[slot] == i) {</span>
+<span class="fc" id="L157">                    foundItem = i;</span>
+<span class="fc" id="L158">                    foundPosition = recentPositions[slot];</span>
+<span class="fc" id="L159">                    break;</span>
+                }
+            }
+        }
+<span class="fc" id="L163">        return true;</span>
+    }
+
+    /**
+     * Gets the item found in the last search.
+     *
+     * @return zero-based index of the item in the file.
+     */
+    public long getFoundItem() {
+<span class="fc" id="L172">        return foundItem;</span>
+    }
+
+    /**
+     * Gets the position of the item found in the last search.
+     *
+     * @return stream position.
+     */
+    public long getFoundPosition() {
+<span class="fc" id="L181">        return foundPosition;</span>
+    }
+
+    /**
+     * Adds the next evenly spaced position. If there is no room for it, half of the positions are discarded first.
+     *
+     * @param item     zero-based index of the item in the file.
+     * @param position stream position of the item.
+     */
+    private void addSpaced(final long item, final long position) {
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (spacedCount == maxSpacedPositions) {</span>
+<span class="fc" id="L192">            final var kept = (spacedCount + 1) / 2;</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">            for (var i = 1; i &lt; kept; i++) {</span>
+<span class="fc" id="L194">                spacedPositions[i] = spacedPositions[2 * i];</span>
+            }
+<span class="fc" id="L196">            spacedCount = kept;</span>
+<span class="fc" id="L197">            spacing *= 2;</span>
+<span class="pc bpc" id="L198" title="1 of 2 branches missed.">            if (item != spacedCount * spacing) {</span>
+<span class="nc" id="L199">                return;</span>
+            }
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        } else if (spacedCount == spacedPositions.length) {</span>
+<span class="fc" id="L202">            spacedPositions = Arrays.copyOf(spacedPositions, Math.min(2 * spacedCount, maxSpacedPositions));</span>
+        }
+<span class="fc" id="L204">        spacedPositions[spacedCount] = position;</span>
+<span class="fc" id="L205">        spacedCount++;</span>
+<span class="fc" id="L206">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkSimplifier.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ChunkSimplifier.java</span></div><h1>ChunkSimplifier.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.ChunkMesh;
+import com.irurueta.geometry.io.internal.core.ChunkTransformer;
+import com.irurueta.geometry.mesh.MeshSimplifierCancelledException;
+import com.irurueta.geometry.mesh.QuadricEdgeCollapseMeshSimplifier;
+import com.irurueta.geometry.mesh.TriangleMesh3D;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reduces the number of triangles of a list of {@link DataChunk}, collapsing edges in the order given by the quadric
+ * error metric.
+ * &lt;p&gt;
+ * All the chunks containing triangles are joined into a single surface in scene coordinates (after the transformation
+ * of each chunk), which is simplified and split again. Borders between chunks are collapsed on both sides at once, so
+ * no gap appears between them. Every chunk keeps its material, name, transformation and the attributes it had. Colours,
+ * texture coordinates, normals and {@link VertexAttribute} values are interpolated, also the ones holding discrete
+ * values, such as a {@code classification}, whose results can be values that no vertex had.
+ * &lt;p&gt;
+ * &lt;b&gt;Stop conditions.&lt;/b&gt; At least one of the target ratio, the target number of triangles, the maximum error or the
+ * maximum relative error must be set. When both targets are set, the one resulting in the larger number of triangles
+ * applies. When both maximum errors are set, the smaller distance applies. When targets and errors are set, the
+ * simplification stops at whichever is reached first. Targets apply to the triangles of the whole list, not to each
+ * chunk, and they may not be reached: the maximum error, the shape of the surface, small parts, and seams between
+ * different attributes can prevent further collapses. Errors are distances in scene coordinates.
+ * &lt;p&gt;
+ * &lt;b&gt;Limit of different transformations.&lt;/b&gt; Vertices of different chunks are considered to be at the same position
+ * only when they are exactly equal once transformed. This holds for chunks without transformation, or with the same
+ * one. Chunks with different transformations which touch usually differ by the rounding of their coordinates, so they
+ * are simplified as separate surfaces and a gap can appear between them.
+ * &lt;p&gt;
+ * &lt;b&gt;Memory.&lt;/b&gt; The algorithm needs the whole surface: all the triangles to be simplified are held in the heap, along
+ * with working data which takes several hundred bytes per triangle. Memory grows with the size of the mesh.
+ * &lt;p&gt;
+ * &lt;b&gt;Faces in random order.&lt;/b&gt; When the faces of a file are in random order, chunks with a limit of vertices are each
+ * spread over the whole surface and almost nothing is removed. Read such a source with
+ * {@link GeometryReader#UNLIMITED_VERTICES} as the maximum number of vertices in a chunk.
+ * &lt;p&gt;
+ * Instances are not thread-safe while they are being configured. Once configured, {@link #simplify(List)} does not
+ * modify them.
+ */
+public class ChunkSimplifier {
+
+    /**
+     * Default crease angle, in radians (30 degrees).
+     */
+    public static final double DEFAULT_CREASE_ANGLE = Math.PI / 6.0;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Target ratio of the original number of triangles, or null if not set.
+     */
+    private Double targetRatio;
+
+    /**
+     * Target number of triangles, or null if not set.
+     */
+    private Integer targetTriangles;
+
+    /**
+     * Maximum error as a distance in scene coordinates, or null if not set.
+     */
+    private Double maximumError;
+
+    /**
+     * Maximum error relative to the size of the surface, or null if not set.
+     */
+    private Double maximumRelativeError;
+
+    /**
+     * Largest angle in radians between normals at one position to be averaged, or null to compare them exactly.
+     */
+<span class="fc" id="L95">    private Double creaseAngle = DEFAULT_CREASE_ANGLE;</span>
+
+    /**
+     * Creates a simplifier with the default crease angle and no stop condition, which must be set before
+     * simplifying.
+     */
+<span class="fc" id="L101">    public ChunkSimplifier() {</span>
+<span class="fc" id="L102">    }</span>
+
+    /**
+     * Gets the target ratio of the original number of triangles.
+     *
+     * @return target ratio, or null if not set.
+     */
+    public Double getTargetRatio() {
+<span class="fc" id="L110">        return targetRatio;</span>
+    }
+
+    /**
+     * Sets the target ratio of the original number of triangles.
+     *
+     * @param targetRatio target ratio between 0 and 1, or null to unset it.
+     * @throws IllegalArgumentException if the value is not between 0 and 1.
+     */
+    public void setTargetRatio(final Double targetRatio) {
+<span class="fc bfc" id="L120" title="All 6 branches covered.">        if (targetRatio != null &amp;&amp; !(targetRatio &gt;= 0.0 &amp;&amp; targetRatio &lt;= 1.0)) {</span>
+<span class="fc" id="L121">            throw new IllegalArgumentException(&quot;Target ratio must be between 0 and 1&quot;);</span>
+        }
+<span class="fc" id="L123">        this.targetRatio = targetRatio;</span>
+<span class="fc" id="L124">    }</span>
+
+    /**
+     * Gets the target number of triangles.
+     *
+     * @return target number of triangles, or null if not set.
+     */
+    public Integer getTargetTriangles() {
+<span class="fc" id="L132">        return targetTriangles;</span>
+    }
+
+    /**
+     * Sets the target number of triangles of the whole list of chunks.
+     *
+     * @param targetTriangles target number of triangles, or null to unset it.
+     * @throws IllegalArgumentException if the value is negative.
+     */
+    public void setTargetTriangles(final Integer targetTriangles) {
+<span class="fc bfc" id="L142" title="All 4 branches covered.">        if (targetTriangles != null &amp;&amp; targetTriangles &lt; 0) {</span>
+<span class="fc" id="L143">            throw new IllegalArgumentException(&quot;Target number of triangles must not be negative&quot;);</span>
+        }
+<span class="fc" id="L145">        this.targetTriangles = targetTriangles;</span>
+<span class="fc" id="L146">    }</span>
+
+    /**
+     * Gets the maximum error.
+     *
+     * @return maximum error as a distance in scene coordinates, or null if not set.
+     */
+    public Double getMaximumError() {
+<span class="fc" id="L154">        return maximumError;</span>
+    }
+
+    /**
+     * Sets the maximum error, which is the largest distance from any original vertex to the simplified surface.
+     *
+     * @param maximumError maximum error as a distance in scene coordinates, or null to unset it.
+     * @throws IllegalArgumentException if the value is negative or NaN.
+     */
+    public void setMaximumError(final Double maximumError) {
+<span class="fc bfc" id="L164" title="All 4 branches covered.">        if (maximumError != null &amp;&amp; !(maximumError &gt;= 0.0)) {</span>
+<span class="fc" id="L165">            throw new IllegalArgumentException(&quot;Maximum error must not be negative or NaN&quot;);</span>
+        }
+<span class="fc" id="L167">        this.maximumError = maximumError;</span>
+<span class="fc" id="L168">    }</span>
+
+    /**
+     * Gets the maximum relative error.
+     *
+     * @return maximum error as a fraction of the diagonal of the bounding box of the surface, or null if not set.
+     */
+    public Double getMaximumRelativeError() {
+<span class="fc" id="L176">        return maximumRelativeError;</span>
+    }
+
+    /**
+     * Sets the maximum error as a fraction of the diagonal of the bounding box, in scene coordinates, of all the
+     * triangles to be simplified.
+     *
+     * @param value maximum relative error, or null to unset it.
+     * @throws IllegalArgumentException if the value is negative or NaN.
+     */
+    public void setMaximumRelativeError(final Double value) {
+<span class="fc bfc" id="L187" title="All 4 branches covered.">        if (value != null &amp;&amp; !(value &gt;= 0.0)) {</span>
+<span class="fc" id="L188">            throw new IllegalArgumentException(&quot;Maximum relative error must not be negative or NaN&quot;);</span>
+        }
+<span class="fc" id="L190">        maximumRelativeError = value;</span>
+<span class="fc" id="L191">    }</span>
+
+    /**
+     * Gets the crease angle.
+     *
+     * @return crease angle in radians, or null if normals are compared exactly. By default it is
+     * {@link #DEFAULT_CREASE_ANGLE}.
+     */
+    public Double getCreaseAngle() {
+<span class="fc" id="L200">        return creaseAngle;</span>
+    }
+
+    /**
+     * Sets the largest angle between normals at one position for them to be averaged into one before simplifying.
+     * Without it, a mesh with one normal per face (such as the ones of STL files) cannot be simplified.
+     *
+     * @param creaseAngle crease angle in radians between 0 and PI, or null to compare normals exactly.
+     * @throws IllegalArgumentException if the value is not between 0 and PI.
+     */
+    public void setCreaseAngle(final Double creaseAngle) {
+<span class="pc bpc" id="L211" title="1 of 6 branches missed.">        if (creaseAngle != null &amp;&amp; !(creaseAngle &gt;= 0.0 &amp;&amp; creaseAngle &lt;= Math.PI)) {</span>
+<span class="fc" id="L212">            throw new IllegalArgumentException(&quot;Crease angle must be between 0 and PI&quot;);</span>
+        }
+<span class="fc" id="L214">        this.creaseAngle = creaseAngle;</span>
+<span class="fc" id="L215">    }</span>
+
+    /**
+     * Indicates if any stop condition is set, which is required to simplify.
+     *
+     * @return true if a target ratio, a target number of triangles, a maximum error or a maximum relative error is set.
+     */
+    public boolean isStopConditionSet() {
+<span class="fc bfc" id="L223" title="All 8 branches covered.">        return targetRatio != null || targetTriangles != null || maximumError != null || maximumRelativeError != null;</span>
+    }
+
+    /**
+     * Simplifies the triangles of a list of chunks.
+     * &lt;p&gt;
+     * The result has the size and order of the provided list. Chunks of points or lines, chunks without triangles and
+     * chunks whose transformation is degenerate are returned as the same instance. Every other chunk is replaced by a
+     * new one, whose bounding box is the one of its new coordinates, and which has empty arrays if it lost all its
+     * triangles. The provided list and its chunks are not modified.
+     *
+     * @param chunks chunks to be simplified.
+     * @return a new list containing the resulting chunks.
+     * @throws IllegalArgumentException if no stop condition is set.
+     * @throws GeometryDataException    if the arrays of a chunk are not consistent, a coordinate of a triangle to be
+     *                                  simplified is not finite, or the triangles are too many to be joined.
+     */
+    public List&lt;DataChunk&gt; simplify(final List&lt;DataChunk&gt; chunks) throws GeometryDataException {
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        if (!isStopConditionSet()) {</span>
+<span class="fc" id="L242">            throw new IllegalArgumentException(&quot;At least one stop condition must be set&quot;);</span>
+        }
+
+<span class="fc" id="L245">        final var simplifiable = new ArrayList&lt;DataChunk&gt;();</span>
+<span class="fc" id="L246">        final var positions = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L247" title="All 2 branches covered.">        for (var i = 0; i &lt; chunks.size(); i++) {</span>
+<span class="fc" id="L248">            final var chunk = chunks.get(i);</span>
+<span class="fc" id="L249">            ChunkChecks.check(chunk);</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">            if (ChunkMesh.isSimplifiable(chunk)) {</span>
+<span class="fc" id="L251">                checkFinite(chunk);</span>
+<span class="fc" id="L252">                simplifiable.add(chunk);</span>
+<span class="fc" id="L253">                positions.add(i);</span>
+            }
+        }
+
+<span class="fc" id="L257">        final var result = new ArrayList&lt;&gt;(chunks);</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        if (simplifiable.isEmpty()) {</span>
+<span class="fc" id="L259">            return result;</span>
+        }
+
+<span class="fc" id="L262">        final var simplified = ChunkMesh.split(simplifyMesh(ChunkMesh.join(simplifiable)), simplifiable);</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">        for (var i = 0; i &lt; simplified.size(); i++) {</span>
+<span class="fc" id="L264">            result.set(positions.get(i), simplified.get(i));</span>
+        }
+<span class="fc" id="L266">        return result;</span>
+    }
+
+    /**
+     * Checks that the vertices used by the triangles of a chunk have finite coordinates in the scene.
+     *
+     * @param chunk chunk which has already been checked and can be simplified.
+     * @throws GeometryDataException if a coordinate is not finite.
+     */
+    private static void checkFinite(final DataChunk chunk) throws GeometryDataException {
+<span class="fc" id="L276">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L277">        final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        final var transformer = chunk.isTransformAvailable() ? new ChunkTransformer(chunk.getTransform()) : null;</span>
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        final var count = indices == null ? coords.length / XYZ : indices.length;</span>
+<span class="fc" id="L280">        final var vertex = new double[XYZ];</span>
+<span class="fc bfc" id="L281" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">            final var offset = (indices == null ? i : indices[i]) * XYZ;</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">            for (var k = 0; k &lt; XYZ; k++) {</span>
+<span class="fc" id="L284">                vertex[k] = coords[offset + k];</span>
+            }
+<span class="fc bfc" id="L286" title="All 2 branches covered.">            if (transformer != null) {</span>
+<span class="fc" id="L287">                transformer.transformCoordinates(vertex, 0, XYZ);</span>
+            }
+<span class="fc bfc" id="L289" title="All 2 branches covered.">            for (final var value : vertex) {</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">                if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L291">                    throw new GeometryDataException(&quot;Coordinates to be simplified must be finite&quot;);</span>
+                }
+            }
+        }
+<span class="fc" id="L295">    }</span>
+
+    /**
+     * Simplifies a mesh with the current settings. A new simplifier is used on every call, so that this instance has no
+     * state which could be locked.
+     *
+     * @param mesh mesh to be simplified.
+     * @return simplified mesh.
+     */
+    private TriangleMesh3D simplifyMesh(final TriangleMesh3D mesh) {
+<span class="fc" id="L305">        final var simplifier = new QuadricEdgeCollapseMeshSimplifier();</span>
+        try {
+<span class="fc" id="L307">            simplifier.setTargetRatio(targetRatio);</span>
+<span class="fc" id="L308">            simplifier.setTargetTriangles(targetTriangles);</span>
+<span class="fc" id="L309">            simplifier.setMaximumError(maximumError);</span>
+<span class="fc" id="L310">            simplifier.setMaximumRelativeError(maximumRelativeError);</span>
+<span class="fc" id="L311">            simplifier.setCreaseAngle(creaseAngle);</span>
+<span class="fc" id="L312">            return simplifier.simplify(mesh).mesh();</span>
+<span class="nc" id="L313">        } catch (final LockedException | MeshSimplifierCancelledException e) {</span>
+            // a new simplifier without listener is neither locked nor cancelled
+<span class="nc" id="L315">            throw new IllegalStateException(e);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

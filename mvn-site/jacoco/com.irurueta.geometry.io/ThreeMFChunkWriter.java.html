@@ -1,0 +1,1446 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFChunkWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ThreeMFChunkWriter.java</span></div><h1>ThreeMFChunkWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.ChunkTransforms;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.UTF8Encoder;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFFormat;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Writes the chunks of a mesh as the XML of the model part ({@code 3D/3dmodel.model}) of a 3MF package, in UTF-8,
+ * through a byte buffer (no {@code String} is built for each line, only for each number).
+ * &lt;p&gt;
+ * Each chunk of triangles becomes one {@code object} with a {@code mesh}. When there are several chunks, a last
+ * {@code object} holds a {@code component} for each of them, and a single {@code item} of the build refers to it, so
+ * that slicers keep the parts together. A single chunk is the {@code item} itself. Each chunk writes first the
+ * resources it needs, because 3MF forbids references to resources that appear later. Only identifiers and
+ * transforms stay in memory between chunks, plus the arrays of the chunk being written.
+ * &lt;p&gt;
+ * The mapping is:
+ * &lt;ul&gt;
+ * &lt;li&gt;coordinates are {@code vertex} elements. Equal positions of a chunk are joined, with {@code -0.0} equal to
+ * {@code 0.0}, and the triangles that repeat a vertex are dropped, because 3MF forbids them. A chunk without
+ * triangles left is skipped. Positions are not joined across chunks, so that memory stays bounded. A coordinate that
+ * is not finite is a {@link GeometryDataException};&lt;/li&gt;
+ * &lt;li&gt;properties belong to the corners of the triangles. The texture is written if there is one
+ * ({@code m:texture2d} and {@code m:texture2dgroup}, with the scale and offset of the texture applied to the
+ * coordinates and its wrap modes as tile styles), otherwise the colours ({@code m:colorgroup}), otherwise the base
+ * material ({@code basematerials}, from the diffuse or base colour and the transparency). Multiproperties are never
+ * written. Base materials and textures are stored once by content;&lt;/li&gt;
+ * &lt;li&gt;colours of 8 bits are written as they are, and floating point colours as 8-bit sRGB when there are no
+ *     others;&lt;/li&gt;
+ * &lt;li&gt;the transform of a chunk is the {@code transform} of its component or item when it is affine, finite and has a
+ * positive determinant (and it is omitted when it is the identity); otherwise it is applied to the coordinates;&lt;/li&gt;
+ * &lt;li&gt;the name of a chunk is the {@code name} of its object.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Normals, points, lines, extra attributes, PBR materials and floating point colours are always reported as lost,
+ * and the rest of the features as described in {@link #writeChunk(DataChunk)}.
+ */
+class ThreeMFChunkWriter {
+
+    /**
+     * Size of the buffer of bytes.
+     */
+    private static final int BUFFER_SIZE = 65536;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of corners of a triangle.
+     */
+    private static final int CORNERS = 3;
+
+    /**
+     * Number of rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Last row or column of a matrix.
+     */
+    private static final int LAST = 3;
+
+    /**
+     * Largest value of an 8-bit component.
+     */
+    private static final int MAX_LEVEL = 255;
+
+    /**
+     * Largest value of the transparency of a material.
+     */
+    private static final float MAX_TRANSPARENCY = 100.0f;
+
+    /**
+     * Number of bits of a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Number of bits of a hexadecimal digit.
+     */
+    private static final int NIBBLE_BITS = 4;
+
+    /**
+     * Mask of a hexadecimal digit.
+     */
+    private static final int NIBBLE_MASK = 0xF;
+
+    /**
+     * Number of hexadecimal digits of a colour with alpha.
+     */
+    private static final int COLOR_DIGITS = 8;
+
+    /**
+     * Largest number of digits of an {@code int}.
+     */
+    private static final int INT_DIGITS = 11;
+
+    /**
+     * Replacement of the characters that XML 1.0 forbids.
+     */
+    private static final int REPLACEMENT = 0xFFFD;
+
+    /**
+     * Lowest code point that needs two surrogates.
+     */
+    private static final int SUPPLEMENTARY = 0x10000;
+
+    /**
+     * Last code point of the characters that XML 1.0 allows below the surrogates.
+     */
+    private static final int LAST_BMP_BEFORE_SURROGATES = 0xD7FF;
+
+    /**
+     * First code point that XML 1.0 allows after the surrogates.
+     */
+    private static final int FIRST_AFTER_SURROGATES = 0xE000;
+
+    /**
+     * Last code point that XML 1.0 allows in the basic plane.
+     */
+    private static final int LAST_ALLOWED_BMP = 0xFFFD;
+
+    /**
+     * Initial number of entries of an index of tuples; a power of two.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Multiplier of the hash of an index of tuples.
+     */
+    private static final int HASH_MULTIPLIER = 0x9E3779B1;
+
+    /**
+     * Shift that mixes the bits of a hash.
+     */
+    private static final int HASH_SHIFT = 15;
+
+    /**
+     * Number of bits that a colour component is shifted for each of the components that follow it.
+     */
+    private static final int THREE_BYTES_BITS = 3 * BYTE_BITS;
+
+    /**
+     * Base of the decimal system.
+     */
+    private static final int DECIMAL = 10;
+
+    /**
+     * Quote that closes an attribute and a space that precedes the next one.
+     */
+    private static final String QUOTE_SPACE = &quot;\&quot; &quot;;
+
+    /**
+     * Quote that closes an attribute.
+     */
+    private static final String QUOTE = &quot;\&quot;&quot;;
+
+    /**
+     * Message of the exception of a document that is not open.
+     */
+    private static final String NOT_OPEN = &quot;The document is not open&quot;;
+
+    /**
+     * Language of the model.
+     */
+    private static final String LANGUAGE = &quot;en-US&quot;;
+
+    /**
+     * Prefix of the elements of the materials extension.
+     */
+    private static final String M = ThreeMFFormat.PREFIX_MATERIALS + &quot;:&quot;;
+
+    /**
+     * Opening of an element.
+     */
+    private static final String OPEN = &quot;&lt;&quot;;
+
+    /**
+     * Closing of an element without content.
+     */
+    private static final String CLOSE_EMPTY = &quot;/&gt;\n&quot;;
+
+    /**
+     * Closing of the start tag of an element.
+     */
+    private static final String CLOSE_START = &quot;&gt;\n&quot;;
+
+    /**
+     * Start of the end tag of an element.
+     */
+    private static final String END_OPEN = &quot;&lt;/&quot;;
+
+    /**
+     * Prefix of an attribute: a space and its name are followed by this text.
+     */
+    private static final String EQUALS_QUOTE = &quot;=\&quot;&quot;;
+
+    /**
+     * Hexadecimal digits.
+     */
+    private static final String HEX = &quot;0123456789ABCDEF&quot;;
+
+    /**
+     * Values of the identity transform.
+     */
+<span class="fc" id="L243">    private static final double[] IDENTITY_VALUES = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};</span>
+
+    /**
+     * Features that 3MF cannot hold, which are lost whenever a chunk has them.
+     */
+<span class="fc" id="L248">    private static final Set&lt;GeometryFeature&gt; ALWAYS_LOST = Collections.unmodifiableSet(EnumSet.of(</span>
+            GeometryFeature.NORMALS, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS,
+            GeometryFeature.FLOAT_COLORS));
+
+    /**
+     * Destination of the XML, which is not closed by this writer.
+     */
+    private final OutputStream out;
+
+    /**
+     * Buffer of bytes.
+     */
+<span class="fc" id="L260">    private final byte[] buffer = new byte[BUFFER_SIZE];</span>
+
+    /**
+     * Bytes of the UTF-8 encoding of the last code point.
+     */
+<span class="fc" id="L265">    private final byte[] utf8Bytes = new byte[UTF8Encoder.MAX_BYTES];</span>
+
+    /**
+     * Chunks written so far.
+     */
+<span class="fc" id="L270">    private final List&lt;ChunkEntry&gt; entries = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Images registered, by key.
+     */
+<span class="fc" id="L275">    private final Map&lt;String, ImagePart&gt; images = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Identifier of the {@code m:texture2d} of each image and tile styles.
+     */
+<span class="fc" id="L280">    private final Map&lt;String, Integer&gt; textureResources = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Identifier of the {@code basematerials} of each base material.
+     */
+<span class="fc" id="L285">    private final Map&lt;String, Integer&gt; baseMaterials = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Number of bytes used of the buffer.
+     */
+    private int length;
+
+    /**
+     * Identifier of the next resource.
+     */
+<span class="fc" id="L295">    private int nextId = 1;</span>
+
+    /**
+     * Indicates if {@link #begin(ThreeMFUnit)} has been called.
+     */
+    private boolean begun;
+
+    /**
+     * Indicates if {@link #end()} has been called.
+     */
+    private boolean ended;
+
+    /**
+     * Constructor.
+     *
+     * @param out destination of the XML, which is not closed by this writer.
+     */
+<span class="fc" id="L312">    ThreeMFChunkWriter(final OutputStream out) {</span>
+<span class="fc" id="L313">        this.out = out;</span>
+<span class="fc" id="L314">    }</span>
+
+    /**
+     * Registers an image that is stored in the package, so that textures that use it can be written. Chunks are
+     * written only with the images registered before them. An image already registered with the same key is kept.
+     *
+     * @param key         key of the image, which is that of {@link GLTFMaterialWriter#imageKeyOf(Texture)}.
+     * @param partName    name of the part of the image, starting with a slash.
+     * @param contentType media type of the image, which is PNG or JPEG.
+     */
+    void registerImage(final String key, final String partName, final String contentType) {
+<span class="fc" id="L325">        images.putIfAbsent(key, new ImagePart(partName, contentType));</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Starts the document: declaration, root element with the unit and the start of the resources.
+     *
+     * @param unit unit declared by the model.
+     * @throws IOException           if the data cannot be written.
+     * @throws IllegalStateException if the document has already been started.
+     */
+    void begin(final ThreeMFUnit unit) throws IOException {
+<span class="fc bfc" id="L336" title="All 2 branches covered.">        if (begun) {</span>
+<span class="fc" id="L337">            throw new IllegalStateException(&quot;The document has already been started&quot;);</span>
+        }
+<span class="fc" id="L339">        begun = true;</span>
+<span class="fc" id="L340">        ascii(&quot;&lt;?xml version=\&quot;1.0\&quot; encoding=\&quot;UTF-8\&quot;?&gt;\n&lt;&quot; + ThreeMFFormat.ELEMENT_MODEL + ' '</span>
+<span class="fc" id="L341">                + ThreeMFFormat.ATTR_UNIT + EQUALS_QUOTE + unit.getFileName() + &quot;\&quot; xml:&quot; + ThreeMFFormat.ATTR_LANG</span>
+                + EQUALS_QUOTE + LANGUAGE + &quot;\&quot; xmlns=\&quot;&quot; + ThreeMFFormat.NS_CORE + &quot;\&quot; xmlns:&quot;
+                + ThreeMFFormat.PREFIX_MATERIALS + EQUALS_QUOTE + ThreeMFFormat.NS_MATERIALS + &quot;\&quot;&gt;\n&lt;&quot;
+                + ThreeMFFormat.ELEMENT_RESOURCES + CLOSE_START);
+<span class="fc" id="L345">    }</span>
+
+    /**
+     * Writes a chunk: the resources it needs and its object. Chunks that are not triangles, or that have no triangles
+     * left once those that repeat a vertex are dropped, are skipped.
+     * &lt;p&gt;
+     * The features that cannot be written are: normals, points, lines, extra attributes, PBR materials and floating
+     * point colours always when present; texture coordinates that are not those of the texture written; colours (and
+     * their alpha) when a texture is written; Phong data other than the diffuse colour and the transparency, and any
+     * Phong data when the base material is not written; names of materials when the base material is not written;
+     * and the maps (and images that are missing, or are not PNG or JPEG) that are not written.
+     *
+     * @param chunk chunk to write.
+     * @return features of the chunk that 3MF cannot hold, which is empty if nothing is lost or the chunk is skipped.
+     * @throws GeometryDataException if the arrays of the chunk are not consistent or a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
+     * @throws IllegalStateException if the document has not been started or has ended.
+     */
+    Set&lt;GeometryFeature&gt; writeChunk(final DataChunk chunk) throws GeometryDataException, IOException {
+<span class="fc bfc" id="L364" title="All 4 branches covered.">        if (!begun || ended) {</span>
+<span class="fc" id="L365">            throw new IllegalStateException(NOT_OPEN);</span>
+        }
+<span class="fc" id="L367">        final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L368">        final var lost = EnumSet.noneOf(GeometryFeature.class);</span>
+<span class="fc" id="L369">        final var type = chunk.getPrimitiveType();</span>
+<span class="fc bfc" id="L370" title="All 4 branches covered.">        if (vertexCount == 0 || type != PrimitiveType.TRIANGLES) {</span>
+<span class="fc bfc" id="L371" title="All 2 branches covered.">            if (vertexCount &gt; 0) {</span>
+<span class="fc bfc" id="L372" title="All 2 branches covered.">                lost.add(type == PrimitiveType.POINTS ? GeometryFeature.POINTS : GeometryFeature.LINES);</span>
+            }
+<span class="fc" id="L374">            return lost;</span>
+        }
+
+<span class="fc" id="L377">        var source = chunk;</span>
+<span class="fc" id="L378">        double[] transform = null;</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        if (chunk.isTransformAvailable()) {</span>
+<span class="fc" id="L380">            final var kept = keptTransform(chunk.getTransform());</span>
+<span class="fc bfc" id="L381" title="All 2 branches covered.">            if (kept == null) {</span>
+<span class="fc" id="L382">                source = chunk.withTransformApplied();</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">            } else if (!isIdentity(kept)) {</span>
+<span class="fc" id="L384">                transform = kept;</span>
+            }
+        }
+
+<span class="fc" id="L388">        final var coords = source.getVerticesCoordinatesData();</span>
+<span class="fc" id="L389">        checkFinite(coords);</span>
+<span class="fc" id="L390">        final var remap = joinPositions(coords, vertexCount);</span>
+<span class="fc" id="L391">        final var indices = source.getIndicesData();</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        final var triangleCount = (indices != null ? indices.length : vertexCount) / CORNERS;</span>
+<span class="fc" id="L393">        final var firstKept = firstKeptTriangle(remap, indices, triangleCount);</span>
+<span class="fc bfc" id="L394" title="All 2 branches covered.">        if (firstKept &lt; 0) {</span>
+<span class="fc" id="L395">            return lost;</span>
+        }
+
+<span class="fc" id="L398">        final var present = GeometryFeatures.of(chunk);</span>
+<span class="fc bfc" id="L399" title="All 2 branches covered.">        final var material = chunk.isMaterialAvailable() ? chunk.getMaterial() : null;</span>
+<span class="fc" id="L400">        final var texture = chooseTexture(material, source, lost);</span>
+<span class="fc" id="L401">        final var kind = chooseKind(source, material, texture);</span>
+<span class="fc" id="L402">        addLostFeatures(present, material, texture, kind, lost);</span>
+
+<span class="fc" id="L404">        final var properties = writeProperties(kind, source, material, texture, vertexCount, lost);</span>
+<span class="fc" id="L405">        final var id = nextId++;</span>
+<span class="fc" id="L406">        writeObjectStart(id, chunk, properties,</span>
+<span class="fc bfc" id="L407" title="All 2 branches covered.">                properties.indices() != null ? properties.indices()[cornerOf(indices, firstKept, 0)] : 0);</span>
+<span class="fc" id="L408">        writeVertices(coords, remap, vertexCount);</span>
+<span class="fc" id="L409">        writeTriangles(remap, indices, triangleCount, properties.id(), properties.indices());</span>
+<span class="fc" id="L410">        ascii(END_OPEN + ThreeMFFormat.ELEMENT_TRIANGLES + CLOSE_START</span>
+                + END_OPEN + ThreeMFFormat.ELEMENT_MESH + CLOSE_START
+                + END_OPEN + ThreeMFFormat.ELEMENT_OBJECT + CLOSE_START);
+<span class="fc" id="L413">        entries.add(new ChunkEntry(id, transform));</span>
+<span class="fc" id="L414">        return lost;</span>
+    }
+
+    /**
+     * Ends the document: closes the resources, writes the assembly that joins the chunks when there are several, and
+     * the build. The buffer is flushed to the output, which is not closed.
+     *
+     * @throws IOException           if the data cannot be written.
+     * @throws IllegalStateException if the document has not been started or has already ended.
+     */
+    void end() throws IOException {
+<span class="fc bfc" id="L425" title="All 4 branches covered.">        if (!begun || ended) {</span>
+<span class="fc" id="L426">            throw new IllegalStateException(NOT_OPEN);</span>
+        }
+<span class="fc" id="L428">        ended = true;</span>
+<span class="fc bfc" id="L429" title="All 2 branches covered.">        if (entries.size() &gt; 1) {</span>
+<span class="fc" id="L430">            final var assembly = nextId++;</span>
+<span class="fc" id="L431">            ascii(OPEN + ThreeMFFormat.ELEMENT_OBJECT + ' ' + ThreeMFFormat.ATTR_ID + EQUALS_QUOTE + assembly</span>
+                    + QUOTE_SPACE + ThreeMFFormat.ATTR_TYPE + EQUALS_QUOTE + ThreeMFFormat.TYPE_MODEL + QUOTE
+                    + CLOSE_START + OPEN + ThreeMFFormat.ELEMENT_COMPONENTS + CLOSE_START);
+<span class="fc bfc" id="L434" title="All 2 branches covered.">            for (final var entry : entries) {</span>
+<span class="fc" id="L435">                ascii(OPEN + ThreeMFFormat.ELEMENT_COMPONENT + ' ' + ThreeMFFormat.ATTR_OBJECT_ID + EQUALS_QUOTE</span>
+<span class="fc" id="L436">                        + entry.id() + '&quot;');</span>
+<span class="fc" id="L437">                writeTransform(entry.transform());</span>
+<span class="fc" id="L438">                ascii(CLOSE_EMPTY);</span>
+<span class="fc" id="L439">            }</span>
+<span class="fc" id="L440">            ascii(END_OPEN + ThreeMFFormat.ELEMENT_COMPONENTS + CLOSE_START + END_OPEN + ThreeMFFormat.ELEMENT_OBJECT</span>
+                    + CLOSE_START);
+<span class="fc" id="L442">            writeBuild(assembly, null);</span>
+<span class="fc bfc" id="L443" title="All 2 branches covered.">        } else if (entries.size() == 1) {</span>
+<span class="fc" id="L444">            writeBuild(entries.get(0).id(), entries.get(0).transform());</span>
+        } else {
+<span class="fc" id="L446">            writeBuild(-1, null);</span>
+        }
+<span class="fc" id="L448">        ascii(END_OPEN + ThreeMFFormat.ELEMENT_MODEL + CLOSE_START);</span>
+<span class="fc" id="L449">        flush();</span>
+<span class="fc" id="L450">    }</span>
+
+    /**
+     * Gets the values of the transform of a chunk if they can be kept in the file.
+     *
+     * @param transformation transformation of the chunk.
+     * @return the 12 values of the {@code transform} attribute (row vectors, translation last), or null if the
+     * transformation is not affine, has a value that is not finite, or its determinant is not positive.
+     */
+    private static double[] keptTransform(final ProjectiveTransformation3D transformation) {
+<span class="fc" id="L460">        final var m = ChunkTransforms.keptMatrix(transformation);</span>
+<span class="fc bfc" id="L461" title="All 2 branches covered.">        if (m == null) {</span>
+<span class="fc" id="L462">            return null;</span>
+        }
+<span class="fc" id="L464">        final var values = new double[ThreeMFFormat.TRANSFORM_VALUES];</span>
+<span class="fc bfc" id="L465" title="All 2 branches covered.">        for (var c = 0; c &lt; MATRIX_SIZE; c++) {</span>
+<span class="fc bfc" id="L466" title="All 2 branches covered.">            for (var r = 0; r &lt; XYZ; r++) {</span>
+<span class="fc" id="L467">                values[c * XYZ + r] = m[r][c];</span>
+            }
+        }
+<span class="fc" id="L470">        return values;</span>
+    }
+
+    /**
+     * Indicates if the values of a transform are those of the identity.
+     *
+     * @param values 12 values of a transform.
+     * @return true if it is the identity.
+     */
+    private static boolean isIdentity(final double[] values) {
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L481" title="All 2 branches covered.">            if (Math.abs(values[i] - IDENTITY_VALUES[i]) &gt; ChunkTransforms.TOLERANCE) {</span>
+<span class="fc" id="L482">                return false;</span>
+            }
+        }
+<span class="fc" id="L485">        return true;</span>
+    }
+
+    /**
+     * Checks that every coordinate is finite.
+     *
+     * @param coords coordinates.
+     * @throws GeometryDataException if a coordinate is not finite.
+     */
+    private static void checkFinite(final float[] coords) throws GeometryDataException {
+<span class="fc bfc" id="L495" title="All 2 branches covered.">        for (var i = 0; i &lt; coords.length; i++) {</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">            if (!Float.isFinite(coords[i])) {</span>
+<span class="fc" id="L497">                throw new GeometryDataException(&quot;The coordinates of the vertex &quot; + i / XYZ</span>
+                        + &quot; of a chunk are not finite, and 3MF cannot hold them&quot;);
+            }
+        }
+<span class="fc" id="L501">    }</span>
+
+    /**
+     * Joins the vertices that have equal positions, with {@code -0.0} equal to {@code 0.0}.
+     *
+     * @param coords      coordinates of the vertices.
+     * @param vertexCount number of vertices.
+     * @return the joined index of each vertex, numbered in the order in which positions first appear.
+     */
+    private static int[] joinPositions(final float[] coords, final int vertexCount) {
+<span class="fc" id="L511">        final var index = new IntTupleIndex(XYZ);</span>
+<span class="fc" id="L512">        final var key = new int[XYZ];</span>
+<span class="fc" id="L513">        final var remap = new int[vertexCount];</span>
+<span class="fc bfc" id="L514" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc bfc" id="L515" title="All 2 branches covered.">            for (var k = 0; k &lt; XYZ; k++) {</span>
+<span class="fc" id="L516">                key[k] = Float.floatToIntBits(coords[v * XYZ + k] + 0.0f);</span>
+            }
+<span class="fc" id="L518">            remap[v] = index.indexOf(key);</span>
+        }
+<span class="fc" id="L520">        return remap;</span>
+    }
+
+    /**
+     * Gets a corner of a triangle.
+     *
+     * @param indices  indices, or null if the vertices are consecutive.
+     * @param triangle number of the triangle.
+     * @param corner   number of the corner, from 0 to 2.
+     * @return index of the vertex.
+     */
+    private static int cornerOf(final int[] indices, final int triangle, final int corner) {
+<span class="fc" id="L532">        final var position = triangle * CORNERS + corner;</span>
+<span class="fc bfc" id="L533" title="All 2 branches covered.">        return indices != null ? indices[position] : position;</span>
+    }
+
+    /**
+     * Finds the first triangle that does not repeat a vertex.
+     *
+     * @param remap         joined index of each vertex.
+     * @param indices       indices, or null if the vertices are consecutive.
+     * @param triangleCount number of triangles.
+     * @return number of the triangle, or -1 if there is none.
+     */
+    private static int firstKeptTriangle(final int[] remap, final int[] indices, final int triangleCount) {
+<span class="fc bfc" id="L545" title="All 2 branches covered.">        for (var t = 0; t &lt; triangleCount; t++) {</span>
+<span class="fc bfc" id="L546" title="All 2 branches covered.">            if (isKept(remap, indices, t)) {</span>
+<span class="fc" id="L547">                return t;</span>
+            }
+        }
+<span class="fc" id="L550">        return -1;</span>
+    }
+
+    /**
+     * Indicates if a triangle is written, that is, its three vertices are different once equal positions are joined.
+     *
+     * @param remap    joined index of each vertex.
+     * @param indices  indices, or null if the vertices are consecutive.
+     * @param triangle number of the triangle.
+     * @return true if the triangle is written.
+     */
+    private static boolean isKept(final int[] remap, final int[] indices, final int triangle) {
+<span class="fc" id="L562">        final var a = remap[cornerOf(indices, triangle, 0)];</span>
+<span class="fc" id="L563">        final var b = remap[cornerOf(indices, triangle, 1)];</span>
+<span class="fc" id="L564">        final var c = remap[cornerOf(indices, triangle, 2)];</span>
+<span class="pc bpc" id="L565" title="1 of 6 branches missed.">        return a != b &amp;&amp; b != c &amp;&amp; a != c;</span>
+    }
+
+    /**
+     * Gets the name of a material, if it has one.
+     *
+     * @param material material.
+     * @return name of the OBJ or 3DS material, or null.
+     */
+    private static String nameOf(final Material material) {
+<span class="fc bfc" id="L575" title="All 3 branches covered.">        return switch (material) {</span>
+<span class="fc" id="L576">            case final OBJMaterial obj -&gt; obj.getMaterialName();</span>
+<span class="fc" id="L577">            case final ThreeDSMaterial m3ds -&gt; m3ds.getMaterialName();</span>
+<span class="fc" id="L578">            default -&gt; null;</span>
+        };
+    }
+
+    /**
+     * Indicates if a material has data that a base material can hold.
+     *
+     * @param material material, which can be null.
+     * @return true if there is a diffuse colour, a base colour, a transparency or a name.
+     */
+    private static boolean hasBaseData(final Material material) {
+<span class="fc bfc" id="L589" title="All 4 branches covered.">        return material != null &amp;&amp; (material.isDiffuseColorAvailable()</span>
+<span class="fc bfc" id="L590" title="All 2 branches covered.">                || MaterialColors.baseColorToWrite(material) != null</span>
+<span class="pc bpc" id="L591" title="1 of 4 branches missed.">                || material.isTransparencyAvailable() || nameOf(material) != null);</span>
+    }
+
+    /**
+     * Gets the 8-bit sRGB colour of a base material, as red, green, blue and alpha packed in an {@code int}.
+     *
+     * @param material material with data for a base material.
+     * @return colour with the red in the highest byte.
+     */
+    private static int baseColorOf(final Material material) {
+<span class="fc" id="L601">        int red = MAX_LEVEL;</span>
+<span class="fc" id="L602">        int green = MAX_LEVEL;</span>
+<span class="fc" id="L603">        int blue = MAX_LEVEL;</span>
+<span class="fc" id="L604">        int alpha = MAX_LEVEL;</span>
+<span class="fc" id="L605">        final var base = MaterialColors.baseColorToWrite(material);</span>
+<span class="fc bfc" id="L606" title="All 2 branches covered.">        if (material.isDiffuseColorAvailable()) {</span>
+<span class="fc" id="L607">            red = level(material.getDiffuseRedColor());</span>
+<span class="fc" id="L608">            green = level(material.getDiffuseGreenColor());</span>
+<span class="fc" id="L609">            blue = level(material.getDiffuseBlueColor());</span>
+<span class="fc bfc" id="L610" title="All 2 branches covered.">        } else if (base != null) {</span>
+<span class="fc" id="L611">            red = SRGBColors.toSrgb(base[0]);</span>
+<span class="fc" id="L612">            green = SRGBColors.toSrgb(base[1]);</span>
+<span class="fc" id="L613">            blue = SRGBColors.toSrgb(base[2]);</span>
+<span class="fc" id="L614">            alpha = unitLevel(base[LAST]);</span>
+        }
+<span class="fc bfc" id="L616" title="All 2 branches covered.">        if (material.isTransparencyAvailable()) {</span>
+<span class="fc" id="L617">            alpha = unitLevel(1.0f - material.getTransparency() / MAX_TRANSPARENCY);</span>
+        }
+<span class="fc" id="L619">        return pack(red, green, blue, alpha);</span>
+    }
+
+    /**
+     * Limits a component to the range of a byte.
+     *
+     * @param value component.
+     * @return value from 0 to 255.
+     */
+    private static int level(final int value) {
+<span class="fc" id="L629">        return Math.min(Math.max(value, 0), MAX_LEVEL);</span>
+    }
+
+    /**
+     * Converts a floating point component from 0 to 1 into an 8-bit one; a value that is not finite is zero.
+     *
+     * @param value component.
+     * @return value from 0 to 255.
+     */
+    private static int unitLevel(final float value) {
+<span class="fc bfc" id="L639" title="All 2 branches covered.">        return Float.isFinite(value) ? level(Math.round(value * MAX_LEVEL)) : 0;</span>
+    }
+
+    /**
+     * Packs a colour into an {@code int}.
+     *
+     * @param red   red, from 0 to 255.
+     * @param green green, from 0 to 255.
+     * @param blue  blue, from 0 to 255.
+     * @param alpha alpha, from 0 to 255.
+     * @return colour with the red in the highest byte.
+     */
+    private static int pack(final int red, final int green, final int blue, final int alpha) {
+<span class="fc" id="L652">        return red &lt;&lt; THREE_BYTES_BITS | green &lt;&lt; (2 * BYTE_BITS) | blue &lt;&lt; BYTE_BITS | alpha;</span>
+    }
+
+    /**
+     * Gets the colour of a vertex of a chunk as red, green, blue and alpha packed in an {@code int}. The 8-bit colours
+     * are used if there are any; otherwise the floating point ones are converted.
+     *
+     * @param chunk  chunk with colours.
+     * @param vertex index of the vertex.
+     * @return colour with the red in the highest byte.
+     */
+    private static int colorOf(final DataChunk chunk, final int vertex) {
+<span class="fc" id="L664">        final var components = chunk.getColorComponents();</span>
+<span class="fc" id="L665">        final var base = vertex * components;</span>
+<span class="fc bfc" id="L666" title="All 2 branches covered.">        final var green = components &gt;= XYZ ? 1 : 0;</span>
+<span class="fc bfc" id="L667" title="All 2 branches covered.">        final var blue = components &gt;= XYZ ? 2 : 0;</span>
+<span class="fc bfc" id="L668" title="All 2 branches covered.">        final var alphaIndex = components == UV ? 1 : XYZ;</span>
+<span class="fc bfc" id="L669" title="All 4 branches covered.">        final var hasAlpha = components == UV || components &gt;= MATRIX_SIZE;</span>
+<span class="fc bfc" id="L670" title="All 2 branches covered.">        if (chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L671">            final var colors = chunk.getColorData();</span>
+<span class="fc" id="L672">            return pack(level(colors[base]), level(colors[base + green]), level(colors[base + blue]),</span>
+<span class="fc bfc" id="L673" title="All 2 branches covered.">                    hasAlpha ? level(colors[base + alphaIndex]) : MAX_LEVEL);</span>
+        }
+<span class="fc" id="L675">        final var colors = chunk.getFloatColorData();</span>
+<span class="fc" id="L676">        return pack(unitLevel(colors[base]), unitLevel(colors[base + green]), unitLevel(colors[base + blue]),</span>
+<span class="fc bfc" id="L677" title="All 2 branches covered.">                hasAlpha ? unitLevel(colors[base + alphaIndex]) : MAX_LEVEL);</span>
+    }
+
+    /**
+     * Gets the tile style of a wrap mode.
+     *
+     * @param mode wrap mode.
+     * @return value of the tile style.
+     */
+    private static String tileStyleOf(final TextureWrapMode mode) {
+<span class="fc bfc" id="L687" title="All 3 branches covered.">        return switch (mode) {</span>
+<span class="fc" id="L688">            case REPEAT -&gt; ThreeMFFormat.TILE_WRAP;</span>
+<span class="fc" id="L689">            case CLAMP_TO_EDGE -&gt; ThreeMFFormat.TILE_CLAMP;</span>
+<span class="fc" id="L690">            case MIRRORED_REPEAT -&gt; ThreeMFFormat.TILE_MIRROR;</span>
+        };
+    }
+
+    /**
+     * Decides which property of a chunk is written: the texture, otherwise the colours, otherwise the base material.
+     *
+     * @param chunk    chunk without a transform that has to be applied.
+     * @param material material of the chunk, which can be null.
+     * @param texture  texture that is written, which can be null.
+     * @return kind of property.
+     */
+    private static PropertyKind chooseKind(final DataChunk chunk, final Material material, final Texture texture) {
+<span class="fc bfc" id="L703" title="All 2 branches covered.">        if (texture != null) {</span>
+<span class="fc" id="L704">            return PropertyKind.TEXTURE;</span>
+        }
+<span class="fc bfc" id="L706" title="All 4 branches covered.">        if (chunk.isColorDataAvailable() || chunk.isFloatColorDataAvailable()) {</span>
+<span class="fc" id="L707">            return PropertyKind.COLORS;</span>
+        }
+<span class="fc bfc" id="L709" title="All 2 branches covered.">        return hasBaseData(material) ? PropertyKind.BASE : PropertyKind.NONE;</span>
+    }
+
+    /**
+     * Adds the features that are lost, except those of the textures, which are added while choosing the texture.
+     *
+     * @param present  features of the chunk.
+     * @param material material of the chunk, which can be null.
+     * @param texture  texture that is written, which can be null.
+     * @param kind     kind of property written.
+     * @param lost     receives the lost features.
+     */
+    private static void addLostFeatures(final Set&lt;GeometryFeature&gt; present, final Material material,
+                                        final Texture texture, final PropertyKind kind,
+                                        final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L724" title="All 2 branches covered.">        for (final var always : ALWAYS_LOST) {</span>
+<span class="fc bfc" id="L725" title="All 2 branches covered.">            if (present.contains(always)) {</span>
+<span class="fc" id="L726">                lost.add(always);</span>
+            }
+<span class="fc" id="L728">        }</span>
+<span class="fc bfc" id="L729" title="All 2 branches covered.">        final var set = texture != null ? texture.getTextureCoordinatesSet() : -1;</span>
+<span class="fc bfc" id="L730" title="All 4 branches covered.">        if (present.contains(GeometryFeature.TEXTURE_COORDINATES) &amp;&amp; set != 0) {</span>
+<span class="fc" id="L731">            lost.add(GeometryFeature.TEXTURE_COORDINATES);</span>
+        }
+<span class="fc bfc" id="L733" title="All 4 branches covered.">        if (present.contains(GeometryFeature.SECOND_TEXTURE_COORDINATES) &amp;&amp; set != 1) {</span>
+<span class="fc" id="L734">            lost.add(GeometryFeature.SECOND_TEXTURE_COORDINATES);</span>
+        }
+<span class="fc bfc" id="L736" title="All 2 branches covered.">        if (texture != null) {</span>
+<span class="fc bfc" id="L737" title="All 2 branches covered.">            if (present.contains(GeometryFeature.VERTEX_COLORS)) {</span>
+<span class="fc" id="L738">                lost.add(GeometryFeature.VERTEX_COLORS);</span>
+            }
+<span class="fc bfc" id="L740" title="All 2 branches covered.">            if (present.contains(GeometryFeature.COLOR_ALPHA)) {</span>
+<span class="fc" id="L741">                lost.add(GeometryFeature.COLOR_ALPHA);</span>
+            }
+        }
+<span class="fc bfc" id="L744" title="All 2 branches covered.">        if (material != null) {</span>
+<span class="fc bfc" id="L745" title="All 4 branches covered.">            final var otherPhong = material.isAmbientColorAvailable() || material.isSpecularColorAvailable()</span>
+<span class="pc bpc" id="L746" title="2 of 4 branches missed.">                    || material.isAmbientRedColorAvailable() || material.isAmbientGreenColorAvailable()</span>
+<span class="pc bpc" id="L747" title="2 of 4 branches missed.">                    || material.isAmbientBlueColorAvailable() || material.isSpecularRedColorAvailable()</span>
+<span class="pc bpc" id="L748" title="2 of 4 branches missed.">                    || material.isSpecularGreenColorAvailable() || material.isSpecularBlueColorAvailable()</span>
+<span class="fc bfc" id="L749" title="All 4 branches covered.">                    || material.isSpecularCoefficientAvailable() || material.isIlluminationAvailable();</span>
+<span class="fc bfc" id="L750" title="All 6 branches covered.">            if (otherPhong || present.contains(GeometryFeature.MATERIALS) &amp;&amp; kind != PropertyKind.BASE) {</span>
+<span class="fc" id="L751">                lost.add(GeometryFeature.MATERIALS);</span>
+            }
+<span class="fc bfc" id="L753" title="All 4 branches covered.">            if (present.contains(GeometryFeature.MATERIAL_NAMES) &amp;&amp; kind != PropertyKind.BASE) {</span>
+<span class="fc" id="L754">                lost.add(GeometryFeature.MATERIAL_NAMES);</span>
+            }
+        }
+<span class="fc" id="L757">    }</span>
+
+    /**
+     * Writes a number of {@code int} followed by nothing else, in decimal.
+     *
+     * @param value value to write.
+     * @throws IOException if the data cannot be written.
+     */
+    private void number(final int value) throws IOException {
+<span class="pc bpc" id="L766" title="1 of 2 branches missed.">        if (value &lt; 0) {</span>
+<span class="nc" id="L767">            put('-');</span>
+        }
+<span class="fc" id="L769">        final var digits = new byte[INT_DIGITS];</span>
+<span class="fc" id="L770">        var count = 0;</span>
+<span class="fc" id="L771">        var rest = value;</span>
+        do {
+<span class="fc" id="L773">            digits[count++] = (byte) ('0' + Math.abs(rest % DECIMAL));</span>
+<span class="fc" id="L774">            rest /= DECIMAL;</span>
+<span class="fc bfc" id="L775" title="All 2 branches covered.">        } while (rest != 0);</span>
+<span class="fc bfc" id="L776" title="All 2 branches covered.">        while (count &gt; 0) {</span>
+<span class="fc" id="L777">            put(digits[--count]);</span>
+        }
+<span class="fc" id="L779">    }</span>
+
+    /**
+     * Writes a floating point number; {@code -0.0} is written as {@code 0.0}.
+     *
+     * @param value finite value to write.
+     * @throws IOException if the data cannot be written.
+     */
+    private void number(final float value) throws IOException {
+<span class="fc" id="L788">        ascii(Float.toString(value + 0.0f));</span>
+<span class="fc" id="L789">    }</span>
+
+    /**
+     * Writes a colour as {@code #RRGGBBAA}.
+     *
+     * @param color colour packed in an {@code int}.
+     * @throws IOException if the data cannot be written.
+     */
+    private void colorText(final int color) throws IOException {
+<span class="fc" id="L798">        put('#');</span>
+<span class="fc bfc" id="L799" title="All 2 branches covered.">        for (var i = COLOR_DIGITS - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L800">            put(HEX.charAt(color &gt;&gt;&gt; (i * NIBBLE_BITS) &amp; NIBBLE_MASK));</span>
+        }
+<span class="fc" id="L802">    }</span>
+
+    /**
+     * Writes an integer attribute.
+     *
+     * @param name  name of the attribute.
+     * @param value value of the attribute.
+     * @throws IOException if the data cannot be written.
+     */
+    private void intAttribute(final String name, final int value) throws IOException {
+<span class="fc" id="L812">        put(' ');</span>
+<span class="fc" id="L813">        ascii(name + EQUALS_QUOTE);</span>
+<span class="fc" id="L814">        number(value);</span>
+<span class="fc" id="L815">        put('&quot;');</span>
+<span class="fc" id="L816">    }</span>
+
+    /**
+     * Writes a floating point attribute.
+     *
+     * @param name  name of the attribute.
+     * @param value value of the attribute.
+     * @throws IOException if the data cannot be written.
+     */
+    private void floatAttribute(final String name, final float value) throws IOException {
+<span class="fc" id="L826">        put(' ');</span>
+<span class="fc" id="L827">        ascii(name + EQUALS_QUOTE);</span>
+<span class="fc" id="L828">        number(value);</span>
+<span class="fc" id="L829">        put('&quot;');</span>
+<span class="fc" id="L830">    }</span>
+
+    /**
+     * Writes a text attribute, escaping the text.
+     *
+     * @param name  name of the attribute.
+     * @param value value of the attribute.
+     * @throws IOException if the data cannot be written.
+     */
+    private void textAttribute(final String name, final String value) throws IOException {
+<span class="fc" id="L840">        put(' ');</span>
+<span class="fc" id="L841">        ascii(name + EQUALS_QUOTE);</span>
+<span class="fc" id="L842">        escaped(value);</span>
+<span class="fc" id="L843">        put('&quot;');</span>
+<span class="fc" id="L844">    }</span>
+
+    /**
+     * Writes the {@code transform} attribute, if there is a transform.
+     *
+     * @param values 12 values of the transform, or null for none.
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeTransform(final double[] values) throws IOException {
+<span class="fc bfc" id="L853" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L854">            return;</span>
+        }
+<span class="fc" id="L856">        ascii(' ' + ThreeMFFormat.ATTR_TRANSFORM + EQUALS_QUOTE);</span>
+<span class="fc bfc" id="L857" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L858" title="All 2 branches covered.">            if (i &gt; 0) {</span>
+<span class="fc" id="L859">                put(' ');</span>
+            }
+<span class="fc" id="L861">            ascii(Double.toString(values[i] + 0.0));</span>
+        }
+<span class="fc" id="L863">        put('&quot;');</span>
+<span class="fc" id="L864">    }</span>
+
+    /**
+     * Writes the build, with a single item if there is an object.
+     *
+     * @param objectId  identifier of the object of the item, or -1 for none.
+     * @param transform values of the transform of the item, or null.
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeBuild(final int objectId, final double[] transform) throws IOException {
+<span class="fc" id="L874">        ascii(END_OPEN + ThreeMFFormat.ELEMENT_RESOURCES + CLOSE_START</span>
+                + OPEN + ThreeMFFormat.ELEMENT_BUILD + CLOSE_START);
+<span class="fc bfc" id="L876" title="All 2 branches covered.">        if (objectId &gt;= 0) {</span>
+<span class="fc" id="L877">            ascii(OPEN + ThreeMFFormat.ELEMENT_ITEM);</span>
+<span class="fc" id="L878">            intAttribute(ThreeMFFormat.ATTR_OBJECT_ID, objectId);</span>
+<span class="fc" id="L879">            writeTransform(transform);</span>
+<span class="fc" id="L880">            ascii(CLOSE_EMPTY);</span>
+        }
+<span class="fc" id="L882">        ascii(END_OPEN + ThreeMFFormat.ELEMENT_BUILD + CLOSE_START);</span>
+<span class="fc" id="L883">    }</span>
+
+    /**
+     * Chooses the texture that is written: the diffuse map, otherwise the base colour map, whose image must be
+     * registered and whose set of texture coordinates (0 or 1) must be present. The other maps, and those that cannot
+     * be written, are reported as lost textures.
+     *
+     * @param material material of the chunk, which can be null.
+     * @param chunk    chunk without a transform that has to be applied.
+     * @param lost     receives {@link GeometryFeature#TEXTURES} for the maps that are not written.
+     * @return the texture to write, or null.
+     */
+    private Texture chooseTexture(final Material material, final DataChunk chunk, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L896" title="All 2 branches covered.">        if (material == null) {</span>
+<span class="fc" id="L897">            return null;</span>
+        }
+<span class="fc" id="L899">        Texture written = null;</span>
+<span class="fc bfc" id="L900" title="All 2 branches covered.">        for (final var candidate : new Texture[]{material.getDiffuseTextureMap(),</span>
+<span class="fc" id="L901">                material.getBaseColorTextureMap()}) {</span>
+<span class="fc bfc" id="L902" title="All 6 branches covered.">            if (written == null &amp;&amp; candidate != null &amp;&amp; isWritable(candidate, chunk)) {</span>
+<span class="fc" id="L903">                written = candidate;</span>
+            }
+        }
+<span class="fc bfc" id="L906" title="All 2 branches covered.">        final var writtenKey = written != null ? GLTFMaterialWriter.imageKeyOf(written) : null;</span>
+<span class="fc bfc" id="L907" title="All 2 branches covered.">        for (final var map : new Texture[]{material.getAmbientTextureMap(), material.getDiffuseTextureMap(),</span>
+<span class="fc" id="L908">                material.getSpecularTextureMap(), material.getAlphaTextureMap(), material.getBumpTextureMap(),</span>
+<span class="fc" id="L909">                material.getBaseColorTextureMap(), material.getMetallicTextureMap(),</span>
+<span class="fc" id="L910">                material.getRoughnessTextureMap(), material.getEmissiveTextureMap(),</span>
+<span class="fc" id="L911">                material.getNormalTextureMap(), material.getOcclusionTextureMap()}) {</span>
+<span class="fc bfc" id="L912" title="All 4 branches covered.">            if (map != null &amp;&amp; !GLTFMaterialWriter.imageKeyOf(map).equals(writtenKey)) {</span>
+<span class="fc" id="L913">                lost.add(GeometryFeature.TEXTURES);</span>
+            }
+        }
+<span class="fc" id="L916">        return written;</span>
+    }
+
+    /**
+     * Indicates if a texture can be written for a chunk.
+     *
+     * @param texture texture.
+     * @param chunk   chunk that uses it.
+     * @return true if its image is registered and the chunk has the set of texture coordinates that it uses.
+     */
+    private boolean isWritable(final Texture texture, final DataChunk chunk) {
+<span class="fc bfc" id="L927" title="All 2 branches covered.">        if (!images.containsKey(GLTFMaterialWriter.imageKeyOf(texture))) {</span>
+<span class="fc" id="L928">            return false;</span>
+        }
+<span class="fc bfc" id="L930" title="All 2 branches covered.">        return texture.getTextureCoordinatesSet() == 0 ? chunk.isTextureCoordinatesDataAvailable()</span>
+<span class="fc" id="L931">                : chunk.isSecondTextureCoordinatesDataAvailable();</span>
+    }
+
+    /**
+     * Writes the resources that a chunk needs.
+     *
+     * @param kind        kind of property to write.
+     * @param chunk       chunk without a transform that has to be applied.
+     * @param material    material of the chunk, which can be null.
+     * @param texture     texture to write, which can be null.
+     * @param vertexCount number of vertices.
+     * @param lost        receives the features that are lost.
+     * @return identifier of the resource and property index of each vertex.
+     * @throws IOException if the data cannot be written.
+     */
+    private Properties writeProperties(final PropertyKind kind, final DataChunk chunk, final Material material,
+                                       final Texture texture, final int vertexCount,
+                                       final Set&lt;GeometryFeature&gt; lost) throws IOException {
+<span class="fc bfc" id="L949" title="All 4 branches covered.">        return switch (kind) {</span>
+<span class="fc" id="L950">            case TEXTURE -&gt; writeTextureGroup(chunk, texture, vertexCount, lost);</span>
+<span class="fc" id="L951">            case COLORS -&gt; writeColorGroup(chunk, vertexCount);</span>
+<span class="fc" id="L952">            case BASE -&gt; new Properties(writeBaseMaterial(material), null);</span>
+<span class="fc" id="L953">            case NONE -&gt; new Properties(-1, null);</span>
+        };
+    }
+
+    /**
+     * Writes a base material, unless the same one has been written.
+     *
+     * @param material material with data for a base material.
+     * @return identifier of the {@code basematerials}.
+     * @throws IOException if the data cannot be written.
+     */
+    private int writeBaseMaterial(final Material material) throws IOException {
+<span class="fc" id="L965">        final var name = nameOf(material);</span>
+<span class="fc" id="L966">        final var color = baseColorOf(material);</span>
+<span class="fc bfc" id="L967" title="All 2 branches covered.">        final var key = (name != null ? &quot;N&quot; + name : &quot;&quot;) + '#' + color;</span>
+<span class="fc" id="L968">        final var existing = baseMaterials.get(key);</span>
+<span class="fc bfc" id="L969" title="All 2 branches covered.">        if (existing != null) {</span>
+<span class="fc" id="L970">            return existing;</span>
+        }
+<span class="fc" id="L972">        final var id = nextId++;</span>
+<span class="fc" id="L973">        baseMaterials.put(key, id);</span>
+<span class="fc" id="L974">        ascii(OPEN + ThreeMFFormat.ELEMENT_BASE_MATERIALS);</span>
+<span class="fc" id="L975">        intAttribute(ThreeMFFormat.ATTR_ID, id);</span>
+<span class="fc" id="L976">        ascii(CLOSE_START + OPEN + ThreeMFFormat.ELEMENT_BASE);</span>
+<span class="fc bfc" id="L977" title="All 2 branches covered.">        textAttribute(ThreeMFFormat.ATTR_NAME, name != null ? name : &quot;Material &quot; + baseMaterials.size());</span>
+<span class="fc" id="L978">        ascii(' ' + ThreeMFFormat.ATTR_DISPLAY_COLOR + EQUALS_QUOTE);</span>
+<span class="fc" id="L979">        colorText(color);</span>
+<span class="fc" id="L980">        ascii(QUOTE + CLOSE_EMPTY + END_OPEN + ThreeMFFormat.ELEMENT_BASE_MATERIALS + CLOSE_START);</span>
+<span class="fc" id="L981">        return id;</span>
+    }
+
+    /**
+     * Writes the group of colours of a chunk.
+     *
+     * @param chunk       chunk with colours.
+     * @param vertexCount number of vertices.
+     * @return identifier of the group and index of the colour of each vertex.
+     * @throws IOException if the data cannot be written.
+     */
+    private Properties writeColorGroup(final DataChunk chunk, final int vertexCount) throws IOException {
+<span class="fc" id="L993">        final var index = new IntTupleIndex(1);</span>
+<span class="fc" id="L994">        final var key = new int[1];</span>
+<span class="fc" id="L995">        final var indices = new int[vertexCount];</span>
+<span class="fc bfc" id="L996" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L997">            key[0] = colorOf(chunk, v);</span>
+<span class="fc" id="L998">            indices[v] = index.indexOf(key);</span>
+        }
+<span class="fc" id="L1000">        final var id = nextId++;</span>
+<span class="fc" id="L1001">        ascii(OPEN + M + ThreeMFFormat.ELEMENT_COLOR_GROUP);</span>
+<span class="fc" id="L1002">        intAttribute(ThreeMFFormat.ATTR_ID, id);</span>
+<span class="fc" id="L1003">        ascii(CLOSE_START);</span>
+<span class="fc bfc" id="L1004" title="All 2 branches covered.">        for (var i = 0; i &lt; index.size(); i++) {</span>
+<span class="fc" id="L1005">            ascii(OPEN + M + ThreeMFFormat.ELEMENT_COLOR + ' ' + ThreeMFFormat.ATTR_COLOR + EQUALS_QUOTE);</span>
+<span class="fc" id="L1006">            colorText(index.get(i, 0));</span>
+<span class="fc" id="L1007">            ascii(QUOTE + CLOSE_EMPTY);</span>
+        }
+<span class="fc" id="L1009">        ascii(END_OPEN + M + ThreeMFFormat.ELEMENT_COLOR_GROUP + CLOSE_START);</span>
+<span class="fc" id="L1010">        return new Properties(id, indices);</span>
+    }
+
+    /**
+     * Writes the texture (unless it has been written) and the group of texture coordinates of a chunk. The scale and
+     * offset of the texture are applied to the coordinates.
+     *
+     * @param chunk       chunk with the texture coordinates that the texture uses.
+     * @param texture     texture to write.
+     * @param vertexCount number of vertices.
+     * @param lost        receives the feature of the texture coordinates when one is not finite.
+     * @return identifier of the group and index of the texture coordinates of each vertex.
+     * @throws IOException if the data cannot be written.
+     */
+    private Properties writeTextureGroup(final DataChunk chunk, final Texture texture, final int vertexCount,
+                                         final Set&lt;GeometryFeature&gt; lost) throws IOException {
+<span class="fc" id="L1026">        final var textureId = writeTexture(texture);</span>
+<span class="fc bfc" id="L1027" title="All 2 branches covered.">        final var second = texture.getTextureCoordinatesSet() == 1;</span>
+<span class="fc bfc" id="L1028" title="All 2 branches covered.">        final var coordinates = second ? chunk.getSecondTextureCoordinatesData()</span>
+<span class="fc" id="L1029">                : chunk.getTextureCoordinatesData();</span>
+<span class="fc bfc" id="L1030" title="All 2 branches covered.">        final var feature = second ? GeometryFeature.SECOND_TEXTURE_COORDINATES</span>
+<span class="fc" id="L1031">                : GeometryFeature.TEXTURE_COORDINATES;</span>
+<span class="fc" id="L1032">        final var index = new IntTupleIndex(UV);</span>
+<span class="fc" id="L1033">        final var key = new int[UV];</span>
+<span class="fc" id="L1034">        final var indices = new int[vertexCount];</span>
+<span class="fc bfc" id="L1035" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L1036">            var u = coordinates[v * UV];</span>
+<span class="fc" id="L1037">            var w = coordinates[v * UV + 1];</span>
+<span class="fc bfc" id="L1038" title="All 4 branches covered.">            if (!Float.isFinite(u) || !Float.isFinite(w)) {</span>
+<span class="fc" id="L1039">                lost.add(feature);</span>
+<span class="fc" id="L1040">                u = 0.0f;</span>
+<span class="fc" id="L1041">                w = 0.0f;</span>
+            }
+<span class="fc" id="L1043">            key[0] = Float.floatToIntBits(u * texture.getScaleU() + texture.getOffsetU() + 0.0f);</span>
+<span class="fc" id="L1044">            key[1] = Float.floatToIntBits(w * texture.getScaleV() + texture.getOffsetV() + 0.0f);</span>
+<span class="fc" id="L1045">            indices[v] = index.indexOf(key);</span>
+        }
+<span class="fc" id="L1047">        final var id = nextId++;</span>
+<span class="fc" id="L1048">        ascii(OPEN + M + ThreeMFFormat.ELEMENT_TEXTURE_2D_GROUP);</span>
+<span class="fc" id="L1049">        intAttribute(ThreeMFFormat.ATTR_ID, id);</span>
+<span class="fc" id="L1050">        intAttribute(ThreeMFFormat.ATTR_TEX_ID, textureId);</span>
+<span class="fc" id="L1051">        ascii(CLOSE_START);</span>
+<span class="fc bfc" id="L1052" title="All 2 branches covered.">        for (var i = 0; i &lt; index.size(); i++) {</span>
+<span class="fc" id="L1053">            ascii(OPEN + M + ThreeMFFormat.ELEMENT_TEX_2_COORD);</span>
+<span class="fc" id="L1054">            floatAttribute(ThreeMFFormat.ATTR_U, Float.intBitsToFloat(index.get(i, 0)));</span>
+<span class="fc" id="L1055">            floatAttribute(ThreeMFFormat.ATTR_V, Float.intBitsToFloat(index.get(i, 1)));</span>
+<span class="fc" id="L1056">            ascii(CLOSE_EMPTY);</span>
+        }
+<span class="fc" id="L1058">        ascii(END_OPEN + M + ThreeMFFormat.ELEMENT_TEXTURE_2D_GROUP + CLOSE_START);</span>
+<span class="fc" id="L1059">        return new Properties(id, indices);</span>
+    }
+
+    /**
+     * Writes a {@code m:texture2d}, unless one with the same image and tile styles has been written.
+     *
+     * @param texture texture whose image is registered.
+     * @return identifier of the {@code m:texture2d}.
+     * @throws IOException if the data cannot be written.
+     */
+    private int writeTexture(final Texture texture) throws IOException {
+<span class="fc" id="L1070">        final var imageKey = GLTFMaterialWriter.imageKeyOf(texture);</span>
+<span class="fc" id="L1071">        final var tileU = tileStyleOf(texture.getWrapModeU());</span>
+<span class="fc" id="L1072">        final var tileV = tileStyleOf(texture.getWrapModeV());</span>
+<span class="fc" id="L1073">        final var key = imageKey + '\u0000' + tileU + '\u0000' + tileV;</span>
+<span class="fc" id="L1074">        final var existing = textureResources.get(key);</span>
+<span class="fc bfc" id="L1075" title="All 2 branches covered.">        if (existing != null) {</span>
+<span class="fc" id="L1076">            return existing;</span>
+        }
+<span class="fc" id="L1078">        final var id = nextId++;</span>
+<span class="fc" id="L1079">        textureResources.put(key, id);</span>
+<span class="fc" id="L1080">        final var image = images.get(imageKey);</span>
+<span class="fc" id="L1081">        ascii(OPEN + M + ThreeMFFormat.ELEMENT_TEXTURE_2D);</span>
+<span class="fc" id="L1082">        intAttribute(ThreeMFFormat.ATTR_ID, id);</span>
+<span class="fc" id="L1083">        textAttribute(ThreeMFFormat.ATTR_PATH, image.partName());</span>
+<span class="fc" id="L1084">        ascii(' ' + ThreeMFFormat.ATTR_CONTENT_TYPE + EQUALS_QUOTE + image.contentType() + QUOTE_SPACE</span>
+                + ThreeMFFormat.ATTR_TILE_STYLE_U + EQUALS_QUOTE + tileU + QUOTE_SPACE + ThreeMFFormat.ATTR_TILE_STYLE_V
+                + EQUALS_QUOTE + tileV + QUOTE_SPACE + ThreeMFFormat.ATTR_FILTER + EQUALS_QUOTE
+                + ThreeMFFormat.FILTER_AUTO + '&quot;' + CLOSE_EMPTY);
+<span class="fc" id="L1088">        return id;</span>
+    }
+
+    /**
+     * Writes the start of an object and of its mesh.
+     *
+     * @param id         identifier of the object.
+     * @param chunk      chunk that gives the name.
+     * @param properties resource of the properties, with {@code id} -1 for none.
+     * @param pindex     index of the property of the object.
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeObjectStart(final int id, final DataChunk chunk, final Properties properties,
+                                  final int pindex) throws IOException {
+<span class="fc" id="L1102">        ascii(OPEN + ThreeMFFormat.ELEMENT_OBJECT);</span>
+<span class="fc" id="L1103">        intAttribute(ThreeMFFormat.ATTR_ID, id);</span>
+<span class="fc" id="L1104">        textAttribute(ThreeMFFormat.ATTR_TYPE, ThreeMFFormat.TYPE_MODEL);</span>
+<span class="fc bfc" id="L1105" title="All 2 branches covered.">        if (chunk.isNameAvailable()) {</span>
+<span class="fc" id="L1106">            textAttribute(ThreeMFFormat.ATTR_NAME, chunk.getName());</span>
+        }
+<span class="fc bfc" id="L1108" title="All 2 branches covered.">        if (properties.id() &gt;= 0) {</span>
+<span class="fc" id="L1109">            intAttribute(ThreeMFFormat.ATTR_PID, properties.id());</span>
+<span class="fc" id="L1110">            intAttribute(ThreeMFFormat.ATTR_PINDEX, pindex);</span>
+        }
+<span class="fc" id="L1112">        ascii(CLOSE_START + OPEN + ThreeMFFormat.ELEMENT_MESH + CLOSE_START + OPEN + ThreeMFFormat.ELEMENT_VERTICES</span>
+                + CLOSE_START);
+<span class="fc" id="L1114">    }</span>
+
+    /**
+     * Writes the vertices that are the first with their position, and the start of the triangles.
+     *
+     * @param coords      coordinates.
+     * @param remap       joined index of each vertex.
+     * @param vertexCount number of vertices.
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeVertices(final float[] coords, final int[] remap, final int vertexCount) throws IOException {
+<span class="fc" id="L1125">        var written = 0;</span>
+<span class="fc bfc" id="L1126" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc bfc" id="L1127" title="All 2 branches covered.">            if (remap[v] == written) {</span>
+<span class="fc" id="L1128">                written++;</span>
+<span class="fc" id="L1129">                ascii(OPEN + ThreeMFFormat.ELEMENT_VERTEX);</span>
+<span class="fc" id="L1130">                floatAttribute(ThreeMFFormat.ATTR_X, coords[v * XYZ]);</span>
+<span class="fc" id="L1131">                floatAttribute(ThreeMFFormat.ATTR_Y, coords[v * XYZ + 1]);</span>
+<span class="fc" id="L1132">                floatAttribute(ThreeMFFormat.ATTR_Z, coords[v * XYZ + 2]);</span>
+<span class="fc" id="L1133">                ascii(CLOSE_EMPTY);</span>
+            }
+        }
+<span class="fc" id="L1136">        ascii(END_OPEN + ThreeMFFormat.ELEMENT_VERTICES + CLOSE_START + OPEN + ThreeMFFormat.ELEMENT_TRIANGLES</span>
+                + CLOSE_START);
+<span class="fc" id="L1138">    }</span>
+
+    /**
+     * Writes the triangles that do not repeat a vertex.
+     *
+     * @param remap         joined index of each vertex.
+     * @param indices       indices, or null if the vertices are consecutive.
+     * @param triangleCount number of triangles.
+     * @param propertiesId  identifier of the resource of the properties, written in each triangle that has them.
+     * @param properties    property index of each vertex, or null if the triangles have none.
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeTriangles(final int[] remap, final int[] indices, final int triangleCount,
+                                final int propertiesId, final int[] properties) throws IOException {
+<span class="fc" id="L1152">        final var vertexNames = new String[]{ThreeMFFormat.ATTR_V1, ThreeMFFormat.ATTR_V2, ThreeMFFormat.ATTR_V3};</span>
+<span class="fc" id="L1153">        final var propertyNames = new String[]{ThreeMFFormat.ATTR_P1, ThreeMFFormat.ATTR_P2, ThreeMFFormat.ATTR_P3};</span>
+<span class="fc bfc" id="L1154" title="All 2 branches covered.">        for (var t = 0; t &lt; triangleCount; t++) {</span>
+<span class="fc bfc" id="L1155" title="All 2 branches covered.">            if (isKept(remap, indices, t)) {</span>
+<span class="fc" id="L1156">                ascii(OPEN + ThreeMFFormat.ELEMENT_TRIANGLE);</span>
+<span class="fc bfc" id="L1157" title="All 2 branches covered.">                for (var k = 0; k &lt; CORNERS; k++) {</span>
+<span class="fc" id="L1158">                    intAttribute(vertexNames[k], remap[cornerOf(indices, t, k)]);</span>
+                }
+<span class="fc bfc" id="L1160" title="All 2 branches covered.">                if (properties != null) {</span>
+                    // The pid of the object is repeated in each triangle: some readers (lib3mf) ignore the indices of
+                    // the triangle unless it has its own pid.
+<span class="fc" id="L1163">                    intAttribute(ThreeMFFormat.ATTR_PID, propertiesId);</span>
+<span class="fc bfc" id="L1164" title="All 2 branches covered.">                    for (var k = 0; k &lt; CORNERS; k++) {</span>
+<span class="fc" id="L1165">                        intAttribute(propertyNames[k], properties[cornerOf(indices, t, k)]);</span>
+                    }
+                }
+<span class="fc" id="L1168">                ascii(CLOSE_EMPTY);</span>
+            }
+        }
+<span class="fc" id="L1171">    }</span>
+
+    /**
+     * Writes text that only has ASCII characters.
+     *
+     * @param text text to write.
+     * @throws IOException if the data cannot be written.
+     */
+    private void ascii(final String text) throws IOException {
+<span class="fc bfc" id="L1180" title="All 2 branches covered.">        for (var i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc" id="L1181">            put(text.charAt(i));</span>
+        }
+<span class="fc" id="L1183">    }</span>
+
+    /**
+     * Writes one byte, flushing the buffer when it is full.
+     *
+     * @param value byte to write.
+     * @throws IOException if the data cannot be written.
+     */
+    private void put(final int value) throws IOException {
+<span class="fc bfc" id="L1192" title="All 2 branches covered.">        if (length == buffer.length) {</span>
+<span class="fc" id="L1193">            flush();</span>
+        }
+<span class="fc" id="L1195">        buffer[length++] = (byte) value;</span>
+<span class="fc" id="L1196">    }</span>
+
+    /**
+     * Writes the buffer to the output.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    private void flush() throws IOException {
+<span class="fc" id="L1204">        out.write(buffer, 0, length);</span>
+<span class="fc" id="L1205">        length = 0;</span>
+<span class="fc" id="L1206">    }</span>
+
+    /**
+     * Writes text as UTF-8 escaped for an attribute value. The characters that XML 1.0 forbids (control characters
+     * other than tab, line feed and carriage return, unpaired surrogates and U+FFFE and U+FFFF) are replaced by
+     * U+FFFD, and tab, line feed and carriage return are written as references so that parsers keep them.
+     *
+     * @param text text to write.
+     * @throws IOException if the data cannot be written.
+     */
+    private void escaped(final String text) throws IOException {
+<span class="fc" id="L1217">        var i = 0;</span>
+<span class="fc bfc" id="L1218" title="All 2 branches covered.">        while (i &lt; text.length()) {</span>
+<span class="fc" id="L1219">            final var codePoint = text.codePointAt(i);</span>
+<span class="fc" id="L1220">            i += Character.charCount(codePoint);</span>
+<span class="fc bfc" id="L1221" title="All 9 branches covered.">            switch (codePoint) {</span>
+<span class="fc" id="L1222">                case '&amp;' -&gt; ascii(&quot;&amp;amp;&quot;);</span>
+<span class="fc" id="L1223">                case '&lt;' -&gt; ascii(&quot;&amp;lt;&quot;);</span>
+<span class="fc" id="L1224">                case '&gt;' -&gt; ascii(&quot;&amp;gt;&quot;);</span>
+<span class="fc" id="L1225">                case '&quot;' -&gt; ascii(&quot;&amp;quot;&quot;);</span>
+<span class="fc" id="L1226">                case '\'' -&gt; ascii(&quot;&amp;apos;&quot;);</span>
+<span class="fc" id="L1227">                case '\t' -&gt; ascii(&quot;&amp;#9;&quot;);</span>
+<span class="fc" id="L1228">                case '\n' -&gt; ascii(&quot;&amp;#10;&quot;);</span>
+<span class="fc" id="L1229">                case '\r' -&gt; ascii(&quot;&amp;#13;&quot;);</span>
+<span class="fc bfc" id="L1230" title="All 2 branches covered.">                default -&gt; utf8(isAllowed(codePoint) ? codePoint : REPLACEMENT);</span>
+            }
+<span class="fc" id="L1232">        }</span>
+<span class="fc" id="L1233">    }</span>
+
+    /**
+     * Indicates if XML 1.0 allows a code point. Code points that are surrogates (unpaired ones) are not allowed.
+     *
+     * @param codePoint code point, which is not tab, line feed or carriage return.
+     * @return true if it is allowed.
+     */
+    private static boolean isAllowed(final int codePoint) {
+<span class="pc bpc" id="L1242" title="2 of 12 branches missed.">        return codePoint &gt;= ' ' &amp;&amp; codePoint &lt;= LAST_BMP_BEFORE_SURROGATES</span>
+                || codePoint &gt;= FIRST_AFTER_SURROGATES &amp;&amp; codePoint &lt;= LAST_ALLOWED_BMP
+                || codePoint &gt;= SUPPLEMENTARY &amp;&amp; codePoint &lt;= Character.MAX_CODE_POINT;
+    }
+
+    /**
+     * Writes a code point as UTF-8.
+     *
+     * @param codePoint code point that is not a surrogate.
+     * @throws IOException if the data cannot be written.
+     */
+    private void utf8(final int codePoint) throws IOException {
+<span class="fc" id="L1254">        final var encoded = UTF8Encoder.encode(codePoint, utf8Bytes);</span>
+<span class="fc bfc" id="L1255" title="All 2 branches covered.">        for (var i = 0; i &lt; encoded; i++) {</span>
+<span class="fc" id="L1256">            put(utf8Bytes[i]);</span>
+        }
+<span class="fc" id="L1258">    }</span>
+
+    /**
+     * Kind of property that a chunk uses.
+     */
+<span class="fc" id="L1263">    private enum PropertyKind {</span>
+        /**
+         * No property.
+         */
+<span class="fc" id="L1267">        NONE,</span>
+
+        /**
+         * A base material.
+         */
+<span class="fc" id="L1272">        BASE,</span>
+
+        /**
+         * A group of colours.
+         */
+<span class="fc" id="L1277">        COLORS,</span>
+
+        /**
+         * A group of texture coordinates.
+         */
+<span class="fc" id="L1282">        TEXTURE</span>
+    }
+
+    /**
+     * Image stored in the package.
+     *
+     * @param partName    name of the part, starting with a slash.
+     * @param contentType media type of the image.
+     */
+<span class="fc" id="L1291">    private record ImagePart(String partName, String contentType) {</span>
+    }
+
+    /**
+     * Object written for a chunk.
+     *
+     * @param id        identifier of the object.
+     * @param transform values of its transform, or null if it has none.
+     */
+<span class="fc" id="L1300">    private record ChunkEntry(int id, double[] transform) {</span>
+    }
+
+    /**
+     * Resource of the properties of a chunk.
+     *
+     * @param id      identifier of the resource, or -1 if there is none.
+     * @param indices property index of each vertex, or null if the triangles do not have their own.
+     */
+<span class="fc" id="L1309">    private record Properties(int id, int[] indices) {</span>
+    }
+
+    /**
+     * Assigns consecutive indices to tuples of integers, in the order in which they first appear, with a table of
+     * primitive arrays (a map of boxed keys would use far more memory for the millions of vertices of a chunk).
+     */
+    private static final class IntTupleIndex {
+
+        /**
+         * Number of integers of each tuple.
+         */
+        private final int width;
+
+        /**
+         * Tuples by index.
+         */
+        private int[] keys;
+
+        /**
+         * Hash table with the index plus one of the tuple of each slot, or zero if it is empty.
+         */
+<span class="fc" id="L1331">        private int[] table = new int[INITIAL_CAPACITY * 2];</span>
+
+        /**
+         * Number of different tuples.
+         */
+        private int size;
+
+        /**
+         * Constructor.
+         *
+         * @param width number of integers of each tuple.
+         */
+<span class="fc" id="L1343">        IntTupleIndex(final int width) {</span>
+<span class="fc" id="L1344">            this.width = width;</span>
+<span class="fc" id="L1345">            keys = new int[INITIAL_CAPACITY * width];</span>
+<span class="fc" id="L1346">        }</span>
+
+        /**
+         * Gets the number of different tuples.
+         *
+         * @return number of tuples.
+         */
+        int size() {
+<span class="fc" id="L1354">            return size;</span>
+        }
+
+        /**
+         * Gets a component of a tuple.
+         *
+         * @param index     index of the tuple.
+         * @param component component, from 0 to the width minus one.
+         * @return value.
+         */
+        int get(final int index, final int component) {
+<span class="fc" id="L1365">            return keys[index * width + component];</span>
+        }
+
+        /**
+         * Gets the index of a tuple, adding it if it is new.
+         *
+         * @param key tuple, which is copied.
+         * @return index of the tuple.
+         */
+        int indexOf(final int[] key) {
+<span class="fc" id="L1375">            final var mask = table.length - 1;</span>
+<span class="fc" id="L1376">            var slot = hash(key) &amp; mask;</span>
+<span class="fc" id="L1377">            var entry = table[slot];</span>
+<span class="fc bfc" id="L1378" title="All 2 branches covered.">            while (entry != 0) {</span>
+<span class="fc bfc" id="L1379" title="All 2 branches covered.">                if (matches(entry - 1, key)) {</span>
+<span class="fc" id="L1380">                    return entry - 1;</span>
+                }
+<span class="fc" id="L1382">                slot = slot + 1 &amp; mask;</span>
+<span class="fc" id="L1383">                entry = table[slot];</span>
+            }
+<span class="fc" id="L1385">            final var index = size++;</span>
+<span class="fc bfc" id="L1386" title="All 2 branches covered.">            if ((index + 1) * width &gt; keys.length) {</span>
+<span class="fc" id="L1387">                keys = Arrays.copyOf(keys, keys.length * 2);</span>
+            }
+<span class="fc" id="L1389">            System.arraycopy(key, 0, keys, index * width, width);</span>
+<span class="fc" id="L1390">            table[slot] = index + 1;</span>
+<span class="fc bfc" id="L1391" title="All 2 branches covered.">            if (size * 2 &gt; table.length) {</span>
+<span class="fc" id="L1392">                rehash();</span>
+            }
+<span class="fc" id="L1394">            return index;</span>
+        }
+
+        /**
+         * Doubles the table.
+         */
+        private void rehash() {
+<span class="fc" id="L1401">            table = new int[table.length * 2];</span>
+<span class="fc" id="L1402">            final var mask = table.length - 1;</span>
+<span class="fc" id="L1403">            final var key = new int[width];</span>
+<span class="fc bfc" id="L1404" title="All 2 branches covered.">            for (var index = 0; index &lt; size; index++) {</span>
+<span class="fc" id="L1405">                System.arraycopy(keys, index * width, key, 0, width);</span>
+<span class="fc" id="L1406">                var slot = hash(key) &amp; mask;</span>
+<span class="fc bfc" id="L1407" title="All 2 branches covered.">                while (table[slot] != 0) {</span>
+<span class="fc" id="L1408">                    slot = slot + 1 &amp; mask;</span>
+                }
+<span class="fc" id="L1410">                table[slot] = index + 1;</span>
+            }
+<span class="fc" id="L1412">        }</span>
+
+        /**
+         * Indicates if a tuple is equal to a stored one.
+         *
+         * @param index index of the stored tuple.
+         * @param key   tuple.
+         * @return true if they are equal.
+         */
+        private boolean matches(final int index, final int[] key) {
+<span class="fc bfc" id="L1422" title="All 2 branches covered.">            for (var k = 0; k &lt; width; k++) {</span>
+<span class="fc bfc" id="L1423" title="All 2 branches covered.">                if (keys[index * width + k] != key[k]) {</span>
+<span class="fc" id="L1424">                    return false;</span>
+                }
+            }
+<span class="fc" id="L1427">            return true;</span>
+        }
+
+        /**
+         * Computes the hash of a tuple.
+         *
+         * @param key tuple.
+         * @return hash.
+         */
+        private int hash(final int[] key) {
+<span class="fc" id="L1437">            var h = 0;</span>
+<span class="fc bfc" id="L1438" title="All 2 branches covered.">            for (var k = 0; k &lt; width; k++) {</span>
+<span class="fc" id="L1439">                h = (h + key[k]) * HASH_MULTIPLIER;</span>
+<span class="fc" id="L1440">                h ^= h &gt;&gt;&gt; HASH_SHIFT;</span>
+            }
+<span class="fc" id="L1442">            return h;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>E57 Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="E57 (ASTM E2807) point cloud files in Java with E57Reader and E57Writer: scans, Cartesian and spherical coordinates, poses, colours and intensity, the origin and precision, the CRC of each page and what is not supported.">
+    <meta name="keywords" content="E57 format, ASTM E2807, point cloud, laser scan, E57Reader, E57Writer, scan pose, spherical coordinates, CompressedVector, bit packing, CRC-32C, Java E57 reader">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-e57.html">E57</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-e57.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">E57 Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>E57 (ASTM E2807) is the vendor-neutral format of terrestrial laser scanners: a binary file made of pages with a CRC, holding
+the points of one or more scans in compressed vectors and an XML section that describes them. <code>E57Reader</code> reads the Cartesian
+and spherical points of every scan, with colour, intensity and the pose of the scan, and <code>E57Writer</code> writes one scan. Only
+the JDK is used (<code>javax.xml.stream</code> for the XML and <code>java.util.zip.CRC32C</code> for the CRC). Both classes work in chunks, so
+memory does not depend on the number of points (see <a href="#_sizes_and_limits">Sizes and limits</a>). What each conversion keeps and loses is in
+<a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_an_e57_file"><a class="anchor" href="#_reading_an_e57_file"></a>Reading an E57 file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new E57Reader(new File("scan.e57"));
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final String scan = chunk.getName();                        // name of the scan
+    final float[] points = chunk.getVerticesCoordinatesData();  // pose applied, origin subtracted
+    final short[] colors = chunk.getColorData();                // null if the scan has no colours
+    final var intensity = chunk.getVertexAttribute("intensity");
+}
+final double[] origin = reader.getOrigin();   // add it back to get the coordinates of the file</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>E57Reader(File)</code> constructor throws <code>IOException</code>; <code>read()</code> throws <code>LockedException</code>, <code>NotReadyException</code>,
+<code>IOException</code> and <code>GeometryDataException</code>; <code>DataChunkIterator.next()</code> throws <code>NotAvailableException</code>, <code>GeometryDataException</code>
+and <code>IOException</code> (omitted above for brevity). <code>GeometryReader.create(File)</code> returns an <code>E57Reader</code> for a file that starts
+with <code>ASTM-E57</code> (or has the <code>.e57</code> extension).</p>
+</div>
+<div class="paragraph">
+<p><code>read()</code> reads the 48-byte header and the XML, and the iterator goes through the scans in order. Each scan gives its own
+chunks, named after the scan, with at most <code>maxVerticesInChunk</code> points. A scan without points or without coordinates is
+skipped. <code>isValidFile()</code> is true when the header and the XML are readable.</p>
+</div>
+<div class="paragraph">
+<p><strong>The CRC of every page is verified</strong> (CRC-32C, which the JDK accelerates): a corrupted page fails the read with a
+<code>GeometryDataException</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Element</th>
+<th class="tableblock halign-left valign-top">Status</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>cartesianX</code>, <code>cartesianY</code>, <code>cartesianZ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Float</code> (single or double), <code>Integer</code> and <code>ScaledInteger</code> fields.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>sphericalRange</code>, <code>sphericalAzimuth</code>, <code>sphericalElevation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Converted to Cartesian: <code>x = r cos(el) cos(az)</code>, <code>y = r cos(el) sin(az)</code>, <code>z = r sin(el)</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>pose</code> of the scan (<code>rotation</code> and <code>translation</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read, applied</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Applied to the coordinates and normals, so the chunks have no transform. <code>setPoseApplied(false)</code> leaves the points in the
+frame of the scan (<code>E57Reader.DEFAULT_POSE_APPLIED</code> is <code>true</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>cartesianInvalidState</code>, <code>sphericalInvalidState</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A point whose state is not 0 is skipped, and so is one whose coordinates are not finite.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>colorRed</code>, <code>colorGreen</code>, <code>colorBlue</code> and <code>colorLimits</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Scaled to 0 to 255 with the limits of the scan, or with the range of the field when the scan has no limits. A <code>Float</code>
+field without limits is taken as 0 to 1, or as 0 to 255 when the first coloured points have a value above 1. There is no alpha.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>intensity</code> and <code>intensityLimits</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The attribute <code>intensity</code>, as read (not scaled).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>nor:normalX</code>, <code>nor:normalY</code>, <code>nor:normalZ</code> (normals extension)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normals, rotated by the pose.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Other numeric fields of the prototype</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Each one is an attribute with the name of the field, unless <code>setExtraAttributesEnabled(false)</code> (default <code>true</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name of the scan</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The name of the chunks.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>images2D</code>, point grouping, index-based reads</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not supported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not read.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Codecs other than bit packing</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not supported</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The pose is built from its quaternion with <code>Quaternion</code> of <code>irurueta-geometry</code> once for each scan, and then applied to
+each point with primitive arithmetic, because creating <code>Point3D</code> objects for each point would be too slow.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_images"><a class="anchor" href="#_images"></a>Images</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>E57Reader</code> extends <code>SfMReader</code> (see <a href="format-sfm.html" class="xref page">Structure from Motion: COLMAP, NVM, Bundler and Meshroom</a>), so the <code>images2D</code> of a file are available as cameras and images through
+<code>getCameras()</code> and <code>images()</code>, with no tracks (<code>hasTracks()</code> is false) and no observations. Each <code>image2D</code> becomes one camera and one image, both with the index of the image as id, with
+the pose of the image (rotation and translation, as the scans) and the size from <code>imageWidth</code> and <code>imageHeight</code>:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>pinholeRepresentation</code>: intrinsics with <code>fx = focalLength / pixelWidth</code>, <code>fy = focalLength / pixelHeight</code> and the principal point, so <code>SfMImage.toPinholeCamera</code> gives a <code>PinholeCamera</code>. The E57 pinhole representation (ASTM E2807) has no lens distortion fields, so the camera has no <code>Distortion</code> (<code>SfMCamera.getDistortion()</code> is <code>null</code>).</p>
+</li>
+<li>
+<p><code>sphericalRepresentation</code> and <code>cylindricalRepresentation</code>: <code>irurueta-geometry</code> has no such camera, so the raw values are kept and <code>isRepresentable()</code> is false.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The image blobs (JPEG or PNG) are not decoded. The camera axes of the pinhole pose follow the ASTM E2807 text, and were not checked against a public sample with images, so they remain a manual check.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_origin_and_precision"><a class="anchor" href="#_origin_and_precision"></a>Origin and precision</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>E57 stores <code>double</code> coordinates (or scaled integers), usually in a local frame, but a pose with a UTM translation gives large
+values, and <code>DataChunk</code> holds <code>float</code> coordinates. So <code>E57Reader</code> computes the coordinates, with the pose, in <code>double</code>, subtracts an
+origin and converts to <code>float</code>. The origin is automatic by default, as in <a href="format-xyz.html#_origin_and_precision" class="xref page">XYZ</a> (0
+for an axis whose first coordinate is below 10 000 in magnitude, otherwise that coordinate rounded down to a whole number).
+<code>getOrigin(), `setOrigin(x, y, z)</code>, <code>clearOrigin()</code> and
+<code>setOriginSubtracted(false)</code> are those of <code>PointCloudReader</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_an_e57_file"><a class="anchor" href="#_writing_an_e57_file"></a>Writing an E57 file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new E57Writer(GeometryReader.create(new File("survey.las")), new File("survey.e57"));
+writer.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>E57Writer</code> writes, in order and without going back, the header, the section of one scan and the XML, all in pages with a
+CRC. It writes <strong>one scan with all the points</strong> (so that the XML does not grow with the number of chunks), with:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>cartesianX</code>, <code>cartesianY</code> and <code>cartesianZ</code> as single precision <code>Float</code>, or double precision when the origin is not zero.</p>
+</li>
+<li>
+<p><code>colorRed</code>, <code>colorGreen</code> and <code>colorBlue</code> as <code>Integer</code> from 0 to 255.</p>
+</li>
+<li>
+<p><code>intensity</code> as single precision <code>Float</code>.</p>
+</li>
+<li>
+<p><code>nor:normalX</code>, <code>nor:normalY</code> and <code>nor:normalZ</code> as single precision <code>Float</code>.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Coordinates are written as <code>(double) value + origin</code>: the origin is that of the source when it is a <code>PointCloudReader</code>, and
+<code>setOrigin(x, y, z)</code> / <code>clearOrigin()</code> override it. The source is read once and staged in a temporary binary v3 file
+(<code>setTemporaryFolder(File)</code>; <strong>free disk space of about the size of the cloud is needed</strong>).</p>
+</div>
+<div class="paragraph">
+<p><code>E57Writer</code> holds the attribute <code>intensity</code>, normals and colours, and reports the other attributes (<code>EXTRA_ATTRIBUTES</code>), the names of the
+chunks (<code>NAMES</code>), the alpha, materials and textures as lost. A chunk of triangles or lines is written as its vertices and
+<code>TRIANGLES</code> (or <code>LINES</code>) is reported as lost; in strict mode <code>write()</code> throws <code>LostDataException</code>. See
+<a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>The points of a scan are read in blocks, so memory does not depend on the size of the
+file (which can be over 2 GB). With <code>-Xmx200m</code>, an E57 file of 100 million points with colours and intensity (1.91 GB) is
+written in 9.6 s and read in 4.4 s, and one of 120 million points (2.29 GB) in 17.8 s and 8.2 s, with a heap peak
+under 200 MB. See <a href="reference.html#_point_clouds_memory_and_speed" class="xref page">Point clouds: memory and speed</a>.</p>
+</li>
+<li>
+<p>Attributes are <code>float</code> values.</p>
+</li>
+<li>
+<p>A file with a wrong length, a bad CRC or a scan without prototype is rejected with a <code>GeometryDataException</code>.</p>
+</li>
+<li>
+<p>Not supported: decoding the image blobs of <code>images2D</code> (see <a href="#_images">Images</a>), the grouping and the index-based reads of points, codecs other than bit packing, and a
+compressed or multi-scan writer.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>E57Reader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/E57Reader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/E57Reader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>E57Writer</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/E57Writer.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/E57Writer.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PointCloudReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PointCloudWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryDataException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

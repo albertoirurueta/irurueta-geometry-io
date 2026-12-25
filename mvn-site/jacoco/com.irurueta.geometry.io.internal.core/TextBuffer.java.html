@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TextBuffer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">TextBuffer.java</span></div><h1>TextBuffer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Objects;
+
+/**
+ * Reusable buffer of the bytes of a piece of text, such as a line or a token.
+ * &lt;p&gt;
+ * It lets text readers accumulate bytes and parse numbers directly from them,
+ * creating a {@link String} only when one is needed, so that the same buffer is
+ * reused for the whole file without producing garbage.
+ * &lt;p&gt;
+ * The buffer doubles its capacity when it is full. When {@link #clear()} is
+ * called and the capacity has exceeded 64 KB, the buffer goes back to its
+ * initial capacity, so that one very long line does not hold memory.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+<span class="fc" id="L35">public final class TextBuffer {</span>
+
+    /**
+     * Initial capacity in bytes, enough for the usual lines of text files.
+     */
+    private static final int INITIAL_CAPACITY = 128;
+
+    /**
+     * Largest capacity in bytes that is kept when the buffer is cleared.
+     */
+    private static final int MAX_RETAINED_CAPACITY = 64 * 1024;
+
+    /**
+     * Largest capacity reached by doubling. Some virtual machines cannot
+     * allocate arrays of {@link Integer#MAX_VALUE} elements.
+     */
+    private static final int MAX_DOUBLED_CAPACITY = Integer.MAX_VALUE - 8;
+
+    /**
+     * Stored bytes. Only the first {@link #length} ones are valid.
+     */
+<span class="fc" id="L56">    private byte[] data = new byte[INITIAL_CAPACITY];</span>
+
+    /**
+     * Number of bytes stored.
+     */
+    private int length;
+
+    /**
+     * Indicates whether all the stored bytes are ASCII.
+     */
+<span class="fc" id="L66">    private boolean ascii = true;</span>
+
+    /**
+     * Removes all the bytes of this buffer.
+     */
+    public void clear() {
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        if (data.length &gt; MAX_RETAINED_CAPACITY) {</span>
+<span class="fc" id="L73">            data = new byte[INITIAL_CAPACITY];</span>
+        }
+<span class="fc" id="L75">        length = 0;</span>
+<span class="fc" id="L76">        ascii = true;</span>
+<span class="fc" id="L77">    }</span>
+
+    /**
+     * Appends one byte.
+     *
+     * @param value byte to be appended.
+     * @throws ArithmeticException if the length would exceed
+     *                             {@link Integer#MAX_VALUE}.
+     */
+    public void append(final byte value) {
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        if (length == data.length) {</span>
+<span class="fc" id="L88">            grow(Math.addExact(length, 1));</span>
+        }
+<span class="fc" id="L90">        data[length++] = value;</span>
+        // non ASCII bytes are negative when signed
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (value &lt; 0) {</span>
+<span class="fc" id="L93">            ascii = false;</span>
+        }
+<span class="fc" id="L95">    }</span>
+
+    /**
+     * Appends a range of bytes.
+     *
+     * @param source array containing the bytes to be appended.
+     * @param offset position of the first byte to be appended.
+     * @param count  number of bytes to be appended.
+     * @throws NullPointerException      if source is null.
+     * @throws IndexOutOfBoundsException if the range is not within source.
+     * @throws ArithmeticException       if the length would exceed
+     *                                   {@link Integer#MAX_VALUE}.
+     */
+    public void append(final byte[] source, final int offset, final int count) {
+<span class="fc" id="L109">        Objects.checkFromIndexSize(offset, count, source.length);</span>
+<span class="fc" id="L110">        final var newLength = Math.addExact(length, count);</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">        if (newLength &gt; data.length) {</span>
+<span class="fc" id="L112">            grow(newLength);</span>
+        }
+<span class="fc" id="L114">        System.arraycopy(source, offset, data, length, count);</span>
+<span class="fc" id="L115">        length = newLength;</span>
+
+<span class="fc bfc" id="L117" title="All 4 branches covered.">        for (var i = offset; ascii &amp;&amp; i &lt; offset + count; i++) {</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">            ascii = source[i] &gt;= 0;</span>
+        }
+<span class="fc" id="L120">    }</span>
+
+    /**
+     * Gets the internal array of this buffer, without copying it. Only the first
+     * {@link #length()} bytes are valid, and the array is only valid until this
+     * buffer is modified.
+     *
+     * @return internal array of this buffer.
+     */
+    public byte[] array() {
+<span class="fc" id="L130">        return data;</span>
+    }
+
+    /**
+     * Gets the number of bytes stored in this buffer.
+     *
+     * @return number of bytes stored.
+     */
+    public int length() {
+<span class="fc" id="L139">        return length;</span>
+    }
+
+    /**
+     * Indicates whether all the bytes stored in this buffer are ASCII.
+     *
+     * @return true if all bytes are ASCII or the buffer is empty, false
+     * otherwise.
+     */
+    public boolean isAscii() {
+<span class="fc" id="L149">        return ascii;</span>
+    }
+
+    /**
+     * Decodes the stored bytes as UTF-8 text. Malformed input is replaced by
+     * {@code U+FFFD}.
+     *
+     * @return decoded text.
+     */
+    @Override
+    public String toString() {
+<span class="fc" id="L160">        return new String(data, 0, length, StandardCharsets.UTF_8);</span>
+    }
+
+    /**
+     * Increases the capacity of this buffer, doubling it, or more if that is not
+     * enough.
+     *
+     * @param requiredCapacity minimum capacity needed.
+     */
+    private void grow(final int requiredCapacity) {
+<span class="fc" id="L170">        final var doubled = (int) Math.min(2L * data.length, MAX_DOUBLED_CAPACITY);</span>
+<span class="fc" id="L171">        data = Arrays.copyOf(data, Math.max(doubled, requiredCapacity));</span>
+<span class="fc" id="L172">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

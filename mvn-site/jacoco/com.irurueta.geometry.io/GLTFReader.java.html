@@ -1,0 +1,770 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">GLTFReader.java</span></div><h1>GLTFReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
+import com.irurueta.geometry.io.internal.gltf.GLTFDocument;
+import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialDecoder;
+import com.irurueta.geometry.io.internal.gltf.GLTFPrimitiveReader;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Reads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
+ * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy flattened
+ * (transforms are applied to the data, so the chunks that are returned have no transform), the
+ * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Draco and
+ * meshopt compression, animation, skinning, morph targets, cameras and lights are not read, and remote images and
+ * buffers are not downloaded. Files that require an extension that is not supported are rejected with a clear error.
+ * &lt;p&gt;
+ * The structure of the document (not its data) is read when {@link #read()} is called: materials are converted, so
+ * chunks share their material instances, and the images used by the materials are delivered to the listener (when it
+ * is a {@link GLTFReaderListener}). Each call to {@link DataChunkIterator#next()} returns a chunk for a primitive
+ * of a mesh placed by a node, in depth-first order, so memory depends on the largest primitive and not on the size of
+ * the file (by default chunks have no limit of vertices; set one with {@link #setMaxVerticesInChunk(int)} to bound the
+ * memory of large primitives). Progress is notified with the vertices returned over the total.
+ * &lt;p&gt;
+ * Chunks follow the conventions of the library: V of the texture coordinates is flipped, normalised integer colours
+ * become sRGB from 0 to 255 and float colours stay linear, attributes that start with an underscore lose it, strips,
+ * fans and loops become triangles and lines, and indices are checked (see {@link GLTFPrimitiveReader}). Data that
+ * the specification forbids is replaced by valid values, and a writer reports the feature as lost.
+ * &lt;p&gt;
+ * When a primitive has more vertices than {@link #getMaxVerticesInChunk()}, its data is copied by blocks to a temporary
+ * file and a {@link ChunkSplitter} returns it in several chunks, as {@link BinaryReader} does, whatever the mode of
+ * the primitive. The file is reused by every primitive and deleted when the reading ends, when it fails, and when
+ * {@link #close()} is called or the reading is abandoned. So are the files where the {@code data:} URIs are decoded.
+ * File accesses to the buffers are mapped out of the heap (see {@link #setFileSizeLimitToKeepInMemory(long)}).
+ * &lt;p&gt;
+ * The reader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
+ * again afterwards.
+ */
+public class GLTFReader extends GeometryReader {
+
+    /**
+     * Number of leading bytes of a file that are inspected to detect a glTF file.
+     */
+    static final int HEAD_SIZE = JsonHeadScanner.HEAD_SIZE;
+
+    /**
+     * Size of the blocks in which images are copied.
+     */
+    private static final int COPY_BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Last progress notified while reading. Progress never goes back.
+     */
+    private float lastProgress;
+
+    /**
+     * Document that is being read, or null if no reading has started.
+     */
+    private GLTFDocument document;
+
+    /**
+     * Source of the data of the buffers, or null if no reading has started.
+     */
+    private GLTFBuffers buffers;
+
+    /**
+     * Reader of the primitives, or null if no reading has started.
+     */
+    private GLTFPrimitiveReader primitiveReader;
+
+    /**
+     * Temporary file where the primitives that exceed the limit of vertices are copied, or null if no reading has
+     * started.
+     */
+    private ChunkStaging staging;
+
+    /**
+     * Materials of the document, in order.
+     */
+<span class="fc" id="L109">    private List&lt;Material&gt; materials = List.of();</span>
+
+    /**
+     * Features whose invalid data has been repaired.
+     */
+<span class="fc" id="L114">    private final Set&lt;GeometryFeature&gt; repairedFeatures = EnumSet.noneOf(GeometryFeature.class);</span>
+
+    /**
+     * External files read by the reading in progress, or null if it has not started.
+     */
+    private List&lt;File&gt; externalFiles;
+
+    /**
+     * File name of the image that is being delivered to the listener, or null if it has none.
+     */
+    private String textureFileName;
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     */
+<span class="fc" id="L131">    public GLTFReader() {</span>
+<span class="fc" id="L132">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L133">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public GLTFReader(final File f) throws IOException {
+<span class="fc" id="L144">        super(f);</span>
+<span class="fc" id="L145">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L146">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param listener listener to be notified of reading progress.
+     */
+    public GLTFReader(final GeometryReaderListener listener) {
+<span class="fc" id="L156">        super(listener);</span>
+<span class="fc" id="L157">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L158">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
+     * @throws IOException if an I/O error occurs.
+     */
+    public GLTFReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L170">        super(f, listener);</span>
+<span class="fc" id="L171">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L172">    }</span>
+
+    /**
+     * If reader is ready to start reading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start reading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L182">        return hasFile();</span>
+    }
+
+    /**
+     * Returns the mesh format of this reader.
+     *
+     * @return {@link GeometryFormat#GLTF}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L192">        return GeometryFormat.GLTF;</span>
+    }
+
+    /**
+     * Determines if the file looks like a glTF file: it starts with the magic of a {@code .glb}, or, after white space
+     * and an optional byte order mark, it has a JSON object with the member {@code asset} that has a {@code version},
+     * within the first {@value #HEAD_SIZE} bytes. The rest of the document is not validated until {@link #read()}.
+     * Reading starts at the beginning of the file, so this method can be followed by {@link #read()}.
+     *
+     * @return true if file looks like a glTF file, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L207">        checkCanValidateFile();</span>
+
+<span class="fc" id="L209">        final var head = new byte[(int) Math.min(HEAD_SIZE, file.length())];</span>
+<span class="fc" id="L210">        fileAccess.seek(0);</span>
+<span class="fc" id="L211">        var length = 0;</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        while (length &lt; head.length) {</span>
+<span class="fc" id="L213">            final var n = fileAccess.read(head, length, head.length - length);</span>
+<span class="pc bpc" id="L214" title="1 of 2 branches missed.">            if (n &lt;= 0) {</span>
+<span class="nc" id="L215">                break;</span>
+            }
+<span class="fc" id="L217">            length += n;</span>
+<span class="fc" id="L218">        }</span>
+<span class="fc" id="L219">        fileAccess.seek(0);</span>
+<span class="fc bfc" id="L220" title="All 4 branches covered.">        return GLTFFormat.isGlbHead(head, length) || GLTFFormat.isGltfHead(head, length);</span>
+    }
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L236">        prepareReading();</span>
+<span class="fc" id="L237">        lastProgress = 0.0f;</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L240">        final var iterator = readReleasingLockOnFailure(this::startReading);</span>
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without geometry ends at once
+<span class="fc" id="L243">            iterator.finish();</span>
+        }
+<span class="fc" id="L245">        return iterator;</span>
+    }
+
+    /**
+     * Closes the file provided to this reader, and deletes the temporary files, if any.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L255">        releaseResources();</span>
+<span class="fc" id="L256">        super.close();</span>
+<span class="fc" id="L257">    }</span>
+
+    /**
+     * Gets the temporary files that exist: the one where the primitives that exceed the limit of vertices are copied
+     * and the ones where {@code data:} URIs are decoded.
+     *
+     * @return paths of the files, which is empty after the reading ends, fails, is abandoned or the reader is closed.
+     */
+    List&lt;Path&gt; getTemporaryPaths() {
+<span class="fc" id="L266">        final var result = new ArrayList&lt;Path&gt;();</span>
+<span class="pc bpc" id="L267" title="1 of 4 branches missed.">        if (staging != null &amp;&amp; staging.getPath() != null) {</span>
+<span class="fc" id="L268">            result.add(staging.getPath());</span>
+        }
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        if (buffers != null) {</span>
+<span class="fc" id="L271">            result.addAll(buffers.getTemporaryPaths());</span>
+        }
+<span class="fc" id="L273">        return result;</span>
+    }
+
+    /**
+     * Gets the features whose invalid data was replaced while reading.
+     *
+     * @return features.
+     */
+    @Override
+    Set&lt;GeometryFeature&gt; getRepairedFeatures() {
+<span class="fc" id="L283">        return EnumSet.copyOf(repairedFeatures);</span>
+    }
+
+    /**
+     * Gets the file name of the image that is being delivered to the listener, which is the one of the textures of the
+     * materials that use it, so that a writer can relate them.
+     *
+     * @return file name, or null if the image is stored in the glTF file or no image is being delivered.
+     */
+    String getTextureFileName() {
+<span class="fc" id="L293">        return textureFileName;</span>
+    }
+
+    /**
+     * Indicates whether a file is one of the external buffers of the glTF file. While reading, the buffers that
+     * have been found are used. Otherwise the file is inspected, which is cheap because only its JSON is read.
+     *
+     * @param output file to be checked, which exists.
+     * @return true if it is an external buffer of the file.
+     * @throws IOException if files cannot be compared.
+     */
+    @Override
+    boolean readsFile(final File output) throws IOException {
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        if (!hasFile()) {</span>
+<span class="fc" id="L307">            return false;</span>
+        }
+<span class="fc" id="L309">        var files = externalFiles;</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        if (files == null) {</span>
+<span class="fc" id="L311">            try (var inspected = createFileAccess(file)) {</span>
+<span class="fc" id="L312">                files = GLTFBuffers.externalBufferFiles(GLTFDocument.open(inspected, file.length()), file);</span>
+<span class="fc" id="L313">            } catch (final GeometryDataException e) {</span>
+                // an invalid file will fail while reading
+<span class="fc" id="L315">                return false;</span>
+<span class="fc" id="L316">            }</span>
+        }
+<span class="fc bfc" id="L318" title="All 2 branches covered.">        for (final var candidate : files) {</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">            if (Files.isSameFile(candidate.toPath(), output.toPath())) {</span>
+<span class="fc" id="L320">                return true;</span>
+            }
+<span class="fc" id="L322">        }</span>
+<span class="fc" id="L323">        return false;</span>
+    }
+
+    /**
+     * Abandons the reading process, if any, deleting the temporary files.
+     */
+    @Override
+    void abandonReading() {
+<span class="fc" id="L331">        releaseResources();</span>
+<span class="fc" id="L332">        super.abandonReading();</span>
+<span class="fc" id="L333">    }</span>
+
+    /**
+     * Reads the structure and the materials, delivers the images and creates the iterator.
+     *
+     * @return iterator over the chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    private GLTFReaderIterator startReading() throws IOException, GeometryDataException {
+<span class="fc" id="L343">        releaseResources();</span>
+<span class="fc" id="L344">        repairedFeatures.clear();</span>
+        try {
+<span class="fc" id="L346">            document = GLTFDocument.open(fileAccess, file.length());</span>
+<span class="fc" id="L347">            buffers = new GLTFBuffers(document, file, this::createFileAccess);</span>
+<span class="fc" id="L348">            externalFiles = GLTFBuffers.externalBufferFiles(document, file);</span>
+<span class="fc" id="L349">            primitiveReader = new GLTFPrimitiveReader(document, buffers, repairedFeatures);</span>
+<span class="fc" id="L350">            staging = new ChunkStaging();</span>
+<span class="fc" id="L351">            materials = readMaterials();</span>
+<span class="fc" id="L352">            deliverImages();</span>
+<span class="fc" id="L353">            return new GLTFReaderIterator(flattenScene(), createRestartingIteratorListener());</span>
+<span class="fc" id="L354">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L355">            releaseResources();</span>
+<span class="fc" id="L356">            throw e;</span>
+        }
+    }
+
+    /**
+     * Converts the materials of the document.
+     *
+     * @return materials, in order.
+     * @throws GeometryDataException if a material refers to something that does not exist.
+     */
+    private List&lt;Material&gt; readMaterials() throws GeometryDataException {
+<span class="fc" id="L367">        final var images = new ArrayList&lt;GLTFMaterialDecoder.Image&gt;();</span>
+<span class="fc bfc" id="L368" title="All 2 branches covered.">        for (final var image : document.getImages()) {</span>
+<span class="fc" id="L369">            images.add(new GLTFMaterialDecoder.Image(image.uri()));</span>
+<span class="fc" id="L370">        }</span>
+<span class="fc" id="L371">        final var samplers = new ArrayList&lt;GLTFMaterialDecoder.Sampler&gt;();</span>
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        for (final var sampler : document.getSamplers()) {</span>
+<span class="fc" id="L373">            samplers.add(new GLTFMaterialDecoder.Sampler(sampler.wrapS(), sampler.wrapT()));</span>
+<span class="fc" id="L374">        }</span>
+<span class="fc" id="L375">        final var textures = new ArrayList&lt;GLTFMaterialDecoder.TextureData&gt;();</span>
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        for (final var texture : document.getTextures()) {</span>
+<span class="fc" id="L377">            textures.add(new GLTFMaterialDecoder.TextureData(texture.source(), texture.sampler()));</span>
+<span class="fc" id="L378">        }</span>
+<span class="fc" id="L379">        final var materialDecoder = new GLTFMaterialDecoder(images, samplers, textures);</span>
+<span class="fc" id="L380">        final var result = new ArrayList&lt;Material&gt;();</span>
+<span class="fc bfc" id="L381" title="All 2 branches covered.">        for (final var material : document.getMaterials()) {</span>
+<span class="fc" id="L382">            result.add(materialDecoder.read(materialData(material)));</span>
+<span class="fc" id="L383">        }</span>
+<span class="fc" id="L384">        return result;</span>
+    }
+
+    /**
+     * Delivers to the listener the images used by the materials, each one once and in the order of the document. An
+     * image that is not in the file is not delivered. If the listener is not a {@link GLTFReaderListener}, images are
+     * not delivered.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
+     */
+    private void deliverImages() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L396" title="All 2 branches covered.">        if (!(listener instanceof final GLTFReaderListener gltfListener)) {</span>
+<span class="fc" id="L397">            return;</span>
+        }
+        try {
+<span class="fc bfc" id="L400" title="All 2 branches covered.">            for (final var imageIndex : usedImages()) {</span>
+<span class="fc" id="L401">                final var image = document.getImages().get(imageIndex);</span>
+<span class="fc" id="L402">                final var source = buffers.image(image);</span>
+<span class="fc bfc" id="L403" title="All 2 branches covered.">                if (source != null) {</span>
+<span class="fc" id="L404">                    textureFileName = GLTFMaterialDecoder.fileNameOf(image.uri());</span>
+<span class="fc" id="L405">                    deliverImage(gltfListener, imageIndex, source);</span>
+                }
+<span class="fc" id="L407">                buffers.releaseImages();</span>
+<span class="fc" id="L408">            }</span>
+        } finally {
+<span class="fc" id="L410">            textureFileName = null;</span>
+<span class="fc" id="L411">            buffers.releaseImages();</span>
+        }
+<span class="fc" id="L413">    }</span>
+
+    /**
+     * Delivers an image.
+     *
+     * @param gltfListener listener.
+     * @param imageIndex   index of the image.
+     * @param source       bytes of the image.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the listener rejects the image.
+     */
+    private void deliverImage(final GLTFReaderListener gltfListener, final int imageIndex,
+                              final GLTFBuffers.Source source) throws IOException, GeometryDataException {
+        final int[] size;
+<span class="fc" id="L427">        try (var input = new GLTFBuffers.RangeInputStream(source)) {</span>
+<span class="fc" id="L428">            size = ImageSize.read(input);</span>
+        }
+<span class="fc" id="L430">        final var textureFile = gltfListener.onTextureReceived(this, imageIndex, size[0], size[1]);</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">        if (textureFile == null) {</span>
+<span class="fc" id="L432">            return;</span>
+        }
+<span class="fc" id="L434">        try (var out = Files.newOutputStream(textureFile.toPath())) {</span>
+<span class="fc" id="L435">            final var block = new byte[COPY_BLOCK_SIZE];</span>
+<span class="fc" id="L436">            var copied = 0L;</span>
+<span class="fc bfc" id="L437" title="All 2 branches covered.">            while (copied &lt; source.length()) {</span>
+<span class="fc" id="L438">                final var n = (int) Math.min(block.length, source.length() - copied);</span>
+<span class="fc" id="L439">                source.fileAccess().seek(source.start() + copied);</span>
+<span class="fc" id="L440">                final var read = source.fileAccess().read(block, 0, n);</span>
+<span class="pc bpc" id="L441" title="1 of 2 branches missed.">                if (read &lt;= 0) {</span>
+<span class="nc" id="L442">                    throw new IOException(&quot;Unexpected end of an image&quot;);</span>
+                }
+<span class="fc" id="L444">                out.write(block, 0, read);</span>
+<span class="fc" id="L445">                copied += read;</span>
+<span class="fc" id="L446">            }</span>
+        }
+<span class="fc bfc" id="L448" title="All 2 branches covered.">        if (!gltfListener.onTextureDataAvailable(this, textureFile, imageIndex, size[0], size[1])) {</span>
+<span class="fc" id="L449">            throw new GeometryDataException();</span>
+        }
+<span class="fc" id="L451">    }</span>
+
+    /**
+     * Finds the images that the textures of the materials use.
+     *
+     * @return indices of the images, in increasing order.
+     */
+    private Set&lt;Integer&gt; usedImages() {
+<span class="fc" id="L459">        final var result = new TreeSet&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L460" title="All 2 branches covered.">        for (final var material : document.getMaterials()) {</span>
+<span class="fc" id="L461">            final var infos = new ArrayList&lt;GLTFDocument.TextureInfo&gt;(Arrays.asList(material.baseColorTexture(),</span>
+<span class="fc" id="L462">                    material.metallicRoughnessTexture(), material.normalTexture(), material.occlusionTexture(),</span>
+<span class="fc" id="L463">                    material.emissiveTexture()));</span>
+<span class="fc bfc" id="L464" title="All 2 branches covered.">            if (material.specularGlossiness() != null) {</span>
+<span class="fc" id="L465">                infos.add(material.specularGlossiness().diffuseTexture());</span>
+<span class="fc" id="L466">                infos.add(material.specularGlossiness().specularGlossinessTexture());</span>
+            }
+<span class="fc bfc" id="L468" title="All 2 branches covered.">            for (final var info : infos) {</span>
+<span class="fc bfc" id="L469" title="All 2 branches covered.">                if (info != null) {</span>
+<span class="fc" id="L470">                    final var source = document.getTextures().get(info.index()).source();</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">                    if (source &gt;= 0) {</span>
+<span class="fc" id="L472">                        result.add(source);</span>
+                    }
+                }
+<span class="fc" id="L475">            }</span>
+<span class="fc" id="L476">        }</span>
+<span class="fc" id="L477">        return result;</span>
+    }
+
+    /**
+     * Flattens the nodes of the default scene.
+     *
+     * @return the primitives to be returned, with their global matrices.
+     * @throws GeometryDataException if the hierarchy is not valid.
+     */
+    private List&lt;GLTFScene.Instance&gt; flattenScene() throws GeometryDataException {
+<span class="fc" id="L487">        final var nodes = new ArrayList&lt;GLTFScene.Node&gt;();</span>
+<span class="fc bfc" id="L488" title="All 2 branches covered.">        for (final var node : document.getNodes()) {</span>
+<span class="fc" id="L489">            nodes.add(new GLTFScene.Node(node.name(), node.mesh(), node.children(), node.matrix(),</span>
+<span class="fc" id="L490">                    node.translation(), node.rotation(), node.scale()));</span>
+<span class="fc" id="L491">        }</span>
+<span class="fc" id="L492">        final var meshes = new ArrayList&lt;GLTFScene.Mesh&gt;();</span>
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        for (final var mesh : document.getMeshes()) {</span>
+<span class="fc" id="L494">            meshes.add(new GLTFScene.Mesh(mesh.name(), mesh.primitives().size()));</span>
+<span class="fc" id="L495">        }</span>
+<span class="fc" id="L496">        final var scenes = new ArrayList&lt;int[]&gt;();</span>
+<span class="fc bfc" id="L497" title="All 2 branches covered.">        for (final var scene : document.getScenes()) {</span>
+<span class="fc" id="L498">            scenes.add(scene.nodes());</span>
+<span class="fc" id="L499">        }</span>
+
+        // primitives without vertices have nothing to return
+<span class="fc" id="L502">        final var result = new ArrayList&lt;GLTFScene.Instance&gt;();</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">        for (final var instance : GLTFScene.flatten(nodes, meshes, scenes, document.getDefaultScene())) {</span>
+<span class="fc" id="L504">            final var primitive = primitiveOf(instance);</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">            if (primitiveReader.vertexCount(primitive) &gt; 0) {</span>
+<span class="fc" id="L506">                result.add(instance);</span>
+            }
+<span class="fc" id="L508">        }</span>
+<span class="fc" id="L509">        return result;</span>
+    }
+
+    /**
+     * Gets the primitive of an instance.
+     *
+     * @param instance instance of a primitive.
+     * @return primitive of the document.
+     */
+    private GLTFDocument.Primitive primitiveOf(final GLTFScene.Instance instance) {
+<span class="fc" id="L519">        return document.getMeshes().get(instance.mesh()).primitives().get(instance.primitive());</span>
+    }
+
+    /**
+     * Releases the temporary files and the file accesses that this reader has created, but not the one of the file.
+     */
+    private void releaseResources() {
+<span class="fc bfc" id="L526" title="All 2 branches covered.">        if (staging != null) {</span>
+<span class="fc" id="L527">            staging.close();</span>
+<span class="fc" id="L528">            staging = null;</span>
+        }
+<span class="fc bfc" id="L530" title="All 2 branches covered.">        if (buffers != null) {</span>
+<span class="fc" id="L531">            buffers.close();</span>
+<span class="fc" id="L532">            buffers = null;</span>
+        }
+<span class="fc" id="L534">        primitiveReader = null;</span>
+<span class="fc" id="L535">        document = null;</span>
+<span class="fc" id="L536">        materials = List.of();</span>
+<span class="fc" id="L537">        externalFiles = null;</span>
+<span class="fc" id="L538">    }</span>
+
+    /**
+     * Notifies the listener of the progress of the reading, which never goes back.
+     *
+     * @param progress progress, between 0 and 1.
+     */
+    private void notifyProgress(final float progress) {
+<span class="fc" id="L546">        lastProgress = Math.max(lastProgress, progress);</span>
+<span class="fc bfc" id="L547" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L548">            listener.onReadProgressChange(this, lastProgress);</span>
+        }
+<span class="fc" id="L550">    }</span>
+
+    /**
+     * Converts the values of a vector to a list.
+     *
+     * @param values values, or null.
+     * @return list, or null.
+     */
+    private static List&lt;Float&gt; toList(final float[] values) {
+<span class="pc bpc" id="L559" title="1 of 2 branches missed.">        if (values == null) {</span>
+<span class="nc" id="L560">            return null;</span>
+        }
+<span class="fc" id="L562">        final var result = new ArrayList&lt;Float&gt;(values.length);</span>
+<span class="fc bfc" id="L563" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc" id="L564">            result.add(value);</span>
+        }
+<span class="fc" id="L566">        return result;</span>
+    }
+
+    /**
+     * Converts a reference to a texture.
+     *
+     * @param info reference, or null.
+     * @return the reference as the material decoder expects it, or null.
+     */
+    private static GLTFMaterialDecoder.TextureInfo textureInfo(final GLTFDocument.TextureInfo info) {
+<span class="fc bfc" id="L576" title="All 2 branches covered.">        if (info == null) {</span>
+<span class="fc" id="L577">            return null;</span>
+        }
+<span class="fc" id="L579">        final var transform = info.transform();</span>
+<span class="pc bpc" id="L580" title="1 of 2 branches missed.">        return new GLTFMaterialDecoder.TextureInfo(info.index(), info.texCoord(), transform == null ? null</span>
+<span class="nc" id="L581">                : new GLTFMaterialDecoder.TextureTransform(transform.offsetU(), transform.offsetV(),</span>
+<span class="pc" id="L582">                transform.scaleU(), transform.scaleV(), transform.texCoord()));</span>
+    }
+
+    /**
+     * Converts a material.
+     *
+     * @param material material of the document.
+     * @return the material as the material decoder expects it.
+     */
+    private static GLTFMaterialDecoder.MaterialData materialData(final GLTFDocument.Material material) {
+<span class="fc" id="L592">        final var glossiness = material.specularGlossiness();</span>
+<span class="fc" id="L593">        return new GLTFMaterialDecoder.MaterialData(toList(material.baseColorFactor()),</span>
+<span class="fc" id="L594">                textureInfo(material.baseColorTexture()), material.metallicFactor(), material.roughnessFactor(),</span>
+<span class="fc" id="L595">                textureInfo(material.metallicRoughnessTexture()), textureInfo(material.normalTexture()),</span>
+<span class="fc" id="L596">                textureInfo(material.occlusionTexture()), textureInfo(material.emissiveTexture()),</span>
+<span class="fc" id="L597">                toList(material.emissiveFactor()), material.alphaMode(), material.alphaCutoff(),</span>
+<span class="fc" id="L598">                material.doubleSided(), material.emissiveStrength(), material.unlit(),</span>
+<span class="fc bfc" id="L599" title="All 2 branches covered.">                glossiness == null ? null : new GLTFMaterialDecoder.SpecularGlossiness(</span>
+<span class="fc" id="L600">                        toList(glossiness.diffuseFactor()), textureInfo(glossiness.diffuseTexture()),</span>
+<span class="fc" id="L601">                        toList(glossiness.specularFactor()), glossiness.glossinessFactor(),</span>
+<span class="fc" id="L602">                        textureInfo(glossiness.specularGlossinessTexture())));</span>
+    }
+
+    /**
+     * Reader iterator in charge of returning the chunks of a document, one by one and in order.
+     */
+    private class GLTFReaderIterator implements DataChunkIterator {
+
+        /**
+         * Primitives to be returned.
+         */
+        private final List&lt;GLTFScene.Instance&gt; instances;
+
+        /**
+         * Listener to be notified when all chunks have been read.
+         */
+        private final DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Number of vertices of all the primitives.
+         */
+        private final double totalVertices;
+
+        /**
+         * Index of the next primitive.
+         */
+        private int next;
+
+        /**
+         * Number of vertices of the primitives that have been completely returned.
+         */
+        private double returnedVertices;
+
+        /**
+         * Splitter of the staged primitive that is being returned in several chunks, or null.
+         */
+        private ChunkSplitter splitter;
+
+        /**
+         * Number of vertices of the primitive that is being split.
+         */
+        private long splitVertices;
+
+        /**
+         * Constructor.
+         *
+         * @param instances        primitives to be returned.
+         * @param iteratorListener listener to be notified when all chunks have been read.
+         */
+        GLTFReaderIterator(final List&lt;GLTFScene.Instance&gt; instances,
+<span class="fc" id="L652">                           final DataChunkIteratorListener iteratorListener) {</span>
+<span class="fc" id="L653">            this.instances = instances;</span>
+<span class="fc" id="L654">            this.iteratorListener = iteratorListener;</span>
+<span class="fc" id="L655">            var total = 0.0;</span>
+<span class="fc bfc" id="L656" title="All 2 branches covered.">            for (final var instance : instances) {</span>
+<span class="fc" id="L657">                total += primitiveReader.vertexCount(primitiveOf(instance));</span>
+<span class="fc" id="L658">            }</span>
+<span class="fc" id="L659">            totalVertices = total;</span>
+<span class="fc" id="L660">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L669" title="All 4 branches covered.">            return splitter != null || next &lt; instances.size();</span>
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L682" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L683">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+<span class="fc" id="L687">            final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+<span class="fc bfc" id="L688" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L689">                finish();</span>
+            }
+<span class="fc" id="L691">            return chunk;</span>
+        }
+
+        /**
+         * Notifies that the iterator has finished, releasing the temporary files.
+         */
+        void finish() {
+<span class="fc" id="L698">            releaseResources();</span>
+<span class="fc" id="L699">            notifyProgress(1.0f);</span>
+<span class="fc" id="L700">            iteratorListener.onIteratorFinished(this);</span>
+<span class="fc" id="L701">        }</span>
+
+        /**
+         * Reads next chunk, which is a piece of a primitive when this one has more vertices than the limit. The
+         * temporary files are deleted if reading fails.
+         *
+         * @return next chunk.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+            try {
+<span class="fc bfc" id="L713" title="All 2 branches covered.">                return splitter != null ? nextPiece() : readPrimitive();</span>
+<span class="fc" id="L714">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L715">                splitter = null;</span>
+<span class="fc" id="L716">                releaseResources();</span>
+<span class="fc" id="L717">                throw e;</span>
+            }
+        }
+
+        /**
+         * Reads the next primitive.
+         *
+         * @return the chunk, or the first piece of it if it has more vertices than the limit.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readPrimitive() throws GeometryDataException, IOException {
+<span class="fc" id="L729">            final var instance = instances.get(next++);</span>
+<span class="fc" id="L730">            final var primitive = primitiveOf(instance);</span>
+<span class="fc bfc" id="L731" title="All 2 branches covered.">            final var material = primitive.material() &gt;= 0 ? materials.get(primitive.material()) : null;</span>
+<span class="fc" id="L732">            final var transform = GLTFScene.transformOf(instance.matrix());</span>
+<span class="fc" id="L733">            final var vertices = primitiveReader.vertexCount(primitive);</span>
+<span class="fc" id="L734">            final var max = getEffectiveMaxVerticesInChunk();</span>
+
+<span class="fc bfc" id="L736" title="All 2 branches covered.">            if (vertices &lt;= max) {</span>
+<span class="fc" id="L737">                final var chunk = primitiveReader.read(primitive, material, instance.name(), transform);</span>
+<span class="fc" id="L738">                chunk.applyTransform();</span>
+<span class="fc" id="L739">                returnedVertices += vertices;</span>
+<span class="fc" id="L740">                notifyProgress((float) (returnedVertices / totalVertices));</span>
+<span class="fc" id="L741">                return chunk;</span>
+            }
+
+<span class="fc" id="L744">            final var stored = primitiveReader.stage(primitive, staging, material, instance.name(), transform);</span>
+<span class="fc" id="L745">            splitter = new ChunkSplitter(staging.openFileAccess(), stored, max);</span>
+<span class="fc" id="L746">            splitVertices = vertices;</span>
+<span class="fc" id="L747">            return nextPiece();</span>
+        }
+
+        /**
+         * Reads the next piece of the staged primitive that is being divided.
+         *
+         * @return next piece.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk nextPiece() throws GeometryDataException, IOException {
+<span class="fc" id="L758">            final var piece = splitter.next();</span>
+<span class="fc" id="L759">            piece.applyTransform();</span>
+<span class="fc" id="L760">            notifyProgress((float) ((returnedVertices + splitVertices * splitter.getProgress()) / totalVertices));</span>
+<span class="fc bfc" id="L761" title="All 2 branches covered.">            if (!splitter.hasNext()) {</span>
+<span class="fc" id="L762">                splitter = null;</span>
+<span class="fc" id="L763">                staging.closeFileAccess();</span>
+<span class="fc" id="L764">                returnedVertices += splitVertices;</span>
+            }
+<span class="fc" id="L766">            return piece;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

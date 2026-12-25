@@ -1,0 +1,775 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDCCompression.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDCCompression.java</span></div><h1>USDCCompression.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.function.LongToIntFunction;
+
+/**
+ * Compression of the structural sections of a USDC (crate) file, compatible with the readers of OpenUSD.
+ * &lt;p&gt;
+ * Two layers are implemented, both written by OpenUSD with {@code TfFastCompression} and
+ * {@code Sdf_IntegerCompression}:
+ * &lt;ul&gt;
+ *     &lt;li&gt;The framing of {@code TfFastCompression}: a first byte with the number of chunks ({@code 0} when the data
+ *     fits in one), then the LZ4 blocks, each one preceded by its compressed size as a little-endian {@code int} when
+ *     there is more than one chunk.&lt;/li&gt;
+ *     &lt;li&gt;The coding of 32-bit integers of {@code integerCoding.cpp}: the differences with the previous value, the
+ *     most common difference, two-bit codes (common, 8, 16 or 32 bits) and the data of the values that are not
+ *     common.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Every LZ4 block is made only of literals (no matches are searched). It is a valid block that any LZ4 decoder reads,
+ * its size is known before writing any byte (it only depends on the size of the data), and it needs no hash table. The
+ * output is therefore larger than that of OpenUSD for repetitive data, but it is read back identically.
+ * &lt;p&gt;
+ * A local implementation is needed because no irurueta library compresses with LZ4. A library of LZ4 would be a new
+ * dependency and could not write the framing of OpenUSD.
+ * &lt;p&gt;
+ * Integers of 64 bits are not implemented: the crate file version 0.8.0 only uses them for arrays of {@code int64}
+ * and {@code uint64} values, which a writer of meshes does not produce.
+ */
+final class USDCCompression {
+
+    /**
+     * Maximum size in bytes of the data of one chunk ({@code LZ4_MAX_INPUT_SIZE} of LZ4).
+     */
+    static final long MAX_CHUNK_SIZE = 0x7E000000L;
+
+    /**
+     * Maximum number of chunks that the first byte of the framing can hold.
+     */
+    static final int MAX_CHUNKS = 127;
+
+    /**
+     * Maximum size in bytes of the data that can be compressed ({@code TfFastCompression::GetMaxInputSize}).
+     */
+    static final long MAX_INPUT_SIZE = MAX_CHUNKS * MAX_CHUNK_SIZE;
+
+    /**
+     * Number of bytes of a 32-bit integer.
+     */
+    private static final int INT_BYTES = 4;
+
+    /**
+     * Number of integers whose codes share a byte.
+     */
+    private static final int CODES_PER_BYTE = 4;
+
+    /**
+     * Bits of the code of an integer.
+     */
+    private static final int CODE_BITS = 2;
+
+    /**
+     * Code of an integer equal to the most common difference.
+     */
+    private static final int CODE_COMMON = 0;
+
+    /**
+     * Code of a difference of 8 bits.
+     */
+    private static final int CODE_SMALL = 1;
+
+    /**
+     * Code of a difference of 16 bits.
+     */
+    private static final int CODE_MEDIUM = 2;
+
+    /**
+     * Code of a difference of 32 bits.
+     */
+    private static final int CODE_LARGE = 3;
+
+    /**
+     * Number of literals that fit in the token of an LZ4 sequence.
+     */
+    private static final int TOKEN_LITERALS = 15;
+
+    /**
+     * Shift of the literals count in the token of an LZ4 sequence.
+     */
+    private static final int TOKEN_SHIFT = 4;
+
+    /**
+     * Value of the extra bytes that mean that the length continues.
+     */
+    private static final int LENGTH_CONTINUES = 255;
+
+    /**
+     * Size of the buffer used to write bytes.
+     */
+    private static final int BUFFER_SIZE = 8192;
+
+    /**
+     * Number of bits of a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Initial capacity (a power of two) of the counter of differences.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Shift applied to the hash of a difference to use its upper bits.
+     */
+    private static final int HASH_SHIFT = 7;
+
+    /**
+     * Message of the exception of a size that cannot be compressed.
+     */
+    private static final String UNSUPPORTED_SIZE = &quot;Unsupported size to compress: &quot;;
+
+    /**
+     * Message of the exception of an invalid count.
+     */
+    private static final String INVALID_COUNT = &quot;Invalid count: &quot;;
+
+    /**
+     * Multiplier of the hash of a difference.
+     */
+    private static final int HASH_MULTIPLIER = 0x9E3779B9;
+
+    /**
+     * Constructor. This class only has static methods.
+     */
+    private USDCCompression() {
+    }
+
+    /**
+     * Gets the size in bytes of the compressed data of {@code inputSize} bytes, as written by
+     * {@link #compress(byte[], int, int, OutputStream)}.
+     *
+     * @param inputSize size in bytes of the data to be compressed.
+     * @return size in bytes of the compressed data, framing included.
+     * @throws IllegalArgumentException if the size is negative or over {@link #MAX_INPUT_SIZE}.
+     */
+    static long compressedSize(final long inputSize) {
+<span class="fc" id="L163">        return compressedSize(inputSize, MAX_CHUNK_SIZE);</span>
+    }
+
+    /**
+     * Gets the size in bytes of the compressed data of {@code inputSize} bytes with a custom maximum size of the
+     * chunks (only smaller than the one of OpenUSD to test the framing of several chunks).
+     *
+     * @param inputSize size in bytes of the data to be compressed.
+     * @param maxChunk  maximum size in bytes of a chunk.
+     * @return size in bytes of the compressed data, framing included.
+     * @throws IllegalArgumentException if the size is negative or over 127 chunks.
+     */
+    static long compressedSize(final long inputSize, final long maxChunk) {
+<span class="fc bfc" id="L176" title="All 4 branches covered.">        if (inputSize &lt; 0 || inputSize &gt; MAX_CHUNKS * maxChunk) {</span>
+<span class="fc" id="L177">            throw new IllegalArgumentException(UNSUPPORTED_SIZE + inputSize);</span>
+        }
+<span class="fc bfc" id="L179" title="All 2 branches covered.">        if (inputSize &lt;= maxChunk) {</span>
+<span class="fc" id="L180">            return 1 + blockSize(inputSize);</span>
+        }
+<span class="fc" id="L182">        final var chunks = chunkCount(inputSize, maxChunk);</span>
+<span class="fc" id="L183">        var size = 1L;</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        for (var i = 0; i &lt; chunks; i++) {</span>
+<span class="fc" id="L185">            size += INT_BYTES + blockSize(chunkLength(inputSize, i, maxChunk));</span>
+        }
+<span class="fc" id="L187">        return size;</span>
+    }
+
+    /**
+     * Compresses bytes with the framing of {@code TfFastCompression} and blocks of literals.
+     *
+     * @param input  array containing the data.
+     * @param offset position of the first byte.
+     * @param length number of bytes.
+     * @return compressed bytes.
+     * @throws IllegalArgumentException if the range is not inside the array.
+     */
+    static byte[] compress(final byte[] input, final int offset, final int length) {
+<span class="fc" id="L200">        final var size = compressedSize(length);</span>
+<span class="fc" id="L201">        final var out = new ByteArrayOutputStream((int) size);</span>
+        try {
+<span class="fc" id="L203">            compress(input, offset, length, out);</span>
+<span class="nc" id="L204">        } catch (final IOException e) {</span>
+            // never happens: a ByteArrayOutputStream does not fail
+<span class="nc" id="L206">            throw new IllegalStateException(e);</span>
+<span class="fc" id="L207">        }</span>
+<span class="fc" id="L208">        return out.toByteArray();</span>
+    }
+
+    /**
+     * Compresses bytes with the framing of {@code TfFastCompression} and blocks of literals, and writes them to a
+     * stream. Exactly {@link #compressedSize(long)} bytes are written.
+     *
+     * @param input  array containing the data.
+     * @param offset position of the first byte.
+     * @param length number of bytes.
+     * @param out    destination.
+     * @throws IOException              if the stream fails.
+     * @throws IllegalArgumentException if the range is not inside the array.
+     */
+    static void compress(final byte[] input, final int offset, final int length, final OutputStream out)
+            throws IOException {
+<span class="fc" id="L224">        compress(input, offset, length, out, MAX_CHUNK_SIZE);</span>
+<span class="fc" id="L225">    }</span>
+
+    /**
+     * Compresses bytes like {@link #compress(byte[], int, int, OutputStream)} with a custom maximum size of the chunks
+     * (only smaller than the one of OpenUSD to test the framing of several chunks).
+     *
+     * @param input    array containing the data.
+     * @param offset   position of the first byte.
+     * @param length   number of bytes.
+     * @param out      destination.
+     * @param maxChunk maximum size in bytes of a chunk.
+     * @throws IOException              if the stream fails.
+     * @throws IllegalArgumentException if the range is not inside the array or it needs over 127 chunks.
+     */
+    static void compress(final byte[] input, final int offset, final int length, final OutputStream out,
+                         final long maxChunk) throws IOException {
+<span class="fc bfc" id="L241" title="All 6 branches covered.">        if (offset &lt; 0 || length &lt; 0 || offset &gt; input.length - length) {</span>
+<span class="fc" id="L242">            throw new IllegalArgumentException(&quot;Range outside the array&quot;);</span>
+        }
+<span class="fc" id="L244">        final var framed = new FramedOutput(out, length, maxChunk);</span>
+<span class="fc" id="L245">        framed.write(input, offset, length);</span>
+<span class="fc" id="L246">        framed.finish();</span>
+<span class="fc" id="L247">    }</span>
+
+    /**
+     * Gets the size in bytes of the data written by {@link #compressIntegers(int[], int, OutputStream)}.
+     *
+     * @param values array containing the integers.
+     * @param count  number of integers.
+     * @return size in bytes, framing included.
+     * @throws IllegalArgumentException if the count is not valid for the array.
+     */
+    static long compressedIntegersSize(final int[] values, final int count) {
+<span class="fc" id="L258">        checkCount(values, count);</span>
+<span class="fc" id="L259">        final LongToIntFunction source = i -&gt; values[(int) i];</span>
+<span class="fc" id="L260">        return compressedSize(encodedSize(source, count, mostCommon(values, count)));</span>
+    }
+
+    /**
+     * Encodes 32-bit integers as {@code Sdf_IntegerCompression} does and compresses them with
+     * {@link #compress(byte[], int, int, OutputStream)} framing. Exactly {@link #compressedIntegersSize(int[], int)}
+     * bytes are written. Values are written in one pass over the array and memory does not depend on their number
+     * (except for the counter of differences, which only grows with the number of different ones).
+     *
+     * @param values array containing the integers.
+     * @param count  number of integers.
+     * @param out    destination.
+     * @throws IOException              if the stream fails.
+     * @throws IllegalArgumentException if the count is not valid for the array.
+     */
+    static void compressIntegers(final int[] values, final int count, final OutputStream out) throws IOException {
+<span class="fc" id="L276">        checkCount(values, count);</span>
+<span class="fc" id="L277">        final LongToIntFunction source = i -&gt; values[(int) i];</span>
+<span class="fc" id="L278">        encodeAndCompress(source, count, mostCommon(values, count), out);</span>
+<span class="fc" id="L279">    }</span>
+
+    /**
+     * Gets the size in bytes of the data written by {@link #compressConstantIntegers(int, long, OutputStream)}.
+     *
+     * @param value value of every integer.
+     * @param count number of integers.
+     * @return size in bytes, framing included.
+     * @throws IllegalArgumentException if the count is negative.
+     */
+    static long compressedConstantIntegersSize(final int value, final long count) {
+<span class="fc" id="L290">        checkCount(count);</span>
+<span class="fc" id="L291">        return compressedSize(encodedSize(i -&gt; value, count, constantMostCommon(value, count)));</span>
+    }
+
+    /**
+     * Encodes and compresses {@code count} equal 32-bit integers without building an array of them.
+     * The result is identical to that of {@link #compressIntegers(int[], int, OutputStream)} of an array of
+     * {@code count} copies of the value.
+     *
+     * @param value value of every integer.
+     * @param count number of integers.
+     * @param out   destination.
+     * @throws IOException              if the stream fails.
+     * @throws IllegalArgumentException if the count is negative.
+     */
+    static void compressConstantIntegers(final int value, final long count, final OutputStream out)
+            throws IOException {
+<span class="fc" id="L307">        checkCount(count);</span>
+<span class="fc" id="L308">        encodeAndCompress(i -&gt; value, count, constantMostCommon(value, count), out);</span>
+<span class="fc" id="L309">    }</span>
+
+    /**
+     * Gets the number of bytes of an LZ4 block made only of literals.
+     *
+     * @param literals number of literals.
+     * @return size in bytes of the block.
+     */
+    private static long blockSize(final long literals) {
+<span class="fc" id="L318">        return 1 + literalsLengthExtraBytes(literals) + literals;</span>
+    }
+
+    /**
+     * Gets the number of bytes that follow the token to write the length of the literals.
+     *
+     * @param literals number of literals.
+     * @return number of extra bytes.
+     */
+    private static long literalsLengthExtraBytes(final long literals) {
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        return literals &gt;= TOKEN_LITERALS ? (literals - TOKEN_LITERALS) / LENGTH_CONTINUES + 1 : 0;</span>
+    }
+
+    /**
+     * Gets the number of chunks of the framing.
+     *
+     * @param inputSize size of the data.
+     * @param maxChunk  maximum size of a chunk.
+     * @return number of chunks (one even when the data is empty).
+     */
+    private static int chunkCount(final long inputSize, final long maxChunk) {
+<span class="fc bfc" id="L339" title="All 2 branches covered.">        if (inputSize &lt;= maxChunk) {</span>
+<span class="fc" id="L340">            return 1;</span>
+        }
+<span class="fc" id="L342">        return (int) ((inputSize + maxChunk - 1) / maxChunk);</span>
+    }
+
+    /**
+     * Gets the size of the data of a chunk.
+     *
+     * @param inputSize size of all the data.
+     * @param chunk     index of the chunk.
+     * @param maxChunk  maximum size of a chunk.
+     * @return size of the data of the chunk.
+     */
+    private static long chunkLength(final long inputSize, final int chunk, final long maxChunk) {
+<span class="fc" id="L354">        return Math.min(maxChunk, inputSize - chunk * maxChunk);</span>
+    }
+
+    /**
+     * Checks that a count is valid for an array.
+     *
+     * @param values array.
+     * @param count  count.
+     */
+    private static void checkCount(final int[] values, final int count) {
+<span class="fc bfc" id="L364" title="All 4 branches covered.">        if (count &lt; 0 || count &gt; values.length) {</span>
+<span class="fc" id="L365">            throw new IllegalArgumentException(INVALID_COUNT + count);</span>
+        }
+<span class="fc" id="L367">    }</span>
+
+    /**
+     * Checks that a count is not negative.
+     *
+     * @param count count.
+     */
+    private static void checkCount(final long count) {
+<span class="fc bfc" id="L375" title="All 2 branches covered.">        if (count &lt; 0) {</span>
+<span class="fc" id="L376">            throw new IllegalArgumentException(INVALID_COUNT + count);</span>
+        }
+<span class="fc" id="L378">    }</span>
+
+    /**
+     * Gets the code of a difference.
+     *
+     * @param diff   difference with the previous value.
+     * @param common most common difference.
+     * @return code.
+     */
+    private static int code(final int diff, final int common) {
+<span class="fc bfc" id="L388" title="All 2 branches covered.">        if (diff == common) {</span>
+<span class="fc" id="L389">            return CODE_COMMON;</span>
+        }
+<span class="fc bfc" id="L391" title="All 4 branches covered.">        if (diff &gt;= Byte.MIN_VALUE &amp;&amp; diff &lt;= Byte.MAX_VALUE) {</span>
+<span class="fc" id="L392">            return CODE_SMALL;</span>
+        }
+<span class="fc bfc" id="L394" title="All 4 branches covered.">        if (diff &gt;= Short.MIN_VALUE &amp;&amp; diff &lt;= Short.MAX_VALUE) {</span>
+<span class="fc" id="L395">            return CODE_MEDIUM;</span>
+        }
+<span class="fc" id="L397">        return CODE_LARGE;</span>
+    }
+
+    /**
+     * Gets the most common difference of an array. In a tie, the largest one is taken, as OpenUSD does.
+     *
+     * @param values array.
+     * @param count  number of integers.
+     * @return most common difference (zero when empty).
+     */
+    private static int mostCommon(final int[] values, final int count) {
+<span class="fc" id="L408">        final var counter = new DifferenceCounter();</span>
+<span class="fc" id="L409">        var prev = 0;</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L411">            counter.add(values[i] - prev);</span>
+<span class="fc" id="L412">            prev = values[i];</span>
+        }
+<span class="fc" id="L414">        return counter.mostCommon();</span>
+    }
+
+    /**
+     * Gets the most common difference of {@code count} equal values, which are {@code value, 0, 0...}.
+     *
+     * @param value value.
+     * @param count number of integers.
+     * @return most common difference (zero when empty).
+     */
+    private static int constantMostCommon(final int value, final long count) {
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        if (count == 0) {</span>
+<span class="fc" id="L426">            return 0;</span>
+        }
+<span class="fc bfc" id="L428" title="All 2 branches covered.">        if (count == 1) {</span>
+<span class="fc" id="L429">            return value;</span>
+        }
+<span class="fc bfc" id="L431" title="All 2 branches covered.">        if (count == 2) {</span>
+<span class="fc" id="L432">            return Math.max(value, 0);</span>
+        }
+<span class="fc" id="L434">        return 0;</span>
+    }
+
+    /**
+     * Gets the size in bytes of the encoded integers (before compression).
+     *
+     * @param source values.
+     * @param count  number of integers.
+     * @param common most common difference.
+     * @return size in bytes.
+     */
+    private static long encodedSize(final LongToIntFunction source, final long count, final int common) {
+<span class="fc bfc" id="L446" title="All 2 branches covered.">        if (count == 0) {</span>
+<span class="fc" id="L447">            return 0;</span>
+        }
+<span class="fc" id="L449">        var size = INT_BYTES + codesBytes(count);</span>
+<span class="fc" id="L450">        var prev = 0;</span>
+<span class="fc bfc" id="L451" title="All 2 branches covered.">        for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L452">            final var cur = source.applyAsInt(i);</span>
+<span class="fc" id="L453">            size += valueBytes(code(cur - prev, common));</span>
+<span class="fc" id="L454">            prev = cur;</span>
+        }
+<span class="fc" id="L456">        return size;</span>
+    }
+
+    /**
+     * Gets the number of bytes of the codes.
+     *
+     * @param count number of integers.
+     * @return number of bytes.
+     */
+    private static long codesBytes(final long count) {
+<span class="fc" id="L466">        return (count * CODE_BITS + BYTE_BITS - 1) / BYTE_BITS;</span>
+    }
+
+    /**
+     * Gets the number of bytes of the data of a code.
+     *
+     * @param code code.
+     * @return number of bytes.
+     */
+    private static int valueBytes(final int code) {
+<span class="fc bfc" id="L476" title="All 4 branches covered.">        return switch (code) {</span>
+<span class="fc" id="L477">            case CODE_COMMON -&gt; 0;</span>
+<span class="fc" id="L478">            case CODE_SMALL -&gt; 1;</span>
+<span class="fc" id="L479">            case CODE_MEDIUM -&gt; 2;</span>
+<span class="fc" id="L480">            default -&gt; INT_BYTES;</span>
+        };
+    }
+
+    /**
+     * Encodes integers and writes them framed and in blocks of literals.
+     *
+     * @param source values.
+     * @param count  number of integers.
+     * @param common most common difference.
+     * @param out    destination.
+     * @throws IOException if the stream fails.
+     */
+    private static void encodeAndCompress(final LongToIntFunction source, final long count, final int common,
+                                          final OutputStream out) throws IOException {
+<span class="fc" id="L495">        final var framed = new FramedOutput(out, encodedSize(source, count, common), MAX_CHUNK_SIZE);</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">        if (count &gt; 0) {</span>
+<span class="fc" id="L497">            final var buffer = new byte[BUFFER_SIZE];</span>
+<span class="fc" id="L498">            writeIntLittleEndian(buffer, 0, common);</span>
+<span class="fc" id="L499">            var length = INT_BYTES;</span>
+
+            // codes
+<span class="fc" id="L502">            var prev = 0;</span>
+<span class="fc" id="L503">            var codeByte = 0;</span>
+<span class="fc bfc" id="L504" title="All 2 branches covered.">            for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L505">                final var cur = source.applyAsInt(i);</span>
+<span class="fc" id="L506">                codeByte |= code(cur - prev, common) &lt;&lt; (CODE_BITS * (int) (i % CODES_PER_BYTE));</span>
+<span class="fc" id="L507">                prev = cur;</span>
+<span class="fc bfc" id="L508" title="All 4 branches covered.">                if (i % CODES_PER_BYTE == CODES_PER_BYTE - 1 || i == count - 1) {</span>
+<span class="fc" id="L509">                    buffer[length++] = (byte) codeByte;</span>
+<span class="fc" id="L510">                    codeByte = 0;</span>
+<span class="fc bfc" id="L511" title="All 2 branches covered.">                    if (length &gt; BUFFER_SIZE - INT_BYTES) {</span>
+<span class="fc" id="L512">                        framed.write(buffer, 0, length);</span>
+<span class="fc" id="L513">                        length = 0;</span>
+                    }
+                }
+            }
+
+            // values that are not the common one
+<span class="fc" id="L519">            prev = 0;</span>
+<span class="fc bfc" id="L520" title="All 2 branches covered.">            for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc" id="L521">                final var cur = source.applyAsInt(i);</span>
+<span class="fc" id="L522">                final var diff = cur - prev;</span>
+<span class="fc" id="L523">                prev = cur;</span>
+<span class="fc bfc" id="L524" title="All 4 branches covered.">                switch (code(diff, common)) {</span>
+                    case CODE_COMMON -&gt; {
+                        // nothing to write
+<span class="fc" id="L527">                    }</span>
+<span class="fc" id="L528">                    case CODE_SMALL -&gt; buffer[length++] = (byte) diff;</span>
+                    case CODE_MEDIUM -&gt; {
+<span class="fc" id="L530">                        buffer[length++] = (byte) diff;</span>
+<span class="fc" id="L531">                        buffer[length++] = (byte) (diff &gt;&gt; BYTE_BITS);</span>
+<span class="fc" id="L532">                    }</span>
+                    default -&gt; {
+<span class="fc" id="L534">                        writeIntLittleEndian(buffer, length, diff);</span>
+<span class="fc" id="L535">                        length += INT_BYTES;</span>
+                    }
+                }
+<span class="fc bfc" id="L538" title="All 2 branches covered.">                if (length &gt; BUFFER_SIZE - INT_BYTES) {</span>
+<span class="fc" id="L539">                    framed.write(buffer, 0, length);</span>
+<span class="fc" id="L540">                    length = 0;</span>
+                }
+            }
+<span class="fc" id="L543">            framed.write(buffer, 0, length);</span>
+        }
+<span class="fc" id="L545">        framed.finish();</span>
+<span class="fc" id="L546">    }</span>
+
+    /**
+     * Writes an integer in little-endian order.
+     *
+     * @param buffer destination.
+     * @param pos    position.
+     * @param value  value.
+     */
+    private static void writeIntLittleEndian(final byte[] buffer, final int pos, final int value) {
+<span class="fc bfc" id="L556" title="All 2 branches covered.">        for (var i = 0; i &lt; INT_BYTES; i++) {</span>
+<span class="fc" id="L557">            buffer[pos + i] = (byte) (value &gt;&gt; (i * BYTE_BITS));</span>
+        }
+<span class="fc" id="L559">    }</span>
+
+    /**
+     * Stream that frames the bytes written to it as {@code TfFastCompression} does, with each chunk as an LZ4 block
+     * made only of literals. The total size must be known when it is created.
+     */
+    private static final class FramedOutput {
+
+        /**
+         * Destination.
+         */
+        private final OutputStream out;
+
+        /**
+         * Total size of the data.
+         */
+        private final long inputSize;
+
+        /**
+         * Maximum size of a chunk.
+         */
+        private final long maxChunk;
+
+        /**
+         * Number of chunks.
+         */
+        private final int chunks;
+
+        /**
+         * Index of the current chunk.
+         */
+        private int chunk;
+
+        /**
+         * Bytes missing in the current chunk.
+         */
+        private long remaining;
+
+        /**
+         * Constructor. Writes the first byte and the start of the first chunk.
+         *
+         * @param out       destination.
+         * @param inputSize total size of the data to be written.
+         * @param maxChunk  maximum size of a chunk.
+         * @throws IOException if the stream fails.
+         */
+<span class="fc" id="L605">        FramedOutput(final OutputStream out, final long inputSize, final long maxChunk) throws IOException {</span>
+<span class="pc bpc" id="L606" title="1 of 4 branches missed.">            if (inputSize &lt; 0 || inputSize &gt; MAX_CHUNKS * maxChunk) {</span>
+<span class="fc" id="L607">                throw new IllegalArgumentException(UNSUPPORTED_SIZE + inputSize);</span>
+            }
+<span class="fc" id="L609">            this.out = out;</span>
+<span class="fc" id="L610">            this.inputSize = inputSize;</span>
+<span class="fc" id="L611">            this.maxChunk = maxChunk;</span>
+<span class="fc" id="L612">            this.chunks = chunkCount(inputSize, maxChunk);</span>
+<span class="fc bfc" id="L613" title="All 2 branches covered.">            out.write(chunks == 1 ? 0 : chunks);</span>
+<span class="fc" id="L614">            startChunk();</span>
+<span class="fc" id="L615">        }</span>
+
+        /**
+         * Writes bytes of the data.
+         *
+         * @param data   array.
+         * @param offset position of the first byte.
+         * @param length number of bytes.
+         * @throws IOException           if the stream fails.
+         * @throws IllegalStateException if more bytes than announced are written.
+         */
+        void write(final byte[] data, final int offset, final int length) throws IOException {
+<span class="fc" id="L627">            var pos = offset;</span>
+<span class="fc" id="L628">            var left = length;</span>
+<span class="fc bfc" id="L629" title="All 2 branches covered.">            while (left &gt; 0) {</span>
+<span class="pc bpc" id="L630" title="1 of 2 branches missed.">                if (remaining == 0) {</span>
+<span class="nc" id="L631">                    throw new IllegalStateException(&quot;More bytes than announced&quot;);</span>
+                }
+<span class="fc" id="L633">                final var n = (int) Math.min(left, remaining);</span>
+<span class="fc" id="L634">                out.write(data, pos, n);</span>
+<span class="fc" id="L635">                pos += n;</span>
+<span class="fc" id="L636">                left -= n;</span>
+<span class="fc" id="L637">                remaining -= n;</span>
+<span class="fc bfc" id="L638" title="All 4 branches covered.">                if (remaining == 0 &amp;&amp; chunk &lt; chunks) {</span>
+<span class="fc" id="L639">                    startChunk();</span>
+                }
+<span class="fc" id="L641">            }</span>
+<span class="fc" id="L642">        }</span>
+
+        /**
+         * Checks that all the announced bytes have been written.
+         *
+         * @throws IllegalStateException if some are missing.
+         */
+        void finish() {
+<span class="pc bpc" id="L650" title="2 of 4 branches missed.">            if (remaining != 0 || chunk &lt; chunks) {</span>
+<span class="nc" id="L651">                throw new IllegalStateException(&quot;Fewer bytes than announced&quot;);</span>
+            }
+<span class="fc" id="L653">        }</span>
+
+        /**
+         * Writes what precedes the next chunk: its compressed size when there are several, and the token of
+         * the block.
+         *
+         * @throws IOException if the stream fails.
+         */
+        private void startChunk() throws IOException {
+<span class="fc" id="L662">            final var length = chunkLength(inputSize, chunk, maxChunk);</span>
+<span class="fc bfc" id="L663" title="All 2 branches covered.">            if (chunks &gt; 1) {</span>
+<span class="fc" id="L664">                final var size = (int) blockSize(length);</span>
+<span class="fc bfc" id="L665" title="All 2 branches covered.">                for (var i = 0; i &lt; INT_BYTES; i++) {</span>
+<span class="fc" id="L666">                    out.write(size &gt;&gt; (i * BYTE_BITS));</span>
+                }
+            }
+<span class="fc bfc" id="L669" title="All 2 branches covered.">            if (length &lt; TOKEN_LITERALS) {</span>
+<span class="fc" id="L670">                out.write((int) length &lt;&lt; TOKEN_SHIFT);</span>
+            } else {
+<span class="fc" id="L672">                out.write(TOKEN_LITERALS &lt;&lt; TOKEN_SHIFT);</span>
+<span class="fc" id="L673">                var rest = length - TOKEN_LITERALS;</span>
+<span class="fc bfc" id="L674" title="All 2 branches covered.">                while (rest &gt;= LENGTH_CONTINUES) {</span>
+<span class="fc" id="L675">                    out.write(LENGTH_CONTINUES);</span>
+<span class="fc" id="L676">                    rest -= LENGTH_CONTINUES;</span>
+                }
+<span class="fc" id="L678">                out.write((int) rest);</span>
+            }
+<span class="fc" id="L680">            chunk++;</span>
+<span class="fc" id="L681">            remaining = length;</span>
+<span class="fc" id="L682">        }</span>
+    }
+
+    /**
+     * Counts how many times each difference appears, in a hash table with open addressing, to find the most common one
+     * without boxing.
+     */
+<span class="fc" id="L689">    private static final class DifferenceCounter {</span>
+
+        /**
+         * Differences of the occupied slots.
+         */
+<span class="fc" id="L694">        private int[] keys = new int[INITIAL_CAPACITY];</span>
+
+        /**
+         * Occurrences of the difference of each slot (zero is a free slot).
+         */
+<span class="fc" id="L699">        private int[] counts = new int[INITIAL_CAPACITY];</span>
+
+        /**
+         * Number of occupied slots.
+         */
+        private int used;
+
+        /**
+         * Counts one occurrence.
+         *
+         * @param key difference.
+         */
+        void add(final int key) {
+<span class="fc" id="L712">            var slot = slotOf(keys.length, key);</span>
+<span class="fc bfc" id="L713" title="All 4 branches covered.">            while (counts[slot] != 0 &amp;&amp; keys[slot] != key) {</span>
+<span class="fc" id="L714">                slot = (slot + 1) &amp; (keys.length - 1);</span>
+            }
+<span class="fc bfc" id="L716" title="All 2 branches covered.">            if (counts[slot] == 0) {</span>
+<span class="fc" id="L717">                keys[slot] = key;</span>
+<span class="fc" id="L718">                used++;</span>
+            }
+<span class="fc" id="L720">            counts[slot]++;</span>
+<span class="fc bfc" id="L721" title="All 2 branches covered.">            if (used * 2 &gt; keys.length) {</span>
+<span class="fc" id="L722">                grow();</span>
+            }
+<span class="fc" id="L724">        }</span>
+
+        /**
+         * Gets the difference with most occurrences; the largest one in a tie.
+         *
+         * @return the most common difference, zero if there are none.
+         */
+        int mostCommon() {
+<span class="fc" id="L732">            var best = 0;</span>
+<span class="fc" id="L733">            var bestCount = 0;</span>
+<span class="fc bfc" id="L734" title="All 2 branches covered.">            for (var i = 0; i &lt; keys.length; i++) {</span>
+<span class="fc bfc" id="L735" title="All 8 branches covered.">                if (counts[i] &gt; bestCount || (counts[i] == bestCount &amp;&amp; counts[i] != 0 &amp;&amp; keys[i] &gt; best)) {</span>
+<span class="fc" id="L736">                    best = keys[i];</span>
+<span class="fc" id="L737">                    bestCount = counts[i];</span>
+                }
+            }
+<span class="fc" id="L740">            return best;</span>
+        }
+
+        /**
+         * Doubles the table.
+         */
+        private void grow() {
+<span class="fc" id="L747">            final var oldKeys = keys;</span>
+<span class="fc" id="L748">            final var oldCounts = counts;</span>
+<span class="fc" id="L749">            keys = new int[oldKeys.length * 2];</span>
+<span class="fc" id="L750">            counts = new int[oldKeys.length * 2];</span>
+<span class="fc bfc" id="L751" title="All 2 branches covered.">            for (var i = 0; i &lt; oldKeys.length; i++) {</span>
+<span class="fc bfc" id="L752" title="All 2 branches covered.">                if (oldCounts[i] != 0) {</span>
+<span class="fc" id="L753">                    var slot = slotOf(keys.length, oldKeys[i]);</span>
+<span class="fc bfc" id="L754" title="All 2 branches covered.">                    while (counts[slot] != 0) {</span>
+<span class="fc" id="L755">                        slot = (slot + 1) &amp; (keys.length - 1);</span>
+                    }
+<span class="fc" id="L757">                    keys[slot] = oldKeys[i];</span>
+<span class="fc" id="L758">                    counts[slot] = oldCounts[i];</span>
+                }
+            }
+<span class="fc" id="L761">        }</span>
+
+        /**
+         * Gets the first slot to try for a key.
+         *
+         * @param capacity capacity of the table, a power of two.
+         * @param key      key.
+         * @return slot.
+         */
+        private static int slotOf(final int capacity, final int key) {
+<span class="fc" id="L771">            return (key * HASH_MULTIPLIER &gt;&gt;&gt; HASH_SHIFT) &amp; (capacity - 1);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADAModel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADAModel.java</span></div><h1>COLLADAModel.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Structure of a COLLADA document, without its arrays: units, the scene that is used, the libraries of effects,
+ * materials, images and controllers, the geometries (whose arrays are staged in temporary files, see
+ * {@link StagedMesh}) and the nodes. It is filled by {@link COLLADASceneReader}, whatever the order of the libraries
+ * of the document, and read by it and by {@link COLLADAMaterialBuilder} once the document has been read.
+ * &lt;p&gt;
+ * Identifiers are stored without the leading {@code #} of a URL fragment. This class is not thread safe.
+ */
+final class COLLADAModel {
+
+    /**
+     * Name of the shading property of ambient colors.
+     */
+    static final String AMBIENT = &quot;ambient&quot;;
+
+    /**
+     * Name of the shading property of diffuse colors and textures.
+     */
+    static final String DIFFUSE = &quot;diffuse&quot;;
+
+    /**
+     * Name of the shading property of specular colors.
+     */
+    static final String SPECULAR = &quot;specular&quot;;
+
+    /**
+     * Name of the shading property of emitted colors.
+     */
+    static final String EMISSION = &quot;emission&quot;;
+
+    /**
+     * Name of the shading property of the transparent color.
+     */
+    static final String TRANSPARENT = &quot;transparent&quot;;
+
+    /**
+     * Name of the shading property of the specular exponent.
+     */
+    static final String SHININESS = &quot;shininess&quot;;
+
+    /**
+     * Name of the shading property of the amount of transparency.
+     */
+    static final String TRANSPARENCY = &quot;transparency&quot;;
+
+    /**
+     * Effects by identifier.
+     */
+<span class="fc" id="L73">    private final Map&lt;String, Effect&gt; effects = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Identifier of the effect of each material, by identifier of the material.
+     */
+<span class="fc" id="L78">    private final Map&lt;String, String&gt; materialEffects = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Image references (the text of {@code init_from}) by identifier of the image.
+     */
+<span class="fc" id="L83">    private final Map&lt;String, String&gt; images = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Controllers by identifier.
+     */
+<span class="fc" id="L88">    private final Map&lt;String, Controller&gt; controllers = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Geometries by identifier, in the order of the document.
+     */
+<span class="fc" id="L93">    private final Map&lt;String, Geometry&gt; geometries = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Nodes that have an identifier, by identifier.
+     */
+<span class="fc" id="L98">    private final Map&lt;String, Node&gt; nodes = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Root nodes of each visual scene, by identifier of the scene.
+     */
+<span class="fc" id="L103">    private final Map&lt;String, List&lt;Node&gt;&gt; visualScenes = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Size of a unit in meters.
+     */
+<span class="fc" id="L108">    private double metersPerUnit = 1.0;</span>
+
+    /**
+     * Up axis: {@code 'X'}, {@code 'Y'} or {@code 'Z'}.
+     */
+<span class="fc" id="L113">    private char upAxis = 'Y';</span>
+
+    /**
+     * Identifier of the visual scene of {@code scene}, or null if the document has no scene.
+     */
+    private String sceneId;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L123">    COLLADAModel() {</span>
+        // nothing to initialise
+<span class="fc" id="L125">    }</span>
+
+    /**
+     * Gets the size of a unit in meters.
+     *
+     * @return meters per unit, 1 if the document does not say.
+     */
+    double getMetersPerUnit() {
+<span class="fc" id="L133">        return metersPerUnit;</span>
+    }
+
+    /**
+     * Sets the size of a unit in meters.
+     *
+     * @param metersPerUnit meters per unit.
+     */
+    void setMetersPerUnit(final double metersPerUnit) {
+<span class="fc" id="L142">        this.metersPerUnit = metersPerUnit;</span>
+<span class="fc" id="L143">    }</span>
+
+    /**
+     * Gets the up axis.
+     *
+     * @return {@code 'X'}, {@code 'Y'} or {@code 'Z'}; {@code 'Y'} if the document does not say.
+     */
+    char getUpAxis() {
+<span class="fc" id="L151">        return upAxis;</span>
+    }
+
+    /**
+     * Sets the up axis.
+     *
+     * @param upAxis {@code 'X'}, {@code 'Y'} or {@code 'Z'}.
+     */
+    void setUpAxis(final char upAxis) {
+<span class="fc" id="L160">        this.upAxis = upAxis;</span>
+<span class="fc" id="L161">    }</span>
+
+    /**
+     * Gets the identifier of the visual scene of the document.
+     *
+     * @return identifier, or null if the document has no {@code scene} with a visual scene.
+     */
+    String getSceneId() {
+<span class="fc" id="L169">        return sceneId;</span>
+    }
+
+    /**
+     * Sets the identifier of the visual scene of the document.
+     *
+     * @param sceneId identifier.
+     */
+    void setSceneId(final String sceneId) {
+<span class="fc" id="L178">        this.sceneId = sceneId;</span>
+<span class="fc" id="L179">    }</span>
+
+    /**
+     * Gets the effects.
+     *
+     * @return effects by identifier (modifiable).
+     */
+    Map&lt;String, Effect&gt; getEffects() {
+<span class="fc" id="L187">        return effects;</span>
+    }
+
+    /**
+     * Gets the materials.
+     *
+     * @return identifier of the effect of each material, by identifier of the material (modifiable).
+     */
+    Map&lt;String, String&gt; getMaterialEffects() {
+<span class="fc" id="L196">        return materialEffects;</span>
+    }
+
+    /**
+     * Gets the images.
+     *
+     * @return references to the file of each image, by identifier of the image (modifiable).
+     */
+    Map&lt;String, String&gt; getImages() {
+<span class="fc" id="L205">        return images;</span>
+    }
+
+    /**
+     * Gets the controllers.
+     *
+     * @return controllers by identifier (modifiable).
+     */
+    Map&lt;String, Controller&gt; getControllers() {
+<span class="fc" id="L214">        return controllers;</span>
+    }
+
+    /**
+     * Gets the geometries.
+     *
+     * @return geometries by identifier, in document order (modifiable).
+     */
+    Map&lt;String, Geometry&gt; getGeometries() {
+<span class="fc" id="L223">        return geometries;</span>
+    }
+
+    /**
+     * Gets the nodes that have an identifier, of the libraries of nodes and of the visual scenes.
+     *
+     * @return nodes by identifier (modifiable).
+     */
+    Map&lt;String, Node&gt; getNodes() {
+<span class="fc" id="L232">        return nodes;</span>
+    }
+
+    /**
+     * Gets the visual scenes.
+     *
+     * @return root nodes of each scene, by identifier of the scene (modifiable).
+     */
+    Map&lt;String, List&lt;Node&gt;&gt; getVisualScenes() {
+<span class="fc" id="L241">        return visualScenes;</span>
+    }
+
+    /**
+     * Closes the staged meshes of all the geometries. It can be called any number of times.
+     */
+    void closeGeometries() {
+<span class="fc bfc" id="L248" title="All 2 branches covered.">        for (final var geometry : geometries.values()) {</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">            for (final var mesh : geometry.meshes()) {</span>
+<span class="fc" id="L250">                mesh.close();</span>
+<span class="fc" id="L251">            }</span>
+<span class="fc" id="L252">        }</span>
+<span class="fc" id="L253">    }</span>
+
+    /**
+     * Kind of an instance in a node.
+     */
+<span class="fc" id="L258">    enum InstanceKind {</span>
+
+        /**
+         * {@code instance_geometry}.
+         */
+<span class="fc" id="L263">        GEOMETRY,</span>
+
+        /**
+         * {@code instance_controller}.
+         */
+<span class="fc" id="L268">        CONTROLLER,</span>
+
+        /**
+         * {@code instance_node}.
+         */
+<span class="fc" id="L273">        NODE</span>
+    }
+
+    /**
+     * Value of a shading property of an effect.
+     *
+     * @param value   numbers of {@code color} (3 or 4 values) or {@code float} (1 value), or null.
+     * @param texture value of the {@code texture} attribute of a {@code texture} element, or null.
+     * @param param   value of the {@code ref} attribute of a {@code param} element, or null.
+     */
+<span class="fc" id="L283">    record Property(float[] value, String texture, String param) {</span>
+    }
+
+    /**
+     * Parameter of an effect ({@code newparam}).
+     *
+     * @param value         numbers of a {@code float} or {@code float4}-like parameter, or null.
+     * @param surfaceImage  identifier of the image of a surface ({@code init_from}), or null.
+     * @param samplerSource name of the surface parameter of a sampler, or null.
+     * @param samplerImage  identifier of the image of a sampler of COLLADA 1.5 ({@code instance_image}), or null.
+     */
+<span class="fc" id="L294">    record Param(float[] value, String surfaceImage, String samplerSource, String samplerImage) {</span>
+    }
+
+    /**
+     * Effect of the common profile.
+     *
+     * @param properties shading properties by name: ambient, diffuse, specular, emission, transparent, shininess and
+     *                   transparency.
+     * @param params     parameters by {@code sid}.
+     * @param opaque     value of the {@code opaque} attribute of {@code transparent}, or null.
+     */
+<span class="fc" id="L305">    record Effect(Map&lt;String, Property&gt; properties, Map&lt;String, Param&gt; params, String opaque) {</span>
+    }
+
+    /**
+     * Controller (skin or morph).
+     *
+     * @param source    identifier of the source geometry or controller.
+     * @param bindShape bind shape matrix in column-major order, or null if it is the identity.
+     */
+<span class="fc" id="L314">    record Controller(String source, double[] bindShape) {</span>
+    }
+
+    /**
+     * Geometry whose mesh is staged.
+     *
+     * @param name   name, or null.
+     * @param meshes staged meshes, whose keys are the symbols of the materials. There are several if the primitives
+     *               have different inputs. They are closed by {@link StagedScene} once they are part of it.
+     */
+<span class="fc" id="L324">    record Geometry(String name, List&lt;StagedMesh&lt;String&gt;&gt; meshes) {</span>
+    }
+
+    /**
+     * Instance of a geometry, controller or node.
+     *
+     * @param kind     kind.
+     * @param target   identifier of the instanced element.
+     * @param bindings identifiers of the materials by symbol, from {@code bind_material}.
+     */
+<span class="fc" id="L334">    record NodeInstance(InstanceKind kind, String target, Map&lt;String, String&gt; bindings) {</span>
+    }
+
+    /**
+     * Node of the scene graph.
+     *
+     * @param id        identifier, or null.
+     * @param name      name, or null.
+     * @param matrix    local matrix in column-major order, composed from its transformations in order.
+     * @param instances instances.
+     * @param children  child nodes.
+     */
+<span class="fc" id="L346">    record Node(String id, String name, double[] matrix, List&lt;NodeInstance&gt; instances, List&lt;Node&gt; children) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

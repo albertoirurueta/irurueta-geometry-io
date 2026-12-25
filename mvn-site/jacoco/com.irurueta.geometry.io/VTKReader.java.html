@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VTKReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">VTKReader.java</span></div><h1>VTKReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.core.XmlHeads;
+import com.irurueta.geometry.io.internal.vtk.VTKFormat;
+import com.irurueta.geometry.io.internal.vtk.VTKLegacyParser;
+import com.irurueta.geometry.io.internal.vtk.VTKXmlParser;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Arrays;
+
+/**
+ * Reads 3D meshes, lines and point clouds stored in VTK files of the Visualization Toolkit: legacy {@code .vtk} files
+ * and XML {@code .vtp} files (PolyData). The parser is chosen by the content of the file, not by its extension: a
+ * file that starts with {@code # vtk DataFile} is legacy and a file whose root element is {@code VTKFile} is XML. Data
+ * is read in chunks containing a limited number of vertices.
+ * &lt;p&gt;
+ * Read: the points, the vertices (points), the lines and polylines, and the polygons, triangles and triangle strips
+ * (polygons are triangulated), of {@code POLYDATA} legacy files, in ASCII and binary, and of the pieces of
+ * {@code PolyData} XML files, in ASCII, raw and base64 data, with zlib compression. Each piece of an XML file is
+ * returned as its own mesh. The arrays of point data are mapped to the colours, normals, texture coordinates and
+ * extra attributes of the chunks, as described in {@link VTKLegacyParser} and {@link VTKXmlParser}.
+ * &lt;p&gt;
+ * Skipped: the arrays of cell data and of field data. Other data sets (structured and unstructured grids, image data)
+ * and unknown compressors or encodings are not supported and give a {@link GeometryDataException}, as do truncated
+ * files. Vertices are staged in temporary files, so memory does not depend on the size of the file.
+ */
+public class VTKReader extends AbstractStagedReader {
+
+    /**
+     * Amount of progress variation (1%) used to notify progress.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Number of bytes of the head of a file that are needed to detect the format.
+     */
+    static final int HEAD_SIZE = 4096;
+
+    /**
+     * Shift that gives the limit of the memory of the staging of primitives.
+     */
+    private static final int BUFFER_SHIFT = 22;
+
+    /**
+     * Limit of the memory of the staging of primitives, in integers.
+     */
+    private static final long MAX_BUFFERED_INTS = 1L &lt;&lt; BUFFER_SHIFT;
+
+    /**
+     * Name of the root element of XML files.
+     */
+    private static final String XML_ROOT = &quot;VTKFile&quot;;
+
+    /**
+     * Constructor.
+     */
+    public VTKReader() {
+<span class="fc" id="L76">        super();</span>
+<span class="fc" id="L77">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of vertices to be read in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than 1.
+     */
+    public VTKReader(final int maxVerticesInChunk) {
+<span class="fc" id="L86">        super();</span>
+<span class="fc" id="L87">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L88">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if file does not exist or cannot be read.
+     */
+    public VTKReader(final File f) throws IOException {
+<span class="fc" id="L97">        super(f);</span>
+<span class="fc" id="L98">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk maximum number of vertices to be read in a chunk.
+     * @throws IOException              if file does not exist or cannot be read.
+     * @throws IllegalArgumentException if provided value is lower than 1.
+     */
+    public VTKReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L109">        super(f);</span>
+<span class="fc" id="L110">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L111">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to handle events generated by this reader.
+     */
+    public VTKReader(final GeometryReaderListener listener) {
+<span class="fc" id="L119">        super(listener);</span>
+<span class="fc" id="L120">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to handle events generated by this reader.
+     * @param maxVerticesInChunk maximum number of vertices to be read in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than 1.
+     */
+    public VTKReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L130">        super(listener);</span>
+<span class="fc" id="L131">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L132">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to handle events generated by this reader.
+     * @throws IOException if file does not exist or cannot be read.
+     */
+    public VTKReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L142">        super(f, listener);</span>
+<span class="fc" id="L143">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to handle events generated by this reader.
+     * @param maxVerticesInChunk maximum number of vertices to be read in a chunk.
+     * @throws IOException              if file does not exist or cannot be read.
+     * @throws IllegalArgumentException if provided value is lower than 1.
+     */
+    public VTKReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L156">        super(f, listener);</span>
+<span class="fc" id="L157">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L158">    }</span>
+
+    /**
+     * Gets format of the geometry that was read.
+     *
+     * @return format of the geometry that was read.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L167">        return GeometryFormat.VTK;</span>
+    }
+
+    /**
+     * Indicates whether the file is a legacy or XML VTK file. The file access is left at the start of the file.
+     *
+     * @return true if the file is a VTK file, false otherwise.
+     * @throws LockedException if this reader is locked.
+     * @throws IOException     if the file cannot be read.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L179">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L181">            final var head = new byte[HEAD_SIZE];</span>
+<span class="fc" id="L182">            fileAccess.seek(0);</span>
+<span class="fc" id="L183">            final var length = Math.max(fileAccess.read(head, 0, HEAD_SIZE), 0);</span>
+<span class="fc bfc" id="L184" title="All 4 branches covered.">            return VTKFormat.isLegacyHead(head, length) || isXmlHead(head, length);</span>
+        } finally {
+<span class="fc" id="L186">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Stages the content of the file.
+     *
+     * @param progress reports the progress of the staging.
+     * @return staged scene.
+     * @throws IOException           if the file cannot be read.
+     * @throws GeometryDataException if the file is not valid.
+     */
+    @Override
+    StagedScene stage(final Progress progress) throws IOException, GeometryDataException {
+<span class="fc" id="L200">        final var scene = new StagedScene();</span>
+<span class="fc" id="L201">        try (var stager = new MeshStager&lt;Integer&gt;(MAX_BUFFERED_INTS)) {</span>
+<span class="fc" id="L202">            final var head = new byte[HEAD_SIZE];</span>
+<span class="fc" id="L203">            fileAccess.seek(0);</span>
+<span class="fc" id="L204">            final var headLength = Math.max(fileAccess.read(head, 0, HEAD_SIZE), 0);</span>
+<span class="fc" id="L205">            fileAccess.seek(0);</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">            if (VTKFormat.isLegacyHead(head, headLength)) {</span>
+<span class="fc" id="L207">                final var length = file.length();</span>
+<span class="fc" id="L208">                try (var in = progress.wrap(Files.newInputStream(file.toPath()), length)) {</span>
+<span class="fc" id="L209">                    scene.add(new VTKLegacyParser(in, length).read(stager), null, null, null);</span>
+                }
+<span class="fc bfc" id="L211" title="All 2 branches covered.">            } else if (isXmlHead(head, headLength)) {</span>
+<span class="fc" id="L212">                final var meshes = new VTKXmlParser(stager).read(file);</span>
+<span class="fc bfc" id="L213" title="All 2 branches covered.">                for (final var mesh : meshes) {</span>
+<span class="fc" id="L214">                    scene.add(mesh, null, null, null);</span>
+<span class="fc" id="L215">                }</span>
+<span class="fc" id="L216">                progress.report(1.0);</span>
+<span class="fc" id="L217">            } else {</span>
+<span class="fc" id="L218">                throw new GeometryDataException(&quot;Not a VTK file: neither a legacy header nor a VTKFile element&quot;);</span>
+            }
+<span class="fc" id="L220">            return scene;</span>
+<span class="fc" id="L221">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L222">            scene.close();</span>
+<span class="fc" id="L223">            throw e;</span>
+        }
+    }
+
+    /**
+     * Indicates whether the first bytes of a file are those of an XML VTK file.
+     *
+     * @param head   first bytes of the file.
+     * @param length number of valid bytes of the head.
+     * @return true if the root element is {@code VTKFile}.
+     */
+    private static boolean isXmlHead(final byte[] head, final int length) {
+<span class="fc" id="L235">        return XML_ROOT.equals(XmlHeads.rootName(Arrays.copyOf(head, length)));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

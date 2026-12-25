@@ -1,0 +1,1341 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PCDReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">PCDReader.java</span></div><h1>PCDReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.TextLines;
+import com.irurueta.geometry.io.internal.pcd.PCDDataKind;
+import com.irurueta.geometry.io.internal.pcd.PCDField;
+import com.irurueta.geometry.io.internal.pcd.PCDFormat;
+import com.irurueta.geometry.io.internal.pcd.PCDHeader;
+import com.irurueta.geometry.io.internal.pcd.PCDLzf;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Reads point clouds stored in PCD files (Point Cloud Library), with ASCII, binary and {@code binary_compressed}
+ * data. Data is read in chunks containing a limited number of points.
+ * &lt;p&gt;
+ * Fields {@code x}, {@code y} and {@code z} are required (with a count of 1) and give the coordinates, which
+ * can be stored as {@code I}, {@code U} or {@code F} of 1, 2, 4 or 8 bytes. The fields {@code normal_x},
+ * {@code normal_y} and {@code normal_z} give the normals, {@code rgb} and {@code rgba} (4 bytes) give the colours
+ * (0-255, with 4 components for {@code rgba}) and any other field that is not padding ({@code _}) is returned as a
+ * {@link VertexAttribute} named as the field, with as many components as its count (for instance {@code intensity}).
+ * Attributes can be disabled with {@link #setExtraAttributesEnabled(boolean)}.
+ * &lt;p&gt;
+ * The colour of {@code rgb} is stored as {@code 0x00RRGGBB} in a 4 byte field of type {@code F} or {@code U}. In
+ * ASCII files a value of 1 or more is that number (as a whole number or as a decimal such as {@code 4.2108e+06}),
+ * and any other value is a {@code float} whose bits are the colour.
+ * &lt;p&gt;
+ * Points with coordinates that are not finite (organised clouds use NaN) are skipped. The viewpoint of the header is
+ * not applied. Coordinates are returned relative to an origin, see {@link PointCloudReader}. A file that ends before
+ * the number of points declared in its header is a corrupted file.
+ * &lt;p&gt;
+ * {@code binary_compressed} data is decoded into a temporary file, which is deleted when reading finishes, when it
+ * fails, when it is abandoned and when this reader is closed.
+ */
+public class PCDReader extends PointCloudReader {
+
+    /**
+     * Default value of whether the fields that are not coordinates, normals or colours are returned as vertex
+     * attributes.
+     */
+    public static final boolean DEFAULT_EXTRA_ATTRIBUTES_ENABLED = true;
+
+    /**
+     * Amount of progress variation (1%) used to notify progress.
+     */
+    private static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Maximum number of points that are decoded from a block of binary data.
+     */
+    private static final int BLOCK_POINTS = 4096;
+
+    /**
+     * Maximum number of bytes of a block of binary data, unless a single record is larger.
+     */
+    private static final int BLOCK_BYTES = 4 * 1024 * 1024;
+
+    /**
+     * Maximum number of values (coordinates, colours, normals and attributes) that a chunk holds, unless a single
+     * point has more. It bounds the memory of a chunk when the records are very wide.
+     */
+    private static final int MAX_CHUNK_VALUES = 16 * 1024 * 1024;
+
+    /**
+     * Number of bytes of the first bytes of a file that are checked to be text by {@link #isValidFile()}.
+     */
+    private static final int PROBE_SIZE = 32;
+
+    /**
+     * Number of bytes of the sizes at the start of {@code binary_compressed} data (compressed and uncompressed).
+     */
+    private static final int COMPRESSED_PREFIX_SIZE = 8;
+
+    /**
+     * Prefix of the name of temporary files.
+     */
+    private static final String TEMPORARY_PREFIX = &quot;pcd-&quot;;
+
+    /**
+     * Suffix of the name of temporary files.
+     */
+    private static final String TEMPORARY_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Number of coordinates of a point and of components of a normal.
+     */
+    private static final int COMPONENTS_3D = 3;
+
+    /**
+     * Number of components of the colour of {@code rgb} fields.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of components of the colour of {@code rgba} fields.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Mask of a colour channel.
+     */
+    private static final int CHANNEL_MASK = 0xFF;
+
+    /**
+     * Mask to read an unsigned 16 bit value.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xFFFF;
+
+    /**
+     * Message of the exception thrown when the data ends before the declared number of points.
+     */
+    private static final String TRUNCATED_MESSAGE = &quot;PCD data is truncated&quot;;
+
+    /**
+     * Mask of 32 bits.
+     */
+    private static final long UNSIGNED_INT_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Bits to shift the red channel.
+     */
+    private static final int RED_SHIFT = 16;
+
+    /**
+     * Bits to shift the green channel.
+     */
+    private static final int GREEN_SHIFT = 8;
+
+    /**
+     * Bits to shift the alpha channel.
+     */
+    private static final int ALPHA_SHIFT = 24;
+
+    /**
+     * Length of the words {@code nan} and {@code inf}.
+     */
+    private static final int SPECIAL_LENGTH = 3;
+
+    /**
+     * Iterator in charge of reading file data in chunks.
+     */
+    private PCDReaderIterator readerIterator;
+
+    /**
+     * Indicates whether the fields that are not coordinates, normals or colours are returned as vertex attributes.
+     */
+<span class="fc" id="L170">    private boolean extraAttributesEnabled = DEFAULT_EXTRA_ATTRIBUTES_ENABLED;</span>
+
+    /**
+     * Folder of the temporary files, or null for the default one of the system.
+     */
+    private File temporaryFolder;
+
+    /**
+     * Constructor.
+     */
+    public PCDReader() {
+<span class="fc" id="L181">        super();</span>
+<span class="fc" id="L182">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public PCDReader(final int maxVerticesInChunk) {
+<span class="fc" id="L194">        super();</span>
+<span class="fc" id="L195">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L196">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public PCDReader(final File f) throws IOException {
+<span class="fc" id="L205">        super(f);</span>
+<span class="fc" id="L206">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public PCDReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L220">        super(f);</span>
+<span class="fc" id="L221">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L222">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     */
+    public PCDReader(final GeometryReaderListener listener) {
+<span class="fc" id="L231">        super(listener);</span>
+<span class="fc" id="L232">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public PCDReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L246">        super(listener);</span>
+<span class="fc" id="L247">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L248">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     * @throws IOException if an I/O error occurs.
+     */
+    public PCDReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L259">        super(f, listener);</span>
+<span class="fc" id="L260">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public PCDReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L277">        super(f, listener);</span>
+<span class="fc" id="L278">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L279">    }</span>
+
+    /**
+     * Indicates whether the fields that are not coordinates, normals or colours (such as {@code intensity}) are
+     * returned as vertex attributes.
+     * By default, this is {@link #DEFAULT_EXTRA_ATTRIBUTES_ENABLED}.
+     *
+     * @return true if attributes are returned, false otherwise.
+     */
+    public boolean isExtraAttributesEnabled() {
+<span class="fc" id="L289">        return extraAttributesEnabled;</span>
+    }
+
+    /**
+     * Sets whether the fields that are not coordinates, normals or colours (such as {@code intensity}) are
+     * returned as vertex attributes.
+     *
+     * @param extraAttributesEnabled true to return attributes, false to ignore them.
+     * @throws LockedException raised if this instance is already locked.
+     */
+    public void setExtraAttributesEnabled(final boolean extraAttributesEnabled) throws LockedException {
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L301">            throw new LockedException();</span>
+        }
+<span class="fc" id="L303">        this.extraAttributesEnabled = extraAttributesEnabled;</span>
+<span class="fc" id="L304">    }</span>
+
+    /**
+     * Gets the folder where the temporary file of {@code binary_compressed} data is created.
+     *
+     * @return temporary folder, or null if the default one of the system is used.
+     */
+    public File getTemporaryFolder() {
+<span class="fc" id="L312">        return temporaryFolder;</span>
+    }
+
+    /**
+     * Sets the folder where the temporary file of {@code binary_compressed} data is created.
+     *
+     * @param temporaryFolder temporary folder, or null to use the default one of the system.
+     * @throws LockedException raised if this instance is already locked.
+     */
+    public void setTemporaryFolder(final File temporaryFolder) throws LockedException {
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L323">            throw new LockedException();</span>
+        }
+<span class="fc" id="L325">        this.temporaryFolder = temporaryFolder;</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Determines if this reader is ready to start reading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start reading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L336">        return hasFile();</span>
+    }
+
+    /**
+     * Returns the format supported by this class, which is {@link GeometryFormat#PCD}.
+     *
+     * @return format supported by this class.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L346">        return GeometryFormat.PCD;</span>
+    }
+
+    /**
+     * Determines if provided file is a valid file that can be read by this reader.
+     * A file is valid if it starts with text, its header can be read up to the {@code DATA} line and it has the
+     * fields {@code x}, {@code y} and {@code z}. Data is not checked.
+     * The file access is left at the start of the file, so the file can be validated several times and read
+     * afterwards.
+     *
+     * @return true if file is valid, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L362">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L364">            fileAccess.seek(0);</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">            if (!startsWithText()) {</span>
+<span class="fc" id="L366">                return false;</span>
+            }
+<span class="fc" id="L368">            fileAccess.seek(0);</span>
+<span class="fc bfc" id="L369" title="All 2 branches covered.">            if (!startsWithKeyword()) {</span>
+<span class="fc" id="L370">                return false;</span>
+            }
+<span class="fc" id="L372">            fileAccess.seek(0);</span>
+<span class="fc" id="L373">            checkCoordinates(PCDHeader.read(fileAccess));</span>
+<span class="fc" id="L374">            return true;</span>
+<span class="fc" id="L375">        } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L376">            return false;</span>
+        } finally {
+<span class="fc" id="L378">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L395">        prepareReading();</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L398">        readerIterator = readReleasingLockOnFailure(() -&gt; new PCDReaderIterator(this));</span>
+<span class="fc" id="L399">        readerIterator.setListener(createRestartingIteratorListener());</span>
+<span class="fc" id="L400">        return readerIterator;</span>
+    }
+
+    /**
+     * Closes file provided to this reader and deletes the temporary file, if any.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L410">        releaseIterator();</span>
+<span class="fc" id="L411">        super.close();</span>
+<span class="fc" id="L412">    }</span>
+
+    /**
+     * Abandons the reading process, if any, and deletes the temporary file.
+     */
+    @Override
+    void abandonReading() {
+<span class="fc" id="L419">        releaseIterator();</span>
+<span class="fc" id="L420">        super.abandonReading();</span>
+<span class="fc" id="L421">    }</span>
+
+    /**
+     * Releases the resources of the current iterator, if any.
+     */
+    private void releaseIterator() {
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        if (readerIterator != null) {</span>
+<span class="fc" id="L428">            readerIterator.release();</span>
+        }
+<span class="fc" id="L430">    }</span>
+
+    /**
+     * Checks that the first bytes of the file are text.
+     * The file access position is undefined after this method returns.
+     *
+     * @return true if the first bytes are text.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean startsWithText() throws IOException {
+<span class="fc" id="L440">        final var probe = new byte[(int) Math.min(PROBE_SIZE, file.length())];</span>
+<span class="fc" id="L441">        final var read = fileAccess.read(probe);</span>
+<span class="fc bfc" id="L442" title="All 2 branches covered.">        for (var i = 0; i &lt; read; i++) {</span>
+<span class="fc" id="L443">            final var b = probe[i];</span>
+<span class="pc bpc" id="L444" title="2 of 8 branches missed.">            final var isControl = b &lt; ' ' &amp;&amp; b != '\t' &amp;&amp; b != '\n' &amp;&amp; b != '\r';</span>
+<span class="fc bfc" id="L445" title="All 4 branches covered.">            if (isControl || b == Byte.MAX_VALUE) {</span>
+<span class="fc" id="L446">                return false;</span>
+            }
+        }
+<span class="fc bfc" id="L449" title="All 2 branches covered.">        return read &gt; 0;</span>
+    }
+
+    /**
+     * Checks that the first line that is not blank nor a comment starts with a keyword that a header begins with.
+     * The file access position is undefined after this method returns.
+     *
+     * @return true if the keyword is found.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean startsWithKeyword() throws IOException {
+        String line;
+<span class="fc bfc" id="L461" title="All 2 branches covered.">        while ((line = fileAccess.readLine()) != null) {</span>
+<span class="fc" id="L462">            final var tokens = TextLines.split(line);</span>
+<span class="fc bfc" id="L463" title="All 4 branches covered.">            if (tokens.length &gt; 0 &amp;&amp; tokens[0].charAt(0) != PCDFormat.COMMENT) {</span>
+<span class="fc" id="L464">                final var keyword = tokens[0].toUpperCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L465" title="All 4 branches covered.">                return PCDFormat.KEY_VERSION.equals(keyword) || PCDFormat.KEY_FIELDS.equals(keyword)</span>
+<span class="fc bfc" id="L466" title="All 2 branches covered.">                        || PCDFormat.KEY_COLUMNS.equals(keyword);</span>
+            }
+<span class="fc" id="L468">        }</span>
+<span class="fc" id="L469">        return false;</span>
+    }
+
+    /**
+     * Checks that the header has the fields {@code x}, {@code y} and {@code z} with a count of 1.
+     *
+     * @param header header to be checked.
+     * @throws GeometryDataException if any of them is missing or has another count.
+     */
+    private static void checkCoordinates(final PCDHeader header) throws GeometryDataException {
+<span class="fc bfc" id="L479" title="All 2 branches covered.">        for (final var name : List.of(PCDFormat.FIELD_X, PCDFormat.FIELD_Y, PCDFormat.FIELD_Z)) {</span>
+<span class="fc" id="L480">            final var field = header.find(name);</span>
+<span class="fc bfc" id="L481" title="All 2 branches covered.">            if (field == null) {</span>
+<span class="fc" id="L482">                throw new GeometryDataException(&quot;PCD header has no field &quot; + name);</span>
+            }
+<span class="fc bfc" id="L484" title="All 2 branches covered.">            if (field.count() != 1) {</span>
+<span class="fc" id="L485">                throw new GeometryDataException(&quot;PCD field &quot; + name + &quot; must have a COUNT of 1&quot;);</span>
+            }
+<span class="fc" id="L487">        }</span>
+<span class="fc" id="L488">    }</span>
+
+    /**
+     * Reads exactly the requested bytes.
+     *
+     * @param source file access to read from.
+     * @param buffer array where bytes are stored.
+     * @param length number of bytes to read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if data ends before the requested bytes.
+     */
+    private static void readFully(final AbstractFileAccess source, final byte[] buffer, final int length)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L501">        var done = 0;</span>
+<span class="fc bfc" id="L502" title="All 2 branches covered.">        while (done &lt; length) {</span>
+<span class="fc" id="L503">            final var n = source.read(buffer, done, length - done);</span>
+<span class="pc bpc" id="L504" title="1 of 2 branches missed.">            if (n &lt; 0) {</span>
+<span class="nc" id="L505">                throw new GeometryDataException(TRUNCATED_MESSAGE);</span>
+            }
+<span class="fc" id="L507">            done += n;</span>
+<span class="fc" id="L508">        }</span>
+<span class="fc" id="L509">    }</span>
+
+    /**
+     * Decodes a value of a binary field.
+     *
+     * @param buffer little endian buffer.
+     * @param pos    position of the value.
+     * @param type   type of the field ({@code I}, {@code U} or {@code F}).
+     * @param size   size in bytes of the value.
+     * @return the value.
+     */
+    private static double decode(final ByteBuffer buffer, final int pos, final char type, final int size) {
+<span class="fc bfc" id="L521" title="All 3 branches covered.">        return switch (type) {</span>
+<span class="fc bfc" id="L522" title="All 2 branches covered.">            case PCDFormat.TYPE_FLOAT -&gt; size == PCDFormat.SIZE_4 ? buffer.getFloat(pos) : buffer.getDouble(pos);</span>
+<span class="fc bfc" id="L523" title="All 4 branches covered.">            case PCDFormat.TYPE_SIGNED -&gt; switch (size) {</span>
+<span class="fc" id="L524">                case PCDFormat.SIZE_1 -&gt; buffer.get(pos);</span>
+<span class="fc" id="L525">                case PCDFormat.SIZE_2 -&gt; buffer.getShort(pos);</span>
+<span class="fc" id="L526">                case PCDFormat.SIZE_4 -&gt; buffer.getInt(pos);</span>
+<span class="fc" id="L527">                default -&gt; (double) buffer.getLong(pos);</span>
+            };
+<span class="fc bfc" id="L529" title="All 4 branches covered.">            default -&gt; switch (size) {</span>
+<span class="fc" id="L530">                case PCDFormat.SIZE_1 -&gt; buffer.get(pos) &amp; CHANNEL_MASK;</span>
+<span class="fc" id="L531">                case PCDFormat.SIZE_2 -&gt; buffer.getShort(pos) &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc" id="L532">                case PCDFormat.SIZE_4 -&gt; buffer.getInt(pos) &amp; UNSIGNED_INT_MASK;</span>
+<span class="fc" id="L533">                default -&gt; unsignedToDouble(buffer.getLong(pos));</span>
+            };
+        };
+    }
+
+    /**
+     * Converts an unsigned 64-bit value to {@code double}.
+     *
+     * @param value value whose bits are an unsigned number.
+     * @return the number.
+     */
+    private static double unsignedToDouble(final long value) {
+<span class="pc bpc" id="L545" title="1 of 2 branches missed.">        return value &gt;= 0 ? (double) value : (double) (value &gt;&gt;&gt; 1) * 2.0 + (value &amp; 1L);</span>
+    }
+
+    /**
+     * Parses a number of an ASCII file, which can be {@code nan} or {@code inf}.
+     *
+     * @param line  line with the token.
+     * @param start index of the first character of the token.
+     * @param end   index after the last character of the token.
+     * @return the number.
+     * @throws GeometryDataException if the token is not a number.
+     */
+    private static double parseNumber(final String line, final int start, final int end) throws GeometryDataException {
+<span class="fc" id="L558">        final var token = line.substring(start, end);</span>
+<span class="fc bfc" id="L559" title="All 4 branches covered.">        final var signed = token.charAt(0) == '-' || token.charAt(0) == '+';</span>
+<span class="fc bfc" id="L560" title="All 2 branches covered.">        final var first = token.charAt(signed ? Math.min(1, token.length() - 1) : 0);</span>
+<span class="pc bpc" id="L561" title="1 of 8 branches missed.">        if (first == 'n' || first == 'N' || first == 'i' || first == 'I') {</span>
+<span class="fc bfc" id="L562" title="All 2 branches covered.">            final var word = signed ? token.substring(1) : token;</span>
+<span class="fc bfc" id="L563" title="All 4 branches covered.">            if (word.length() == SPECIAL_LENGTH &amp;&amp; &quot;nan&quot;.equalsIgnoreCase(word)) {</span>
+<span class="fc" id="L564">                return Double.NaN;</span>
+            }
+<span class="pc bpc" id="L566" title="1 of 4 branches missed.">            if (word.length() == SPECIAL_LENGTH &amp;&amp; &quot;inf&quot;.equalsIgnoreCase(word)) {</span>
+<span class="fc bfc" id="L567" title="All 2 branches covered.">                return token.charAt(0) == '-' ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;</span>
+            }
+        }
+        try {
+<span class="fc" id="L571">            return Double.parseDouble(token);</span>
+<span class="fc" id="L572">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L573">            throw new GeometryDataException(&quot;Invalid PCD number: &quot; + token, e);</span>
+        }
+    }
+
+    /**
+     * Iterator that reads the points of a PCD file in chunks.
+     */
+    private class PCDReaderIterator implements DataChunkIterator {
+
+        /**
+         * Reference to the reader.
+         */
+        private final PCDReader reader;
+
+        /**
+         * Header of the file.
+         */
+        private final PCDHeader header;
+
+        /**
+         * Number of points declared in the header.
+         */
+        private final long points;
+
+        /**
+         * Number of columns (values of a point) in ASCII files.
+         */
+        private final int totalValues;
+
+        /**
+         * Field of each column.
+         */
+        private final int[] columnField;
+
+        /**
+         * Component of the field of each column.
+         */
+        private final int[] columnComponent;
+
+        /**
+         * Indicates whether each column is read.
+         */
+        private final boolean[] columnUsed;
+
+        /**
+         * Columns that are read.
+         */
+        private final int[] usedColumns;
+
+        /**
+         * Index of the first column of each field.
+         */
+        private final int[] fieldFirstColumn;
+
+        /**
+         * Columns of x, y and z.
+         */
+<span class="fc" id="L630">        private final int[] coordinateColumns = new int[COMPONENTS_3D];</span>
+
+        /**
+         * Columns of the normal, or null when there are no normals.
+         */
+        private int[] normalColumns;
+
+        /**
+         * Column of the colour, or -1 when there is no colour.
+         */
+<span class="fc" id="L640">        private int colorColumn = -1;</span>
+
+        /**
+         * Number of components of the colour.
+         */
+        private int colorComponents;
+
+        /**
+         * Names of the attributes.
+         */
+<span class="fc" id="L650">        private final List&lt;String&gt; attributeNames = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Number of components of each attribute.
+         */
+<span class="fc" id="L655">        private final List&lt;Integer&gt; attributeComponents = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * First column of each attribute.
+         */
+<span class="fc" id="L660">        private final List&lt;Integer&gt; attributeColumns = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Values of a point.
+         */
+        private final double[] row;
+
+        /**
+         * Buffer of each field in binary data.
+         */
+        private final ByteBuffer[] fieldBuffers;
+
+        /**
+         * Position in its buffer of the first value of each field.
+         */
+        private final int[] fieldBase;
+
+        /**
+         * Distance in bytes between the values of a field in consecutive points.
+         */
+        private final int[] fieldStride;
+
+        /**
+         * Bytes of a block of binary records, or null.
+         */
+        private byte[] recordBytes;
+
+        /**
+         * Bytes of each field in a block of {@code binary_compressed} data, or null.
+         */
+        private byte[][] fieldBytes;
+
+        /**
+         * File access to the decoded temporary file of {@code binary_compressed} data, or null.
+         */
+        private AbstractFileAccess dataAccess;
+
+        /**
+         * Temporary file of {@code binary_compressed} data, or null.
+         */
+        private File temporaryFile;
+
+        /**
+         * Listener notified when the iterator finishes.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Length of the file.
+         */
+        private final long fileLength;
+
+        /**
+         * Number of points read, valid or not.
+         */
+        private long pointsRead;
+
+        /**
+         * Indicates whether the origin has been resolved with the first point.
+         */
+        private boolean originResolved;
+
+        /**
+         * Indicates whether the last chunk has been returned.
+         */
+        private boolean finished;
+
+        /**
+         * Last progress notified.
+         */
+        private float lastProgress;
+
+        /**
+         * Coordinates of the chunk being built.
+         */
+        private float[] coords;
+
+        /**
+         * Normals of the chunk being built.
+         */
+        private float[] normals;
+
+        /**
+         * Colours of the chunk being built.
+         */
+        private short[] colors;
+
+        /**
+         * Attributes of the chunk being built.
+         */
+        private float[][] attributes;
+
+        /**
+         * Number of points of the chunk being built.
+         */
+        private int count;
+
+        /**
+         * Bounds of the chunk being built.
+         */
+<span class="fc" id="L760">        private final float[] bounds = new float[2 * COMPONENTS_3D];</span>
+
+        /**
+         * Constructor.
+         *
+         * @param reader reference to the reader.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is corrupted or cannot be understood.
+         */
+<span class="fc" id="L769">        PCDReaderIterator(final PCDReader reader) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L770">            this.reader = reader;</span>
+<span class="fc" id="L771">            fileAccess.seek(0);</span>
+<span class="fc" id="L772">            header = PCDHeader.read(fileAccess);</span>
+<span class="fc" id="L773">            checkCoordinates(header);</span>
+<span class="fc" id="L774">            points = header.getPoints();</span>
+<span class="fc" id="L775">            fileLength = file.length();</span>
+
+<span class="fc" id="L777">            final var fields = header.getFields();</span>
+<span class="fc" id="L778">            var columns = 0;</span>
+<span class="fc" id="L779">            fieldFirstColumn = new int[fields.size()];</span>
+<span class="fc bfc" id="L780" title="All 2 branches covered.">            for (var i = 0; i &lt; fields.size(); i++) {</span>
+<span class="fc" id="L781">                fieldFirstColumn[i] = columns;</span>
+<span class="fc" id="L782">                columns += fields.get(i).count();</span>
+            }
+<span class="fc" id="L784">            totalValues = columns;</span>
+<span class="fc" id="L785">            columnField = new int[totalValues];</span>
+<span class="fc" id="L786">            columnComponent = new int[totalValues];</span>
+<span class="fc" id="L787">            columnUsed = new boolean[totalValues];</span>
+<span class="fc bfc" id="L788" title="All 2 branches covered.">            for (var i = 0; i &lt; fields.size(); i++) {</span>
+<span class="fc bfc" id="L789" title="All 2 branches covered.">                for (var c = 0; c &lt; fields.get(i).count(); c++) {</span>
+<span class="fc" id="L790">                    columnField[fieldFirstColumn[i] + c] = i;</span>
+<span class="fc" id="L791">                    columnComponent[fieldFirstColumn[i] + c] = c;</span>
+                }
+            }
+<span class="fc" id="L794">            row = new double[totalValues];</span>
+<span class="fc" id="L795">            mapFields(fields);</span>
+
+<span class="fc" id="L797">            final var used = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L798" title="All 2 branches covered.">            for (var i = 0; i &lt; totalValues; i++) {</span>
+<span class="fc bfc" id="L799" title="All 2 branches covered.">                if (columnUsed[i]) {</span>
+<span class="fc" id="L800">                    used.add(i);</span>
+                }
+            }
+<span class="fc" id="L803">            usedColumns = used.stream().mapToInt(Integer::intValue).toArray();</span>
+
+<span class="fc" id="L805">            fieldBuffers = new ByteBuffer[fields.size()];</span>
+<span class="fc" id="L806">            fieldBase = new int[fields.size()];</span>
+<span class="fc" id="L807">            fieldStride = new int[fields.size()];</span>
+            try {
+<span class="fc" id="L809">                setUpData();</span>
+<span class="fc" id="L810">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L811">                release();</span>
+<span class="fc" id="L812">                throw e;</span>
+<span class="fc" id="L813">            }</span>
+<span class="fc" id="L814">        }</span>
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param listener listener of this iterator.
+         */
+        public void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L822">            this.listener = listener;</span>
+<span class="fc" id="L823">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L832" title="All 2 branches covered.">            return !finished;</span>
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L845" title="All 2 branches covered.">            if (fileAccess == null) {</span>
+<span class="fc" id="L846">                throw new IOException();</span>
+            }
+<span class="fc bfc" id="L848" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L849">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+            try {
+<span class="fc" id="L854">                return readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+<span class="fc" id="L855">            } catch (final IOException | GeometryDataException | NotAvailableException | RuntimeException e) {</span>
+<span class="fc" id="L856">                release();</span>
+<span class="fc" id="L857">                throw e;</span>
+            }
+        }
+
+        /**
+         * Closes the file access to the temporary file and deletes it.
+         */
+        void release() {
+<span class="fc bfc" id="L865" title="All 2 branches covered.">            if (dataAccess != null) {</span>
+                try {
+<span class="fc" id="L867">                    dataAccess.close();</span>
+<span class="nc" id="L868">                } catch (final IOException ignored) {</span>
+                    // this is the best effort operation, if it fails it is ignored
+<span class="fc" id="L870">                }</span>
+<span class="fc" id="L871">                dataAccess = null;</span>
+            }
+<span class="fc bfc" id="L873" title="All 2 branches covered.">            if (temporaryFile != null) {</span>
+                try {
+<span class="fc" id="L875">                    Files.deleteIfExists(temporaryFile.toPath());</span>
+<span class="nc" id="L876">                } catch (final IOException ignored) {</span>
+                    // this is the best effort operation, if it fails it is ignored
+<span class="fc" id="L878">                }</span>
+<span class="fc" id="L879">                temporaryFile = null;</span>
+            }
+<span class="fc" id="L881">        }</span>
+
+        /**
+         * Finds the columns of coordinates, normals, colour and attributes.
+         *
+         * @param fields fields of the header.
+         */
+        private void mapFields(final List&lt;PCDField&gt; fields) {
+<span class="fc" id="L889">            final var handled = new boolean[fields.size()];</span>
+<span class="fc bfc" id="L890" title="All 2 branches covered.">            for (var i = 0; i &lt; fields.size(); i++) {</span>
+<span class="fc" id="L891">                final var name = fields.get(i).name();</span>
+<span class="fc bfc" id="L892" title="All 4 branches covered.">                switch (name) {</span>
+<span class="fc" id="L893">                    case PCDFormat.FIELD_X -&gt; useCoordinate(handled, i, 0);</span>
+<span class="fc" id="L894">                    case PCDFormat.FIELD_Y -&gt; useCoordinate(handled, i, 1);</span>
+<span class="fc" id="L895">                    case PCDFormat.FIELD_Z -&gt; useCoordinate(handled, i, 2);</span>
+                    default -&gt; {
+                        // not a coordinate
+                    }
+                }
+            }
+<span class="fc" id="L901">            mapNormals(handled);</span>
+<span class="fc bfc" id="L902" title="All 4 branches covered.">            for (var i = 0; i &lt; fields.size() &amp;&amp; colorColumn &lt; 0; i++) {</span>
+<span class="fc" id="L903">                final var field = fields.get(i);</span>
+<span class="fc" id="L904">                final var isRgb = PCDFormat.FIELD_RGB.equals(field.name());</span>
+<span class="fc" id="L905">                final var isRgba = PCDFormat.FIELD_RGBA.equals(field.name());</span>
+<span class="pc bpc" id="L906" title="2 of 8 branches missed.">                if ((isRgb || isRgba) &amp;&amp; field.count() == 1 &amp;&amp; field.size() == PCDFormat.SIZE_4) {</span>
+<span class="fc" id="L907">                    handled[i] = true;</span>
+<span class="fc" id="L908">                    colorColumn = fieldFirstColumn[i];</span>
+<span class="fc bfc" id="L909" title="All 2 branches covered.">                    colorComponents = isRgb ? RGB_COMPONENTS : RGBA_COMPONENTS;</span>
+<span class="fc" id="L910">                    columnUsed[colorColumn] = true;</span>
+                }
+            }
+<span class="fc bfc" id="L913" title="All 2 branches covered.">            for (var i = 0; i &lt; fields.size(); i++) {</span>
+<span class="fc" id="L914">                final var field = fields.get(i);</span>
+<span class="fc bfc" id="L915" title="All 4 branches covered.">                if (handled[i] || field.isPadding()) {</span>
+<span class="fc" id="L916">                    continue;</span>
+                }
+<span class="fc bfc" id="L918" title="All 2 branches covered.">                if (extraAttributesEnabled) {</span>
+<span class="fc" id="L919">                    attributeNames.add(field.name());</span>
+<span class="fc" id="L920">                    attributeComponents.add(field.count());</span>
+<span class="fc" id="L921">                    attributeColumns.add(fieldFirstColumn[i]);</span>
+<span class="fc bfc" id="L922" title="All 2 branches covered.">                    for (var c = 0; c &lt; field.count(); c++) {</span>
+<span class="fc" id="L923">                        columnUsed[fieldFirstColumn[i] + c] = true;</span>
+                    }
+                }
+            }
+<span class="fc" id="L927">        }</span>
+
+        /**
+         * Marks a field as one of the coordinates.
+         *
+         * @param handled fields that are already used.
+         * @param field   index of the field.
+         * @param axis    0 for x, 1 for y and 2 for z.
+         */
+        private void useCoordinate(final boolean[] handled, final int field, final int axis) {
+<span class="fc" id="L937">            handled[field] = true;</span>
+<span class="fc" id="L938">            coordinateColumns[axis] = fieldFirstColumn[field];</span>
+<span class="fc" id="L939">            columnUsed[fieldFirstColumn[field]] = true;</span>
+<span class="fc" id="L940">        }</span>
+
+        /**
+         * Finds the normals, which need the three fields with a count of 1.
+         *
+         * @param handled fields that are already used.
+         */
+        private void mapNormals(final boolean[] handled) {
+<span class="fc" id="L948">            final var names = List.of(PCDFormat.FIELD_NORMAL_X, PCDFormat.FIELD_NORMAL_Y, PCDFormat.FIELD_NORMAL_Z);</span>
+<span class="fc" id="L949">            final var columns = new int[COMPONENTS_3D];</span>
+<span class="fc" id="L950">            final var indices = new int[COMPONENTS_3D];</span>
+<span class="fc bfc" id="L951" title="All 2 branches covered.">            for (var axis = 0; axis &lt; COMPONENTS_3D; axis++) {</span>
+<span class="fc" id="L952">                final var field = header.find(names.get(axis));</span>
+<span class="pc bpc" id="L953" title="1 of 4 branches missed.">                if (field == null || field.count() != 1) {</span>
+<span class="fc" id="L954">                    return;</span>
+                }
+<span class="fc" id="L956">                indices[axis] = header.getFields().indexOf(field);</span>
+<span class="fc" id="L957">                columns[axis] = fieldFirstColumn[indices[axis]];</span>
+            }
+<span class="fc bfc" id="L959" title="All 2 branches covered.">            for (var axis = 0; axis &lt; COMPONENTS_3D; axis++) {</span>
+<span class="fc" id="L960">                handled[indices[axis]] = true;</span>
+<span class="fc" id="L961">                columnUsed[columns[axis]] = true;</span>
+            }
+<span class="fc" id="L963">            normalColumns = columns;</span>
+<span class="fc" id="L964">        }</span>
+
+        /**
+         * Prepares the reading of the data section.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted.
+         */
+        private void setUpData() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L973" title="All 2 branches covered.">            if (points == 0) {</span>
+<span class="fc" id="L974">                return;</span>
+            }
+<span class="fc" id="L976">            final var recordSize = header.getRecordSize();</span>
+<span class="fc" id="L977">            final var dataPosition = header.getDataPosition();</span>
+<span class="fc" id="L978">            fileAccess.seek(dataPosition);</span>
+<span class="pc bpc" id="L979" title="1 of 4 branches missed.">            switch (header.getData()) {</span>
+                case ASCII -&gt; {
+                    // lines are read as chunks are requested
+<span class="fc" id="L982">                }</span>
+                case BINARY -&gt; {
+<span class="fc bfc" id="L984" title="All 2 branches covered.">                    if (expectedBytes() &gt; fileLength - dataPosition) {</span>
+<span class="fc" id="L985">                        throw new GeometryDataException(TRUNCATED_MESSAGE);</span>
+                    }
+<span class="fc" id="L987">                    recordBytes = new byte[blockPoints() * recordSize];</span>
+<span class="fc" id="L988">                    final var buffer = ByteBuffer.wrap(recordBytes).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc bfc" id="L989" title="All 2 branches covered.">                    for (var i = 0; i &lt; fieldBuffers.length; i++) {</span>
+<span class="fc" id="L990">                        fieldBuffers[i] = buffer;</span>
+<span class="fc" id="L991">                        fieldBase[i] = header.getFields().get(i).offset();</span>
+<span class="fc" id="L992">                        fieldStride[i] = recordSize;</span>
+                    }
+<span class="fc" id="L994">                }</span>
+<span class="fc" id="L995">                case BINARY_COMPRESSED -&gt; setUpCompressed();</span>
+<span class="nc" id="L996">                default -&gt; throw new GeometryDataException(&quot;Unsupported PCD data&quot;);</span>
+            }
+<span class="fc" id="L998">        }</span>
+
+        /**
+         * Computes the size of the binary data.
+         *
+         * @return size in bytes of the data of all points.
+         * @throws GeometryDataException if the size is too large.
+         */
+        private long expectedBytes() throws GeometryDataException {
+            try {
+<span class="fc" id="L1008">                return Math.multiplyExact(points, (long) header.getRecordSize());</span>
+<span class="fc" id="L1009">            } catch (final ArithmeticException e) {</span>
+<span class="fc" id="L1010">                throw new GeometryDataException(&quot;PCD data is too large&quot;, e);</span>
+            }
+        }
+
+        /**
+         * Decodes {@code binary_compressed} data into a temporary file and opens it.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted.
+         */
+        private void setUpCompressed() throws IOException, GeometryDataException {
+<span class="fc" id="L1021">            final var dataPosition = header.getDataPosition();</span>
+<span class="fc bfc" id="L1022" title="All 2 branches covered.">            if (fileLength - dataPosition &lt; COMPRESSED_PREFIX_SIZE) {</span>
+<span class="fc" id="L1023">                throw new GeometryDataException(TRUNCATED_MESSAGE);</span>
+            }
+<span class="fc" id="L1025">            final var compressedSize = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc" id="L1026">            final var uncompressedSize = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc bfc" id="L1027" title="All 2 branches covered.">            if (uncompressedSize != expectedBytes()) {</span>
+<span class="fc" id="L1028">                throw new GeometryDataException(&quot;PCD uncompressed size does not match the points&quot;);</span>
+            }
+<span class="fc bfc" id="L1030" title="All 2 branches covered.">            if (compressedSize &gt; fileLength - dataPosition - COMPRESSED_PREFIX_SIZE) {</span>
+<span class="fc" id="L1031">                throw new GeometryDataException(TRUNCATED_MESSAGE);</span>
+            }
+
+<span class="fc" id="L1034">            final var folder = temporaryFolder;</span>
+<span class="fc bfc" id="L1035" title="All 2 branches covered.">            final var path = folder != null</span>
+<span class="fc" id="L1036">                    ? Files.createTempFile(folder.toPath(), TEMPORARY_PREFIX, TEMPORARY_SUFFIX)</span>
+<span class="fc" id="L1037">                    : Files.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX);</span>
+<span class="fc" id="L1038">            temporaryFile = path.toFile();</span>
+<span class="fc" id="L1039">            try (var in = new BufferedInputStream(Files.newInputStream(file.toPath()));</span>
+<span class="fc" id="L1040">                 var out = new BufferedOutputStream(Files.newOutputStream(temporaryFile.toPath()))) {</span>
+<span class="fc" id="L1041">                in.skipNBytes(dataPosition + COMPRESSED_PREFIX_SIZE);</span>
+<span class="fc" id="L1042">                PCDLzf.decode(in, compressedSize, out, uncompressedSize);</span>
+            }
+<span class="fc" id="L1044">            dataAccess = createFileAccess(temporaryFile);</span>
+
+<span class="fc" id="L1046">            fieldBytes = new byte[fieldBuffers.length][];</span>
+<span class="fc" id="L1047">            final var fields = header.getFields();</span>
+<span class="fc bfc" id="L1048" title="All 2 branches covered.">            for (var i = 0; i &lt; fields.size(); i++) {</span>
+<span class="fc bfc" id="L1049" title="All 2 branches covered.">                if (isFieldUsed(i)) {</span>
+<span class="fc" id="L1050">                    fieldBytes[i] = new byte[blockPoints() * fields.get(i).bytes()];</span>
+<span class="fc" id="L1051">                    fieldBuffers[i] = ByteBuffer.wrap(fieldBytes[i]).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L1052">                    fieldStride[i] = fields.get(i).bytes();</span>
+                }
+            }
+<span class="fc" id="L1055">        }</span>
+
+        /**
+         * Indicates whether any column of a field is read.
+         *
+         * @param field index of the field.
+         * @return true if the field is read.
+         */
+        private boolean isFieldUsed(final int field) {
+<span class="fc bfc" id="L1064" title="All 2 branches covered.">            for (var c = 0; c &lt; header.getFields().get(field).count(); c++) {</span>
+<span class="fc bfc" id="L1065" title="All 2 branches covered.">                if (columnUsed[fieldFirstColumn[field] + c]) {</span>
+<span class="fc" id="L1066">                    return true;</span>
+                }
+            }
+<span class="fc" id="L1069">            return false;</span>
+        }
+
+        /**
+         * Gets the number of points decoded from a block of binary data, which is smaller when the records are wide.
+         *
+         * @return number of points of a block, at least 1.
+         */
+        private int blockPoints() {
+<span class="fc" id="L1078">            return Math.max(1, Math.min(BLOCK_POINTS, BLOCK_BYTES / header.getRecordSize()));</span>
+        }
+
+        /**
+         * Reads next chunk of data.
+         *
+         * @return next chunk of data.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+<span class="fc" id="L1089">            final var widest = Math.max(1, MAX_CHUNK_VALUES / totalValues);</span>
+<span class="fc" id="L1090">            final var capacity = (int) Math.min(Math.min(getEffectiveMaxVerticesInChunk(), widest),</span>
+                    points - pointsRead);
+<span class="fc" id="L1092">            allocate(capacity);</span>
+
+<span class="fc bfc" id="L1094" title="All 4 branches covered.">            while (count &lt; capacity &amp;&amp; pointsRead &lt; points) {</span>
+<span class="fc bfc" id="L1095" title="All 2 branches covered.">                if (header.getData() == PCDDataKind.ASCII) {</span>
+<span class="fc" id="L1096">                    readAsciiPoint();</span>
+                } else {
+<span class="fc" id="L1098">                    readBlock((int) Math.min(Math.min(blockPoints(), capacity - count), points - pointsRead));</span>
+                }
+            }
+
+<span class="fc" id="L1102">            final var chunk = buildChunk();</span>
+<span class="fc bfc" id="L1103" title="All 2 branches covered.">            finished = pointsRead &gt;= points;</span>
+<span class="fc" id="L1104">            notifyProgress();</span>
+<span class="fc bfc" id="L1105" title="All 2 branches covered.">            if (finished) {</span>
+<span class="fc" id="L1106">                release();</span>
+<span class="pc bpc" id="L1107" title="1 of 2 branches missed.">                if (listener != null) {</span>
+<span class="fc" id="L1108">                    listener.onIteratorFinished(this);</span>
+                }
+            }
+<span class="fc" id="L1111">            return chunk;</span>
+        }
+
+        /**
+         * Allocates the arrays of a chunk.
+         *
+         * @param capacity maximum number of points of the chunk.
+         */
+        private void allocate(final int capacity) {
+<span class="fc" id="L1120">            count = 0;</span>
+<span class="fc" id="L1121">            coords = new float[COMPONENTS_3D * capacity];</span>
+<span class="fc bfc" id="L1122" title="All 2 branches covered.">            normals = normalColumns != null ? new float[COMPONENTS_3D * capacity] : null;</span>
+<span class="fc bfc" id="L1123" title="All 2 branches covered.">            colors = colorColumn &gt;= 0 ? new short[colorComponents * capacity] : null;</span>
+<span class="fc" id="L1124">            attributes = new float[attributeNames.size()][];</span>
+<span class="fc bfc" id="L1125" title="All 2 branches covered.">            for (var i = 0; i &lt; attributes.length; i++) {</span>
+<span class="fc" id="L1126">                attributes[i] = new float[attributeComponents.get(i) * capacity];</span>
+            }
+<span class="fc bfc" id="L1128" title="All 2 branches covered.">            for (var i = 0; i &lt; COMPONENTS_3D; i++) {</span>
+<span class="fc" id="L1129">                bounds[i] = Float.MAX_VALUE;</span>
+<span class="fc" id="L1130">                bounds[COMPONENTS_3D + i] = -Float.MAX_VALUE;</span>
+            }
+<span class="fc" id="L1132">        }</span>
+
+        /**
+         * Reads a line of an ASCII file and stores its point.
+         *
+         * @throws GeometryDataException if the file ends or the line cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readAsciiPoint() throws GeometryDataException, IOException {
+<span class="fc" id="L1141">            final var line = fileAccess.readLine();</span>
+<span class="fc bfc" id="L1142" title="All 2 branches covered.">            if (line == null) {</span>
+<span class="fc" id="L1143">                throw new GeometryDataException(&quot;PCD data has &quot; + pointsRead + &quot; points, but &quot; + points</span>
+                        + &quot; are declared&quot;);
+            }
+<span class="fc bfc" id="L1146" title="All 2 branches covered.">            if (line.isBlank()) {</span>
+<span class="fc" id="L1147">                return;</span>
+            }
+<span class="fc" id="L1149">            parseLine(line);</span>
+<span class="fc" id="L1150">            pointsRead++;</span>
+<span class="fc" id="L1151">            store();</span>
+<span class="fc" id="L1152">        }</span>
+
+        /**
+         * Parses the values of a line.
+         *
+         * @param line line of the file.
+         * @throws GeometryDataException if it has fewer values than the fields or a value is not a number.
+         */
+        private void parseLine(final String line) throws GeometryDataException {
+<span class="fc" id="L1161">            final var length = line.length();</span>
+<span class="fc" id="L1162">            final var fields = header.getFields();</span>
+<span class="fc" id="L1163">            var column = 0;</span>
+<span class="fc" id="L1164">            var i = 0;</span>
+<span class="fc bfc" id="L1165" title="All 2 branches covered.">            while (i &lt; length) {</span>
+<span class="pc bpc" id="L1166" title="1 of 4 branches missed.">                while (i &lt; length &amp;&amp; Character.isWhitespace(line.charAt(i))) {</span>
+<span class="fc" id="L1167">                    i++;</span>
+                }
+<span class="pc bpc" id="L1169" title="1 of 2 branches missed.">                if (i &gt;= length) {</span>
+<span class="nc" id="L1170">                    break;</span>
+                }
+<span class="fc" id="L1172">                final var start = i;</span>
+<span class="fc bfc" id="L1173" title="All 4 branches covered.">                while (i &lt; length &amp;&amp; !Character.isWhitespace(line.charAt(i))) {</span>
+<span class="fc" id="L1174">                    i++;</span>
+                }
+<span class="fc bfc" id="L1176" title="All 4 branches covered.">                if (column &lt; totalValues &amp;&amp; columnUsed[column]) {</span>
+<span class="fc" id="L1177">                    final var number = parseNumber(line, start, i);</span>
+<span class="fc bfc" id="L1178" title="All 2 branches covered.">                    row[column] = column == colorColumn</span>
+<span class="fc" id="L1179">                            ? colorBits(number, fields.get(columnField[column]).type()) : number;</span>
+                }
+<span class="fc" id="L1181">                column++;</span>
+<span class="fc" id="L1182">            }</span>
+<span class="fc bfc" id="L1183" title="All 2 branches covered.">            if (column &lt; totalValues) {</span>
+<span class="fc" id="L1184">                throw new GeometryDataException(&quot;PCD point &quot; + (pointsRead + 1) + &quot; has &quot; + column</span>
+                        + &quot; values, but &quot; + totalValues + &quot; are expected&quot;);
+            }
+<span class="fc" id="L1187">        }</span>
+
+        /**
+         * Converts the value of a colour field of an ASCII file to the bits of the colour.
+         *
+         * @param number value of the token.
+         * @param type   type of the field.
+         * @return colour as an unsigned 32-bit number.
+         */
+        private static double colorBits(final double number, final char type) {
+<span class="fc bfc" id="L1197" title="All 4 branches covered.">            if (type != PCDFormat.TYPE_FLOAT || number &gt;= 1.0) {</span>
+<span class="fc" id="L1198">                return number;</span>
+            }
+<span class="fc" id="L1200">            return Float.floatToRawIntBits((float) number) &amp; UNSIGNED_INT_MASK;</span>
+        }
+
+        /**
+         * Reads and stores a block of binary points.
+         *
+         * @param n number of points of the block.
+         * @throws GeometryDataException if data ends before the block.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readBlock(final int n) throws GeometryDataException, IOException {
+<span class="fc" id="L1211">            final var fields = header.getFields();</span>
+<span class="fc bfc" id="L1212" title="All 2 branches covered.">            if (dataAccess == null) {</span>
+<span class="fc" id="L1213">                readFully(fileAccess, recordBytes, n * header.getRecordSize());</span>
+            } else {
+<span class="fc bfc" id="L1215" title="All 2 branches covered.">                for (var i = 0; i &lt; fields.size(); i++) {</span>
+<span class="fc bfc" id="L1216" title="All 2 branches covered.">                    if (fieldBytes[i] != null) {</span>
+<span class="fc" id="L1217">                        final var bytes = fields.get(i).bytes();</span>
+<span class="fc" id="L1218">                        dataAccess.seek((long) fields.get(i).offset() * points + pointsRead * bytes);</span>
+<span class="fc" id="L1219">                        readFully(dataAccess, fieldBytes[i], n * bytes);</span>
+                    }
+                }
+            }
+<span class="fc bfc" id="L1223" title="All 2 branches covered.">            for (var p = 0; p &lt; n; p++) {</span>
+<span class="fc bfc" id="L1224" title="All 2 branches covered.">                for (final var column : usedColumns) {</span>
+<span class="fc" id="L1225">                    final var f = columnField[column];</span>
+<span class="fc" id="L1226">                    final var field = fields.get(f);</span>
+<span class="fc" id="L1227">                    final var pos = fieldBase[f] + p * fieldStride[f] + columnComponent[column] * field.size();</span>
+<span class="fc bfc" id="L1228" title="All 2 branches covered.">                    row[column] = column == colorColumn</span>
+<span class="fc" id="L1229">                            ? fieldBuffers[f].getInt(pos) &amp; UNSIGNED_INT_MASK</span>
+<span class="fc" id="L1230">                            : decode(fieldBuffers[f], pos, field.type(), field.size());</span>
+                }
+<span class="fc" id="L1232">                pointsRead++;</span>
+<span class="fc" id="L1233">                store();</span>
+            }
+<span class="fc" id="L1235">        }</span>
+
+        /**
+         * Stores the current point in the chunk, unless its coordinates are not finite.
+         */
+        private void store() {
+<span class="fc" id="L1241">            final var x = row[coordinateColumns[0]];</span>
+<span class="fc" id="L1242">            final var y = row[coordinateColumns[1]];</span>
+<span class="fc" id="L1243">            final var z = row[coordinateColumns[2]];</span>
+<span class="pc bpc" id="L1244" title="2 of 6 branches missed.">            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {</span>
+<span class="fc" id="L1245">                return;</span>
+            }
+<span class="fc bfc" id="L1247" title="All 2 branches covered.">            if (!originResolved) {</span>
+<span class="fc" id="L1248">                resolveOrigin(x, y, z);</span>
+<span class="fc" id="L1249">                originResolved = true;</span>
+            }
+<span class="fc" id="L1251">            final var base = COMPONENTS_3D * count;</span>
+<span class="fc" id="L1252">            coords[base] = (float) (x - originX());</span>
+<span class="fc" id="L1253">            coords[base + 1] = (float) (y - originY());</span>
+<span class="fc" id="L1254">            coords[base + 2] = (float) (z - originZ());</span>
+<span class="fc bfc" id="L1255" title="All 2 branches covered.">            for (var i = 0; i &lt; COMPONENTS_3D; i++) {</span>
+<span class="fc" id="L1256">                bounds[i] = Math.min(bounds[i], coords[base + i]);</span>
+<span class="fc" id="L1257">                bounds[COMPONENTS_3D + i] = Math.max(bounds[COMPONENTS_3D + i], coords[base + i]);</span>
+            }
+<span class="fc bfc" id="L1259" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc bfc" id="L1260" title="All 2 branches covered.">                for (var i = 0; i &lt; COMPONENTS_3D; i++) {</span>
+<span class="fc" id="L1261">                    normals[base + i] = (float) row[normalColumns[i]];</span>
+                }
+            }
+<span class="fc bfc" id="L1264" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc" id="L1265">                storeColor();</span>
+            }
+<span class="fc bfc" id="L1267" title="All 2 branches covered.">            for (var i = 0; i &lt; attributes.length; i++) {</span>
+<span class="fc" id="L1268">                final var components = attributeComponents.get(i);</span>
+<span class="fc" id="L1269">                final var first = attributeColumns.get(i);</span>
+<span class="fc bfc" id="L1270" title="All 2 branches covered.">                for (var c = 0; c &lt; components; c++) {</span>
+<span class="fc" id="L1271">                    attributes[i][components * count + c] = (float) row[first + c];</span>
+                }
+            }
+<span class="fc" id="L1274">            count++;</span>
+<span class="fc" id="L1275">        }</span>
+
+        /**
+         * Stores the colour of the current point.
+         */
+        private void storeColor() {
+<span class="fc" id="L1281">            final var bits = (long) row[colorColumn];</span>
+<span class="fc" id="L1282">            final var base = colorComponents * count;</span>
+<span class="fc" id="L1283">            colors[base] = (short) ((bits &gt;&gt; RED_SHIFT) &amp; CHANNEL_MASK);</span>
+<span class="fc" id="L1284">            colors[base + 1] = (short) ((bits &gt;&gt; GREEN_SHIFT) &amp; CHANNEL_MASK);</span>
+<span class="fc" id="L1285">            colors[base + 2] = (short) (bits &amp; CHANNEL_MASK);</span>
+<span class="fc bfc" id="L1286" title="All 2 branches covered.">            if (colorComponents == RGBA_COMPONENTS) {</span>
+<span class="fc" id="L1287">                colors[base + RGB_COMPONENTS] = (short) ((bits &gt;&gt; ALPHA_SHIFT) &amp; CHANNEL_MASK);</span>
+            }
+<span class="fc" id="L1289">        }</span>
+
+        /**
+         * Builds the chunk with the points stored.
+         *
+         * @return the chunk.
+         */
+        private DataChunk buildChunk() {
+<span class="fc" id="L1297">            final var chunk = new DataChunk();</span>
+<span class="fc" id="L1298">            chunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L1299">            chunk.setVerticesCoordinatesData(Arrays.copyOf(coords, COMPONENTS_3D * count));</span>
+<span class="fc bfc" id="L1300" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc" id="L1301">                chunk.setNormalsData(Arrays.copyOf(normals, COMPONENTS_3D * count));</span>
+            }
+<span class="fc bfc" id="L1303" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc" id="L1304">                chunk.setColorData(Arrays.copyOf(colors, colorComponents * count));</span>
+<span class="fc" id="L1305">                chunk.setColorComponents(colorComponents);</span>
+            }
+<span class="fc bfc" id="L1307" title="All 2 branches covered.">            for (var i = 0; i &lt; attributes.length; i++) {</span>
+<span class="fc" id="L1308">                final var components = attributeComponents.get(i);</span>
+<span class="fc" id="L1309">                chunk.addVertexAttribute(new VertexAttribute(attributeNames.get(i), components,</span>
+<span class="fc" id="L1310">                        Arrays.copyOf(attributes[i], components * count)));</span>
+            }
+<span class="fc bfc" id="L1312" title="All 2 branches covered.">            if (count &gt; 0) {</span>
+<span class="fc" id="L1313">                chunk.setMinX(bounds[0]);</span>
+<span class="fc" id="L1314">                chunk.setMinY(bounds[1]);</span>
+<span class="fc" id="L1315">                chunk.setMinZ(bounds[2]);</span>
+<span class="fc" id="L1316">                chunk.setMaxX(bounds[COMPONENTS_3D]);</span>
+<span class="fc" id="L1317">                chunk.setMaxY(bounds[COMPONENTS_3D + 1]);</span>
+<span class="fc" id="L1318">                chunk.setMaxZ(bounds[COMPONENTS_3D + 2]);</span>
+            }
+<span class="fc" id="L1320">            return chunk;</span>
+        }
+
+        /**
+         * Notifies the progress of the reading, when it changed enough.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void notifyProgress() throws IOException {
+<span class="fc bfc" id="L1329" title="All 2 branches covered.">            if (reader.listener == null) {</span>
+<span class="fc" id="L1330">                return;</span>
+            }
+<span class="fc bfc" id="L1332" title="All 4 branches covered.">            final var progress = finished ? 1.0f : header.getData() == PCDDataKind.ASCII</span>
+<span class="fc" id="L1333">                    ? (float) fileAccess.getPosition() / fileLength : (float) pointsRead / points;</span>
+<span class="pc bpc" id="L1334" title="3 of 4 branches missed.">            if (progress - lastProgress &gt;= PROGRESS_DELTA || finished) {</span>
+<span class="fc" id="L1335">                lastProgress = progress;</span>
+<span class="fc" id="L1336">                reader.listener.onReadProgressChange(reader, progress);</span>
+            }
+<span class="fc" id="L1338">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

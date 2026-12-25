@@ -1,0 +1,1470 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BinaryV3Decoder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.binary</a> &gt; <span class="el_source">BinaryV3Decoder.java</span></div><h1>BinaryV3Decoder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.binary;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Illumination;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+import java.nio.ShortBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.zip.CRC32;
+
+/**
+ * Reads the sections of a binary v3 file.
+ * &lt;p&gt;
+ * The table of contents is never kept in memory: the entry of a chunk, material or texture is read when it is needed.
+ * Every offset, size and count of the file is validated with {@code long} arithmetic before memory is allocated, and
+ * any violation is reported as a {@link GeometryDataException}. Arrays are read through a single reusable buffer of
+ * {@link #BUFFER_SIZE} bytes and its typed views, so each array exists in the heap only once, and arrays larger than
+ * 2 GB of file data can be read.
+ * &lt;p&gt;
+ * This class is not thread safe, and uses the file access of its reader, so its methods must not be interleaved with
+ * other uses of that file access.
+ */
+public final class BinaryV3Decoder {
+
+    /**
+     * Size of the reusable buffer, in bytes.
+     */
+    public static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Message of the exception when the table of contents is not inside the file.
+     */
+    private static final String TOC_OUT_OF_FILE = &quot;Table of contents out of the file&quot;;
+
+    /**
+     * Message of the exception when a material property is not inside its section.
+     */
+    private static final String PROPERTY_OUT_OF_SECTION = &quot;Material property out of the section&quot;;
+
+    /**
+     * Mask to convert a signed {@code int} into the {@code long} that holds the unsigned value.
+     */
+    private static final long UNSIGNED_INT_MASK = 0xffffffffL;
+
+    /**
+     * Mask to convert a signed {@code byte} into the {@code int} that holds the unsigned value.
+     */
+    private static final int UNSIGNED_BYTE_MASK = 0xff;
+
+    /**
+     * Mask to convert a signed {@code short} into the {@code int} that holds the unsigned value.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xffff;
+
+    /**
+     * Offset of the vertex count in a chunk section.
+     */
+    private static final int CHUNK_VERTEX_COUNT_OFFSET = 0;
+
+    /**
+     * Offset of the index count in a chunk section.
+     */
+    private static final int CHUNK_INDEX_COUNT_OFFSET = 4;
+
+    /**
+     * Offset of the primitive type in a chunk section.
+     */
+    private static final int CHUNK_PRIMITIVE_OFFSET = 8;
+
+    /**
+     * Offset of the material index in a chunk section.
+     */
+    private static final int CHUNK_MATERIAL_OFFSET = 12;
+
+    /**
+     * Offset of the bounding box in a chunk section.
+     */
+    private static final int CHUNK_BOX_OFFSET = 16;
+
+    /**
+     * Offset of the attribute count in a chunk section.
+     */
+    private static final int CHUNK_ATTRIBUTE_COUNT_OFFSET = 40;
+
+    /**
+     * Offset of the size of a descriptor in a chunk section.
+     */
+    private static final int CHUNK_DESCRIPTOR_SIZE_OFFSET = 44;
+
+    /**
+     * Offset of the semantic in a descriptor.
+     */
+    private static final int DESCRIPTOR_SEMANTIC_OFFSET = 0;
+
+    /**
+     * Offset of the component type in a descriptor.
+     */
+    private static final int DESCRIPTOR_TYPE_OFFSET = 4;
+
+    /**
+     * Offset of the number of components per element in a descriptor.
+     */
+    private static final int DESCRIPTOR_COMPONENTS_OFFSET = 8;
+
+    /**
+     * Offset of the element count in a descriptor.
+     */
+    private static final int DESCRIPTOR_COUNT_OFFSET = 12;
+
+    /**
+     * Offset of the array offset in a descriptor.
+     */
+    private static final int DESCRIPTOR_OFFSET_OFFSET = 16;
+
+    /**
+     * Offset of the array size in a descriptor.
+     */
+    private static final int DESCRIPTOR_SIZE_OFFSET = 24;
+
+    /**
+     * Offset of the material id in a material section.
+     */
+    private static final int MATERIAL_ID_OFFSET = 0;
+
+    /**
+     * Offset of the property count in a material section.
+     */
+    private static final int MATERIAL_PROPERTY_COUNT_OFFSET = 4;
+
+    /**
+     * Offset of the component type in a property header.
+     */
+    private static final int PROPERTY_TYPE_OFFSET = 4;
+
+    /**
+     * Offset of the component count in a property header.
+     */
+    private static final int PROPERTY_COUNT_OFFSET = 8;
+
+    /**
+     * Offset of the texture id in a texture section.
+     */
+    private static final int TEXTURE_ID_OFFSET = 0;
+
+    /**
+     * Offset of the width in a texture section.
+     */
+    private static final int TEXTURE_WIDTH_OFFSET = 4;
+
+    /**
+     * Offset of the height in a texture section.
+     */
+    private static final int TEXTURE_HEIGHT_OFFSET = 8;
+
+    /**
+     * Offset of the size of the header in a texture section.
+     */
+    private static final int TEXTURE_HEADER_SIZE_OFFSET = 12;
+
+    /**
+     * Offset of the image length in a texture section.
+     */
+    private static final int TEXTURE_IMAGE_LENGTH_OFFSET = 16;
+
+    /**
+     * Number of components of a position or a normal.
+     */
+    private static final int XYZ_COMPONENTS = 3;
+
+    /**
+     * Number of components of a texture coordinate.
+     */
+    private static final int UV_COMPONENTS = 2;
+
+    /**
+     * Maximum number of components of a colour.
+     */
+    private static final int MAX_COLOR_COMPONENTS = 4;
+
+    /**
+     * Number of components of the transform of a chunk (a 4x4 matrix).
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Number of rows and columns of the transform of a chunk.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Number of components of a base colour property (red, green, blue and alpha).
+     */
+    private static final int BASE_COLOR_COMPONENTS = 4;
+
+    /**
+     * Number of components of the scale and offset of a texture.
+     */
+    private static final int SCALE_OFFSET_COMPONENTS = 4;
+
+    /**
+     * Index of the alpha component of a base colour property, and of the second offset of a sampling property.
+     */
+    private static final int FOURTH = 3;
+
+    /**
+     * Number of floats of a bounding box.
+     */
+    private static final int BOX_FLOATS = 6;
+
+    /**
+     * Number of bytes of a colour property (red, green and blue).
+     */
+    private static final int COLOR_PROPERTY_COMPONENTS = 3;
+
+    /**
+     * Number of components of a texture property (id, width and height).
+     */
+    private static final int TEXTURE_PROPERTY_COMPONENTS = 3;
+
+    /**
+     * Index of the green component of a colour property.
+     */
+    private static final int GREEN = 1;
+
+    /**
+     * Index of the blue component of a colour property.
+     */
+    private static final int BLUE = 2;
+
+    /**
+     * Offset of the width in the data of a texture property.
+     */
+    private static final int PROPERTY_TEXTURE_WIDTH_OFFSET = 4;
+
+    /**
+     * Offset of the height in the data of a texture property.
+     */
+    private static final int PROPERTY_TEXTURE_HEIGHT_OFFSET = 8;
+
+    /**
+     * Number of bytes of the component types that have a size of one byte.
+     */
+    private static final int ONE_BYTE = 1;
+
+    /**
+     * Number of bytes of the component types that have a size of two bytes.
+     */
+    private static final int TWO_BYTES = 2;
+
+    /**
+     * Number of bytes of the component types that have a size of four bytes.
+     */
+    private static final int FOUR_BYTES = 4;
+
+    /**
+     * Number of bytes of the component types that have a size of eight bytes.
+     */
+    private static final int EIGHT_BYTES = 8;
+
+    /**
+     * File access to the file.
+     */
+    private final AbstractFileAccess fileAccess;
+
+    /**
+     * Length of the file, in bytes.
+     */
+    private final long fileLength;
+
+    /**
+     * Handler notified of the progress of the reading.
+     */
+    private final ProgressHandler progressHandler;
+
+    /**
+     * Reusable buffer.
+     */
+<span class="fc" id="L313">    private final byte[] buffer = new byte[BUFFER_SIZE];</span>
+
+    /**
+     * View of {@link #buffer}, in the byte order of the file.
+     */
+<span class="fc" id="L318">    private final ByteBuffer byteBuffer = ByteBuffer.wrap(buffer);</span>
+
+    /**
+     * Float view of {@link #byteBuffer}.
+     */
+    private FloatBuffer floatView;
+
+    /**
+     * Short view of {@link #byteBuffer}.
+     */
+    private ShortBuffer shortView;
+
+    /**
+     * Int view of {@link #byteBuffer}.
+     */
+    private IntBuffer intView;
+
+    /**
+     * Indicates whether sections have a CRC32.
+     */
+    private boolean crcEnabled;
+
+    /**
+     * Size of the header of the file.
+     */
+    private long headerSize;
+
+    /**
+     * Offset of the table of contents.
+     */
+    private long tocOffset;
+
+    /**
+     * Size of an entry of the table of contents.
+     */
+    private long entrySize;
+
+    /**
+     * Number of chunks.
+     */
+    private long chunkCount;
+
+    /**
+     * Number of materials.
+     */
+    private long materialCount;
+
+    /**
+     * Number of textures.
+     */
+    private long textureCount;
+
+    /**
+     * Materials read by {@link #readMaterials()}, shared by the chunks that refer to them.
+     */
+<span class="fc" id="L373">    private Material[] materials = new Material[0];</span>
+
+    /**
+     * Offset of the last entry read.
+     */
+    private long entryOffset;
+
+    /**
+     * Size of the last entry read.
+     */
+    private long entryDataSize;
+
+    /**
+     * CRC32 of the last entry read.
+     */
+    private long entryCrc;
+
+    /**
+     * Constructor.
+     *
+     * @param fileAccess      file access to the file, which is used as it is.
+     * @param fileLength      length of the file, in bytes.
+     * @param progressHandler handler notified of the progress of the reading.
+     */
+    public BinaryV3Decoder(final AbstractFileAccess fileAccess, final long fileLength,
+<span class="fc" id="L398">                           final ProgressHandler progressHandler) {</span>
+<span class="fc" id="L399">        this.fileAccess = fileAccess;</span>
+<span class="fc" id="L400">        this.fileLength = fileLength;</span>
+<span class="fc" id="L401">        this.progressHandler = progressHandler;</span>
+<span class="fc" id="L402">        setOrder(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L403">    }</span>
+
+    /**
+     * Gets the number of chunks of the file. It is only available after {@link #readHeader()}.
+     *
+     * @return number of chunks.
+     */
+    public long getChunkCount() {
+<span class="fc" id="L411">        return chunkCount;</span>
+    }
+
+    /**
+     * Gets the position of the last section whose entry has been read.
+     *
+     * @return offset of the section in the file.
+     */
+    public long getSectionOffset() {
+<span class="fc" id="L420">        return entryOffset;</span>
+    }
+
+    /**
+     * Gets the size of the last section whose entry has been read.
+     *
+     * @return size in bytes.
+     */
+    public long getSectionSize() {
+<span class="fc" id="L429">        return entryDataSize;</span>
+    }
+
+    /**
+     * Reads and validates the header. The table of contents is checked to be within the file, and its CRC32 is
+     * verified when the file has one.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is not valid.
+     */
+    public void readHeader() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L440" title="All 2 branches covered.">        if (fileLength &lt; BinaryV3Format.HEADER_SIZE) {</span>
+<span class="fc" id="L441">            throw new GeometryDataException(&quot;File is too short to contain a header&quot;);</span>
+        }
+
+<span class="fc" id="L444">        fileAccess.seek(0);</span>
+<span class="fc" id="L445">        readFully(BinaryV3Format.HEADER_SIZE);</span>
+
+<span class="fc bfc" id="L447" title="All 2 branches covered.">        if (!Arrays.equals(buffer, 0, BinaryV3Format.MAGIC_LENGTH, BinaryV3Format.MAGIC, 0,</span>
+                BinaryV3Format.MAGIC_LENGTH)) {
+<span class="fc" id="L449">            throw new GeometryDataException(&quot;Invalid magic bytes&quot;);</span>
+        }
+<span class="fc bfc" id="L451" title="All 2 branches covered.">        if (buffer[BinaryV3Format.HEADER_VERSION_OFFSET] != BinaryV3Format.VERSION) {</span>
+<span class="fc" id="L452">            throw new GeometryDataException(&quot;Unsupported version &quot; + buffer[BinaryV3Format.HEADER_VERSION_OFFSET]);</span>
+        }
+<span class="fc bfc" id="L454" title="All 3 branches covered.">        final var order = switch (buffer[BinaryV3Format.HEADER_BYTE_ORDER_OFFSET]) {</span>
+<span class="fc" id="L455">            case BinaryV3Format.LITTLE_ENDIAN -&gt; ByteOrder.LITTLE_ENDIAN;</span>
+<span class="fc" id="L456">            case BinaryV3Format.BIG_ENDIAN -&gt; ByteOrder.BIG_ENDIAN;</span>
+<span class="fc" id="L457">            default -&gt; throw new GeometryDataException(&quot;Invalid byte order&quot;);</span>
+        };
+<span class="fc" id="L459">        setOrder(order);</span>
+
+<span class="fc bfc" id="L461" title="All 2 branches covered.">        crcEnabled = (byteBuffer.getShort(BinaryV3Format.HEADER_FLAGS_OFFSET) &amp; BinaryV3Format.FLAG_CRC) != 0;</span>
+<span class="fc" id="L462">        headerSize = unsigned(BinaryV3Format.HEADER_SIZE_OFFSET);</span>
+<span class="fc bfc" id="L463" title="All 4 branches covered.">        if (headerSize &lt; BinaryV3Format.HEADER_SIZE || headerSize &gt; fileLength) {</span>
+<span class="fc" id="L464">            throw new GeometryDataException(&quot;Invalid header size &quot; + headerSize);</span>
+        }
+<span class="fc" id="L466">        tocOffset = byteBuffer.getLong(BinaryV3Format.HEADER_TOC_OFFSET_OFFSET);</span>
+<span class="fc bfc" id="L467" title="All 4 branches covered.">        if (tocOffset &lt; headerSize || tocOffset &gt; fileLength) {</span>
+<span class="fc" id="L468">            throw new GeometryDataException(TOC_OUT_OF_FILE);</span>
+        }
+<span class="fc bfc" id="L470" title="All 2 branches covered.">        if (byteBuffer.getLong(BinaryV3Format.HEADER_FILE_LENGTH_OFFSET) != fileLength) {</span>
+<span class="fc" id="L471">            throw new GeometryDataException(&quot;The file is truncated or its length is not the declared one&quot;);</span>
+        }
+<span class="fc" id="L473">        final var entryCount = unsigned(BinaryV3Format.HEADER_ENTRY_COUNT_OFFSET);</span>
+<span class="fc" id="L474">        entrySize = unsigned(BinaryV3Format.HEADER_ENTRY_SIZE_OFFSET);</span>
+<span class="fc bfc" id="L475" title="All 2 branches covered.">        if (entrySize &lt; BinaryV3Format.ENTRY_SIZE) {</span>
+<span class="fc" id="L476">            throw new GeometryDataException(&quot;Invalid entry size &quot; + entrySize);</span>
+        }
+<span class="fc bfc" id="L478" title="All 2 branches covered.">        if (entryCount &gt; (fileLength - tocOffset) / entrySize) {</span>
+<span class="fc" id="L479">            throw new GeometryDataException(TOC_OUT_OF_FILE);</span>
+        }
+<span class="fc" id="L481">        chunkCount = unsigned(BinaryV3Format.HEADER_CHUNK_COUNT_OFFSET);</span>
+<span class="fc" id="L482">        materialCount = unsigned(BinaryV3Format.HEADER_MATERIAL_COUNT_OFFSET);</span>
+<span class="fc" id="L483">        textureCount = unsigned(BinaryV3Format.HEADER_TEXTURE_COUNT_OFFSET);</span>
+<span class="fc bfc" id="L484" title="All 2 branches covered.">        if (chunkCount + materialCount + textureCount &gt; entryCount) {</span>
+<span class="fc" id="L485">            throw new GeometryDataException(&quot;The table of contents has less entries than sections&quot;);</span>
+        }
+<span class="pc bpc" id="L487" title="1 of 2 branches missed.">        if (materialCount &gt; ChunkArrays.MAX_ARRAY_LENGTH) {</span>
+<span class="nc" id="L488">            throw new GeometryDataException(&quot;Too many materials &quot; + materialCount);</span>
+        }
+<span class="fc" id="L490">        final var tocCrc = unsigned(BinaryV3Format.HEADER_TOC_CRC_OFFSET);</span>
+<span class="fc" id="L491">        materials = new Material[0];</span>
+
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        if (crcEnabled) {</span>
+<span class="fc" id="L494">            verifyCrc(tocCrc, tocOffset, entryCount * entrySize, &quot;table of contents&quot;);</span>
+        }
+<span class="fc" id="L496">    }</span>
+
+    /**
+     * Reads every material, so that chunks share them. It must be called after {@link #readHeader()}.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a material is not valid.
+     */
+    public void readMaterials() throws IOException, GeometryDataException {
+<span class="fc" id="L505">        final var result = new Material[(int) materialCount];</span>
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        for (var i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L507">            readEntry(chunkCount + i, BinaryV3Format.SECTION_MATERIAL);</span>
+<span class="fc" id="L508">            verifyEntryCrc(&quot;material &quot; + i);</span>
+<span class="fc" id="L509">            result[i] = readMaterial();</span>
+        }
+<span class="fc" id="L511">        materials = result;</span>
+<span class="fc" id="L512">    }</span>
+
+    /**
+     * Reads every texture, passing it to a handler that finds the file access positioned at the first byte of the
+     * image. It must be called after {@link #readHeader()}.
+     *
+     * @param handler handler of the textures.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a texture is not valid, or the handler fails.
+     */
+    public void readTextures(final TextureHandler handler) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        for (var i = 0L; i &lt; textureCount; i++) {</span>
+<span class="fc" id="L524">            readEntry(chunkCount + materialCount + i, BinaryV3Format.SECTION_TEXTURE);</span>
+<span class="fc" id="L525">            verifyEntryCrc(&quot;texture &quot; + i);</span>
+<span class="fc bfc" id="L526" title="All 2 branches covered.">            if (entryDataSize &lt; BinaryV3Format.TEXTURE_HEADER_SIZE) {</span>
+<span class="fc" id="L527">                throw new GeometryDataException(&quot;Texture section is too small&quot;);</span>
+            }
+<span class="fc" id="L529">            final var sectionOffset = entryOffset;</span>
+<span class="fc" id="L530">            final var sectionSize = entryDataSize;</span>
+<span class="fc" id="L531">            fileAccess.seek(sectionOffset);</span>
+<span class="fc" id="L532">            readFully(BinaryV3Format.TEXTURE_HEADER_SIZE);</span>
+<span class="fc" id="L533">            final var id = byteBuffer.getInt(TEXTURE_ID_OFFSET);</span>
+<span class="fc" id="L534">            final var width = byteBuffer.getInt(TEXTURE_WIDTH_OFFSET);</span>
+<span class="fc" id="L535">            final var height = byteBuffer.getInt(TEXTURE_HEIGHT_OFFSET);</span>
+<span class="fc" id="L536">            final var textureHeaderSize = unsigned(TEXTURE_HEADER_SIZE_OFFSET);</span>
+<span class="fc" id="L537">            final var imageLength = byteBuffer.getLong(TEXTURE_IMAGE_LENGTH_OFFSET);</span>
+<span class="fc bfc" id="L538" title="All 8 branches covered.">            if (textureHeaderSize &lt; BinaryV3Format.TEXTURE_HEADER_SIZE || textureHeaderSize &gt; sectionSize</span>
+                    || imageLength &lt; 0 || imageLength &gt; sectionSize - textureHeaderSize) {
+<span class="fc" id="L540">                throw new GeometryDataException(&quot;Invalid texture header&quot;);</span>
+            }
+<span class="fc" id="L542">            fileAccess.seek(sectionOffset + textureHeaderSize);</span>
+<span class="fc" id="L543">            handler.onTexture(id, width, height, imageLength);</span>
+        }
+<span class="fc" id="L545">    }</span>
+
+    /**
+     * Reads the description of a chunk, without reading its arrays. It must be called after
+     * {@link #readHeader()} and {@link #readMaterials()}.
+     *
+     * @param index position of the chunk, from zero.
+     * @return description of the chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
+     */
+    public ChunkSplitter.StoredChunk readStoredChunk(final long index) throws IOException, GeometryDataException {
+<span class="fc" id="L557">        readEntry(index, BinaryV3Format.SECTION_CHUNK);</span>
+<span class="fc" id="L558">        verifyEntryCrc(&quot;chunk &quot; + index);</span>
+<span class="fc" id="L559">        final var sectionOffset = entryOffset;</span>
+<span class="fc" id="L560">        final var sectionSize = entryDataSize;</span>
+<span class="fc bfc" id="L561" title="All 2 branches covered.">        if (sectionSize &lt; BinaryV3Format.CHUNK_HEADER_SIZE) {</span>
+<span class="fc" id="L562">            throw new GeometryDataException(&quot;Chunk section is too small&quot;);</span>
+        }
+
+<span class="fc" id="L565">        fileAccess.seek(sectionOffset);</span>
+<span class="fc" id="L566">        readFully(BinaryV3Format.CHUNK_HEADER_SIZE);</span>
+<span class="fc" id="L567">        final var vertexCount = unsigned(CHUNK_VERTEX_COUNT_OFFSET);</span>
+<span class="fc" id="L568">        final var indexCount = unsigned(CHUNK_INDEX_COUNT_OFFSET);</span>
+<span class="fc" id="L569">        final var primitive = unsigned(CHUNK_PRIMITIVE_OFFSET);</span>
+<span class="fc" id="L570">        final var materialIndex = byteBuffer.getInt(CHUNK_MATERIAL_OFFSET);</span>
+<span class="fc" id="L571">        final var attributeCount = unsigned(CHUNK_ATTRIBUTE_COUNT_OFFSET);</span>
+<span class="fc" id="L572">        final var descriptorSize = unsigned(CHUNK_DESCRIPTOR_SIZE_OFFSET);</span>
+<span class="fc" id="L573">        final var primitiveType = PrimitiveType.forValue((int) primitive);</span>
+<span class="fc bfc" id="L574" title="All 2 branches covered.">        if (primitiveType == null) {</span>
+<span class="fc" id="L575">            throw new GeometryDataException(&quot;Unsupported primitive type &quot; + primitive);</span>
+        }
+<span class="fc bfc" id="L577" title="All 4 branches covered.">        if (materialIndex &lt; BinaryV3Format.NO_MATERIAL || materialIndex &gt;= materials.length) {</span>
+<span class="fc" id="L578">            throw new GeometryDataException(&quot;Invalid material index &quot; + materialIndex);</span>
+        }
+<span class="fc bfc" id="L580" title="All 4 branches covered.">        if (descriptorSize &lt; BinaryV3Format.DESCRIPTOR_SIZE</span>
+                || attributeCount &gt; (sectionSize - BinaryV3Format.CHUNK_HEADER_SIZE) / descriptorSize) {
+<span class="fc" id="L582">            throw new GeometryDataException(&quot;Invalid attribute descriptors&quot;);</span>
+        }
+
+<span class="fc" id="L585">        final var box = new float[BOX_FLOATS];</span>
+<span class="fc bfc" id="L586" title="All 2 branches covered.">        for (var i = 0; i &lt; BOX_FLOATS; i++) {</span>
+<span class="fc" id="L587">            box[i] = byteBuffer.getFloat(CHUNK_BOX_OFFSET + i * Float.BYTES);</span>
+        }
+<span class="fc bfc" id="L589" title="All 2 branches covered.">        final var material = materialIndex != BinaryV3Format.NO_MATERIAL ? materials[materialIndex] : null;</span>
+
+<span class="fc" id="L591">        final var extras = new ArrayList&lt;ChunkSplitter.StoredAttribute&gt;();</span>
+<span class="fc" id="L592">        final var descriptors = readDescriptors(sectionOffset, sectionSize, vertexCount, indexCount, attributeCount,</span>
+                descriptorSize, extras);
+<span class="fc" id="L594">        final var name = readName(descriptors[BinaryV3Format.SEMANTIC_NAME]);</span>
+<span class="fc" id="L595">        final var transform = readTransform(descriptors[BinaryV3Format.SEMANTIC_TRANSFORM]);</span>
+<span class="fc" id="L596">        return new ChunkSplitter.StoredChunk(material, box, primitiveType, vertexCount, indexCount,</span>
+<span class="fc" id="L597">                byteBuffer.order(), descriptors[BinaryV3Format.SEMANTIC_POSITIONS],</span>
+                descriptors[BinaryV3Format.SEMANTIC_COLORS], descriptors[BinaryV3Format.SEMANTIC_INDICES],
+                descriptors[BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES], descriptors[BinaryV3Format.SEMANTIC_NORMALS],
+                name, transform, descriptors[BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES],
+                descriptors[BinaryV3Format.SEMANTIC_FLOAT_COLORS], extras);
+    }
+
+    /**
+     * Reads the arrays of a chunk whose description has been read with {@link #readStoredChunk(long)}.
+     *
+     * @param stored description of the chunk.
+     * @return the chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
+     */
+    public DataChunk readChunk(final ChunkSplitter.StoredChunk stored) throws IOException, GeometryDataException {
+<span class="fc" id="L613">        final var chunk = new DataChunk();</span>
+<span class="fc" id="L614">        final var box = stored.box();</span>
+<span class="fc" id="L615">        chunk.setMinX(box[0]);</span>
+<span class="fc" id="L616">        chunk.setMinY(box[1]);</span>
+<span class="fc" id="L617">        chunk.setMinZ(box[2]);</span>
+<span class="fc" id="L618">        chunk.setMaxX(box[XYZ_COMPONENTS]);</span>
+<span class="fc" id="L619">        chunk.setMaxY(box[XYZ_COMPONENTS + 1]);</span>
+<span class="fc" id="L620">        chunk.setMaxZ(box[XYZ_COMPONENTS + 2]);</span>
+<span class="fc" id="L621">        chunk.setMaterial(stored.material());</span>
+<span class="fc" id="L622">        chunk.setPrimitiveType(stored.primitiveType());</span>
+<span class="fc bfc" id="L623" title="All 2 branches covered.">        if (stored.name() != null) {</span>
+<span class="fc" id="L624">            chunk.setName(stored.name());</span>
+        }
+<span class="fc" id="L626">        chunk.setTransform(stored.transform());</span>
+
+<span class="fc" id="L628">        var descriptor = stored.positions();</span>
+<span class="fc bfc" id="L629" title="All 2 branches covered.">        if (descriptor != null) {</span>
+<span class="fc" id="L630">            chunk.setVerticesCoordinatesData(readFloats(descriptor));</span>
+<span class="fc" id="L631">            notifyProgress();</span>
+        }
+<span class="fc" id="L633">        descriptor = stored.colors();</span>
+<span class="fc bfc" id="L634" title="All 2 branches covered.">        if (descriptor != null) {</span>
+<span class="fc" id="L635">            chunk.setColorData(readColors(descriptor));</span>
+<span class="fc" id="L636">            chunk.setColorComponents(descriptor.components());</span>
+<span class="fc" id="L637">            notifyProgress();</span>
+        }
+<span class="fc" id="L639">        descriptor = stored.indices();</span>
+<span class="fc bfc" id="L640" title="All 2 branches covered.">        if (descriptor != null) {</span>
+<span class="fc" id="L641">            chunk.setIndicesData(readIndices(descriptor, stored.vertexCount()));</span>
+<span class="fc" id="L642">            notifyProgress();</span>
+        }
+<span class="fc" id="L644">        descriptor = stored.texCoords();</span>
+<span class="fc bfc" id="L645" title="All 2 branches covered.">        if (descriptor != null) {</span>
+<span class="fc" id="L646">            chunk.setTextureCoordinatesData(readFloats(descriptor));</span>
+<span class="fc" id="L647">            notifyProgress();</span>
+        }
+<span class="fc" id="L649">        descriptor = stored.normals();</span>
+<span class="fc bfc" id="L650" title="All 2 branches covered.">        if (descriptor != null) {</span>
+<span class="fc" id="L651">            chunk.setNormalsData(readFloats(descriptor));</span>
+<span class="fc" id="L652">            notifyProgress();</span>
+        }
+<span class="fc" id="L654">        readAdditionalArrays(stored, chunk);</span>
+
+<span class="fc" id="L656">        return chunk;</span>
+    }
+
+    /**
+     * Reads a chunk. It must be called after {@link #readHeader()} and {@link #readMaterials()}.
+     *
+     * @param index position of the chunk, from zero.
+     * @return the chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
+     */
+    DataChunk readChunk(final long index) throws IOException, GeometryDataException {
+<span class="fc" id="L668">        return readChunk(readStoredChunk(index));</span>
+    }
+
+    /**
+     * Reads the second texture coordinates, the float colours and the extra attributes of a chunk.
+     *
+     * @param stored description of the chunk.
+     * @param chunk  chunk to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private void readAdditionalArrays(final ChunkSplitter.StoredChunk stored, final DataChunk chunk)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L681">        var descriptor = stored.secondTexCoords();</span>
+<span class="fc bfc" id="L682" title="All 2 branches covered.">        if (descriptor != null) {</span>
+<span class="fc" id="L683">            chunk.setSecondTextureCoordinatesData(readFloats(descriptor));</span>
+<span class="fc" id="L684">            notifyProgress();</span>
+        }
+<span class="fc" id="L686">        descriptor = stored.floatColors();</span>
+<span class="fc bfc" id="L687" title="All 2 branches covered.">        if (descriptor != null) {</span>
+<span class="fc" id="L688">            chunk.setFloatColorData(readFloats(descriptor));</span>
+<span class="fc" id="L689">            chunk.setColorComponents(descriptor.components());</span>
+<span class="fc" id="L690">            notifyProgress();</span>
+        }
+<span class="fc bfc" id="L692" title="All 2 branches covered.">        for (final var extra : stored.extras()) {</span>
+<span class="fc" id="L693">            final var array = extra.array();</span>
+<span class="fc" id="L694">            chunk.addVertexAttribute(new VertexAttribute(extra.name(), array.components(), readFloats(array)));</span>
+<span class="fc" id="L695">            notifyProgress();</span>
+<span class="fc" id="L696">        }</span>
+<span class="fc" id="L697">    }</span>
+
+    /**
+     * Sets the byte order of the file, and the views of the buffer.
+     *
+     * @param order byte order of the file.
+     */
+    private void setOrder(final ByteOrder order) {
+<span class="fc" id="L705">        byteBuffer.order(order);</span>
+<span class="fc" id="L706">        floatView = byteBuffer.asFloatBuffer();</span>
+<span class="fc" id="L707">        shortView = byteBuffer.asShortBuffer();</span>
+<span class="fc" id="L708">        intView = byteBuffer.asIntBuffer();</span>
+<span class="fc" id="L709">    }</span>
+
+    /**
+     * Gets an unsigned 32-bit value of the buffer.
+     *
+     * @param offset offset in the buffer.
+     * @return value.
+     */
+    private long unsigned(final int offset) {
+<span class="fc" id="L718">        return byteBuffer.getInt(offset) &amp; UNSIGNED_INT_MASK;</span>
+    }
+
+    /**
+     * Gets an unsigned 8-bit value of the buffer.
+     *
+     * @param offset offset in the buffer.
+     * @return value.
+     */
+    private short unsignedByte(final int offset) {
+<span class="fc" id="L728">        return (short) (buffer[offset] &amp; UNSIGNED_BYTE_MASK);</span>
+    }
+
+    /**
+     * Notifies the progress of the reading.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void notifyProgress() throws IOException {
+<span class="fc" id="L737">        progressHandler.onProgress((float) fileAccess.getPosition() / (float) fileLength);</span>
+<span class="fc" id="L738">    }</span>
+
+    /**
+     * Fills the first bytes of the buffer from the file access.
+     *
+     * @param length number of bytes to read, which cannot exceed the size of the buffer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private void readFully(final int length) throws IOException, GeometryDataException {
+<span class="fc" id="L748">        var read = 0;</span>
+<span class="fc bfc" id="L749" title="All 2 branches covered.">        while (read &lt; length) {</span>
+<span class="fc" id="L750">            final var n = fileAccess.read(buffer, read, length - read);</span>
+<span class="fc bfc" id="L751" title="All 2 branches covered.">            if (n &lt;= 0) {</span>
+<span class="fc" id="L752">                throw new GeometryDataException(&quot;Unexpected end of file&quot;);</span>
+            }
+<span class="fc" id="L754">            read += n;</span>
+<span class="fc" id="L755">        }</span>
+<span class="fc" id="L756">    }</span>
+
+    /**
+     * Verifies a CRC32 over a range of the file, reading it through the buffer.
+     *
+     * @param expected expected CRC32.
+     * @param offset   offset of the range.
+     * @param size     size of the range.
+     * @param name     name of the range, for the message of the exception.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the CRC32 does not match.
+     */
+    private void verifyCrc(final long expected, final long offset, final long size, final String name)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L770">        final var crc = new CRC32();</span>
+<span class="fc" id="L771">        fileAccess.seek(offset);</span>
+<span class="fc" id="L772">        var remaining = size;</span>
+<span class="fc bfc" id="L773" title="All 2 branches covered.">        while (remaining &gt; 0) {</span>
+<span class="fc" id="L774">            final var length = (int) Math.min(remaining, BUFFER_SIZE);</span>
+<span class="fc" id="L775">            readFully(length);</span>
+<span class="fc" id="L776">            crc.update(buffer, 0, length);</span>
+<span class="fc" id="L777">            remaining -= length;</span>
+<span class="fc" id="L778">        }</span>
+<span class="fc bfc" id="L779" title="All 2 branches covered.">        if (crc.getValue() != expected) {</span>
+<span class="fc" id="L780">            throw new GeometryDataException(&quot;Wrong CRC32 of &quot; + name);</span>
+        }
+<span class="fc" id="L782">    }</span>
+
+    /**
+     * Verifies the CRC32 of the last entry read, when the file has CRC32.
+     *
+     * @param name name of the section, for the message of the exception.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the CRC32 does not match.
+     */
+    private void verifyEntryCrc(final String name) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L792" title="All 2 branches covered.">        if (crcEnabled) {</span>
+<span class="fc" id="L793">            verifyCrc(entryCrc, entryOffset, entryDataSize, name);</span>
+        }
+<span class="fc" id="L795">    }</span>
+
+    /**
+     * Reads an entry of the table of contents, which is left in {@link #entryOffset}, {@link #entryDataSize} and
+     * {@link #entryCrc} after validation.
+     *
+     * @param index        position of the entry.
+     * @param expectedType expected type of the entry.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the entry is not valid.
+     */
+    private void readEntry(final long index, final int expectedType) throws IOException, GeometryDataException {
+<span class="fc" id="L807">        fileAccess.seek(tocOffset + index * entrySize);</span>
+<span class="fc" id="L808">        readFully(BinaryV3Format.ENTRY_SIZE);</span>
+<span class="fc bfc" id="L809" title="All 2 branches covered.">        if (unsigned(0) != expectedType) {</span>
+<span class="fc" id="L810">            throw new GeometryDataException(&quot;Unexpected type of section &quot; + unsigned(0) + &quot; in entry &quot; + index);</span>
+        }
+<span class="fc" id="L812">        entryCrc = unsigned(BinaryV3Format.ENTRY_CRC_OFFSET);</span>
+<span class="fc" id="L813">        entryOffset = byteBuffer.getLong(BinaryV3Format.ENTRY_OFFSET_OFFSET);</span>
+<span class="fc" id="L814">        entryDataSize = byteBuffer.getLong(BinaryV3Format.ENTRY_SIZE_OFFSET);</span>
+<span class="fc bfc" id="L815" title="All 8 branches covered.">        if (entryOffset &lt; headerSize || entryOffset &gt; fileLength || entryDataSize &lt; 0</span>
+                || entryDataSize &gt; fileLength - entryOffset) {
+<span class="fc" id="L817">            throw new GeometryDataException(&quot;Section of entry &quot; + index + &quot; is out of the file&quot;);</span>
+        }
+<span class="fc" id="L819">    }</span>
+
+    /**
+     * Reads the material at the last entry read.
+     *
+     * @return the material.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the material is not valid.
+     */
+    private Material readMaterial() throws IOException, GeometryDataException {
+<span class="fc" id="L829">        final var start = entryOffset;</span>
+<span class="fc" id="L830">        final var end = entryOffset + entryDataSize;</span>
+<span class="fc bfc" id="L831" title="All 2 branches covered.">        if (entryDataSize &lt; BinaryV3Format.MATERIAL_HEADER_SIZE) {</span>
+<span class="fc" id="L832">            throw new GeometryDataException(&quot;Material section is too small&quot;);</span>
+        }
+<span class="fc" id="L834">        fileAccess.seek(start);</span>
+<span class="fc" id="L835">        readFully(BinaryV3Format.MATERIAL_HEADER_SIZE);</span>
+<span class="fc" id="L836">        final var material = new Material();</span>
+<span class="fc" id="L837">        material.setId(byteBuffer.getInt(MATERIAL_ID_OFFSET));</span>
+<span class="fc" id="L838">        final var propertyCount = unsigned(MATERIAL_PROPERTY_COUNT_OFFSET);</span>
+
+<span class="fc" id="L840">        var position = start + BinaryV3Format.MATERIAL_HEADER_SIZE;</span>
+<span class="fc bfc" id="L841" title="All 2 branches covered.">        for (var i = 0L; i &lt; propertyCount; i++) {</span>
+<span class="fc bfc" id="L842" title="All 2 branches covered.">            if (end - position &lt; BinaryV3Format.PROPERTY_HEADER_SIZE) {</span>
+<span class="fc" id="L843">                throw new GeometryDataException(PROPERTY_OUT_OF_SECTION);</span>
+            }
+<span class="fc" id="L845">            fileAccess.seek(position);</span>
+<span class="fc" id="L846">            readFully(BinaryV3Format.PROPERTY_HEADER_SIZE);</span>
+<span class="fc" id="L847">            final var tag = (int) unsigned(0);</span>
+<span class="fc" id="L848">            final var type = (int) unsigned(PROPERTY_TYPE_OFFSET);</span>
+<span class="fc" id="L849">            final var count = unsigned(PROPERTY_COUNT_OFFSET);</span>
+<span class="fc" id="L850">            final var size = componentSize(type);</span>
+<span class="fc bfc" id="L851" title="All 2 branches covered.">            if (size == 0) {</span>
+<span class="fc" id="L852">                throw new GeometryDataException(&quot;Unsupported component type &quot; + type + &quot; of a material property&quot;);</span>
+            }
+<span class="fc" id="L854">            final var dataSize = count * size;</span>
+<span class="fc" id="L855">            position += BinaryV3Format.PROPERTY_HEADER_SIZE;</span>
+<span class="fc" id="L856">            final var paddedSize = BinaryV3Format.align(dataSize);</span>
+<span class="fc bfc" id="L857" title="All 2 branches covered.">            if (paddedSize &gt; end - position) {</span>
+<span class="fc" id="L858">                throw new GeometryDataException(PROPERTY_OUT_OF_SECTION);</span>
+            }
+<span class="fc" id="L860">            readProperty(material, tag, type, count);</span>
+<span class="fc" id="L861">            position += paddedSize;</span>
+        }
+<span class="fc" id="L863">        return material;</span>
+    }
+
+    /**
+     * Reads the data of a material property, which follows its header, and sets it into the material. Unknown tags
+     * are skipped.
+     *
+     * @param material material to be updated.
+     * @param tag      tag of the property.
+     * @param type     component type of the property.
+     * @param count    number of components of the property.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the property is not valid.
+     */
+    private void readProperty(final Material material, final int tag, final int type, final long count)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L879" title="All 18 branches covered.">        switch (tag) {</span>
+            case BinaryV3Format.PROPERTY_AMBIENT_COLOR -&gt; {
+<span class="fc" id="L881">                readPropertyData(type, count, BinaryV3Format.TYPE_UNSIGNED_BYTE, COLOR_PROPERTY_COMPONENTS);</span>
+<span class="fc" id="L882">                material.setAmbientColor(unsignedByte(0), unsignedByte(GREEN), unsignedByte(BLUE));</span>
+<span class="fc" id="L883">            }</span>
+            case BinaryV3Format.PROPERTY_DIFFUSE_COLOR -&gt; {
+<span class="fc" id="L885">                readPropertyData(type, count, BinaryV3Format.TYPE_UNSIGNED_BYTE, COLOR_PROPERTY_COMPONENTS);</span>
+<span class="fc" id="L886">                material.setDiffuseColor(unsignedByte(0), unsignedByte(GREEN), unsignedByte(BLUE));</span>
+<span class="fc" id="L887">            }</span>
+            case BinaryV3Format.PROPERTY_SPECULAR_COLOR -&gt; {
+<span class="fc" id="L889">                readPropertyData(type, count, BinaryV3Format.TYPE_UNSIGNED_BYTE, COLOR_PROPERTY_COMPONENTS);</span>
+<span class="fc" id="L890">                material.setSpecularColor(unsignedByte(0), unsignedByte(GREEN), unsignedByte(BLUE));</span>
+<span class="fc" id="L891">            }</span>
+            case BinaryV3Format.PROPERTY_SPECULAR_COEFFICIENT -&gt; {
+<span class="fc" id="L893">                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, 1);</span>
+<span class="fc" id="L894">                material.setSpecularCoefficient(byteBuffer.getFloat(0));</span>
+<span class="fc" id="L895">            }</span>
+            case BinaryV3Format.PROPERTY_TRANSPARENCY -&gt; {
+<span class="fc" id="L897">                readPropertyData(type, count, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1);</span>
+<span class="fc" id="L898">                material.setTransparency(unsignedByte(0));</span>
+<span class="fc" id="L899">            }</span>
+            case BinaryV3Format.PROPERTY_ILLUMINATION -&gt; {
+<span class="fc" id="L901">                readPropertyData(type, count, BinaryV3Format.TYPE_INT, 1);</span>
+<span class="fc" id="L902">                final var illumination = Illumination.forValue(byteBuffer.getInt(0));</span>
+<span class="fc bfc" id="L903" title="All 2 branches covered.">                if (illumination == null) {</span>
+<span class="fc" id="L904">                    throw new GeometryDataException(&quot;Invalid illumination&quot;);</span>
+                }
+<span class="fc" id="L906">                material.setIllumination(illumination);</span>
+<span class="fc" id="L907">            }</span>
+            case BinaryV3Format.PROPERTY_AMBIENT_TEXTURE -&gt;
+<span class="fc" id="L909">                    material.setAmbientTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE -&gt;
+<span class="fc" id="L911">                    material.setDiffuseTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_SPECULAR_TEXTURE -&gt;
+<span class="fc" id="L913">                    material.setSpecularTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_ALPHA_TEXTURE -&gt;
+<span class="fc" id="L915">                    material.setAlphaTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_BUMP_TEXTURE -&gt;
+<span class="fc" id="L917">                    material.setBumpTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE -&gt;
+<span class="fc" id="L919">                    material.setBaseColorTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_METALLIC_TEXTURE -&gt;
+<span class="fc" id="L921">                    material.setMetallicTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE -&gt;
+<span class="fc" id="L923">                    material.setRoughnessTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE -&gt;
+<span class="fc" id="L925">                    material.setEmissiveTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_NORMAL_TEXTURE -&gt;
+<span class="fc" id="L927">                    material.setNormalTextureMap(readTextureProperty(type, count));</span>
+            case BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE -&gt;
+<span class="fc" id="L929">                    material.setOcclusionTextureMap(readTextureProperty(type, count));</span>
+<span class="fc" id="L930">            default -&gt; readPbrOrSamplingProperty(material, tag, type, count);</span>
+        }
+<span class="fc" id="L932">    }</span>
+
+    /**
+     * Reads the data of a PBR property or of a texture sampling property, and sets it into the material. Unknown tags
+     * are skipped.
+     *
+     * @param material material to be updated.
+     * @param tag      tag of the property.
+     * @param type     component type of the property.
+     * @param count    number of components of the property.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the property is not valid.
+     */
+    private void readPbrOrSamplingProperty(final Material material, final int tag, final int type, final long count)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L947" title="All 8 branches covered.">        switch (tag) {</span>
+            case BinaryV3Format.PROPERTY_BASE_COLOR -&gt; {
+<span class="fc" id="L949">                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, BASE_COLOR_COMPONENTS);</span>
+<span class="fc" id="L950">                material.setBaseColor(floatAt(0), floatAt(1), floatAt(2), floatAt(FOURTH));</span>
+<span class="fc" id="L951">            }</span>
+            case BinaryV3Format.PROPERTY_METALLIC -&gt; {
+<span class="fc" id="L953">                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, 1);</span>
+<span class="fc" id="L954">                material.setMetallicFactor(floatAt(0));</span>
+<span class="fc" id="L955">            }</span>
+            case BinaryV3Format.PROPERTY_ROUGHNESS -&gt; {
+<span class="fc" id="L957">                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, 1);</span>
+<span class="fc" id="L958">                material.setRoughnessFactor(floatAt(0));</span>
+<span class="fc" id="L959">            }</span>
+            case BinaryV3Format.PROPERTY_EMISSIVE_COLOR -&gt; {
+<span class="fc" id="L961">                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, COLOR_PROPERTY_COMPONENTS);</span>
+<span class="fc" id="L962">                material.setEmissiveColor(floatAt(0), floatAt(1), floatAt(2));</span>
+<span class="fc" id="L963">            }</span>
+            case BinaryV3Format.PROPERTY_ALPHA_MODE -&gt; {
+<span class="fc" id="L965">                readPropertyData(type, count, BinaryV3Format.TYPE_INT, 1);</span>
+<span class="fc" id="L966">                final var alphaMode = AlphaMode.forValue(byteBuffer.getInt(0));</span>
+<span class="fc bfc" id="L967" title="All 2 branches covered.">                if (alphaMode == null) {</span>
+<span class="fc" id="L968">                    throw new GeometryDataException(&quot;Invalid alpha mode&quot;);</span>
+                }
+<span class="fc" id="L970">                material.setAlphaMode(alphaMode);</span>
+<span class="fc" id="L971">            }</span>
+            case BinaryV3Format.PROPERTY_ALPHA_CUTOFF -&gt; {
+<span class="fc" id="L973">                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, 1);</span>
+<span class="fc" id="L974">                material.setAlphaCutoff(floatAt(0));</span>
+<span class="fc" id="L975">            }</span>
+            case BinaryV3Format.PROPERTY_DOUBLE_SIDED -&gt; {
+<span class="fc" id="L977">                readPropertyData(type, count, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1);</span>
+<span class="pc bpc" id="L978" title="1 of 2 branches missed.">                material.setDoubleSided(unsignedByte(0) != 0);</span>
+<span class="fc" id="L979">            }</span>
+<span class="fc" id="L980">            default -&gt; readSamplingProperty(material, tag, type, count);</span>
+        }
+<span class="fc" id="L982">    }</span>
+
+    /**
+     * Reads the data of a texture sampling property, and sets it into the texture of the material that it refers to.
+     * Unknown tags are skipped.
+     *
+     * @param material material to be updated.
+     * @param tag      tag of the property.
+     * @param type     component type of the property.
+     * @param count    number of components of the property.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the property is not valid, or the material has not the texture that it refers
+     *                               to.
+     */
+    private void readSamplingProperty(final Material material, final int tag, final int type, final long count)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L998" title="All 2 branches covered.">        if (isInTextureRange(tag - BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA)) {</span>
+<span class="fc" id="L999">            final var texture = textureOf(material, tag - BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA);</span>
+<span class="fc" id="L1000">            readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, SCALE_OFFSET_COMPONENTS);</span>
+<span class="fc" id="L1001">            texture.setScaleU(floatAt(0));</span>
+<span class="fc" id="L1002">            texture.setScaleV(floatAt(1));</span>
+<span class="fc" id="L1003">            texture.setOffsetU(floatAt(2));</span>
+<span class="fc" id="L1004">            texture.setOffsetV(floatAt(FOURTH));</span>
+<span class="fc bfc" id="L1005" title="All 2 branches covered.">        } else if (isInTextureRange(tag - BinaryV3Format.PROPERTY_WRAP_DELTA)) {</span>
+<span class="fc" id="L1006">            final var texture = textureOf(material, tag - BinaryV3Format.PROPERTY_WRAP_DELTA);</span>
+<span class="fc" id="L1007">            readPropertyData(type, count, BinaryV3Format.TYPE_INT, TEXTURE_PROPERTY_COMPONENTS);</span>
+<span class="fc" id="L1008">            final var wrapU = TextureWrapMode.forValue(byteBuffer.getInt(0));</span>
+<span class="fc" id="L1009">            final var wrapV = TextureWrapMode.forValue(byteBuffer.getInt(FOUR_BYTES));</span>
+<span class="fc" id="L1010">            final var set = byteBuffer.getInt(EIGHT_BYTES);</span>
+<span class="fc bfc" id="L1011" title="All 4 branches covered.">            if (wrapU == null || wrapV == null) {</span>
+<span class="fc" id="L1012">                throw new GeometryDataException(&quot;Invalid texture wrap mode&quot;);</span>
+            }
+<span class="fc bfc" id="L1014" title="All 4 branches covered.">            if (set != 0 &amp;&amp; set != 1) {</span>
+<span class="fc" id="L1015">                throw new GeometryDataException(&quot;Invalid texture coordinates set &quot; + set);</span>
+            }
+<span class="fc" id="L1017">            texture.setWrapModeU(wrapU);</span>
+<span class="fc" id="L1018">            texture.setWrapModeV(wrapV);</span>
+<span class="fc" id="L1019">            texture.setTextureCoordinatesSet(set);</span>
+        }
+<span class="fc" id="L1021">    }</span>
+
+    /**
+     * Indicates if a tag is the one of a texture property.
+     *
+     * @param tag tag to be checked.
+     * @return true if it is the tag of a texture property.
+     */
+    private static boolean isInTextureRange(final int tag) {
+<span class="fc bfc" id="L1030" title="All 4 branches covered.">        return tag &gt;= BinaryV3Format.PROPERTY_AMBIENT_TEXTURE &amp;&amp; tag &lt;= BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE;</span>
+    }
+
+    /**
+     * Gets the texture of a material that a sampling property refers to.
+     *
+     * @param material material to be read.
+     * @param tag      tag of the texture property.
+     * @return texture of the material.
+     * @throws GeometryDataException if the material has no texture for the tag.
+     */
+    private static Texture textureOf(final Material material, final int tag) throws GeometryDataException {
+<span class="fc bfc" id="L1042" title="All 11 branches covered.">        final var texture = switch (tag) {</span>
+<span class="fc" id="L1043">            case BinaryV3Format.PROPERTY_AMBIENT_TEXTURE -&gt; material.getAmbientTextureMap();</span>
+<span class="fc" id="L1044">            case BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE -&gt; material.getDiffuseTextureMap();</span>
+<span class="fc" id="L1045">            case BinaryV3Format.PROPERTY_SPECULAR_TEXTURE -&gt; material.getSpecularTextureMap();</span>
+<span class="fc" id="L1046">            case BinaryV3Format.PROPERTY_ALPHA_TEXTURE -&gt; material.getAlphaTextureMap();</span>
+<span class="fc" id="L1047">            case BinaryV3Format.PROPERTY_BUMP_TEXTURE -&gt; material.getBumpTextureMap();</span>
+<span class="fc" id="L1048">            case BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE -&gt; material.getBaseColorTextureMap();</span>
+<span class="fc" id="L1049">            case BinaryV3Format.PROPERTY_METALLIC_TEXTURE -&gt; material.getMetallicTextureMap();</span>
+<span class="fc" id="L1050">            case BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE -&gt; material.getRoughnessTextureMap();</span>
+<span class="fc" id="L1051">            case BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE -&gt; material.getEmissiveTextureMap();</span>
+<span class="fc" id="L1052">            case BinaryV3Format.PROPERTY_NORMAL_TEXTURE -&gt; material.getNormalTextureMap();</span>
+<span class="fc" id="L1053">            default -&gt; material.getOcclusionTextureMap();</span>
+        };
+<span class="fc bfc" id="L1055" title="All 2 branches covered.">        if (texture == null) {</span>
+<span class="fc" id="L1056">            throw new GeometryDataException(&quot;Texture sampling without its texture&quot;);</span>
+        }
+<span class="fc" id="L1058">        return texture;</span>
+    }
+
+    /**
+     * Gets a float of the property data held in the buffer.
+     *
+     * @param index position of the float.
+     * @return value.
+     */
+    private float floatAt(final int index) {
+<span class="fc" id="L1068">        return byteBuffer.getFloat(index * Float.BYTES);</span>
+    }
+
+    /**
+     * Reads the data of a texture property.
+     *
+     * @param type  component type of the property.
+     * @param count number of components of the property.
+     * @return texture referred by the property.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the property is not valid.
+     */
+    private Texture readTextureProperty(final int type, final long count) throws IOException, GeometryDataException {
+<span class="fc" id="L1081">        readPropertyData(type, count, BinaryV3Format.TYPE_INT, TEXTURE_PROPERTY_COMPONENTS);</span>
+<span class="fc" id="L1082">        final var texture = new Texture(byteBuffer.getInt(0));</span>
+<span class="fc" id="L1083">        texture.setWidth(byteBuffer.getInt(PROPERTY_TEXTURE_WIDTH_OFFSET));</span>
+<span class="fc" id="L1084">        texture.setHeight(byteBuffer.getInt(PROPERTY_TEXTURE_HEIGHT_OFFSET));</span>
+<span class="fc" id="L1085">        return texture;</span>
+    }
+
+    /**
+     * Checks the type and number of components of a known property, and reads its data into the buffer.
+     *
+     * @param type          component type of the property.
+     * @param count         number of components of the property.
+     * @param expectedType  expected component type.
+     * @param expectedCount expected number of components.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the type or the count are not the expected ones.
+     */
+    private void readPropertyData(final int type, final long count, final int expectedType, final int expectedCount)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1100" title="All 4 branches covered.">        if (type != expectedType || count != expectedCount) {</span>
+<span class="fc" id="L1101">            throw new GeometryDataException(&quot;Invalid type or number of components of a material property&quot;);</span>
+        }
+<span class="fc" id="L1103">        readFully((int) count * componentSize(type));</span>
+<span class="fc" id="L1104">    }</span>
+
+    /**
+     * Reads the descriptors of the arrays of a chunk, validating them. Descriptors of unknown semantics are skipped.
+     * The extra attributes, which can be repeated, are added to a list with their names.
+     *
+     * @param sectionOffset  offset of the chunk section.
+     * @param sectionSize    size of the chunk section.
+     * @param vertexCount    number of vertices of the chunk.
+     * @param indexCount     number of indices of the chunk.
+     * @param attributeCount number of descriptors.
+     * @param descriptorSize size of each descriptor.
+     * @param extras         list where the extra attributes are added.
+     * @return descriptors indexed by semantic (except the extra attributes), with null for the missing ones.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a descriptor is not valid.
+     */
+    private ChunkSplitter.StoredArray[] readDescriptors(
+            final long sectionOffset, final long sectionSize, final long vertexCount, final long indexCount,
+            final long attributeCount, final long descriptorSize, final List&lt;ChunkSplitter.StoredAttribute&gt; extras)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1125">        final var result = new ChunkSplitter.StoredArray[BinaryV3Format.SEMANTIC_EXTRA + 1];</span>
+<span class="fc" id="L1126">        final var names = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L1127">        final var tableEnd = BinaryV3Format.CHUNK_HEADER_SIZE + attributeCount * descriptorSize;</span>
+<span class="fc bfc" id="L1128" title="All 2 branches covered.">        final var readSize = descriptorSize &gt;= BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME</span>
+<span class="fc" id="L1129">                ? BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME : BinaryV3Format.DESCRIPTOR_SIZE;</span>
+<span class="fc bfc" id="L1130" title="All 2 branches covered.">        for (var i = 0L; i &lt; attributeCount; i++) {</span>
+<span class="fc" id="L1131">            fileAccess.seek(sectionOffset + BinaryV3Format.CHUNK_HEADER_SIZE + i * descriptorSize);</span>
+<span class="fc" id="L1132">            readFully((int) readSize);</span>
+<span class="fc" id="L1133">            final var semantic = unsigned(DESCRIPTOR_SEMANTIC_OFFSET);</span>
+<span class="fc bfc" id="L1134" title="All 4 branches covered.">            if (semantic &lt; BinaryV3Format.SEMANTIC_POSITIONS || semantic &gt; BinaryV3Format.SEMANTIC_EXTRA) {</span>
+<span class="fc" id="L1135">                continue;</span>
+            }
+<span class="fc" id="L1137">            final var s = (int) semantic;</span>
+<span class="fc bfc" id="L1138" title="All 2 branches covered.">            final var isExtra = s == BinaryV3Format.SEMANTIC_EXTRA;</span>
+<span class="fc bfc" id="L1139" title="All 4 branches covered.">            if (!isExtra &amp;&amp; result[s] != null) {</span>
+<span class="fc" id="L1140">                throw new GeometryDataException(&quot;Duplicated attribute &quot; + s);</span>
+            }
+
+<span class="fc" id="L1143">            final var type = (int) unsigned(DESCRIPTOR_TYPE_OFFSET);</span>
+<span class="fc" id="L1144">            final var components = unsigned(DESCRIPTOR_COMPONENTS_OFFSET);</span>
+<span class="fc" id="L1145">            final var count = unsigned(DESCRIPTOR_COUNT_OFFSET);</span>
+<span class="fc" id="L1146">            final var offset = byteBuffer.getLong(DESCRIPTOR_OFFSET_OFFSET);</span>
+<span class="fc" id="L1147">            final var size = byteBuffer.getLong(DESCRIPTOR_SIZE_OFFSET);</span>
+<span class="fc bfc" id="L1148" title="All 2 branches covered.">            final var nameOffset = readSize == BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME</span>
+<span class="fc" id="L1149">                    ? unsigned(BinaryV3Format.DESCRIPTOR_NAME_OFFSET_OFFSET) : 0;</span>
+<span class="fc bfc" id="L1150" title="All 2 branches covered.">            final var nameLength = readSize == BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME</span>
+<span class="fc" id="L1151">                    ? unsigned(BinaryV3Format.DESCRIPTOR_NAME_LENGTH_OFFSET) : 0;</span>
+
+<span class="fc bfc" id="L1153" title="All 4 branches covered.">            if (!isValidCount(s, count, vertexCount, indexCount) || !isValidComponents(s, components)</span>
+<span class="fc bfc" id="L1154" title="All 2 branches covered.">                    || !isValidType(s, type)) {</span>
+<span class="fc" id="L1155">                throw new GeometryDataException(&quot;Invalid attribute &quot; + s);</span>
+            }
+<span class="fc" id="L1157">            final var elementSize = componentSize(type);</span>
+<span class="fc" id="L1158">            final var elements = count * components;</span>
+<span class="fc bfc" id="L1159" title="All 4 branches covered.">            if (elements &gt; ChunkArrays.MAX_ARRAY_LENGTH || size != elements * elementSize) {</span>
+<span class="fc" id="L1160">                throw new GeometryDataException(&quot;Invalid size of attribute &quot; + s);</span>
+            }
+<span class="fc bfc" id="L1162" title="All 8 branches covered.">            if (offset &lt; tableEnd || offset % elementSize != 0 || offset &gt; sectionSize</span>
+                    || size &gt; sectionSize - offset) {
+<span class="fc" id="L1164">                throw new GeometryDataException(&quot;Attribute &quot; + s + &quot; is out of the chunk&quot;);</span>
+            }
+
+<span class="fc" id="L1167">            final var array = new ChunkSplitter.StoredArray(sectionOffset + offset, (int) elementSize,</span>
+                    (int) components, (int) elements);
+<span class="fc bfc" id="L1169" title="All 2 branches covered.">            if (isExtra) {</span>
+<span class="fc bfc" id="L1170" title="All 2 branches covered.">                if (readSize != BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME) {</span>
+<span class="fc" id="L1171">                    throw new GeometryDataException(&quot;Extra attribute without name&quot;);</span>
+                }
+<span class="fc" id="L1173">                final var name = readAttributeName(sectionOffset, sectionSize, tableEnd, nameOffset, nameLength);</span>
+<span class="fc bfc" id="L1174" title="All 2 branches covered.">                if (!names.add(name)) {</span>
+<span class="fc" id="L1175">                    throw new GeometryDataException(&quot;Duplicated attribute name &quot; + name);</span>
+                }
+<span class="fc" id="L1177">                extras.add(new ChunkSplitter.StoredAttribute(name, array));</span>
+<span class="fc" id="L1178">            } else {</span>
+<span class="fc" id="L1179">                result[s] = array;</span>
+            }
+        }
+<span class="fc" id="L1182">        final var colors = result[BinaryV3Format.SEMANTIC_COLORS];</span>
+<span class="fc" id="L1183">        final var floatColors = result[BinaryV3Format.SEMANTIC_FLOAT_COLORS];</span>
+<span class="fc bfc" id="L1184" title="All 6 branches covered.">        if (colors != null &amp;&amp; floatColors != null &amp;&amp; colors.components() != floatColors.components()) {</span>
+<span class="fc" id="L1185">            throw new GeometryDataException(&quot;Colors and float colors have different components&quot;);</span>
+        }
+<span class="fc" id="L1187">        return result;</span>
+    }
+
+    /**
+     * Reads the name of an extra attribute, which must be inside the chunk section and after the descriptors.
+     *
+     * @param sectionOffset offset of the chunk section.
+     * @param sectionSize   size of the chunk section.
+     * @param tableEnd      end of the table of descriptors, from the start of the section.
+     * @param nameOffset    offset of the name, from the start of the section.
+     * @param nameLength    length of the name, in bytes.
+     * @return the name.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is not valid.
+     */
+    private String readAttributeName(
+            final long sectionOffset, final long sectionSize, final long tableEnd, final long nameOffset,
+            final long nameLength) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1205" title="All 10 branches covered.">        if (nameLength &lt; 1 || nameLength &gt; BinaryV3Format.MAX_NAME_LENGTH || nameOffset &lt; tableEnd</span>
+                || nameOffset &gt; sectionSize || nameLength &gt; sectionSize - nameOffset) {
+<span class="fc" id="L1207">            throw new GeometryDataException(&quot;Invalid name of an attribute&quot;);</span>
+        }
+<span class="fc" id="L1209">        fileAccess.seek(sectionOffset + nameOffset);</span>
+<span class="fc" id="L1210">        return readString((int) nameLength);</span>
+    }
+
+    /**
+     * Reads the name of a chunk.
+     *
+     * @param array location of the bytes of the name, or null.
+     * @return the name, or null if the chunk has no name.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private String readName(final ChunkSplitter.StoredArray array) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1222" title="All 2 branches covered.">        if (array == null) {</span>
+<span class="fc" id="L1223">            return null;</span>
+        }
+<span class="fc" id="L1225">        fileAccess.seek(array.offset());</span>
+<span class="fc" id="L1226">        return readString(array.length());</span>
+    }
+
+    /**
+     * Reads a UTF-8 string from the current position of the file access.
+     *
+     * @param length number of bytes, which cannot exceed the size of the buffer.
+     * @return the string.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private String readString(final int length) throws IOException, GeometryDataException {
+<span class="fc" id="L1238">        readFully(length);</span>
+<span class="fc" id="L1239">        return new String(buffer, 0, length, StandardCharsets.UTF_8);</span>
+    }
+
+    /**
+     * Reads the transform of a chunk, checking that its values are finite.
+     *
+     * @param array location of the 16 values, in column-major order, or null.
+     * @return the transformation, or null if the chunk has none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before, or a value is not finite.
+     */
+    private ProjectiveTransformation3D readTransform(final ChunkSplitter.StoredArray array)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1252" title="All 2 branches covered.">        if (array == null) {</span>
+<span class="fc" id="L1253">            return null;</span>
+        }
+<span class="fc" id="L1255">        fileAccess.seek(array.offset());</span>
+<span class="fc" id="L1256">        readFully(MATRIX_VALUES * Double.BYTES);</span>
+        try {
+<span class="fc" id="L1258">            final var matrix = new Matrix(MATRIX_SIZE, MATRIX_SIZE);</span>
+<span class="fc bfc" id="L1259" title="All 2 branches covered.">            for (var i = 0; i &lt; MATRIX_VALUES; i++) {</span>
+<span class="fc" id="L1260">                final var value = byteBuffer.getDouble(i * Double.BYTES);</span>
+<span class="fc bfc" id="L1261" title="All 2 branches covered.">                if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L1262">                    throw new GeometryDataException(&quot;Transform with values that are not finite&quot;);</span>
+                }
+<span class="fc" id="L1264">                matrix.setElementAt(i % MATRIX_SIZE, i / MATRIX_SIZE, value);</span>
+            }
+<span class="fc" id="L1266">            return new ProjectiveTransformation3D(matrix);</span>
+<span class="nc" id="L1267">        } catch (final WrongSizeException e) {</span>
+<span class="nc" id="L1268">            throw new GeometryDataException(e);</span>
+        }
+    }
+
+    /**
+     * Reads an array of floats.
+     *
+     * @param descriptor descriptor of the array.
+     * @return array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private float[] readFloats(final ChunkSplitter.StoredArray descriptor) throws IOException, GeometryDataException {
+<span class="fc" id="L1281">        final var result = new float[descriptor.length()];</span>
+<span class="fc" id="L1282">        fileAccess.seek(descriptor.offset());</span>
+<span class="fc" id="L1283">        final var step = BUFFER_SIZE / Float.BYTES;</span>
+<span class="fc" id="L1284">        var done = 0;</span>
+<span class="fc bfc" id="L1285" title="All 2 branches covered.">        while (done &lt; result.length) {</span>
+<span class="fc" id="L1286">            final var n = Math.min(result.length - done, step);</span>
+<span class="fc" id="L1287">            readFully(n * Float.BYTES);</span>
+<span class="fc" id="L1288">            floatView.clear();</span>
+<span class="fc" id="L1289">            floatView.get(result, done, n);</span>
+<span class="fc" id="L1290">            done += n;</span>
+<span class="fc" id="L1291">        }</span>
+<span class="fc" id="L1292">        return result;</span>
+    }
+
+    /**
+     * Reads an array of colours, which are stored as unsigned bytes.
+     *
+     * @param descriptor descriptor of the array.
+     * @return array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private short[] readColors(final ChunkSplitter.StoredArray descriptor) throws IOException, GeometryDataException {
+<span class="fc" id="L1304">        final var result = new short[descriptor.length()];</span>
+<span class="fc" id="L1305">        fileAccess.seek(descriptor.offset());</span>
+<span class="fc" id="L1306">        var done = 0;</span>
+<span class="fc bfc" id="L1307" title="All 2 branches covered.">        while (done &lt; result.length) {</span>
+<span class="fc" id="L1308">            final var n = Math.min(result.length - done, BUFFER_SIZE);</span>
+<span class="fc" id="L1309">            readFully(n);</span>
+<span class="fc bfc" id="L1310" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L1311">                result[done + i] = unsignedByte(i);</span>
+            }
+<span class="fc" id="L1313">            done += n;</span>
+<span class="fc" id="L1314">        }</span>
+<span class="fc" id="L1315">        return result;</span>
+    }
+
+    /**
+     * Reads an array of indices, checking that each one is lower than the number of vertices.
+     *
+     * @param descriptor  descriptor of the array.
+     * @param vertexCount number of vertices of the chunk.
+     * @return array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is not lower than the number of vertices, or the file ends before.
+     */
+    private int[] readIndices(final ChunkSplitter.StoredArray descriptor, final long vertexCount)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1329">        final var result = new int[descriptor.length()];</span>
+<span class="fc" id="L1330">        final var size = descriptor.componentSize();</span>
+<span class="fc" id="L1331">        fileAccess.seek(descriptor.offset());</span>
+<span class="fc" id="L1332">        final var step = BUFFER_SIZE / size;</span>
+<span class="fc" id="L1333">        var done = 0;</span>
+<span class="fc bfc" id="L1334" title="All 2 branches covered.">        while (done &lt; result.length) {</span>
+<span class="fc" id="L1335">            final var n = Math.min(result.length - done, step);</span>
+<span class="fc" id="L1336">            readFully(n * size);</span>
+<span class="fc bfc" id="L1337" title="All 3 branches covered.">            switch (size) {</span>
+                case ONE_BYTE -&gt; {
+<span class="fc bfc" id="L1339" title="All 2 branches covered.">                    for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L1340">                        result[done + i] = unsignedByte(i);</span>
+                    }
+<span class="fc" id="L1342">                }</span>
+                case TWO_BYTES -&gt; {
+<span class="fc bfc" id="L1344" title="All 2 branches covered.">                    for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L1345">                        result[done + i] = shortView.get(i) &amp; UNSIGNED_SHORT_MASK;</span>
+                    }
+<span class="fc" id="L1347">                }</span>
+                default -&gt; {
+<span class="fc" id="L1349">                    intView.clear();</span>
+<span class="fc" id="L1350">                    intView.get(result, done, n);</span>
+                }
+            }
+<span class="fc bfc" id="L1353" title="All 2 branches covered.">            for (var i = done; i &lt; done + n; i++) {</span>
+<span class="fc bfc" id="L1354" title="All 4 branches covered.">                if (result[i] &lt; 0 || result[i] &gt;= vertexCount) {</span>
+<span class="fc" id="L1355">                    throw new GeometryDataException(&quot;Index &quot; + result[i] + &quot; out of range&quot;);</span>
+                }
+            }
+<span class="fc" id="L1358">            done += n;</span>
+<span class="fc" id="L1359">        }</span>
+<span class="fc" id="L1360">        return result;</span>
+    }
+
+    /**
+     * Gets the size of a component type.
+     *
+     * @param type component type.
+     * @return size in bytes, or zero if the type is not known.
+     */
+    private static int componentSize(final int type) {
+<span class="fc bfc" id="L1370" title="All 5 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L1371">            case BinaryV3Format.TYPE_UNSIGNED_BYTE -&gt; ONE_BYTE;</span>
+<span class="fc" id="L1372">            case BinaryV3Format.TYPE_UNSIGNED_SHORT -&gt; TWO_BYTES;</span>
+<span class="fc" id="L1373">            case BinaryV3Format.TYPE_INT, BinaryV3Format.TYPE_UNSIGNED_INT, BinaryV3Format.TYPE_FLOAT -&gt; FOUR_BYTES;</span>
+<span class="fc" id="L1374">            case BinaryV3Format.TYPE_DOUBLE -&gt; EIGHT_BYTES;</span>
+<span class="fc" id="L1375">            default -&gt; 0;</span>
+        };
+    }
+
+    /**
+     * Checks that the number of elements is valid for a known semantic.
+     *
+     * @param semantic    semantic of the array.
+     * @param count       number of elements.
+     * @param vertexCount number of vertices of the chunk.
+     * @param indexCount  number of indices of the chunk.
+     * @return true if valid.
+     */
+    private static boolean isValidCount(
+            final int semantic, final long count, final long vertexCount, final long indexCount) {
+<span class="fc bfc" id="L1390" title="All 4 branches covered.">        return switch (semantic) {</span>
+<span class="fc bfc" id="L1391" title="All 2 branches covered.">            case BinaryV3Format.SEMANTIC_INDICES -&gt; count == indexCount;</span>
+<span class="fc bfc" id="L1392" title="All 4 branches covered.">            case BinaryV3Format.SEMANTIC_NAME -&gt; count &gt;= 1 &amp;&amp; count &lt;= BinaryV3Format.MAX_NAME_LENGTH;</span>
+<span class="fc bfc" id="L1393" title="All 2 branches covered.">            case BinaryV3Format.SEMANTIC_TRANSFORM -&gt; count == 1;</span>
+<span class="fc bfc" id="L1394" title="All 2 branches covered.">            default -&gt; count == vertexCount;</span>
+        };
+    }
+
+    /**
+     * Checks that the number of components is valid for a known semantic.
+     *
+     * @param semantic   semantic of the array.
+     * @param components number of components per element.
+     * @return true if valid.
+     */
+    private static boolean isValidComponents(final int semantic, final long components) {
+<span class="fc bfc" id="L1406" title="All 6 branches covered.">        return switch (semantic) {</span>
+<span class="fc bfc" id="L1407" title="All 2 branches covered.">            case BinaryV3Format.SEMANTIC_POSITIONS, BinaryV3Format.SEMANTIC_NORMALS -&gt; components == XYZ_COMPONENTS;</span>
+            case BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES, BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES -&gt;
+<span class="fc bfc" id="L1409" title="All 2 branches covered.">                    components == UV_COMPONENTS;</span>
+            case BinaryV3Format.SEMANTIC_COLORS, BinaryV3Format.SEMANTIC_FLOAT_COLORS -&gt;
+<span class="fc bfc" id="L1411" title="All 4 branches covered.">                    components &gt;= DataChunk.MIN_COLOR_COMPONENTS &amp;&amp; components &lt;= MAX_COLOR_COMPONENTS;</span>
+<span class="fc bfc" id="L1412" title="All 2 branches covered.">            case BinaryV3Format.SEMANTIC_TRANSFORM -&gt; components == MATRIX_VALUES;</span>
+<span class="fc bfc" id="L1413" title="All 4 branches covered.">            case BinaryV3Format.SEMANTIC_EXTRA -&gt; components &gt;= 1 &amp;&amp; components &lt;= ChunkArrays.MAX_ARRAY_LENGTH;</span>
+<span class="fc bfc" id="L1414" title="All 2 branches covered.">            default -&gt; components == 1;</span>
+        };
+    }
+
+    /**
+     * Checks that the component type is valid for a known semantic.
+     *
+     * @param semantic semantic of the array.
+     * @param type     component type.
+     * @return true if valid.
+     */
+    private static boolean isValidType(final int semantic, final int type) {
+<span class="fc bfc" id="L1426" title="All 4 branches covered.">        return switch (semantic) {</span>
+            case BinaryV3Format.SEMANTIC_COLORS, BinaryV3Format.SEMANTIC_NAME -&gt;
+<span class="fc bfc" id="L1428" title="All 2 branches covered.">                    type == BinaryV3Format.TYPE_UNSIGNED_BYTE;</span>
+<span class="fc bfc" id="L1429" title="All 2 branches covered.">            case BinaryV3Format.SEMANTIC_TRANSFORM -&gt; type == BinaryV3Format.TYPE_DOUBLE;</span>
+<span class="fc bfc" id="L1430" title="All 8 branches covered.">            case BinaryV3Format.SEMANTIC_INDICES -&gt; type == BinaryV3Format.TYPE_UNSIGNED_BYTE</span>
+                    || type == BinaryV3Format.TYPE_UNSIGNED_SHORT || type == BinaryV3Format.TYPE_UNSIGNED_INT
+                    || type == BinaryV3Format.TYPE_INT;
+<span class="fc bfc" id="L1433" title="All 2 branches covered.">            default -&gt; type == BinaryV3Format.TYPE_FLOAT;</span>
+        };
+    }
+
+    /**
+     * Handler of the textures stored in a file.
+     */
+    @FunctionalInterface
+    public interface TextureHandler {
+
+        /**
+         * Called for each texture, with the file access positioned at the first byte of the image.
+         *
+         * @param id          id of the texture.
+         * @param width       width of the texture.
+         * @param height      height of the texture.
+         * @param imageLength length of the image, in bytes.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the texture cannot be processed.
+         */
+        void onTexture(int id, int width, int height, long imageLength) throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Handler of the progress of the reading.
+     */
+    @FunctionalInterface
+    public interface ProgressHandler {
+
+        /**
+         * Called after each array is read.
+         *
+         * @param progress progress of the reading, between 0.0 and 1.0.
+         */
+        void onProgress(float progress);
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

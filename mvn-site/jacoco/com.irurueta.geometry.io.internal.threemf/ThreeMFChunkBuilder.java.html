@@ -1,0 +1,902 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFChunkBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threemf</a> &gt; <span class="el_source">ThreeMFChunkBuilder.java</span></div><h1>ThreeMFChunkBuilder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threemf;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.StagedGather;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.MeshData;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.ObjectKey;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.BaseMaterials;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.ColorGroup;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.MultiProperties;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.TextureGroup;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.TriangleGroup;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+
+/**
+ * Builds the chunks of a mesh from the data staged by {@link ThreeMFModelReader}.
+ * &lt;p&gt;
+ * Each chunk has the triangles of one material (a {@link TriangleGroup}) and no more vertices than a limit. Properties
+ * belong to the corners of the triangles in 3MF, so a vertex of a chunk is the pair of a position and a property
+ * (colors or texture coordinates), kept in a map of primitive arrays: one position can become several vertices.
+ * Triangles are taken in order, while their new vertices fit. Memory is bounded by the limit and not by the size of the
+ * mesh: triangles are read in small blocks and, for each chunk, positions and properties are read sorted by index,
+ * through windows that cover the runs of close elements, so there is one read per window and not one per value, and
+ * random order is not quadratic (as in {@link ChunkSplitter}).
+ * &lt;p&gt;
+ * Mapping: the base material gives the diffuse color and the transparency, a color group gives the colors of the
+ * vertices (4 components only if any is not opaque), and a group of texture coordinates gives the coordinates and the
+ * diffuse map, with the wrap modes of its texture ({@code none} is read as {@code clamp}). Multiproperties give the
+ * three of them. Chunks carry no transform and their bounding box is set. The materials and textures are kept in
+ * {@link Resources}, so chunks that share a material share the same instance.
+ * &lt;p&gt;
+ * A local implementation is needed because {@link ChunkSplitter} has a single index for all the arrays and a single
+ * material. It shares with it the constants and the growth of buffers ({@link ChunkArrays}), but its map has keys of 64
+ * bits (position and property), and its windows read from a {@link ChunkStaging} instead of a file.
+ */
+public final class ThreeMFChunkBuilder {
+
+    /**
+     * Start of the message of an index that is out of range.
+     */
+    private static final String INDEX = &quot;Index &quot;;
+
+    /**
+     * End of the message of an index that is out of range.
+     */
+    private static final String OUT_OF_RANGE = &quot; out of range&quot;;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ_COMPONENTS = 3;
+
+    /**
+     * Number of components of the texture coordinates of a vertex.
+     */
+    private static final int UV_COMPONENTS = 2;
+
+    /**
+     * Number of components of a color without alpha.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of components of a color with alpha.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Maximum value of a color component.
+     */
+    private static final short OPAQUE = 255;
+
+    /**
+     * Maximum value of the transparency of a material.
+     */
+    private static final float MAX_TRANSPARENCY = 100.0f;
+
+    /**
+     * Value of an empty slot of the map of vertices.
+     */
+    private static final long EMPTY = -1L;
+
+    /**
+     * Multiplier used to spread the keys of the map of vertices.
+     */
+    private static final long HASH_MULTIPLIER = 0x9E3779B97F4A7C15L;
+
+    /**
+     * Number of bits of a long.
+     */
+    private static final int LONG_BITS = Long.SIZE;
+
+    /**
+     * Minimum number of bits of the capacity of the map of vertices.
+     */
+    private static final int MIN_MAP_BITS = 4;
+
+    /**
+     * Maximum number of bits of the capacity of the map of vertices.
+     */
+    private static final int MAX_MAP_BITS = 30;
+
+    /**
+     * Mask to obtain the lower 32 bits of a long.
+     */
+    private static final long LOW_MASK = 0xffffffffL;
+
+    /**
+     * Number of slots of the map for each vertex of the chunk.
+     */
+    private static final int MAP_SLOTS_PER_VERTEX = 2;
+
+    /**
+     * Number of triangles read at once from the staging.
+     */
+    private static final int TRIANGLES_PER_READ = 1024;
+
+    /**
+     * Index of the first property of a staged triangle.
+     */
+    private static final int FIRST_PROPERTY = 3;
+
+    /**
+     * Index of the texture coordinates in an entry of multiproperties.
+     */
+    private static final int MULTI_TEXTURE = 1;
+
+    /**
+     * Index of the colors in an entry of multiproperties.
+     */
+    private static final int MULTI_COLOR = 2;
+
+    /**
+     * Model with the staged data.
+     */
+    private final ThreeMFStagedModel model;
+
+    /**
+     * Mesh whose chunks are built.
+     */
+    private final MeshData mesh;
+
+    /**
+     * Groups of triangles of the mesh, one for each material.
+     */
+    private final List&lt;TriangleGroup&gt; groups;
+
+    /**
+     * Maximum number of vertices of a chunk.
+     */
+    private final int maxVertices;
+
+    /**
+     * Materials and textures that are shared by the chunks.
+     */
+    private final Resources resources;
+
+    /**
+     * Triangles read from the staging and not yet taken.
+     */
+<span class="fc" id="L188">    private int[] triangleBuffer = new int[0];</span>
+
+    /**
+     * Number of triangles in the buffer.
+     */
+    private int bufferCount;
+
+    /**
+     * Position in the buffer of the next triangle.
+     */
+    private int bufferPosition;
+
+    /**
+     * Index of the current group.
+     */
+    private int groupIndex;
+
+    /**
+     * Index of the current block of the current group.
+     */
+    private int block;
+
+    /**
+     * Number of triangles of the current block that have been read.
+     */
+    private int readInBlock;
+
+    /**
+     * Description of the current group, or {@code null} until it is needed.
+     */
+    private Layout layout;
+
+    /**
+     * Position index of each vertex of the chunk being built, in order of first use.
+     */
+    private int[] storedPositions;
+
+    /**
+     * Property index of each vertex of the chunk being built, or {@link ThreeMFModel#NO_PROPERTY}.
+     */
+    private int[] storedProperties;
+
+    /**
+     * Indices of the chunk being built.
+     */
+    private int[] newIndices;
+
+    /**
+     * Number of vertices of the chunk being built.
+     */
+    private int vertexCount;
+
+    /**
+     * Number of indices of the chunk being built.
+     */
+    private int indexCount;
+
+    /**
+     * Keys (position and property) of the map from stored to new vertices.
+     */
+    private long[] mapKeys;
+
+    /**
+     * Values (new vertices) of the map from stored to new vertices.
+     */
+    private int[] mapValues;
+
+    /**
+     * Shift used to obtain the slot of a key of the map.
+     */
+    private int mapShift;
+
+    /**
+     * Constructor.
+     *
+     * @param model       model with the staged data. Its stagings must be finished.
+     * @param key         key of the object of the mesh.
+     * @param mesh        mesh whose chunks are built.
+     * @param maxVertices maximum number of vertices of a chunk.
+     * @param resources   materials and textures, shared with the chunks of other meshes.
+     * @throws GeometryDataException if the limit cannot hold a triangle.
+     */
+    public ThreeMFChunkBuilder(final ThreeMFStagedModel model, final ObjectKey key, final MeshData mesh,
+<span class="fc" id="L271">                        final int maxVertices, final Resources resources) throws GeometryDataException {</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        if (maxVertices &lt; ChunkSplitter.TRIANGLE_SIZE) {</span>
+<span class="fc" id="L273">            throw new GeometryDataException(&quot;The limit of vertices cannot hold a triangle&quot;);</span>
+        }
+<span class="fc" id="L275">        this.model = model;</span>
+<span class="fc" id="L276">        this.mesh = mesh;</span>
+<span class="fc" id="L277">        this.groups = model.getTriangleGroups(key);</span>
+<span class="fc" id="L278">        this.maxVertices = maxVertices;</span>
+<span class="fc" id="L279">        this.resources = resources;</span>
+
+<span class="fc" id="L281">        final var capacity = ChunkArrays.initialCapacity(maxVertices);</span>
+<span class="fc" id="L282">        storedPositions = new int[capacity];</span>
+<span class="fc" id="L283">        storedProperties = new int[capacity];</span>
+<span class="fc" id="L284">        newIndices = new int[capacity];</span>
+<span class="fc" id="L285">        resetMap(1 &lt;&lt; MIN_MAP_BITS);</span>
+<span class="fc" id="L286">    }</span>
+
+    /**
+     * Indicates if there are more chunks.
+     *
+     * @return true if there are more chunks, false otherwise.
+     */
+    public boolean hasNext() {
+<span class="pc bpc" id="L294" title="1 of 4 branches missed.">        while (groupIndex &lt; groups.size() &amp;&amp; groups.get(groupIndex).getTriangleCount() == 0) {</span>
+<span class="nc" id="L295">            nextGroup();</span>
+        }
+<span class="fc bfc" id="L297" title="All 2 branches covered.">        return groupIndex &lt; groups.size();</span>
+    }
+
+    /**
+     * Builds the next chunk.
+     *
+     * @return next chunk.
+     * @throws IOException            if an I/O error occurs.
+     * @throws GeometryDataException  if the staged data is corrupted.
+     * @throws NoSuchElementException if there are no more chunks.
+     */
+    public DataChunk next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        if (!hasNext()) {</span>
+<span class="fc" id="L310">            throw new NoSuchElementException();</span>
+        }
+<span class="fc" id="L312">        final var current = layoutOf(groups.get(groupIndex));</span>
+<span class="fc" id="L313">        model.getTriangles().openFileAccess();</span>
+<span class="fc" id="L314">        model.getVertices().openFileAccess();</span>
+
+<span class="fc" id="L316">        vertexCount = 0;</span>
+<span class="fc" id="L317">        indexCount = 0;</span>
+<span class="fc" id="L318">        resetMap(1 &lt;&lt; MIN_MAP_BITS);</span>
+<span class="fc" id="L319">        final var triangle = new int[ThreeMFStagedModel.TRIANGLE_INTS];</span>
+<span class="fc bfc" id="L320" title="All 4 branches covered.">        while (peekTriangle(triangle) &amp;&amp; addTriangle(triangle, current)) {</span>
+<span class="fc" id="L321">            bufferPosition++;</span>
+        }
+<span class="fc" id="L323">        final var chunk = buildChunk(current);</span>
+<span class="fc bfc" id="L324" title="All 2 branches covered.">        if (!hasMoreTriangles()) {</span>
+<span class="fc" id="L325">            nextGroup();</span>
+        }
+<span class="fc" id="L327">        return chunk;</span>
+    }
+
+    /**
+     * Moves to the next group of triangles.
+     */
+    private void nextGroup() {
+<span class="fc" id="L334">        groupIndex++;</span>
+<span class="fc" id="L335">        layout = null;</span>
+<span class="fc" id="L336">        block = 0;</span>
+<span class="fc" id="L337">        readInBlock = 0;</span>
+<span class="fc" id="L338">        bufferCount = 0;</span>
+<span class="fc" id="L339">        bufferPosition = 0;</span>
+<span class="fc" id="L340">    }</span>
+
+    /**
+     * Indicates if the current group has triangles that have not been taken.
+     *
+     * @return true if there are more triangles.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated.
+     */
+    private boolean hasMoreTriangles() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        if (bufferPosition &lt; bufferCount) {</span>
+<span class="fc" id="L351">            return true;</span>
+        }
+<span class="fc" id="L353">        final var group = groups.get(groupIndex);</span>
+<span class="fc bfc" id="L354" title="All 4 branches covered.">        while (block &lt; group.getBlockCount() &amp;&amp; readInBlock &gt;= group.getBlockTriangles(block)) {</span>
+<span class="fc" id="L355">            block++;</span>
+<span class="fc" id="L356">            readInBlock = 0;</span>
+        }
+<span class="fc bfc" id="L358" title="All 2 branches covered.">        if (block &gt;= group.getBlockCount()) {</span>
+<span class="fc" id="L359">            return false;</span>
+        }
+<span class="fc" id="L361">        final var count = Math.min(TRIANGLES_PER_READ, group.getBlockTriangles(block) - readInBlock);</span>
+<span class="fc" id="L362">        final var offset = group.getBlockPosition(block) + (long) readInBlock * ThreeMFStagedModel.TRIANGLE_BYTES;</span>
+<span class="fc" id="L363">        triangleBuffer = model.getTriangles().readInts(offset, Integer.BYTES, count * ThreeMFStagedModel.TRIANGLE_INTS);</span>
+<span class="fc" id="L364">        bufferCount = count;</span>
+<span class="fc" id="L365">        bufferPosition = 0;</span>
+<span class="fc" id="L366">        readInBlock += count;</span>
+<span class="fc" id="L367">        return true;</span>
+    }
+
+    /**
+     * Copies the next triangle of the current group, without taking it.
+     *
+     * @param triangle array where the 6 values of the triangle are copied.
+     * @return true if there was a triangle, false if the group has no more.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated.
+     */
+    private boolean peekTriangle(final int[] triangle) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        if (!hasMoreTriangles()) {</span>
+<span class="fc" id="L380">            return false;</span>
+        }
+<span class="fc" id="L382">        System.arraycopy(triangleBuffer, bufferPosition * ThreeMFStagedModel.TRIANGLE_INTS, triangle, 0,</span>
+                ThreeMFStagedModel.TRIANGLE_INTS);
+<span class="fc" id="L384">        return true;</span>
+    }
+
+    /**
+     * Adds a triangle to the chunk being built, if its new vertices fit.
+     *
+     * @param triangle staged triangle: 3 vertices and 3 properties.
+     * @param current  description of the group.
+     * @return true if the triangle has been added, false if it does not fit.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    private boolean addTriangle(final int[] triangle, final Layout current) throws GeometryDataException {
+<span class="fc" id="L396">        final var keys = new long[ChunkSplitter.TRIANGLE_SIZE];</span>
+<span class="fc" id="L397">        var needed = 0;</span>
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        for (var k = 0; k &lt; keys.length; k++) {</span>
+<span class="fc" id="L399">            final var vertex = triangle[k];</span>
+<span class="pc bpc" id="L400" title="1 of 4 branches missed.">            if (vertex &lt; 0 || vertex &gt;= mesh.vertexCount()) {</span>
+<span class="fc" id="L401">                throw new GeometryDataException(INDEX + vertex + OUT_OF_RANGE);</span>
+            }
+<span class="fc bfc" id="L403" title="All 2 branches covered.">            final var property = current.perCorner() ? triangle[FIRST_PROPERTY + k] : ThreeMFModel.NO_PROPERTY;</span>
+<span class="pc bpc" id="L404" title="1 of 4 branches missed.">            if (current.perCorner() &amp;&amp; property &lt; 0) {</span>
+<span class="nc" id="L405">                throw new GeometryDataException(&quot;Corner without property in a mesh with properties&quot;);</span>
+            }
+<span class="fc" id="L407">            keys[k] = keyOf(vertex, property);</span>
+<span class="pc bpc" id="L408" title="1 of 4 branches missed.">            if (lookup(keys[k]) == (int) EMPTY &amp;&amp; !isRepeated(keys, k)) {</span>
+<span class="fc" id="L409">                needed++;</span>
+            }
+        }
+<span class="pc bpc" id="L412" title="1 of 4 branches missed.">        if (vertexCount + needed &gt; maxVertices</span>
+                || indexCount + keys.length &gt; ChunkArrays.MAX_ARRAY_LENGTH) {
+<span class="fc" id="L414">            return false;</span>
+        }
+
+<span class="fc" id="L417">        ensureIndexCapacity(indexCount + keys.length);</span>
+<span class="fc bfc" id="L418" title="All 2 branches covered.">        for (final var key : keys) {</span>
+<span class="fc" id="L419">            var newIndex = lookup(key);</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">            if (newIndex == (int) EMPTY) {</span>
+<span class="fc" id="L421">                newIndex = addVertex(key);</span>
+            }
+<span class="fc" id="L423">            newIndices[indexCount++] = newIndex;</span>
+        }
+<span class="fc" id="L425">        return true;</span>
+    }
+
+    /**
+     * Gets the key of a vertex of a chunk.
+     *
+     * @param position index of the position.
+     * @param property index of the property, or {@link ThreeMFModel#NO_PROPERTY}.
+     * @return key.
+     */
+    private static long keyOf(final int position, final int property) {
+<span class="fc" id="L436">        return ((long) position &lt;&lt; Integer.SIZE) | (property &amp; LOW_MASK);</span>
+    }
+
+    /**
+     * Gets the index of the position of a key.
+     *
+     * @param key key of a vertex.
+     * @return index of the position.
+     */
+    private static int positionOf(final long key) {
+<span class="fc" id="L446">        return (int) (key &gt;&gt;&gt; Integer.SIZE);</span>
+    }
+
+    /**
+     * Gets the index of the property of a key.
+     *
+     * @param key key of a vertex.
+     * @return index of the property, or {@link ThreeMFModel#NO_PROPERTY}.
+     */
+    private static int propertyOf(final long key) {
+<span class="fc" id="L456">        return (int) key;</span>
+    }
+
+    /**
+     * Indicates if a key is repeated in a previous position.
+     *
+     * @param keys keys of the corners of a triangle.
+     * @param k    position of the key to be checked.
+     * @return true if the key is repeated, false otherwise.
+     */
+    private static boolean isRepeated(final long[] keys, final int k) {
+<span class="fc bfc" id="L467" title="All 2 branches covered.">        for (var j = 0; j &lt; k; j++) {</span>
+<span class="pc bpc" id="L468" title="1 of 2 branches missed.">            if (keys[j] == keys[k]) {</span>
+<span class="nc" id="L469">                return true;</span>
+            }
+        }
+<span class="fc" id="L472">        return false;</span>
+    }
+
+    /**
+     * Adds a vertex to the chunk being built.
+     *
+     * @param key key of the vertex.
+     * @return new index of the vertex.
+     * @throws GeometryDataException if the chunk is too large.
+     */
+    private int addVertex(final long key) throws GeometryDataException {
+<span class="pc bpc" id="L483" title="1 of 2 branches missed.">        if (vertexCount + 1 &gt; storedPositions.length) {</span>
+<span class="nc" id="L484">            final var capacity = ChunkArrays.grow(storedPositions.length, vertexCount + 1L, maxVertices);</span>
+<span class="nc" id="L485">            storedPositions = Arrays.copyOf(storedPositions, capacity);</span>
+<span class="nc" id="L486">            storedProperties = Arrays.copyOf(storedProperties, capacity);</span>
+        }
+<span class="fc" id="L488">        final var newVertex = vertexCount++;</span>
+<span class="fc" id="L489">        storedPositions[newVertex] = positionOf(key);</span>
+<span class="fc" id="L490">        storedProperties[newVertex] = propertyOf(key);</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">        if ((long) vertexCount * MAP_SLOTS_PER_VERTEX &gt; mapKeys.length) {</span>
+<span class="fc" id="L492">            resetMap(mapKeys.length * MAP_SLOTS_PER_VERTEX);</span>
+<span class="fc bfc" id="L493" title="All 2 branches covered.">            for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="fc" id="L494">                put(keyOf(storedPositions[i], storedProperties[i]), i);</span>
+            }
+        } else {
+<span class="fc" id="L497">            put(key, newVertex);</span>
+        }
+<span class="fc" id="L499">        return newVertex;</span>
+    }
+
+    /**
+     * Makes room for indices.
+     *
+     * @param required number of indices required.
+     * @throws GeometryDataException if the chunk is too large.
+     */
+    private void ensureIndexCapacity(final int required) throws GeometryDataException {
+<span class="fc bfc" id="L509" title="All 2 branches covered.">        if (required &gt; newIndices.length) {</span>
+<span class="fc" id="L510">            final var capacity = ChunkArrays.grow(newIndices.length, required, ChunkArrays.MAX_ARRAY_LENGTH);</span>
+<span class="fc" id="L511">            newIndices = Arrays.copyOf(newIndices, capacity);</span>
+        }
+<span class="fc" id="L513">    }</span>
+
+    /**
+     * Creates an empty map able to hold at least the given number of slots.
+     *
+     * @param minCapacity minimum number of slots.
+     */
+    private void resetMap(final int minCapacity) {
+<span class="fc" id="L521">        final var bits = Math.min(MAX_MAP_BITS,</span>
+<span class="fc" id="L522">                Math.max(MIN_MAP_BITS, Integer.SIZE - Integer.numberOfLeadingZeros(minCapacity - 1)));</span>
+<span class="fc" id="L523">        mapKeys = new long[1 &lt;&lt; bits];</span>
+<span class="fc" id="L524">        mapValues = new int[1 &lt;&lt; bits];</span>
+<span class="fc" id="L525">        mapShift = LONG_BITS - bits;</span>
+<span class="fc" id="L526">        Arrays.fill(mapKeys, EMPTY);</span>
+<span class="fc" id="L527">    }</span>
+
+    /**
+     * Gets the slot where a key is or should be placed.
+     *
+     * @param key key of the map.
+     * @return slot of the key.
+     */
+    private int slot(final long key) {
+<span class="fc" id="L536">        var s = (int) ((key * HASH_MULTIPLIER) &gt;&gt;&gt; mapShift);</span>
+<span class="fc bfc" id="L537" title="All 4 branches covered.">        while (mapKeys[s] != EMPTY &amp;&amp; mapKeys[s] != key) {</span>
+<span class="fc" id="L538">            s = (s + 1) &amp; (mapKeys.length - 1);</span>
+        }
+<span class="fc" id="L540">        return s;</span>
+    }
+
+    /**
+     * Gets the new index of a vertex.
+     *
+     * @param key key of the vertex.
+     * @return new index or {@code (int) EMPTY} if the vertex is not in the chunk.
+     */
+    private int lookup(final long key) {
+<span class="fc" id="L550">        final var s = slot(key);</span>
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        return mapKeys[s] == EMPTY ? (int) EMPTY : mapValues[s];</span>
+    }
+
+    /**
+     * Stores the new index of a vertex.
+     *
+     * @param key   key of the vertex.
+     * @param value new index.
+     */
+    private void put(final long key, final int value) {
+<span class="fc" id="L561">        final var s = slot(key);</span>
+<span class="fc" id="L562">        mapKeys[s] = key;</span>
+<span class="fc" id="L563">        mapValues[s] = value;</span>
+<span class="fc" id="L564">    }</span>
+
+    /**
+     * Reads the arrays of the chunk being built.
+     *
+     * @param current description of the group.
+     * @return built chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staged data is corrupted.
+     */
+    private DataChunk buildChunk(final Layout current) throws IOException, GeometryDataException {
+<span class="fc" id="L575">        final var chunk = new DataChunk();</span>
+<span class="fc" id="L576">        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);</span>
+<span class="fc" id="L577">        chunk.setMaterial(current.material());</span>
+<span class="fc bfc" id="L578" title="All 2 branches covered.">        if (mesh.name() != null) {</span>
+<span class="fc" id="L579">            chunk.setName(mesh.name());</span>
+        }
+<span class="fc" id="L581">        readPositions(chunk);</span>
+<span class="fc" id="L582">        chunk.setIndicesData(Arrays.copyOf(newIndices, indexCount));</span>
+<span class="fc bfc" id="L583" title="All 2 branches covered.">        if (current.perCorner()) {</span>
+<span class="fc" id="L584">            readProperties(chunk, current);</span>
+        }
+<span class="fc" id="L586">        return chunk;</span>
+    }
+
+    /**
+     * Reads the positions of the chunk being built and computes its bounding box.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated.
+     */
+    private void readPositions(final DataChunk chunk) throws IOException, GeometryDataException {
+<span class="fc" id="L597">        final var staging = model.getVertices();</span>
+<span class="fc" id="L598">        final var result = new float[vertexCount * XYZ_COMPONENTS];</span>
+<span class="fc" id="L599">        StagedGather.gather(mesh.vertexPosition(), storedPositions, vertexCount, ThreeMFStagedModel.VERTEX_BYTES,</span>
+<span class="fc" id="L600">                XYZ_COMPONENTS, staging::readFloats, result);</span>
+<span class="fc" id="L601">        StagedGather.setBounds(chunk, result);</span>
+<span class="fc" id="L602">    }</span>
+
+    /**
+     * Reads the colors and the texture coordinates of the chunk being built, when its group has them.
+     *
+     * @param chunk   chunk to be updated.
+     * @param current description of the group.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated or an index is out of range.
+     */
+    private void readProperties(final DataChunk chunk, final Layout current) throws IOException, GeometryDataException {
+<span class="fc" id="L613">        var colorIndices = Arrays.copyOf(storedProperties, vertexCount);</span>
+<span class="fc" id="L614">        var textureIndices = colorIndices;</span>
+<span class="fc bfc" id="L615" title="All 2 branches covered.">        if (current.multi() != null) {</span>
+<span class="fc" id="L616">            final var staging = current.multi().staging();</span>
+<span class="fc" id="L617">            staging.openFileAccess();</span>
+<span class="fc" id="L618">            final var entries = new int[vertexCount * ThreeMFStagedModel.MULTI_INTS];</span>
+<span class="fc" id="L619">            Arrays.fill(entries, ThreeMFModel.NO_PROPERTY);</span>
+<span class="fc" id="L620">            StagedGather.gather(0L, storedProperties, vertexCount, ThreeMFStagedModel.MULTI_BYTES,</span>
+                    ThreeMFStagedModel.MULTI_INTS,
+<span class="fc" id="L622">                    (offset, count) -&gt; staging.readInts(offset, Integer.BYTES, count), entries);</span>
+<span class="fc" id="L623">            colorIndices = new int[vertexCount];</span>
+<span class="fc" id="L624">            textureIndices = new int[vertexCount];</span>
+<span class="fc bfc" id="L625" title="All 2 branches covered.">            for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="fc" id="L626">                colorIndices[i] = entries[i * ThreeMFStagedModel.MULTI_INTS + MULTI_COLOR];</span>
+<span class="fc" id="L627">                textureIndices[i] = entries[i * ThreeMFStagedModel.MULTI_INTS + MULTI_TEXTURE];</span>
+            }
+        }
+<span class="fc bfc" id="L630" title="All 2 branches covered.">        if (current.colors() != null) {</span>
+<span class="fc" id="L631">            readColors(chunk, current.colors(), colorIndices);</span>
+        }
+<span class="fc bfc" id="L633" title="All 2 branches covered.">        if (current.textures() != null) {</span>
+<span class="fc" id="L634">            readTextureCoordinates(chunk, current.textures(), textureIndices);</span>
+        }
+<span class="fc" id="L636">    }</span>
+
+    /**
+     * Reads the colors of the chunk being built. Vertices without a color are opaque white.
+     *
+     * @param chunk   chunk to be updated.
+     * @param group   group of colors.
+     * @param indices index of the color of each vertex, or {@link ThreeMFModel#NO_PROPERTY}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated or an index is out of range.
+     */
+    private void readColors(final DataChunk chunk, final ColorGroup group, final int[] indices)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L649">        checkRange(indices, group.count());</span>
+<span class="fc" id="L650">        final var staging = model.getColors();</span>
+<span class="fc" id="L651">        staging.openFileAccess();</span>
+<span class="fc" id="L652">        final var rgba = new short[vertexCount * RGBA_COMPONENTS];</span>
+<span class="fc" id="L653">        Arrays.fill(rgba, OPAQUE);</span>
+<span class="fc" id="L654">        StagedGather.gather(group.position(), indices, vertexCount, ThreeMFStagedModel.COLOR_BYTES, RGBA_COMPONENTS,</span>
+<span class="fc" id="L655">                staging::readBytes, rgba);</span>
+
+<span class="fc" id="L657">        var withAlpha = false;</span>
+<span class="fc bfc" id="L658" title="All 4 branches covered.">        for (var i = RGB_COMPONENTS; i &lt; rgba.length &amp;&amp; !withAlpha; i += RGBA_COMPONENTS) {</span>
+<span class="fc bfc" id="L659" title="All 2 branches covered.">            withAlpha = rgba[i] != OPAQUE;</span>
+        }
+<span class="fc bfc" id="L661" title="All 2 branches covered.">        if (withAlpha) {</span>
+<span class="fc" id="L662">            chunk.setColorData(rgba);</span>
+<span class="fc" id="L663">            chunk.setColorComponents(RGBA_COMPONENTS);</span>
+        } else {
+<span class="fc" id="L665">            final var rgb = new short[vertexCount * RGB_COMPONENTS];</span>
+<span class="fc bfc" id="L666" title="All 2 branches covered.">            for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="fc" id="L667">                System.arraycopy(rgba, i * RGBA_COMPONENTS, rgb, i * RGB_COMPONENTS, RGB_COMPONENTS);</span>
+            }
+<span class="fc" id="L669">            chunk.setColorData(rgb);</span>
+<span class="fc" id="L670">            chunk.setColorComponents(RGB_COMPONENTS);</span>
+        }
+<span class="fc" id="L672">    }</span>
+
+    /**
+     * Reads the texture coordinates of the chunk being built. Vertices without them get (0, 0).
+     *
+     * @param chunk   chunk to be updated.
+     * @param group   group of texture coordinates.
+     * @param indices index of the coordinates of each vertex, or {@link ThreeMFModel#NO_PROPERTY}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated or an index is out of range.
+     */
+    private void readTextureCoordinates(final DataChunk chunk, final TextureGroup group, final int[] indices)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L685">        checkRange(indices, group.count());</span>
+<span class="fc" id="L686">        final var staging = model.getTextureCoordinates();</span>
+<span class="fc" id="L687">        staging.openFileAccess();</span>
+<span class="fc" id="L688">        final var result = new float[vertexCount * UV_COMPONENTS];</span>
+<span class="fc" id="L689">        StagedGather.gather(group.position(), indices, vertexCount, ThreeMFStagedModel.TEXTURE_COORDINATE_BYTES,</span>
+                UV_COMPONENTS,
+<span class="fc" id="L691">                staging::readFloats, result);</span>
+<span class="fc" id="L692">        chunk.setTextureCoordinatesData(result);</span>
+<span class="fc" id="L693">    }</span>
+
+    /**
+     * Checks that indices are inside a group.
+     *
+     * @param indices indices, where negative ones mean none.
+     * @param count   number of elements of the group.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    private void checkRange(final int[] indices, final long count) throws GeometryDataException {
+<span class="fc bfc" id="L703" title="All 2 branches covered.">        for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="pc bpc" id="L704" title="1 of 2 branches missed.">            if (indices[i] &gt;= count) {</span>
+<span class="nc" id="L705">                throw new GeometryDataException(&quot;Property &quot; + indices[i] + OUT_OF_RANGE);</span>
+            }
+        }
+<span class="fc" id="L708">    }</span>
+
+
+    /**
+     * Gets the description of a group, creating it the first time.
+     *
+     * @param group current group.
+     * @return description.
+     * @throws GeometryDataException if the group refers to a missing resource.
+     */
+    private Layout layoutOf(final TriangleGroup group) throws GeometryDataException {
+<span class="fc bfc" id="L719" title="All 2 branches covered.">        if (layout == null) {</span>
+<span class="fc" id="L720">            layout = createLayout(group);</span>
+        }
+<span class="fc" id="L722">        return layout;</span>
+    }
+
+    /**
+     * Describes a group: its material and where its properties are.
+     *
+     * @param group group.
+     * @return description.
+     * @throws GeometryDataException if the group refers to a missing resource.
+     */
+    private Layout createLayout(final TriangleGroup group) throws GeometryDataException {
+<span class="fc" id="L733">        final var properties = model.getProperties();</span>
+<span class="fc" id="L734">        final var key = group.getProperty();</span>
+<span class="fc bfc" id="L735" title="All 2 branches covered.">        final var property = key == null ? null : properties.get(key);</span>
+<span class="fc" id="L736">        ObjectKey baseKey = null;</span>
+<span class="fc" id="L737">        ObjectKey textureKey = null;</span>
+<span class="fc" id="L738">        ColorGroup colors = null;</span>
+<span class="fc" id="L739">        TextureGroup textures = null;</span>
+<span class="fc" id="L740">        MultiProperties multi = null;</span>
+<span class="pc bpc" id="L741" title="1 of 6 branches missed.">        switch (property) {</span>
+            case null -&gt; {
+                // no property
+<span class="fc" id="L744">            }</span>
+<span class="fc" id="L745">            case BaseMaterials ignored -&gt; baseKey = key;</span>
+<span class="fc" id="L746">            case ColorGroup colorGroup -&gt; colors = colorGroup;</span>
+<span class="fc" id="L747">            case TextureGroup textureGroup -&gt; {</span>
+<span class="fc" id="L748">                textures = textureGroup;</span>
+<span class="fc" id="L749">                textureKey = key;</span>
+<span class="fc" id="L750">            }</span>
+<span class="fc" id="L751">            case MultiProperties m -&gt; {</span>
+<span class="fc" id="L752">                multi = m;</span>
+<span class="fc" id="L753">                baseKey = m.baseMaterials();</span>
+<span class="fc" id="L754">                textureKey = m.textureGroup();</span>
+<span class="pc bpc" id="L755" title="1 of 4 branches missed.">                textures = textureKey != null &amp;&amp; properties.get(textureKey) instanceof TextureGroup t ? t : null;</span>
+<span class="pc bpc" id="L756" title="1 of 4 branches missed.">                colors = m.colorGroup() != null &amp;&amp; properties.get(m.colorGroup()) instanceof ColorGroup c ? c : null;</span>
+<span class="fc" id="L757">            }</span>
+<span class="nc" id="L758">            default -&gt; throw new GeometryDataException(&quot;Triangles refer to a resource that has no properties&quot;);</span>
+        }
+<span class="fc bfc" id="L760" title="All 2 branches covered.">        final var base = baseKey == null ? null : properties.get(baseKey);</span>
+<span class="fc" id="L761">        return new Layout(materialOf(base, group.getBaseIndex(), baseKey, textureKey, textures),</span>
+                colors, textures, multi);
+    }
+
+    /**
+     * Gets the material of a group, shared by all its chunks.
+     *
+     * @param base       base materials, or {@code null}.
+     * @param baseIndex  index of the base material.
+     * @param baseKey    key of the base materials, or {@code null}.
+     * @param textureKey key of the group of texture coordinates, or {@code null}.
+     * @param textures   group of texture coordinates, or {@code null}.
+     * @return material, or {@code null} if the group has no base material or texture.
+     * @throws GeometryDataException if a resource is missing or an index is out of range.
+     */
+    private Material materialOf(final ThreeMFStagedModel.Property base, final int baseIndex, final ObjectKey baseKey,
+                                final ObjectKey textureKey, final TextureGroup textures) throws GeometryDataException {
+<span class="pc bpc" id="L778" title="1 of 4 branches missed.">        final var usesBase = base instanceof BaseMaterials &amp;&amp; baseIndex &gt;= 0;</span>
+<span class="fc bfc" id="L779" title="All 4 branches covered.">        if (!usesBase &amp;&amp; textures == null) {</span>
+<span class="fc" id="L780">            return null;</span>
+        }
+<span class="fc bfc" id="L782" title="All 2 branches covered.">        final var materialKey = new MaterialKey(usesBase ? baseKey : null,</span>
+<span class="fc bfc" id="L783" title="All 4 branches covered.">                usesBase ? baseIndex : ThreeMFModel.NO_PROPERTY, textures == null ? null : textureKey);</span>
+<span class="fc" id="L784">        var material = resources.materials.get(materialKey);</span>
+<span class="fc bfc" id="L785" title="All 2 branches covered.">        if (material == null) {</span>
+<span class="fc" id="L786">            material = new Material();</span>
+<span class="fc bfc" id="L787" title="All 2 branches covered.">            if (usesBase) {</span>
+<span class="fc" id="L788">                applyBase(material, (BaseMaterials) base, baseIndex);</span>
+            }
+<span class="fc bfc" id="L790" title="All 2 branches covered.">            if (textures != null) {</span>
+<span class="fc" id="L791">                material.setDiffuseTextureMap(textureOf(textures));</span>
+            }
+<span class="fc" id="L793">            resources.materials.put(materialKey, material);</span>
+        }
+<span class="fc" id="L795">        return material;</span>
+    }
+
+    /**
+     * Sets the diffuse color and the transparency of a material.
+     *
+     * @param material material to be updated.
+     * @param base     base materials.
+     * @param index    index of the base material.
+     * @throws GeometryDataException if the index is out of range.
+     */
+    private static void applyBase(final Material material, final BaseMaterials base, final int index)
+            throws GeometryDataException {
+<span class="pc bpc" id="L808" title="1 of 2 branches missed.">        if (index &gt;= base.materials().size()) {</span>
+<span class="nc" id="L809">            throw new GeometryDataException(&quot;Base material &quot; + index + OUT_OF_RANGE);</span>
+        }
+<span class="fc" id="L811">        final var color = base.materials().get(index);</span>
+<span class="fc" id="L812">        material.setDiffuseColor((short) color.red(), (short) color.green(), (short) color.blue());</span>
+<span class="fc bfc" id="L813" title="All 2 branches covered.">        if (color.alpha() &lt; OPAQUE) {</span>
+<span class="fc" id="L814">            material.setTransparency((short) Math.round((OPAQUE - color.alpha()) * MAX_TRANSPARENCY / OPAQUE));</span>
+        }
+<span class="fc" id="L816">    }</span>
+
+    /**
+     * Gets the texture of a group of texture coordinates, shared by all the materials that use it.
+     *
+     * @param textures group of texture coordinates.
+     * @return texture, named as the part of its image and with the identifier given to the listener with the image.
+     * @throws GeometryDataException if the texture resource is missing.
+     */
+    private Texture textureOf(final TextureGroup textures) throws GeometryDataException {
+<span class="fc" id="L826">        final var key = textures.texture();</span>
+<span class="fc" id="L827">        var texture = resources.textures.get(key);</span>
+<span class="pc bpc" id="L828" title="1 of 2 branches missed.">        if (texture == null) {</span>
+<span class="pc bpc" id="L829" title="1 of 2 branches missed.">            if (!(model.getProperties().get(textures.texture()) instanceof ThreeMFStagedModel.Texture resource)) {</span>
+<span class="nc" id="L830">                throw new GeometryDataException(&quot;Missing texture resource &quot; + textures.texture().id());</span>
+            }
+<span class="fc" id="L832">            final var path = resource.resource().path();</span>
+<span class="fc" id="L833">            texture = new Texture(path, model.getImageIds().get(path));</span>
+<span class="fc" id="L834">            texture.setWrapModeU(wrapModeOf(resource.resource().tileStyleU()));</span>
+<span class="fc" id="L835">            texture.setWrapModeV(wrapModeOf(resource.resource().tileStyleV()));</span>
+<span class="fc" id="L836">            resources.textures.put(key, texture);</span>
+        }
+<span class="fc" id="L838">        return texture;</span>
+    }
+
+    /**
+     * Gets the wrap mode of a tile style.
+     *
+     * @param tileStyle tile style: {@code wrap}, {@code mirror}, {@code clamp} or {@code none}.
+     * @return wrap mode. Any other value, and {@code none}, is clamp.
+     */
+    private static TextureWrapMode wrapModeOf(final String tileStyle) {
+<span class="fc bfc" id="L848" title="All 3 branches covered.">        return switch (tileStyle) {</span>
+<span class="fc" id="L849">            case ThreeMFFormat.TILE_WRAP -&gt; TextureWrapMode.REPEAT;</span>
+<span class="fc" id="L850">            case ThreeMFFormat.TILE_MIRROR -&gt; TextureWrapMode.MIRRORED_REPEAT;</span>
+<span class="fc" id="L851">            default -&gt; TextureWrapMode.CLAMP_TO_EDGE;</span>
+        };
+    }
+
+    /**
+     * Materials and textures created for the chunks, so that chunks (also of different meshes) that use the same one
+     * share the same instance.
+     */
+<span class="fc" id="L859">    public static final class Resources {</span>
+
+        /**
+         * Materials by their key.
+         */
+<span class="fc" id="L864">        private final Map&lt;MaterialKey, Material&gt; materials = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Textures by the key of their resource.
+         */
+<span class="fc" id="L869">        private final Map&lt;ObjectKey, Texture&gt; textures = new HashMap&lt;&gt;();</span>
+    }
+
+    /**
+     * Description of a group of triangles.
+     *
+     * @param material material of the chunks, or {@code null}.
+     * @param colors   group of colors, or {@code null}.
+     * @param textures group of texture coordinates, or {@code null}.
+     * @param multi    multiproperties that combine them, or {@code null}.
+     */
+<span class="fc" id="L880">    private record Layout(Material material, ColorGroup colors, TextureGroup textures, MultiProperties multi) {</span>
+
+        /**
+         * Indicates if the property of each corner makes vertices different.
+         *
+         * @return true if there are colors or texture coordinates.
+         */
+        boolean perCorner() {
+<span class="fc bfc" id="L888" title="All 4 branches covered.">            return colors != null || textures != null;</span>
+        }
+    }
+
+    /**
+     * Key of a material: its base material and its texture.
+     *
+     * @param baseKey    key of the base materials, or {@code null}.
+     * @param baseIndex  index of the base material, or {@link ThreeMFModel#NO_PROPERTY}.
+     * @param textureKey key of the group of texture coordinates, or {@code null}.
+     */
+<span class="fc" id="L899">    private record MaterialKey(ObjectKey baseKey, int baseIndex, ObjectKey textureKey) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

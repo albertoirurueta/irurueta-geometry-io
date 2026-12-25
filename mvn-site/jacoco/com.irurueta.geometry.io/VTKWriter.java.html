@@ -1,0 +1,1006 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VTKWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">VTKWriter.java</span></div><h1>VTKWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.PlanarOutput;
+import java.io.File;
+import java.io.FilterOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Writes a mesh as a VTK PolyData file, either to a file or to a stream. The mesh is read once from the reader and
+ * staged in a temporary file, as {@link AbstractStagedMeshWriter} explains, because VTK files store each array
+ * (points, normals, colors...) on its own and need totals before the data. The arrays are produced vertex by vertex
+ * and are written in planar order through {@link PlanarOutput}, so memory does not grow with the size of the mesh.
+ * &lt;p&gt;
+ * The storage is chosen with {@link #setStorageMode(VTKStorageMode)}. By default it is
+ * {@link VTKStorageMode#LEGACY_BINARY}, or {@link VTKStorageMode#XML_RAW} when the output file name ends in
+ * {@code .vtp}. Files are never compressed.
+ * &lt;p&gt;
+ * Legacy files are version 3.0 (big endian binary values, or text), or version 5.1 with 64-bit {@code OFFSETS} and
+ * {@code CONNECTIVITY} when a section needs more than 2&lt;sup&gt;31&lt;/sup&gt; - 1 values. XML files are version 1.0 with
+ * {@code UInt64} headers, little endian, and {@code Int64} cells.
+ * &lt;p&gt;
+ * All the vertices are the points of the data set. Points of a point cloud are {@code VERTICES} cells, segments are
+ * {@code LINES} and triangles are {@code POLYGONS}. Normals are {@code Normals}, texture coordinates
+ * {@code TextureCoordinates} (2 components), colors are an unsigned byte array of 3 or 4 components named {@code RGB}
+ * or {@code RGBA} (alpha is written when some color is not opaque) and every extra attribute is a {@code float}
+ * array with its name, percent-encoded in legacy files and escaped in XML ones.
+ * &lt;p&gt;
+ * Transforms are applied. Triangles, lines, points, normals, colors (with alpha), texture coordinates and extra
+ * attributes are held; names, materials, textures and the rest are reported through {@link #getLostFeatures()} (see
+ * {@link GeometryWriter}). Float colors are written as 8-bit sRGB colors.
+ */
+public class VTKWriter extends AbstractStagedMeshWriter {
+
+    /**
+     * Features that VTK holds besides triangles and transforms.
+     */
+<span class="fc" id="L63">    private static final Set&lt;GeometryFeature&gt; HELD = Collections.unmodifiableSet(EnumSet.of(</span>
+            GeometryFeature.LINES, GeometryFeature.POINTS, GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS,
+            GeometryFeature.COLOR_ALPHA, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.EXTRA_ATTRIBUTES));
+
+    /**
+     * Extension of XML PolyData files.
+     */
+    private static final String XML_EXTENSION = &quot;.vtp&quot;;
+
+    /**
+     * Title of legacy files.
+     */
+    private static final String TITLE = &quot;irurueta-geometry-io&quot;;
+
+    /**
+     * Name of the array of normals.
+     */
+    private static final String NORMALS = &quot;Normals&quot;;
+
+    /**
+     * Name of the array of texture coordinates.
+     */
+    private static final String TEXTURE_COORDINATES = &quot;TextureCoordinates&quot;;
+
+    /**
+     * Name of the array of colors without alpha.
+     */
+    private static final String RGB_NAME = &quot;RGB&quot;;
+
+    /**
+     * Name of the array of colors with alpha.
+     */
+    private static final String RGBA_NAME = &quot;RGBA&quot;;
+
+    /**
+     * Prefix of the planar arrays of extra attributes.
+     */
+    private static final String ATTRIBUTE_PREFIX = &quot;attribute:&quot;;
+
+    /**
+     * Type name of floats in legacy files, preceded by a space.
+     */
+    private static final String FLOAT = &quot; float&quot;;
+
+    /**
+     * Space.
+     */
+    private static final String SPACE = &quot; &quot;;
+
+    /**
+     * Keyword of scalar arrays.
+     */
+    private static final String SCALARS = &quot;SCALARS &quot;;
+
+    /**
+     * Line that selects the default color table.
+     */
+    private static final String LOOKUP = &quot;LOOKUP_TABLE default&quot;;
+
+    /**
+     * Quote of XML attributes.
+     */
+    private static final String QUOTE = &quot;\&quot;&quot;;
+
+    /**
+     * End of an XML start tag.
+     */
+    private static final String GT = &quot;&gt;&quot;;
+
+    /**
+     * XML type of floats.
+     */
+    private static final String FLOAT32 = &quot;Float32&quot;;
+
+    /**
+     * XML type of 64-bit integers.
+     */
+    private static final String INT64 = &quot;Int64&quot;;
+
+    /**
+     * End of an XML array.
+     */
+    private static final String END_ARRAY = &quot;&lt;/DataArray&gt;&quot;;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * First value that is not ASCII.
+     */
+    private static final int NON_ASCII = 0x80;
+
+    /**
+     * Planar array of points.
+     */
+    private static final String POINTS = &quot;points&quot;;
+
+    /**
+     * Planar array of normals.
+     */
+    private static final String NORMALS_ARRAY = &quot;normals&quot;;
+
+    /**
+     * Planar array of texture coordinates.
+     */
+    private static final String TEXTURE_ARRAY = &quot;texture&quot;;
+
+    /**
+     * Planar array of colors.
+     */
+    private static final String COLORS_ARRAY = &quot;colors&quot;;
+
+    /**
+     * Number of values of a position or a normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of values of a texture coordinate.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of color components without alpha.
+     */
+    private static final int RGB = 3;
+
+    /**
+     * Number of color components with alpha.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Maximum number of components of a {@code SCALARS} array of a legacy file.
+     */
+    private static final int MAX_SCALAR_COMPONENTS = 4;
+
+    /**
+     * Bytes of a 32-bit value.
+     */
+    private static final int INT_BYTES = 4;
+
+    /**
+     * Bytes of a 64-bit value.
+     */
+    private static final int LONG_BYTES = 8;
+
+    /**
+     * Newline.
+     */
+    private static final char EOL = '\n';
+
+    /**
+     * Mode chosen by the user, or null for the default one.
+     */
+    private VTKStorageMode storageMode;
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader reader to read a 3D file.
+     * @param file   file where the mesh is written.
+     */
+    public VTKWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L229">        super(reader, file);</span>
+<span class="fc" id="L230">    }</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param file     file where the mesh is written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public VTKWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L240">        super(reader, file, listener);</span>
+<span class="fc" id="L241">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader reader to read a 3D file.
+     * @param stream stream where the mesh is written.
+     */
+    public VTKWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L250">        super(reader, stream);</span>
+<span class="fc" id="L251">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param stream   stream where the mesh is written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public VTKWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+<span class="fc" id="L261">        super(reader, stream, listener);</span>
+<span class="fc" id="L262">    }</span>
+
+    /**
+     * Gets the storage mode that is used when writing.
+     *
+     * @return the mode set, or by default {@link VTKStorageMode#XML_RAW} when the output file name ends in
+     * {@code .vtp} and {@link VTKStorageMode#LEGACY_BINARY} otherwise.
+     */
+    public VTKStorageMode getStorageMode() {
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        if (storageMode != null) {</span>
+<span class="fc" id="L272">            return storageMode;</span>
+        }
+<span class="fc" id="L274">        final var file = getFile();</span>
+<span class="fc bfc" id="L275" title="All 4 branches covered.">        return file != null &amp;&amp; file.getName().toLowerCase(Locale.ROOT).endsWith(XML_EXTENSION)</span>
+<span class="fc" id="L276">                ? VTKStorageMode.XML_RAW : VTKStorageMode.LEGACY_BINARY;</span>
+    }
+
+    /**
+     * Sets the storage mode.
+     *
+     * @param storageMode mode, or null to use the default one (see {@link #getStorageMode()}).
+     * @throws LockedException if this writer is locked because it is processing a file.
+     */
+    public void setStorageMode(final VTKStorageMode storageMode) throws LockedException {
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L287">            throw new LockedException();</span>
+        }
+<span class="fc" id="L289">        this.storageMode = storageMode;</span>
+<span class="fc" id="L290">    }</span>
+
+    /**
+     * Gets the features that VTK holds.
+     *
+     * @return points, lines, normals, colors, alpha, texture coordinates and extra attributes.
+     */
+    @Override
+    Set&lt;GeometryFeature&gt; getHeldFeatures() {
+<span class="fc" id="L299">        return HELD;</span>
+    }
+
+    /**
+     * Writes the arrays and the file.
+     *
+     * @param out     output.
+     * @param staged  temporary file where the chunks are.
+     * @param summary totals and properties found while staging.
+     * @throws GeometryIOException   if reading the temporary file fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    @Override
+    void writeFile(final OutputStream out, final File staged, final MeshSummary summary)
+            throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L316">        final var mode = getStorageMode();</span>
+<span class="fc" id="L317">        final var xml = mode.isXml();</span>
+<span class="fc" id="L318">        final var encoding = encodingOf(mode);</span>
+<span class="fc bfc" id="L319" title="All 4 branches covered.">        final var wide = !xml &amp;&amp; usesWideCells(summary);</span>
+<span class="fc bfc" id="L320" title="All 4 branches covered.">        final var records = !xml &amp;&amp; !wide;</span>
+<span class="fc" id="L321">        try (var planar = new PlanarOutput()) {</span>
+<span class="fc bfc" id="L322" title="All 2 branches covered.">            if (wide) {</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">                for (final var cell : Cell.values()) {</span>
+<span class="fc bfc" id="L324" title="All 2 branches covered.">                    if (cell.countOf(summary) &gt; 0) {</span>
+<span class="fc" id="L325">                        planar.stream(cell.offsets()).write(encodeIntegers(new long[]{0}, LONG_BYTES, 1, encoding));</span>
+                    }
+                }
+            }
+<span class="fc" id="L329">            stagePlanar(planar, staged, summary, encoding, records);</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">            if (xml) {</span>
+<span class="fc" id="L331">                writeXml(out, planar, summary, mode);</span>
+            } else {
+<span class="fc" id="L333">                writeLegacy(out, planar, summary, mode, wide);</span>
+            }
+        }
+<span class="fc" id="L336">    }</span>
+
+    /**
+     * Indicates whether the legacy file of a mesh is written as version 5.1 with 64-bit cells.
+     *
+     * @param summary summary of the mesh.
+     * @return true if version 5.1 is needed (see {@link #needsWideCells(long, long, long, long)}).
+     */
+    boolean usesWideCells(final MeshSummary summary) {
+<span class="fc" id="L345">        return needsWideCells(summary.getVertexCount(), summary.getPointCount(), summary.getLineCount(),</span>
+<span class="fc" id="L346">                summary.getTriangleCount());</span>
+    }
+
+    /**
+     * Indicates whether the cells of a legacy file need 64-bit offsets and connectivity (version 5.1): when a section
+     * needs more than 2&lt;sup&gt;31&lt;/sup&gt; - 1 values, or an index does not fit in 32 bits.
+     *
+     * @param vertices  number of vertices (points of the data set).
+     * @param points    number of cells of one vertex.
+     * @param lines     number of cells of 2 vertices.
+     * @param triangles number of cells of 3 vertices.
+     * @return true if version 5.1 is needed.
+     */
+    static boolean needsWideCells(final long vertices, final long points, final long lines, final long triangles) {
+<span class="fc" id="L360">        final var max = (long) Integer.MAX_VALUE;</span>
+<span class="fc bfc" id="L361" title="All 8 branches covered.">        return vertices &gt; max || points * (Cell.VERTICES.size + 1) &gt; max || lines * (Cell.LINES.size + 1) &gt; max</span>
+                || triangles * (Cell.POLYGONS.size + 1) &gt; max;
+    }
+
+    /**
+     * Second pass: writes each array of each chunk to its planar temporary file.
+     *
+     * @param planar   planar output.
+     * @param staged   temporary file where the chunks are.
+     * @param summary  totals and properties found while staging.
+     * @param encoding encoding of values.
+     * @param records  true to write cells as records (count and indices), false to write offsets and connectivity.
+     * @throws GeometryIOException   if reading the temporary file fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void stagePlanar(final PlanarOutput planar, final File staged, final MeshSummary summary,
+                             final Encoding encoding, final boolean records)
+            throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L381">        final var connected = new long[Cell.values().length];</span>
+<span class="fc" id="L382">        var offset = 0L;</span>
+<span class="fc" id="L383">        var done = 0L;</span>
+<span class="fc" id="L384">        try (var stagedReader = openStaged(staged)) {</span>
+<span class="fc" id="L385">            final var iterator = stagedReader.read();</span>
+<span class="fc bfc" id="L386" title="All 2 branches covered.">            while (iterator.hasNext()) {</span>
+<span class="fc" id="L387">                final var chunk = complete(iterator.next(), summary);</span>
+<span class="fc" id="L388">                final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L389">                final var count = coords.length / XYZ;</span>
+<span class="fc" id="L390">                planar.stream(POINTS).write(encodeFloats(coords, coords.length, XYZ, encoding));</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">                if (summary.hasNormals()) {</span>
+<span class="fc" id="L392">                    planar.stream(NORMALS_ARRAY).write(encodeFloats(chunk.getNormalsData(), count * XYZ, XYZ,</span>
+                            encoding));
+                }
+<span class="fc bfc" id="L395" title="All 2 branches covered.">                if (summary.hasTextureCoordinates()) {</span>
+<span class="fc" id="L396">                    planar.stream(TEXTURE_ARRAY).write(encodeFloats(chunk.getTextureCoordinatesData(), count * UV,</span>
+                            UV, encoding));
+                }
+<span class="fc bfc" id="L399" title="All 2 branches covered.">                if (summary.hasColors()) {</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">                    final var components = summary.hasAlpha() ? RGBA : RGB;</span>
+<span class="fc" id="L401">                    planar.stream(COLORS_ARRAY).write(encodeBytes(chunk.getColorData(), components, encoding));</span>
+                }
+<span class="fc bfc" id="L403" title="All 2 branches covered.">                for (final var entry : summary.getAttributes().entrySet()) {</span>
+<span class="fc" id="L404">                    final var attribute = chunk.getVertexAttribute(entry.getKey());</span>
+<span class="fc" id="L405">                    planar.stream(ATTRIBUTE_PREFIX + entry.getKey()).write(encodeFloats(attribute.getValues(),</span>
+<span class="fc" id="L406">                            count * entry.getValue(), entry.getValue(), encoding));</span>
+<span class="fc" id="L407">                }</span>
+<span class="fc" id="L408">                writeCells(planar, chunk, offset, connected, encoding, records);</span>
+<span class="fc" id="L409">                offset += count;</span>
+<span class="fc" id="L410">                done += count;</span>
+<span class="fc" id="L411">                notifyWritten(done, summary.getVertexCount());</span>
+<span class="fc" id="L412">            }</span>
+        }
+<span class="fc" id="L414">    }</span>
+
+    /**
+     * Writes the cells of a chunk.
+     *
+     * @param planar    planar output.
+     * @param chunk     chunk.
+     * @param offset    index of the first vertex of the chunk.
+     * @param connected number of indices written so far for each kind of cell, updated.
+     * @param encoding  encoding of values.
+     * @param records   true to write records, false to write offsets and connectivity.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void writeCells(final PlanarOutput planar, final DataChunk chunk, final long offset,
+                                   final long[] connected, final Encoding encoding, final boolean records)
+            throws IOException {
+<span class="fc" id="L430">        final var type = chunk.getPrimitiveType();</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">        final var cell = type == PrimitiveType.POINTS ? Cell.VERTICES</span>
+<span class="fc bfc" id="L432" title="All 2 branches covered.">                : type == PrimitiveType.LINES ? Cell.LINES : Cell.POLYGONS;</span>
+        final int[] indices;
+<span class="fc bfc" id="L434" title="All 2 branches covered.">        if (cell == Cell.VERTICES) {</span>
+<span class="fc" id="L435">            indices = new int[chunk.getVerticesCoordinatesData().length / XYZ];</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">            for (var i = 0; i &lt; indices.length; i++) {</span>
+<span class="fc" id="L437">                indices[i] = i;</span>
+            }
+        } else {
+<span class="fc" id="L440">            indices = indicesOf(chunk);</span>
+        }
+<span class="fc" id="L442">        final var size = cell.size;</span>
+<span class="fc" id="L443">        final var cells = indices.length / size;</span>
+<span class="fc bfc" id="L444" title="All 2 branches covered.">        if (records) {</span>
+<span class="fc" id="L445">            final var values = new long[cells * (size + 1)];</span>
+<span class="fc bfc" id="L446" title="All 2 branches covered.">            for (var i = 0; i &lt; cells; i++) {</span>
+<span class="fc" id="L447">                values[i * (size + 1)] = size;</span>
+<span class="fc bfc" id="L448" title="All 2 branches covered.">                for (var j = 0; j &lt; size; j++) {</span>
+<span class="fc" id="L449">                    values[i * (size + 1) + j + 1] = offset + indices[i * size + j];</span>
+                }
+            }
+<span class="fc" id="L452">            planar.stream(cell.records()).write(encodeIntegers(values, INT_BYTES, size + 1, encoding));</span>
+<span class="fc" id="L453">        } else {</span>
+<span class="fc" id="L454">            final var values = new long[cells * size];</span>
+<span class="fc" id="L455">            final var ends = new long[cells];</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L457">                values[i] = offset + indices[i];</span>
+            }
+<span class="fc bfc" id="L459" title="All 2 branches covered.">            for (var i = 0; i &lt; cells; i++) {</span>
+<span class="fc" id="L460">                ends[i] = connected[cell.ordinal()] + (long) size * (i + 1);</span>
+            }
+<span class="fc" id="L462">            planar.stream(cell.connectivity()).write(encodeIntegers(values, LONG_BYTES, size, encoding));</span>
+<span class="fc" id="L463">            planar.stream(cell.offsets()).write(encodeIntegers(ends, LONG_BYTES, 1, encoding));</span>
+        }
+<span class="fc" id="L465">        connected[cell.ordinal()] += (long) cells * size;</span>
+<span class="fc" id="L466">    }</span>
+
+    /**
+     * Writes a legacy file.
+     *
+     * @param out     output.
+     * @param planar  planar arrays.
+     * @param summary summary of the mesh.
+     * @param mode    legacy mode.
+     * @param wide    true to write version 5.1.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void writeLegacy(final OutputStream out, final PlanarOutput planar, final MeshSummary summary,
+                                    final VTKStorageMode mode, final boolean wide) throws IOException {
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        final var binary = mode == VTKStorageMode.LEGACY_BINARY;</span>
+<span class="fc" id="L481">        final var vertices = summary.getVertexCount();</span>
+<span class="fc bfc" id="L482" title="All 2 branches covered.">        text(out, &quot;# vtk DataFile Version &quot; + (wide ? &quot;5.1&quot; : &quot;3.0&quot;) + EOL + TITLE + EOL</span>
+<span class="fc bfc" id="L483" title="All 2 branches covered.">                + (binary ? &quot;BINARY&quot; : &quot;ASCII&quot;) + EOL + &quot;DATASET POLYDATA&quot; + EOL</span>
+                + &quot;POINTS &quot; + vertices + FLOAT + EOL);
+<span class="fc" id="L485">        copy(out, planar, POINTS, binary);</span>
+
+<span class="fc bfc" id="L487" title="All 2 branches covered.">        for (final var cell : Cell.values()) {</span>
+<span class="fc" id="L488">            final var count = cell.countOf(summary);</span>
+<span class="fc bfc" id="L489" title="All 2 branches covered.">            if (count == 0) {</span>
+<span class="fc" id="L490">                continue;</span>
+            }
+<span class="fc bfc" id="L492" title="All 2 branches covered.">            if (wide) {</span>
+<span class="fc" id="L493">                text(out, cell.keyword + SPACE + (count + 1) + SPACE + count * cell.size + EOL</span>
+                        + &quot;OFFSETS vtktypeint64&quot; + EOL);
+<span class="fc" id="L495">                copy(out, planar, cell.offsets(), binary);</span>
+<span class="fc" id="L496">                text(out, &quot;CONNECTIVITY vtktypeint64&quot; + EOL);</span>
+<span class="fc" id="L497">                copy(out, planar, cell.connectivity(), binary);</span>
+            } else {
+<span class="fc" id="L499">                text(out, cell.keyword + SPACE + count + SPACE + count * (cell.size + 1) + EOL);</span>
+<span class="fc" id="L500">                copy(out, planar, cell.records(), binary);</span>
+            }
+        }
+
+<span class="pc bpc" id="L504" title="1 of 6 branches missed.">        if (!summary.hasNormals() &amp;&amp; !summary.hasTextureCoordinates() &amp;&amp; !summary.hasColors()</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">                &amp;&amp; summary.getAttributes().isEmpty()) {</span>
+<span class="fc" id="L506">            return;</span>
+        }
+<span class="fc" id="L508">        text(out, &quot;POINT_DATA &quot; + vertices + EOL);</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">        if (summary.hasNormals()) {</span>
+<span class="fc" id="L510">            text(out, &quot;NORMALS &quot; + NORMALS + FLOAT + EOL);</span>
+<span class="fc" id="L511">            copy(out, planar, NORMALS_ARRAY, binary);</span>
+        }
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        if (summary.hasTextureCoordinates()) {</span>
+<span class="fc" id="L514">            text(out, &quot;TEXTURE_COORDINATES &quot; + TEXTURE_COORDINATES + SPACE + UV + FLOAT + EOL);</span>
+<span class="fc" id="L515">            copy(out, planar, TEXTURE_ARRAY, binary);</span>
+        }
+<span class="fc bfc" id="L517" title="All 2 branches covered.">        if (summary.hasColors()) {</span>
+<span class="fc bfc" id="L518" title="All 2 branches covered.">            final var components = summary.hasAlpha() ? RGBA : RGB;</span>
+<span class="fc bfc" id="L519" title="All 2 branches covered.">            text(out, SCALARS + (components == RGBA ? RGBA_NAME : RGB_NAME) + &quot; unsigned_char &quot; + components</span>
+                    + EOL + LOOKUP + EOL);
+<span class="fc" id="L521">            copy(out, planar, COLORS_ARRAY, binary);</span>
+        }
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        for (final var entry : summary.getAttributes().entrySet()) {</span>
+<span class="fc" id="L524">            final var name = percentEncode(entry.getKey());</span>
+<span class="fc" id="L525">            final var components = entry.getValue();</span>
+<span class="fc bfc" id="L526" title="All 2 branches covered.">            if (components &lt;= MAX_SCALAR_COMPONENTS) {</span>
+<span class="fc" id="L527">                text(out, SCALARS + name + FLOAT + SPACE + components + EOL + LOOKUP + EOL);</span>
+            } else {
+<span class="fc" id="L529">                text(out, &quot;FIELD FieldData 1&quot; + EOL + name + SPACE + components + SPACE + vertices + FLOAT + EOL);</span>
+            }
+<span class="fc" id="L531">            copy(out, planar, ATTRIBUTE_PREFIX + entry.getKey(), binary);</span>
+<span class="fc" id="L532">        }</span>
+<span class="fc" id="L533">    }</span>
+
+    /**
+     * Writes an XML file.
+     *
+     * @param out     output.
+     * @param planar  planar arrays.
+     * @param summary summary of the mesh.
+     * @param mode    XML mode.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void writeXml(final OutputStream out, final PlanarOutput planar, final MeshSummary summary,
+                                 final VTKStorageMode mode) throws IOException {
+<span class="fc" id="L546">        final var xml = new XmlArrays(out, planar, mode);</span>
+<span class="fc" id="L547">        text(out, &quot;&lt;?xml version=\&quot;1.0\&quot;?&gt;&quot; + EOL</span>
+                + &quot;&lt;VTKFile type=\&quot;PolyData\&quot; version=\&quot;1.0\&quot; byte_order=\&quot;LittleEndian\&quot; header_type=\&quot;UInt64\&quot;&gt;&quot;
+                + EOL + &quot;&lt;PolyData&gt;&quot; + EOL
+<span class="fc" id="L550">                + &quot;&lt;Piece NumberOfPoints=\&quot;&quot; + summary.getVertexCount() + &quot;\&quot; NumberOfVerts=\&quot;&quot;</span>
+<span class="fc" id="L551">                + Cell.VERTICES.countOf(summary) + &quot;\&quot; NumberOfLines=\&quot;&quot; + Cell.LINES.countOf(summary)</span>
+<span class="fc" id="L552">                + &quot;\&quot; NumberOfStrips=\&quot;0\&quot; NumberOfPolys=\&quot;&quot; + Cell.POLYGONS.countOf(summary) + &quot;\&quot;&gt;&quot; + EOL);</span>
+
+<span class="pc bpc" id="L554" title="1 of 6 branches missed.">        if (summary.hasNormals() || summary.hasTextureCoordinates() || summary.hasColors()</span>
+<span class="fc bfc" id="L555" title="All 2 branches covered.">                || !summary.getAttributes().isEmpty()) {</span>
+<span class="fc" id="L556">            text(out, &quot;&lt;PointData&quot;</span>
+<span class="fc bfc" id="L557" title="All 2 branches covered.">                    + (summary.hasNormals() ? &quot; Normals=\&quot;&quot; + NORMALS + QUOTE : &quot;&quot;)</span>
+<span class="fc bfc" id="L558" title="All 2 branches covered.">                    + (summary.hasTextureCoordinates() ? &quot; TCoords=\&quot;&quot; + TEXTURE_COORDINATES + QUOTE : &quot;&quot;)</span>
+                    + GT + EOL);
+<span class="fc bfc" id="L560" title="All 2 branches covered.">            if (summary.hasNormals()) {</span>
+<span class="fc" id="L561">                xml.write(NORMALS_ARRAY, FLOAT32, NORMALS, XYZ);</span>
+            }
+<span class="fc bfc" id="L563" title="All 2 branches covered.">            if (summary.hasTextureCoordinates()) {</span>
+<span class="fc" id="L564">                xml.write(TEXTURE_ARRAY, FLOAT32, TEXTURE_COORDINATES, UV);</span>
+            }
+<span class="fc bfc" id="L566" title="All 2 branches covered.">            if (summary.hasColors()) {</span>
+<span class="fc bfc" id="L567" title="All 2 branches covered.">                final var components = summary.hasAlpha() ? RGBA : RGB;</span>
+<span class="fc bfc" id="L568" title="All 2 branches covered.">                xml.write(COLORS_ARRAY, &quot;UInt8&quot;, components == RGBA ? RGBA_NAME : RGB_NAME, components);</span>
+            }
+<span class="fc bfc" id="L570" title="All 2 branches covered.">            for (final var entry : summary.getAttributes().entrySet()) {</span>
+<span class="fc" id="L571">                xml.write(ATTRIBUTE_PREFIX + entry.getKey(), FLOAT32, escapeXml(entry.getKey()),</span>
+<span class="fc" id="L572">                        entry.getValue());</span>
+<span class="fc" id="L573">            }</span>
+<span class="fc" id="L574">            text(out, &quot;&lt;/PointData&gt;&quot; + EOL);</span>
+        }
+
+<span class="fc" id="L577">        text(out, &quot;&lt;Points&gt;&quot; + EOL);</span>
+<span class="fc" id="L578">        xml.write(POINTS, FLOAT32, &quot;Points&quot;, XYZ);</span>
+<span class="fc" id="L579">        text(out, &quot;&lt;/Points&gt;&quot; + EOL);</span>
+<span class="fc bfc" id="L580" title="All 2 branches covered.">        for (final var cell : Cell.values()) {</span>
+<span class="fc bfc" id="L581" title="All 2 branches covered.">            if (cell.countOf(summary) &gt; 0) {</span>
+<span class="fc" id="L582">                text(out, &quot;&lt;&quot; + cell.element + GT + EOL);</span>
+<span class="fc" id="L583">                xml.write(cell.connectivity(), INT64, &quot;connectivity&quot;, 1);</span>
+<span class="fc" id="L584">                xml.write(cell.offsets(), INT64, &quot;offsets&quot;, 1);</span>
+<span class="fc" id="L585">                text(out, &quot;&lt;/&quot; + cell.element + GT + EOL);</span>
+            }
+        }
+<span class="fc" id="L588">        text(out, &quot;&lt;/Piece&gt;&quot; + EOL + &quot;&lt;/PolyData&gt;&quot; + EOL);</span>
+<span class="fc" id="L589">        xml.writeAppended();</span>
+<span class="fc" id="L590">        text(out, &quot;&lt;/VTKFile&gt;&quot; + EOL);</span>
+<span class="fc" id="L591">    }</span>
+
+    /**
+     * Gets the encoding of the values of a mode.
+     *
+     * @param mode storage mode.
+     * @return text, big endian (legacy binary) or little endian (XML binary).
+     */
+    private static Encoding encodingOf(final VTKStorageMode mode) {
+<span class="fc bfc" id="L600" title="All 3 branches covered.">        return switch (mode) {</span>
+<span class="fc" id="L601">            case LEGACY_ASCII, XML_ASCII -&gt; Encoding.TEXT;</span>
+<span class="fc" id="L602">            case LEGACY_BINARY -&gt; Encoding.BIG;</span>
+<span class="fc" id="L603">            case XML_BASE64, XML_RAW -&gt; Encoding.LITTLE;</span>
+        };
+    }
+
+    /**
+     * Writes text.
+     *
+     * @param out  output.
+     * @param text text to be written, in UTF-8.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void text(final OutputStream out, final String text) throws IOException {
+<span class="fc" id="L615">        out.write(text.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L616">    }</span>
+
+    /**
+     * Copies a planar array, followed by a newline when it is binary.
+     *
+     * @param out    output.
+     * @param planar planar arrays.
+     * @param name   name of the array.
+     * @param binary true if the array is binary.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void copy(final OutputStream out, final PlanarOutput planar, final String name,
+                             final boolean binary) throws IOException {
+<span class="fc" id="L629">        planar.copyTo(name, out);</span>
+<span class="fc bfc" id="L630" title="All 2 branches covered.">        if (binary) {</span>
+<span class="fc" id="L631">            out.write(EOL);</span>
+        }
+<span class="fc" id="L633">    }</span>
+
+    /**
+     * Percent-encodes a name for a legacy file, which cannot contain white space.
+     *
+     * @param name name.
+     * @return encoded name; letters, digits, {@code _}, {@code -} and {@code .} are kept.
+     */
+    private static String percentEncode(final String name) {
+<span class="fc" id="L642">        final var builder = new StringBuilder();</span>
+<span class="fc bfc" id="L643" title="All 2 branches covered.">        for (final var b : name.getBytes(StandardCharsets.UTF_8)) {</span>
+<span class="fc" id="L644">            final var c = (char) (b &amp; BYTE_MASK);</span>
+<span class="pc bpc" id="L645" title="2 of 10 branches missed.">            if (c &lt; NON_ASCII &amp;&amp; (Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.')) {</span>
+<span class="fc" id="L646">                builder.append(c);</span>
+            } else {
+<span class="fc" id="L648">                builder.append('%').append(String.format(&quot;%02X&quot;, b &amp; BYTE_MASK));</span>
+            }
+        }
+<span class="fc" id="L651">        return builder.toString();</span>
+    }
+
+    /**
+     * Escapes a text to be used as the value of an XML attribute.
+     *
+     * @param value text.
+     * @return escaped text.
+     */
+    private static String escapeXml(final String value) {
+<span class="fc" id="L661">        final var builder = new StringBuilder();</span>
+<span class="fc bfc" id="L662" title="All 2 branches covered.">        for (var i = 0; i &lt; value.length(); i++) {</span>
+<span class="fc" id="L663">            final var c = value.charAt(i);</span>
+<span class="fc bfc" id="L664" title="All 9 branches covered.">            switch (c) {</span>
+<span class="fc" id="L665">                case '&amp;' -&gt; builder.append(&quot;&amp;amp;&quot;);</span>
+<span class="fc" id="L666">                case '&lt;' -&gt; builder.append(&quot;&amp;lt;&quot;);</span>
+<span class="fc" id="L667">                case '&gt;' -&gt; builder.append(&quot;&amp;gt;&quot;);</span>
+<span class="fc" id="L668">                case '&quot;' -&gt; builder.append(&quot;&amp;quot;&quot;);</span>
+<span class="fc" id="L669">                case '\'' -&gt; builder.append(&quot;&amp;apos;&quot;);</span>
+<span class="fc" id="L670">                case '\n' -&gt; builder.append(&quot;&amp;#10;&quot;);</span>
+<span class="fc" id="L671">                case '\r' -&gt; builder.append(&quot;&amp;#13;&quot;);</span>
+<span class="fc" id="L672">                case '\t' -&gt; builder.append(&quot;&amp;#9;&quot;);</span>
+<span class="fc" id="L673">                default -&gt; builder.append(c);</span>
+            }
+        }
+<span class="fc" id="L676">        return builder.toString();</span>
+    }
+
+    /**
+     * Encodes floats.
+     *
+     * @param values   values.
+     * @param count    number of values to be encoded.
+     * @param perLine  number of values of each line in text.
+     * @param encoding encoding.
+     * @return encoded bytes.
+     */
+    private static byte[] encodeFloats(final float[] values, final int count, final int perLine,
+                                       final Encoding encoding) {
+<span class="fc bfc" id="L690" title="All 2 branches covered.">        if (encoding == Encoding.TEXT) {</span>
+<span class="fc" id="L691">            final var builder = new StringBuilder();</span>
+<span class="fc bfc" id="L692" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L693" title="All 2 branches covered.">                builder.append(values[i]).append((i + 1) % perLine == 0 ? EOL : ' ');</span>
+            }
+<span class="fc" id="L695">            return builder.toString().getBytes(StandardCharsets.UTF_8);</span>
+        }
+<span class="fc" id="L697">        final var buffer = ByteBuffer.allocate(count * INT_BYTES).order(encoding.order());</span>
+<span class="fc bfc" id="L698" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L699">            buffer.putFloat(values[i]);</span>
+        }
+<span class="fc" id="L701">        return buffer.array();</span>
+    }
+
+    /**
+     * Encodes integers.
+     *
+     * @param values   values.
+     * @param width    bytes of each value in binary: 4 or 8.
+     * @param perLine  number of values of each line in text.
+     * @param encoding encoding.
+     * @return encoded bytes.
+     */
+    private static byte[] encodeIntegers(final long[] values, final int width, final int perLine,
+                                         final Encoding encoding) {
+<span class="fc bfc" id="L715" title="All 2 branches covered.">        if (encoding == Encoding.TEXT) {</span>
+<span class="fc" id="L716">            final var builder = new StringBuilder();</span>
+<span class="fc bfc" id="L717" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">                builder.append(values[i]).append((i + 1) % perLine == 0 ? EOL : ' ');</span>
+            }
+<span class="fc" id="L720">            return builder.toString().getBytes(StandardCharsets.UTF_8);</span>
+        }
+<span class="fc" id="L722">        final var buffer = ByteBuffer.allocate(values.length * width).order(encoding.order());</span>
+<span class="fc bfc" id="L723" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc bfc" id="L724" title="All 2 branches covered.">            if (width == LONG_BYTES) {</span>
+<span class="fc" id="L725">                buffer.putLong(value);</span>
+            } else {
+<span class="fc" id="L727">                buffer.putInt((int) value);</span>
+            }
+        }
+<span class="fc" id="L730">        return buffer.array();</span>
+    }
+
+    /**
+     * Encodes unsigned bytes.
+     *
+     * @param values   values from 0 to 255.
+     * @param perLine  number of values of each line in text.
+     * @param encoding encoding.
+     * @return encoded bytes.
+     */
+    private static byte[] encodeBytes(final short[] values, final int perLine, final Encoding encoding) {
+<span class="fc bfc" id="L742" title="All 2 branches covered.">        if (encoding == Encoding.TEXT) {</span>
+<span class="fc" id="L743">            final var builder = new StringBuilder();</span>
+<span class="fc bfc" id="L744" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L745" title="All 2 branches covered.">                builder.append(values[i]).append((i + 1) % perLine == 0 ? EOL : ' ');</span>
+            }
+<span class="fc" id="L747">            return builder.toString().getBytes(StandardCharsets.UTF_8);</span>
+        }
+<span class="fc" id="L749">        final var result = new byte[values.length];</span>
+<span class="fc bfc" id="L750" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L751">            result[i] = (byte) values[i];</span>
+        }
+<span class="fc" id="L753">        return result;</span>
+    }
+
+    /**
+     * Encoding of the values of the planar arrays.
+     */
+<span class="fc" id="L759">    private enum Encoding {</span>
+
+        /**
+         * Text.
+         */
+<span class="fc" id="L764">        TEXT(ByteOrder.BIG_ENDIAN),</span>
+
+        /**
+         * Big endian binary values.
+         */
+<span class="fc" id="L769">        BIG(ByteOrder.BIG_ENDIAN),</span>
+
+        /**
+         * Little endian binary values.
+         */
+<span class="fc" id="L774">        LITTLE(ByteOrder.LITTLE_ENDIAN);</span>
+
+        /**
+         * Byte order of binary values.
+         */
+        private final ByteOrder byteOrder;
+
+        /**
+         * Constructor.
+         *
+         * @param byteOrder byte order of binary values.
+         */
+<span class="fc" id="L786">        Encoding(final ByteOrder byteOrder) {</span>
+<span class="fc" id="L787">            this.byteOrder = byteOrder;</span>
+<span class="fc" id="L788">        }</span>
+
+        /**
+         * Gets the byte order.
+         *
+         * @return byte order.
+         */
+        ByteOrder order() {
+<span class="fc" id="L796">            return byteOrder;</span>
+        }
+    }
+
+    /**
+     * Kinds of cells.
+     */
+<span class="fc" id="L803">    private enum Cell {</span>
+
+        /**
+         * Cells of one vertex (points).
+         */
+<span class="fc" id="L808">        VERTICES(&quot;VERTICES&quot;, &quot;Verts&quot;, 1),</span>
+
+        /**
+         * Cells of two vertices.
+         */
+<span class="fc" id="L813">        LINES(&quot;LINES&quot;, &quot;Lines&quot;, 2),</span>
+
+        /**
+         * Cells of three vertices.
+         */
+<span class="fc" id="L818">        POLYGONS(&quot;POLYGONS&quot;, &quot;Polys&quot;, 3);</span>
+
+        /**
+         * Keyword of legacy files.
+         */
+        private final String keyword;
+
+        /**
+         * Element of XML files.
+         */
+        private final String element;
+
+        /**
+         * Number of vertices of each cell.
+         */
+        private final int size;
+
+        /**
+         * Constructor.
+         *
+         * @param keyword keyword of legacy files.
+         * @param element element of XML files.
+         * @param size    number of vertices of each cell.
+         */
+<span class="fc" id="L842">        Cell(final String keyword, final String element, final int size) {</span>
+<span class="fc" id="L843">            this.keyword = keyword;</span>
+<span class="fc" id="L844">            this.element = element;</span>
+<span class="fc" id="L845">            this.size = size;</span>
+<span class="fc" id="L846">        }</span>
+
+        /**
+         * Gets the number of cells of this kind.
+         *
+         * @param summary summary of the mesh.
+         * @return number of cells.
+         */
+        long countOf(final MeshSummary summary) {
+<span class="fc bfc" id="L855" title="All 3 branches covered.">            return switch (this) {</span>
+<span class="fc" id="L856">                case VERTICES -&gt; summary.getPointCount();</span>
+<span class="fc" id="L857">                case LINES -&gt; summary.getLineCount();</span>
+<span class="fc" id="L858">                case POLYGONS -&gt; summary.getTriangleCount();</span>
+            };
+        }
+
+        /**
+         * Gets the name of the planar array of records.
+         *
+         * @return name.
+         */
+        String records() {
+<span class="fc" id="L868">            return &quot;records:&quot; + name();</span>
+        }
+
+        /**
+         * Gets the name of the planar array of connectivity.
+         *
+         * @return name.
+         */
+        String connectivity() {
+<span class="fc" id="L877">            return &quot;connectivity:&quot; + name();</span>
+        }
+
+        /**
+         * Gets the name of the planar array of offsets.
+         *
+         * @return name.
+         */
+        String offsets() {
+<span class="fc" id="L886">            return &quot;offsets:&quot; + name();</span>
+        }
+    }
+
+    /**
+     * Writes the arrays of an XML file, remembering those that go after the XML.
+     */
+    private static final class XmlArrays {
+
+        /**
+         * Output.
+         */
+        private final OutputStream out;
+
+        /**
+         * Planar arrays.
+         */
+        private final PlanarOutput planar;
+
+        /**
+         * Storage mode.
+         */
+        private final VTKStorageMode mode;
+
+        /**
+         * Names of the arrays that go appended, in order.
+         */
+<span class="fc" id="L913">        private final List&lt;String&gt; appended = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Offset of the next appended array.
+         */
+        private long offset;
+
+        /**
+         * Constructor.
+         *
+         * @param out    output.
+         * @param planar planar arrays.
+         * @param mode   storage mode.
+         */
+<span class="fc" id="L927">        XmlArrays(final OutputStream out, final PlanarOutput planar, final VTKStorageMode mode) {</span>
+<span class="fc" id="L928">            this.out = out;</span>
+<span class="fc" id="L929">            this.planar = planar;</span>
+<span class="fc" id="L930">            this.mode = mode;</span>
+<span class="fc" id="L931">        }</span>
+
+        /**
+         * Writes a {@code DataArray}.
+         *
+         * @param array      name of the planar array.
+         * @param type       VTK type.
+         * @param name       name, already escaped.
+         * @param components number of components.
+         * @throws IOException if an I/O error occurs.
+         */
+        void write(final String array, final String type, final String name, final int components)
+                throws IOException {
+<span class="fc" id="L944">            final var open = &quot;&lt;DataArray type=\&quot;&quot; + type + &quot;\&quot; Name=\&quot;&quot; + name + QUOTE</span>
+<span class="fc bfc" id="L945" title="All 2 branches covered.">                    + (components != 1 ? &quot; NumberOfComponents=\&quot;&quot; + components + QUOTE : &quot;&quot;);</span>
+<span class="fc bfc" id="L946" title="All 3 branches covered.">            switch (mode) {</span>
+                case XML_ASCII -&gt; {
+<span class="fc" id="L948">                    text(out, open + &quot; format=\&quot;ascii\&quot;&gt;&quot; + EOL);</span>
+<span class="fc" id="L949">                    planar.copyTo(array, out);</span>
+<span class="fc" id="L950">                    text(out, END_ARRAY + EOL);</span>
+<span class="fc" id="L951">                }</span>
+                case XML_BASE64 -&gt; {
+<span class="fc" id="L953">                    text(out, open + &quot; format=\&quot;binary\&quot;&gt;&quot; + EOL);</span>
+<span class="fc" id="L954">                    final var encoder = Base64.getEncoder().wrap(new FilterOutputStream(out) {</span>
+                        @Override
+                        public void write(final byte[] b, final int off, final int len) throws IOException {
+<span class="fc" id="L957">                            out.write(b, off, len);</span>
+<span class="fc" id="L958">                        }</span>
+
+                        @Override
+                        public void close() throws IOException {
+<span class="fc" id="L962">                            flush();</span>
+<span class="fc" id="L963">                        }</span>
+                    });
+<span class="fc" id="L965">                    encoder.write(header(planar.length(array)));</span>
+<span class="fc" id="L966">                    planar.copyTo(array, encoder);</span>
+<span class="fc" id="L967">                    encoder.close();</span>
+<span class="fc" id="L968">                    text(out, EOL + END_ARRAY + EOL);</span>
+<span class="fc" id="L969">                }</span>
+                default -&gt; {
+<span class="fc" id="L971">                    text(out, open + &quot; format=\&quot;appended\&quot; offset=\&quot;&quot; + offset + &quot;\&quot;/&gt;&quot; + EOL);</span>
+<span class="fc" id="L972">                    offset += LONG_BYTES + planar.length(array);</span>
+<span class="fc" id="L973">                    appended.add(array);</span>
+                }
+            }
+<span class="fc" id="L976">        }</span>
+
+        /**
+         * Writes the appended data, if any.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        void writeAppended() throws IOException {
+<span class="fc bfc" id="L984" title="All 2 branches covered.">            if (appended.isEmpty()) {</span>
+<span class="fc" id="L985">                return;</span>
+            }
+<span class="fc" id="L987">            text(out, &quot;&lt;AppendedData encoding=\&quot;raw\&quot;&gt;&quot; + EOL + &quot;_&quot;);</span>
+<span class="fc bfc" id="L988" title="All 2 branches covered.">            for (final var array : appended) {</span>
+<span class="fc" id="L989">                out.write(header(planar.length(array)));</span>
+<span class="fc" id="L990">                planar.copyTo(array, out);</span>
+<span class="fc" id="L991">            }</span>
+<span class="fc" id="L992">            text(out, EOL + &quot;&lt;/AppendedData&gt;&quot; + EOL);</span>
+<span class="fc" id="L993">        }</span>
+
+        /**
+         * Gets the header of an array.
+         *
+         * @param length number of bytes of the array.
+         * @return little endian 64-bit length.
+         */
+        private static byte[] header(final long length) {
+<span class="fc" id="L1002">            return ByteBuffer.allocate(LONG_BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(length).array();</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,577 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFBufferOutput.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFBufferOutput.java</span></div><h1>GLTFBufferOutput.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import java.io.Closeable;
+import java.io.FilterOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Base64;
+
+/**
+ * Writes the binary data of a glTF document: arrays of {@code float}, {@code int} and {@code short} values in
+ * little-endian order, and raw bytes (images). Every array starts at a multiple of 4 bytes, as glTF requires, and its
+ * buffer index, offset and length are returned so that the caller can describe it in a buffer view.
+ * &lt;p&gt;
+ * Data is converted and written by blocks of 64 KB, so memory does not depend on the size of the arrays. Positions are
+ * {@code long}.
+ * &lt;p&gt;
+ * There is one implementation for each destination: {@link FileOutput} (the staging file of a {@code .glb}),
+ * {@link SeparateOutput} (one or more {@code .bin} files) and {@link EmbeddedOutput} (the base64 of a data URI).
+ */
+public abstract class GLTFBufferOutput implements Closeable {
+
+    /**
+     * Size in bytes of the blocks in which data is converted and written.
+     */
+    public static final int BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Alignment in bytes of the start of every array.
+     */
+    private static final int ALIGNMENT = GLTFFormat.GLB_ALIGNMENT;
+
+    /**
+     * Number of bytes of a {@code float} or an {@code int}.
+     */
+    private static final int WORD_BYTES = 4;
+
+    /**
+     * Number of bytes of a {@code short}.
+     */
+    private static final int SHORT_BYTES = 2;
+
+    /**
+     * Maximum size in bytes of the data of a buffer, after which another buffer is started before an array that
+     * does not fit.
+     */
+    private final long maxBufferBytes;
+
+    /**
+     * Block where values are converted to bytes.
+     */
+<span class="fc" id="L68">    private final byte[] block = new byte[BLOCK_SIZE];</span>
+
+    /**
+     * Little-endian view of {@link #block}.
+     */
+<span class="fc" id="L73">    private final ByteBuffer view = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+
+    /**
+     * Index of the buffer being written.
+     */
+    private int bufferIndex;
+
+    /**
+     * Position in bytes within the buffer being written.
+     */
+    private long position;
+
+    /**
+     * Constructor.
+     *
+     * @param maxBufferBytes maximum size in bytes of a buffer; a new one is started before an array that would
+     *                       exceed it (an array larger than the limit is alone in its buffer).
+     * @throws IllegalArgumentException if the limit is not positive.
+     */
+<span class="fc" id="L92">    protected GLTFBufferOutput(final long maxBufferBytes) {</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (maxBufferBytes &lt;= 0) {</span>
+<span class="fc" id="L94">            throw new IllegalArgumentException(&quot;maxBufferBytes must be positive&quot;);</span>
+        }
+<span class="fc" id="L96">        this.maxBufferBytes = maxBufferBytes;</span>
+<span class="fc" id="L97">    }</span>
+
+    /**
+     * Writes an array of floats in little-endian order.
+     *
+     * @param values array to write.
+     * @param offset index of the first value to write.
+     * @param length number of values to write.
+     * @return location of the written data.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    public Location writeFloats(final float[] values, final int offset, final int length) throws IOException {
+<span class="fc" id="L110">        checkRange(values.length, offset, length);</span>
+<span class="fc" id="L111">        final var start = beginArray((long) length * WORD_BYTES);</span>
+<span class="fc" id="L112">        appendFloats(values, offset, length);</span>
+<span class="fc" id="L113">        return endArray(start, (long) length * WORD_BYTES);</span>
+    }
+
+    /**
+     * Writes raw bytes, such as the content of an image.
+     *
+     * @param values array to write.
+     * @param offset index of the first byte to write.
+     * @param length number of bytes to write.
+     * @return location of the written data.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    public Location writeBytes(final byte[] values, final int offset, final int length) throws IOException {
+<span class="fc" id="L127">        checkRange(values.length, offset, length);</span>
+<span class="fc" id="L128">        final var start = beginArray(length);</span>
+<span class="fc" id="L129">        appendBytes(values, offset, length);</span>
+<span class="fc" id="L130">        return endArray(start, length);</span>
+    }
+
+    /**
+     * Starts an array that will be written in several parts with the {@code append} methods and closed with
+     * {@link #endArray(long, long)}, so that the data of a large array can be converted by blocks. It pads to the
+     * alignment and starts a new buffer if the array does not fit in the current one, so every part of the array is in
+     * the same buffer.
+     *
+     * @param bytes total number of bytes of the array.
+     * @return offset where the array starts.
+     * @throws IOException if padding or the change of buffer fail.
+     */
+    public long beginArray(final long bytes) throws IOException {
+<span class="fc" id="L144">        align();</span>
+<span class="fc bfc" id="L145" title="All 4 branches covered.">        if (position &gt; 0 &amp;&amp; position + bytes &gt; maxBufferBytes) {</span>
+<span class="fc" id="L146">            nextBuffer(bufferIndex + 1);</span>
+<span class="fc" id="L147">            bufferIndex++;</span>
+<span class="fc" id="L148">            position = 0;</span>
+        }
+<span class="fc" id="L150">        return position;</span>
+    }
+
+    /**
+     * Writes a part of an array started with {@link #beginArray(long)}. No padding is added.
+     *
+     * @param values array to write.
+     * @param offset index of the first value to write.
+     * @param length number of values to write.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    public void appendFloats(final float[] values, final int offset, final int length) throws IOException {
+<span class="fc" id="L163">        checkRange(values.length, offset, length);</span>
+<span class="fc" id="L164">        final var floats = view.asFloatBuffer();</span>
+<span class="fc" id="L165">        var done = 0;</span>
+<span class="fc bfc" id="L166" title="All 2 branches covered.">        while (done &lt; length) {</span>
+<span class="fc" id="L167">            final var count = Math.min(length - done, BLOCK_SIZE / WORD_BYTES);</span>
+<span class="fc" id="L168">            floats.clear();</span>
+<span class="fc" id="L169">            floats.put(values, offset + done, count);</span>
+<span class="fc" id="L170">            emit(block, 0, count * WORD_BYTES);</span>
+<span class="fc" id="L171">            done += count;</span>
+<span class="fc" id="L172">        }</span>
+<span class="fc" id="L173">    }</span>
+
+    /**
+     * Writes a part of an array started with {@link #beginArray(long)}. No padding is added.
+     *
+     * @param values array to write.
+     * @param offset index of the first value to write.
+     * @param length number of values to write.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    public void appendInts(final int[] values, final int offset, final int length) throws IOException {
+<span class="fc" id="L185">        checkRange(values.length, offset, length);</span>
+<span class="fc" id="L186">        final var ints = view.asIntBuffer();</span>
+<span class="fc" id="L187">        var done = 0;</span>
+<span class="fc bfc" id="L188" title="All 2 branches covered.">        while (done &lt; length) {</span>
+<span class="fc" id="L189">            final var count = Math.min(length - done, BLOCK_SIZE / WORD_BYTES);</span>
+<span class="fc" id="L190">            ints.clear();</span>
+<span class="fc" id="L191">            ints.put(values, offset + done, count);</span>
+<span class="fc" id="L192">            emit(block, 0, count * WORD_BYTES);</span>
+<span class="fc" id="L193">            done += count;</span>
+<span class="fc" id="L194">        }</span>
+<span class="fc" id="L195">    }</span>
+
+    /**
+     * Writes a part of an array started with {@link #beginArray(long)}. No padding is added.
+     *
+     * @param values array to write.
+     * @param offset index of the first value to write.
+     * @param length number of values to write.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    public void appendShorts(final short[] values, final int offset, final int length) throws IOException {
+<span class="fc" id="L207">        checkRange(values.length, offset, length);</span>
+<span class="fc" id="L208">        final var shorts = view.asShortBuffer();</span>
+<span class="fc" id="L209">        var done = 0;</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">        while (done &lt; length) {</span>
+<span class="fc" id="L211">            final var count = Math.min(length - done, BLOCK_SIZE / SHORT_BYTES);</span>
+<span class="fc" id="L212">            shorts.clear();</span>
+<span class="fc" id="L213">            shorts.put(values, offset + done, count);</span>
+<span class="fc" id="L214">            emit(block, 0, count * SHORT_BYTES);</span>
+<span class="fc" id="L215">            done += count;</span>
+<span class="fc" id="L216">        }</span>
+<span class="fc" id="L217">    }</span>
+
+    /**
+     * Writes a part of an array of bytes started with {@link #beginArray(long)}. No padding is added.
+     *
+     * @param values array to write.
+     * @param offset index of the first byte to write.
+     * @param length number of bytes to write.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    public void appendBytes(final byte[] values, final int offset, final int length) throws IOException {
+<span class="fc" id="L229">        checkRange(values.length, offset, length);</span>
+<span class="fc" id="L230">        var done = 0;</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        while (done &lt; length) {</span>
+<span class="fc" id="L232">            final var count = Math.min(length - done, BLOCK_SIZE);</span>
+<span class="fc" id="L233">            emit(values, offset + done, count);</span>
+<span class="fc" id="L234">            done += count;</span>
+<span class="fc" id="L235">        }</span>
+<span class="fc" id="L236">    }</span>
+
+    /**
+     * Closes an array started with {@link #beginArray(long)}.
+     *
+     * @param start offset returned by {@link #beginArray(long)}.
+     * @param bytes total number of bytes of the array.
+     * @return location of the array.
+     */
+    public Location endArray(final long start, final long bytes) {
+<span class="fc" id="L246">        return new Location(bufferIndex, start, bytes);</span>
+    }
+
+    /**
+     * Pads with zeros until the position is a multiple of 4 bytes, so that the data of the buffer can be framed (for
+     * example, as the binary chunk of a GLB).
+     *
+     * @throws IOException if the padding cannot be written.
+     */
+    public void align() throws IOException {
+<span class="fc" id="L256">        final var padding = (int) ((ALIGNMENT - position % ALIGNMENT) % ALIGNMENT);</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">        if (padding &gt; 0) {</span>
+<span class="fc" id="L258">            emit(new byte[padding], 0, padding);</span>
+        }
+<span class="fc" id="L260">    }</span>
+
+    /**
+     * Gets the position in bytes within the buffer being written, which for a single buffer is the amount of data
+     * written, padding included.
+     *
+     * @return position in bytes.
+     */
+    public long getPosition() {
+<span class="fc" id="L269">        return position;</span>
+    }
+
+    /**
+     * Writes bytes to the destination.
+     *
+     * @param bytes  array containing the bytes.
+     * @param offset index of the first byte.
+     * @param length number of bytes.
+     * @throws IOException if the bytes cannot be written.
+     */
+    protected abstract void sink(byte[] bytes, int offset, int length) throws IOException;
+
+    /**
+     * Finishes the current buffer and opens the next one. It is only called when the limit of the size of a buffer
+     * is reached, so destinations with a single buffer need not implement it.
+     *
+     * @param newIndex index of the new buffer.
+     * @throws IOException if the buffers cannot be changed.
+     */
+    protected void nextBuffer(final int newIndex) throws IOException {
+<span class="fc" id="L290">        throw new IOException(&quot;This destination holds a single buffer&quot;);</span>
+    }
+
+    /**
+     * Writes an array of integers in little-endian order.
+     *
+     * @param values array to write.
+     * @param offset index of the first value to write.
+     * @param length number of values to write.
+     * @return location of the written data.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    Location writeInts(final int[] values, final int offset, final int length) throws IOException {
+<span class="fc" id="L304">        checkRange(values.length, offset, length);</span>
+<span class="fc" id="L305">        final var start = beginArray((long) length * WORD_BYTES);</span>
+<span class="fc" id="L306">        appendInts(values, offset, length);</span>
+<span class="fc" id="L307">        return endArray(start, (long) length * WORD_BYTES);</span>
+    }
+
+    /**
+     * Writes an array of shorts in little-endian order.
+     *
+     * @param values array to write.
+     * @param offset index of the first value to write.
+     * @param length number of values to write.
+     * @return location of the written data.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    Location writeShorts(final short[] values, final int offset, final int length) throws IOException {
+<span class="fc" id="L321">        checkRange(values.length, offset, length);</span>
+<span class="fc" id="L322">        final var start = beginArray((long) length * SHORT_BYTES);</span>
+<span class="fc" id="L323">        appendShorts(values, offset, length);</span>
+<span class="fc" id="L324">        return endArray(start, (long) length * SHORT_BYTES);</span>
+    }
+
+    /**
+     * Gets the index of the buffer being written.
+     *
+     * @return index of the buffer, starting at 0.
+     */
+    int getBufferIndex() {
+<span class="fc" id="L333">        return bufferIndex;</span>
+    }
+
+    /**
+     * Gets the number of buffers started so far.
+     *
+     * @return number of buffers.
+     */
+    int getBufferCount() {
+<span class="fc" id="L342">        return bufferIndex + 1;</span>
+    }
+
+    /**
+     * Sends bytes to the destination and advances the position.
+     *
+     * @param bytes  array containing the bytes.
+     * @param offset index of the first byte.
+     * @param length number of bytes.
+     * @throws IOException if the bytes cannot be written.
+     */
+    private void emit(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L354">        sink(bytes, offset, length);</span>
+<span class="fc" id="L355">        position += length;</span>
+<span class="fc" id="L356">    }</span>
+
+    /**
+     * Checks that a range is within an array.
+     *
+     * @param arrayLength length of the array.
+     * @param offset      first index.
+     * @param length      number of elements.
+     * @throws IllegalArgumentException if the range is not within the array.
+     */
+    private static void checkRange(final int arrayLength, final int offset, final int length) {
+<span class="fc bfc" id="L367" title="All 6 branches covered.">        if (offset &lt; 0 || length &lt; 0 || offset &gt; arrayLength - length) {</span>
+<span class="fc" id="L368">            throw new IllegalArgumentException(&quot;Range out of bounds&quot;);</span>
+        }
+<span class="fc" id="L370">    }</span>
+
+    /**
+     * Location of an array within the buffers.
+     *
+     * @param bufferIndex index of the buffer.
+     * @param offset      offset in bytes from the start of the buffer, a multiple of 4.
+     * @param length      length in bytes of the data, without padding.
+     */
+<span class="fc" id="L379">    public record Location(int bufferIndex, long offset, long length) {</span>
+    }
+
+    /**
+     * Writes to a single file, such as the staging file of a {@code .glb}. The file is not closed by this class
+     * beyond the stream it is given.
+     */
+    public static final class FileOutput extends GLTFBufferOutput {
+
+        /**
+         * Stream where bytes are written.
+         */
+        private final OutputStream out;
+
+        /**
+         * Constructor.
+         *
+         * @param out stream of the file, which is closed with this output.
+         */
+        public FileOutput(final OutputStream out) {
+<span class="fc" id="L399">            super(Long.MAX_VALUE);</span>
+<span class="fc" id="L400">            this.out = out;</span>
+<span class="fc" id="L401">        }</span>
+
+        /**
+         * Closes the file.
+         *
+         * @throws IOException if the file cannot be closed.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L410">            out.close();</span>
+<span class="fc" id="L411">        }</span>
+
+        /**
+         * Writes bytes to the file.
+         *
+         * @param bytes  array containing the bytes.
+         * @param offset index of the first byte.
+         * @param length number of bytes.
+         * @throws IOException if the bytes cannot be written.
+         */
+        @Override
+        protected void sink(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L423">            out.write(bytes, offset, length);</span>
+<span class="fc" id="L424">        }</span>
+    }
+
+    /**
+     * Creates the streams of the {@code .bin} files of {@link SeparateOutput}.
+     */
+    @FunctionalInterface
+    public interface BufferOpener {
+
+        /**
+         * Opens the stream of a buffer.
+         *
+         * @param index index of the buffer, starting at 0.
+         * @return stream where the buffer is written; it is closed when the buffer is finished.
+         * @throws IOException if the stream cannot be opened.
+         */
+        OutputStream open(int index) throws IOException;
+    }
+
+    /**
+     * Writes to one or more {@code .bin} files: another one is started before an array that would take the current
+     * one over the limit.
+     */
+    public static final class SeparateOutput extends GLTFBufferOutput {
+
+        /**
+         * Creates the streams of the files.
+         */
+        private final BufferOpener opener;
+
+        /**
+         * Stream of the current file.
+         */
+        private OutputStream current;
+
+        /**
+         * Constructor. The first file is opened immediately.
+         *
+         * @param opener         creates the stream of each file.
+         * @param maxBufferBytes maximum size in bytes of each file (see {@link GLTFFormat#MAX_BUFFER_BYTES}).
+         * @throws IOException              if the first file cannot be opened.
+         * @throws IllegalArgumentException if the limit is not positive.
+         */
+        public SeparateOutput(final BufferOpener opener, final long maxBufferBytes) throws IOException {
+<span class="fc" id="L468">            super(maxBufferBytes);</span>
+<span class="fc" id="L469">            this.opener = opener;</span>
+<span class="fc" id="L470">            this.current = opener.open(0);</span>
+<span class="fc" id="L471">        }</span>
+
+        /**
+         * Closes the current file.
+         *
+         * @throws IOException if the file cannot be closed.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L480">            current.close();</span>
+<span class="fc" id="L481">        }</span>
+
+        /**
+         * Writes bytes to the current file.
+         *
+         * @param bytes  array containing the bytes.
+         * @param offset index of the first byte.
+         * @param length number of bytes.
+         * @throws IOException if the bytes cannot be written.
+         */
+        @Override
+        protected void sink(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L493">            current.write(bytes, offset, length);</span>
+<span class="fc" id="L494">        }</span>
+
+        /**
+         * Closes the current file and opens the next one.
+         *
+         * @param newIndex index of the new buffer.
+         * @throws IOException if a file cannot be closed or opened.
+         */
+        @Override
+        protected void nextBuffer(final int newIndex) throws IOException {
+<span class="fc" id="L504">            current.close();</span>
+<span class="fc" id="L505">            current = opener.open(newIndex);</span>
+<span class="fc" id="L506">        }</span>
+    }
+
+    /**
+     * Writes the base64 text of the data, as needed by a data URI (the prefix is written by the caller). It is
+     * a single buffer.
+     */
+    public static final class EmbeddedOutput extends GLTFBufferOutput {
+
+        /**
+         * Encoder stream that writes to the destination.
+         */
+        private final OutputStream encoder;
+
+        /**
+         * Constructor.
+         *
+         * @param out stream receiving the base64 text, which is not closed by this output.
+         */
+        public EmbeddedOutput(final OutputStream out) {
+<span class="fc" id="L526">            super(Long.MAX_VALUE);</span>
+<span class="fc" id="L527">            encoder = Base64.getEncoder().wrap(new FilterOutputStream(out) {</span>
+                /**
+                 * Writes a block without the byte-by-byte path of the parent.
+                 *
+                 * @param bytes  array containing the bytes.
+                 * @param offset index of the first byte.
+                 * @param length number of bytes.
+                 * @throws IOException if the bytes cannot be written.
+                 */
+                @Override
+                public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L538">                    this.out.write(bytes, offset, length);</span>
+<span class="fc" id="L539">                }</span>
+
+                /**
+                 * Flushes without closing the destination.
+                 *
+                 * @throws IOException if the destination cannot be flushed.
+                 */
+                @Override
+                public void close() throws IOException {
+<span class="fc" id="L548">                    flush();</span>
+<span class="fc" id="L549">                }</span>
+            });
+<span class="fc" id="L551">        }</span>
+
+        /**
+         * Writes the last base64 characters (with padding), without closing the destination.
+         *
+         * @throws IOException if they cannot be written.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L560">            encoder.close();</span>
+<span class="fc" id="L561">        }</span>
+
+        /**
+         * Encodes bytes to the destination.
+         *
+         * @param bytes  array containing the bytes.
+         * @param offset index of the first byte.
+         * @param length number of bytes.
+         * @throws IOException if the bytes cannot be written.
+         */
+        @Override
+        protected void sink(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L573">            encoder.write(bytes, offset, length);</span>
+<span class="fc" id="L574">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

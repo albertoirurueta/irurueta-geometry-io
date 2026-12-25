@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DXFReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">DXFReader.java</span></div><h1>DXFReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.dxf.DXFEntityReader;
+import com.irurueta.geometry.io.internal.dxf.DXFFormat;
+import com.irurueta.geometry.io.internal.dxf.DXFGroupReader;
+import java.io.File;
+import java.io.IOException;
+
+/**
+ * Reads 3D meshes stored in DXF files (Drawing Exchange Format of AutoCAD), in their text and binary encodings. Data
+ * is read in chunks containing a limited number of vertices.
+ * &lt;p&gt;
+ * The subset that is read (see {@link DXFEntityReader}): {@code 3DFACE}, {@code POLYLINE} polyface meshes,
+ * {@code MESH} and {@code INSERT} of blocks, which are expanded with their transforms applied. Any other entity
+ * (lines, curves, solids, text) is skipped. Each chunk is named as the layer it comes from, and its material has as
+ * diffuse colour the colour of the entities (index of the AutoCAD palette or true colour); chunks without colour have
+ * no material. Coordinates are returned as stored.
+ * &lt;p&gt;
+ * Truncated or malformed files, wrong indices of faces and cycles of inserts give a {@link GeometryDataException}.
+ * Vertices are staged in temporary files, so memory does not depend on the size of the file.
+ */
+public class DXFReader extends AbstractStagedReader {
+
+    /**
+     * Number of bytes of the head of a file that are needed to detect the format.
+     */
+    static final int HEAD_SIZE = 4096;
+
+    /**
+     * Constructor.
+     */
+    public DXFReader() {
+<span class="fc" id="L49">        super();</span>
+<span class="fc" id="L50">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public DXFReader(final int maxVerticesInChunk) {
+<span class="fc" id="L62">        super();</span>
+<span class="fc" id="L63">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L64">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public DXFReader(final File f) throws IOException {
+<span class="fc" id="L73">        super(f);</span>
+<span class="fc" id="L74">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public DXFReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L88">        super(f);</span>
+<span class="fc" id="L89">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L90">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     */
+    public DXFReader(final GeometryReaderListener listener) {
+<span class="fc" id="L99">        super(listener);</span>
+<span class="fc" id="L100">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public DXFReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L114">        super(listener);</span>
+<span class="fc" id="L115">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L116">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     * @throws IOException if an I/O error occurs.
+     */
+    public DXFReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L127">        super(f, listener);</span>
+<span class="fc" id="L128">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public DXFReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L145">        super(f, listener);</span>
+<span class="fc" id="L146">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L147">    }</span>
+
+    /**
+     * Returns mesh format supported by this class, which is {@link GeometryFormat#DXF}.
+     *
+     * @return mesh format supported by this class.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L156">        return GeometryFormat.DXF;</span>
+    }
+
+    /**
+     * Determines if provided file is a valid file that can be read by this reader.
+     * A file is valid if it starts as a DXF file (see {@link DXFFormat#isDxfHead(byte[], int)}). The file access is
+     * left at the start of the file, so the file can be validated several times and read afterwards.
+     *
+     * @return true if file is valid, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L170">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L172">            final var head = new byte[HEAD_SIZE];</span>
+<span class="fc" id="L173">            fileAccess.seek(0);</span>
+<span class="fc" id="L174">            final var length = Math.max(fileAccess.read(head, 0, HEAD_SIZE), 0);</span>
+<span class="fc" id="L175">            return DXFFormat.isDxfHead(head, length);</span>
+        } finally {
+<span class="fc" id="L177">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Reads the file and stages its meshes.
+     *
+     * @param progress object to notify the progress of reading.
+     * @return scene with the staged meshes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
+     */
+    @Override
+    StagedScene stage(final Progress progress) throws IOException, GeometryDataException {
+<span class="fc" id="L191">        final var scene = new StagedScene();</span>
+        try {
+<span class="fc" id="L193">            final var groups = new DXFGroupReader(fileAccess);</span>
+<span class="fc" id="L194">            new DXFEntityReader(groups, file.length(), progress::report).read(scene);</span>
+<span class="fc" id="L195">            return scene;</span>
+<span class="fc" id="L196">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L197">            scene.close();</span>
+<span class="fc" id="L198">            throw e;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

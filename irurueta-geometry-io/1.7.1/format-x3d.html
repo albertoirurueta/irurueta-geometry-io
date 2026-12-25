@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>VRML and X3D Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How to read VRML 2.0 and X3D scenes in Java with X3DReader: the .wrl, .x3dv, .x3d and gzipped encodings, the nodes that are read, materials and textures, what is skipped and the limits.">
+    <meta name="keywords" content="VRML, X3D, X3DReader, .wrl, .wrz, .x3d, .x3dv, Java X3D reader, 3D scene reading">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-x3d.html">VRML and X3D (read only)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-x3d.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">VRML and X3D Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>VRML 2.0 (VRML97) and X3D are encodings of the same node model, and <code>X3DReader</code> reads them all, like <code>GeometryFormat.X3D</code>: the
+classic text encoding (<code>#VRML V2.0 utf8</code>, <code>.wrl</code>, and <code>#X3D V3.3 utf8</code>, <code>.x3dv</code>), the XML encoding (<code>.x3d</code>), and files compressed
+with gzip (<code>.wrz</code>, or a gzipped <code>.wrl</code> or <code>.x3d</code>). It is a source of every writer, but there is no VRML or X3D writer. What each
+conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_vrml_or_x3d_file"><a class="anchor" href="#_reading_a_vrml_or_x3d_file"></a>Reading a VRML or X3D file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new X3DReader(new File("scene.wrl")); // or .x3d, .x3dv, .wrz
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    // chunk.getName() is the DEF of the shape or of its nearest named group
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>X3DReader</code> has the same eight constructors as <code>STLReader</code>. A gzipped file is decompressed to a temporary file, which is deleted
+afterwards.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>GeometryReader.create(File)</code> recognises <code>#VRML V2.0</code>, <code>#X3D V</code>, an <code>&lt;X3D</code> root element (the DOCTYPE is skipped) and gzipped
+files whose content is one of them. The extensions <code>.wrl</code>, <code>.wrz</code>, <code>.x3d</code>, <code>.x3dv</code> and <code>.x3db</code> are used when the content is not
+recognised.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Nodes: <code>Group</code>, <code>Transform</code> (<code>translation</code>, <code>rotation</code>, <code>scale</code>, <code>scaleOrientation</code>, <code>center</code>), <code>Anchor</code>, <code>Billboard</code>, <code>Collision</code>,
+<code>StaticGroup</code>, <code>Switch</code> (<code>whichChoice</code>), <code>LOD</code> (the first level), <code>Shape</code>, <code>IndexedFaceSet</code>, <code>IndexedLineSet</code>, <code>PointSet</code>,
+<code>TriangleSet</code> and <code>IndexedTriangleSet</code>, with <code>Coordinate</code>, <code>Normal</code>, <code>TextureCoordinate</code>, <code>Color</code> and <code>ColorRGBA</code>, <code>DEF</code> and <code>USE</code>.</p>
+</li>
+<li>
+<p>Fields <code>coordIndex</code>, <code>normalIndex</code>, <code>texCoordIndex</code>, <code>colorIndex</code>, <code>colorPerVertex</code>, <code>normalPerVertex</code> and <code>ccw</code> (when <code>FALSE</code> the faces
+are reversed). Polygons are triangulated. The indices may come before the coordinates.</p>
+</li>
+<li>
+<p>The scene graph is flattened and the transforms are applied, so an instanced shape (<code>USE</code>) gives chunks for each instance.</p>
+</li>
+<li>
+<p><code>Appearance</code>: <code>Material</code> (<code>diffuseColor</code>, <code>ambientIntensity</code> times the diffuse colour, <code>specularColor</code>, <code>emissiveColor</code>, <code>shininess</code>
+times 128, <code>transparency</code>), <code>ImageTexture</code> (the first <code>url</code> that is not a remote address, <code>repeatS</code>, <code>repeatT</code>) and <code>TextureTransform</code>
+(<code>scale</code>, <code>translation</code>). The emissive colour is stored only when it is not black (the default), because it makes the material
+a PBR one.</p>
+</li>
+<li>
+<p>The chunk name is the <code>DEF</code> of the shape or of its nearest named group.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_not_supported"><a class="anchor" href="#_what_is_not_supported"></a>What is not supported</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>VRML 1.0 (<code>#VRML V1.0 ascii</code>) and the binary encoding <code>.x3db</code> are recognised and give a <code>GeometryDataException</code> that says so. <code>PROTO</code>
+instances, <code>Inline</code>, scripts, <code>Extrusion</code>, <code>ElevationGrid</code>, the primitive shapes (<code>Box</code>, <code>Sphere</code>&#8230;&#8203;) and any other node are skipped,
+whole, with everything inside. A <code>USE</code> of an undefined name is ignored, and a cycle is a <code>GeometryDataException</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_limits"><a class="anchor" href="#_limits"></a>Limits</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The arrays and indices of geometries are staged in temporary files, and only the records of nodes and the list of instances of
+meshes are in memory.</p>
+</div>
+<div class="paragraph">
+<p>A file is rejected with a <code>GeometryDataException</code> when:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>nodes are nested deeper than 64 levels (skipped nodes and what they contain are not counted);</p>
+</li>
+<li>
+<p>the scene has more than 1 000 000 instances of meshes, counting each shape and each mesh repeated by a <code>USE</code>.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>See <a href="reference.html#_scientific_and_legacy_formats_memory_and_speed" class="xref page">Scientific and legacy formats: memory and speed</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><code>X3DReader</code>, <code>GeometryFormat.X3D</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

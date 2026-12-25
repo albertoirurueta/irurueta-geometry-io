@@ -1,0 +1,678 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SPZWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SPZWriter.java</span></div><h1>SPZWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.PlanarOutput;
+import com.irurueta.geometry.io.internal.splat.GaussianSplats;
+import java.io.File;
+import java.io.FilterOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.zip.GZIPOutputStream;
+
+/**
+ * Writer of Niantic SPZ files (compressed Gaussian splats), versions 2 and 3.
+ * &lt;p&gt;
+ * The splats follow the 3DGS PLY convention of the library (see {@link GaussianSplats}) and are converted to the
+ * encodings of SPZ: positions as 24-bit fixed point numbers (12 fractional bits, or fewer when the bounds need it),
+ * alpha and colors and log scales as bytes, rotations as the first three components (version 2) or the smallest three
+ * (version 3), and harmonics as bytes with 5 bits (degree 1) or 4 bits (higher degrees) of precision, as the
+ * reference library does by default. SPZ uses the RUB axes, so the {@code y} and {@code z} of positions, rotations and
+ * harmonics change sign when writing. Version 2 holds harmonics up to degree 3.
+ * &lt;p&gt;
+ * A source without splat attributes (a mesh or any point cloud) is written as opaque round splats (see
+ * {@link AbstractSplatWriter}). An incomplete set of {@code f_rest_*} values is written with the highest whole degree
+ * that it has, and {@link GeometryFeature#EXTRA_ATTRIBUTES} is reported as lost, as it is when version 2 cannot hold
+ * the degree of the source. Files have at most 2^31 - 1 splats. The extensions of SPZ are not written, and version 4
+ * (ZSTD) is not supported.
+ * &lt;p&gt;
+ * The arrays of SPZ are stored one after another (all the positions, then all the alphas...), so each one is kept in
+ * a temporary file while the points are written (see {@link PlanarOutput}) and then they are compressed with gzip
+ * in blocks, without keeping them in memory.
+ */
+public class SPZWriter extends AbstractSplatWriter {
+
+    /**
+     * Default version of the file.
+     */
+<span class="fc" id="L53">    public static final SPZVersion DEFAULT_VERSION = SPZVersion.V3;</span>
+
+    /**
+     * Default value of the flag that tells that the splats were trained with antialiasing.
+     */
+    public static final boolean DEFAULT_ANTIALIASED = false;
+
+    /**
+     * Magic number of the header, {@code NGSP} in a little endian file.
+     */
+    private static final int MAGIC = 0x5053474e;
+
+    /**
+     * Size in bytes of the header.
+     */
+    private static final int HEADER_SIZE = 16;
+
+    /**
+     * Flag of the header for antialiased splats.
+     */
+    private static final int FLAG_ANTIALIASED = 1;
+
+    /**
+     * Name of the array of positions.
+     */
+    private static final String POSITIONS = &quot;positions&quot;;
+
+    /**
+     * Name of the array of alphas.
+     */
+    private static final String ALPHAS = &quot;alphas&quot;;
+
+    /**
+     * Name of the array of colors.
+     */
+    private static final String COLORS = &quot;colors&quot;;
+
+    /**
+     * Name of the array of scales.
+     */
+    private static final String SCALES = &quot;scales&quot;;
+
+    /**
+     * Name of the array of rotations.
+     */
+    private static final String ROTATIONS = &quot;rotations&quot;;
+
+    /**
+     * Name of the array of harmonics.
+     */
+    private static final String HARMONICS = &quot;harmonics&quot;;
+
+    /**
+     * Names of the arrays in the order of the file.
+     */
+<span class="fc" id="L108">    private static final String[] ARRAYS = {POSITIONS, ALPHAS, COLORS, SCALES, ROTATIONS, HARMONICS};</span>
+
+    /**
+     * Number of values of a position, a color or a scale.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of components of a quaternion.
+     */
+    private static final int QUATERNION = 4;
+
+    /**
+     * Bytes of a fixed point coordinate.
+     */
+    private static final int FIXED_BYTES = 3;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Number of bits of a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Number of harmonics of each channel of degree 1.
+     */
+    private static final int DEGREE_1_COEFFICIENTS = 3;
+
+    /**
+     * Size of the blocks of the compressed stream.
+     */
+    private static final int BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Version of the file.
+     */
+<span class="fc" id="L148">    private SPZVersion version = DEFAULT_VERSION;</span>
+
+    /**
+     * Indicates whether the antialiased flag is set.
+     */
+<span class="fc" id="L153">    private boolean antialiased = DEFAULT_ANTIALIASED;</span>
+
+    /**
+     * Arrays of the file being written, or null when no file is being written.
+     */
+    private PlanarOutput planar;
+
+    /**
+     * View of the splats of the chunks being written.
+     */
+    private Splat splat;
+
+    /**
+     * Number of fractional bits of the positions of the file being written.
+     */
+    private int fractionalBits;
+
+    /**
+     * Degree of the harmonics that the source has, 0 to 4.
+     */
+    private int sourceDegree;
+
+    /**
+     * Degree of the harmonics that are written.
+     */
+    private int degree;
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader reader to read a 3D file.
+     * @param file   file where the splats are written.
+     */
+    public SPZWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L187">        super(reader, file);</span>
+<span class="fc" id="L188">    }</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param file     file where the splats are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public SPZWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L198">        super(reader, file, listener);</span>
+<span class="fc" id="L199">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader reader to read a 3D file.
+     * @param stream stream where the splats are written.
+     */
+    public SPZWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L208">        super(reader, stream);</span>
+<span class="fc" id="L209">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param stream   stream where the splats are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public SPZWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+<span class="fc" id="L219">        super(reader, stream, listener);</span>
+<span class="fc" id="L220">    }</span>
+
+    /**
+     * Gets the version of the file that is written.
+     *
+     * @return version, {@link #DEFAULT_VERSION} by default.
+     */
+    public SPZVersion getVersion() {
+<span class="fc" id="L228">        return version;</span>
+    }
+
+    /**
+     * Sets the version of the file that is written.
+     *
+     * @param version version.
+     * @throws LockedException          if this writer is locked because it is processing a file.
+     * @throws IllegalArgumentException if the version is null.
+     */
+    public void setVersion(final SPZVersion version) throws LockedException {
+<span class="fc bfc" id="L239" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L240">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (version == null) {</span>
+<span class="fc" id="L243">            throw new IllegalArgumentException(&quot;version is required&quot;);</span>
+        }
+<span class="fc" id="L245">        this.version = version;</span>
+<span class="fc" id="L246">    }</span>
+
+    /**
+     * Indicates whether the flag that tells that the splats were trained with antialiasing is written.
+     *
+     * @return true if the flag is set, {@link #DEFAULT_ANTIALIASED} by default.
+     */
+    public boolean isAntialiased() {
+<span class="fc" id="L254">        return antialiased;</span>
+    }
+
+    /**
+     * Sets whether the flag that tells that the splats were trained with antialiasing is written.
+     *
+     * @param antialiased true to set the flag.
+     * @throws LockedException if this writer is locked because it is processing a file.
+     */
+    public void setAntialiased(final boolean antialiased) throws LockedException {
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L265">            throw new LockedException();</span>
+        }
+<span class="fc" id="L267">        this.antialiased = antialiased;</span>
+<span class="fc" id="L268">    }</span>
+
+    /**
+     * Reads the splats and writes them. The temporary files of the arrays are deleted when writing ends, also after a
+     * failure.
+     *
+     * @throws GeometryDataException if reading fails, there are more than 2^31 - 1 splats, writing fails or a lost
+     *                               feature is found and this writer is strict.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+        try {
+<span class="fc" id="L283">            super.write();</span>
+        } finally {
+<span class="fc" id="L285">            release();</span>
+        }
+<span class="fc" id="L287">    }</span>
+
+    /**
+     * Writes nothing: the arrays are written when all the splats are known, in
+     * {@link #writeEnd(OutputStream, Summary)}. It checks the number of splats and prepares the arrays.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @throws GeometryDataException if there are more than 2^31 - 1 splats, or a strict writer loses harmonics.
+     * @throws IOException           if the temporary files cannot be created.
+     */
+    @Override
+    protected void writeHeader(final OutputStream out, final Summary summary)
+            throws GeometryDataException, IOException {
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        if (summary.getPointCount() &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L302">            throw new GeometryDataException(&quot;SPZ holds at most &quot; + Integer.MAX_VALUE + &quot; splats, but there are &quot;</span>
+<span class="fc" id="L303">                    + summary.getPointCount());</span>
+        }
+<span class="fc" id="L305">        release();</span>
+<span class="fc" id="L306">        splat = new Splat(summary, getDefaultScale());</span>
+<span class="fc" id="L307">        fractionalBits = GaussianSplats.fractionalBitsFor(largestMagnitude(summary));</span>
+<span class="fc" id="L308">        sourceDegree = sourceDegreeOf(summary);</span>
+<span class="fc" id="L309">        degree = Math.min(sourceDegree, version.getMaxDegree());</span>
+<span class="fc" id="L310">        final var present = presentHarmonics(summary);</span>
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        if (present &gt; GaussianSplats.harmonicsOf(degree)) {</span>
+<span class="fc" id="L312">            reportLost(GeometryFeature.EXTRA_ATTRIBUTES);</span>
+        }
+<span class="fc" id="L314">        planar = new PlanarOutput();</span>
+<span class="fc" id="L315">    }</span>
+
+    /**
+     * Encodes the splats of a chunk into the arrays.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @param chunk   chunk with all the data that the summary announces.
+     * @throws IOException if the temporary files cannot be written.
+     */
+    @Override
+    protected void writePoints(final OutputStream out, final Summary summary, final DataChunk chunk)
+            throws IOException {
+<span class="fc" id="L328">        splat.bind(chunk);</span>
+<span class="fc" id="L329">        final var count = splat.getCount();</span>
+<span class="fc" id="L330">        final var origin = summary.getOrigin();</span>
+
+<span class="fc" id="L332">        planar.stream(POSITIONS).write(encodePositions(count, origin));</span>
+<span class="fc" id="L333">        planar.stream(ALPHAS).write(encodeAlphas(count));</span>
+<span class="fc" id="L334">        planar.stream(COLORS).write(encodeColors(count));</span>
+<span class="fc" id="L335">        planar.stream(SCALES).write(encodeScales(count));</span>
+<span class="fc" id="L336">        planar.stream(ROTATIONS).write(encodeRotations(count));</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        if (degree &gt; 0) {</span>
+<span class="fc" id="L338">            planar.stream(HARMONICS).write(encodeHarmonics(count, chunk));</span>
+        }
+<span class="fc" id="L340">    }</span>
+
+    /**
+     * Writes the header and the arrays, compressed as a gzip stream.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @throws IOException if reading the temporary files or writing fails.
+     */
+    @Override
+    protected void writeEnd(final OutputStream out, final Summary summary) throws IOException {
+<span class="fc" id="L351">        try (var gzip = new GZIPOutputStream(new OpenOutputStream(out), BLOCK_SIZE)) {</span>
+<span class="fc" id="L352">            gzip.write(header(summary));</span>
+<span class="fc bfc" id="L353" title="All 2 branches covered.">            for (final var name : ARRAYS) {</span>
+<span class="fc" id="L354">                planar.copyTo(name, gzip);</span>
+            }
+        }
+<span class="fc" id="L357">        out.flush();</span>
+<span class="fc" id="L358">        release();</span>
+<span class="fc" id="L359">    }</span>
+
+    /**
+     * Versions of the SPZ format that can be written.
+     */
+<span class="fc" id="L364">    public enum SPZVersion {</span>
+
+        /**
+         * Version 2: rotations are the first three components of the quaternion, and harmonics go up to degree 3.
+         */
+<span class="fc" id="L369">        V2(2, 3),</span>
+
+        /**
+         * Version 3: rotations are the smallest three components of the quaternion.
+         */
+<span class="fc" id="L374">        V3(3, GaussianSplats.MAX_DEGREE);</span>
+
+        /**
+         * Number of the version, as stored in the header.
+         */
+        private final int number;
+
+        /**
+         * Highest degree of the harmonics that the version holds.
+         */
+        private final int maxDegree;
+
+        /**
+         * Constructor.
+         *
+         * @param number    number of the version.
+         * @param maxDegree highest degree of the harmonics.
+         */
+<span class="fc" id="L392">        SPZVersion(final int number, final int maxDegree) {</span>
+<span class="fc" id="L393">            this.number = number;</span>
+<span class="fc" id="L394">            this.maxDegree = maxDegree;</span>
+<span class="fc" id="L395">        }</span>
+
+        /**
+         * Gets the number of the version, as stored in the header.
+         *
+         * @return number of the version.
+         */
+        public int getNumber() {
+<span class="fc" id="L403">            return number;</span>
+        }
+
+        /**
+         * Gets the highest degree of the harmonics that the version holds.
+         *
+         * @return highest degree.
+         */
+        public int getMaxDegree() {
+<span class="fc" id="L412">            return maxDegree;</span>
+        }
+    }
+
+    /**
+     * Gets the largest magnitude of any coordinate, with the origin added.
+     *
+     * @param summary totals of the points.
+     * @return largest magnitude.
+     */
+    private static double largestMagnitude(final Summary summary) {
+<span class="fc" id="L423">        return Math.max(Math.max(Math.max(Math.abs(summary.getMinX()), Math.abs(summary.getMaxX())),</span>
+<span class="fc" id="L424">                        Math.max(Math.abs(summary.getMinY()), Math.abs(summary.getMaxY()))),</span>
+<span class="fc" id="L425">                Math.max(Math.abs(summary.getMinZ()), Math.abs(summary.getMaxZ())));</span>
+    }
+
+    /**
+     * Counts the {@code f_rest} attributes that are consecutive from the first one and have 1 component.
+     *
+     * @param summary totals of the points.
+     * @return number of consecutive attributes.
+     */
+    private static int consecutiveHarmonics(final Summary summary) {
+<span class="fc" id="L435">        final var attributes = summary.getAttributes();</span>
+<span class="fc" id="L436">        var count = 0;</span>
+<span class="fc bfc" id="L437" title="All 2 branches covered.">        while (count &lt; GaussianSplats.harmonicsOf(GaussianSplats.MAX_DEGREE)</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">                &amp;&amp; Integer.valueOf(1).equals(attributes.get(GaussianSplats.restName(count)))) {</span>
+<span class="fc" id="L439">            count++;</span>
+        }
+<span class="fc" id="L441">        return count;</span>
+    }
+
+    /**
+     * Counts the {@code f_rest} attributes, with any number of components, that the summary has.
+     *
+     * @param summary totals of the points.
+     * @return number of attributes.
+     */
+    private static int presentHarmonics(final Summary summary) {
+<span class="fc" id="L451">        var count = 0;</span>
+<span class="fc bfc" id="L452" title="All 2 branches covered.">        for (var i = 0; i &lt; GaussianSplats.harmonicsOf(GaussianSplats.MAX_DEGREE); i++) {</span>
+<span class="fc bfc" id="L453" title="All 2 branches covered.">            if (summary.getAttributes().containsKey(GaussianSplats.restName(i))) {</span>
+<span class="fc" id="L454">                count++;</span>
+            }
+        }
+<span class="fc" id="L457">        return count;</span>
+    }
+
+    /**
+     * Gets the highest whole degree of the harmonics that the source has.
+     *
+     * @param summary totals of the points.
+     * @return degree, 0 to 4.
+     */
+    private static int sourceDegreeOf(final Summary summary) {
+<span class="fc" id="L467">        final var count = consecutiveHarmonics(summary);</span>
+<span class="fc" id="L468">        var result = 0;</span>
+<span class="fc bfc" id="L469" title="All 4 branches covered.">        while (result &lt; GaussianSplats.MAX_DEGREE &amp;&amp; GaussianSplats.harmonicsOf(result + 1) &lt;= count) {</span>
+<span class="fc" id="L470">            result++;</span>
+        }
+<span class="fc" id="L472">        return result;</span>
+    }
+
+    /**
+     * Releases the temporary files, if any.
+     */
+    private void release() {
+<span class="fc bfc" id="L479" title="All 2 branches covered.">        if (planar != null) {</span>
+            try {
+<span class="fc" id="L481">                planar.close();</span>
+<span class="nc" id="L482">            } catch (final IOException ignored) {</span>
+                // the files are temporary and writing has already finished or failed
+<span class="fc" id="L484">            }</span>
+<span class="fc" id="L485">            planar = null;</span>
+        }
+<span class="fc" id="L487">        splat = null;</span>
+<span class="fc" id="L488">    }</span>
+
+    /**
+     * Creates the header of the file.
+     *
+     * @param summary totals of the points.
+     * @return the 16 bytes of the header.
+     */
+    private byte[] header(final Summary summary) {
+<span class="fc" id="L497">        final var buffer = ByteBuffer.allocate(HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L498">        buffer.putInt(MAGIC);</span>
+<span class="fc" id="L499">        buffer.putInt(version.getNumber());</span>
+<span class="fc" id="L500">        buffer.putInt((int) summary.getPointCount());</span>
+<span class="fc" id="L501">        buffer.put((byte) degree);</span>
+<span class="fc" id="L502">        buffer.put((byte) fractionalBits);</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">        buffer.put((byte) (antialiased ? FLAG_ANTIALIASED : 0));</span>
+<span class="fc" id="L504">        buffer.put((byte) 0);</span>
+<span class="fc" id="L505">        return buffer.array();</span>
+    }
+
+    /**
+     * Encodes the positions of the splats of the chunk, changing from RDF to RUB.
+     *
+     * @param count  number of splats.
+     * @param origin origin that is added back to the coordinates.
+     * @return 9 bytes for each splat.
+     */
+    private byte[] encodePositions(final int count, final double[] origin) {
+<span class="fc" id="L516">        final var result = new byte[count * XYZ * FIXED_BYTES];</span>
+<span class="fc" id="L517">        var index = 0;</span>
+<span class="fc bfc" id="L518" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L519" title="All 2 branches covered.">            for (var axis = 0; axis &lt; XYZ; axis++) {</span>
+<span class="fc bfc" id="L520" title="All 2 branches covered.">                final var sign = axis == 0 ? 1.0 : -1.0;</span>
+<span class="fc" id="L521">                final var value = (float) (sign * ((double) splat.getPosition(i, axis) + origin[axis]));</span>
+<span class="fc" id="L522">                final var bits = GaussianSplats.floatToFixed(value, fractionalBits);</span>
+<span class="fc bfc" id="L523" title="All 2 branches covered.">                for (var b = 0; b &lt; FIXED_BYTES; b++) {</span>
+<span class="fc" id="L524">                    result[index++] = (byte) ((bits &gt;&gt;&gt; (b * BYTE_BITS)) &amp; BYTE_MASK);</span>
+                }
+            }
+        }
+<span class="fc" id="L528">        return result;</span>
+    }
+
+    /**
+     * Encodes the alphas of the splats of the chunk.
+     *
+     * @param count number of splats.
+     * @return 1 byte for each splat.
+     */
+    private byte[] encodeAlphas(final int count) {
+<span class="fc" id="L538">        final var result = new byte[count];</span>
+<span class="fc bfc" id="L539" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L540">            result[i] = (byte) GaussianSplats.logitToAlpha(splat.getOpacity(i));</span>
+        }
+<span class="fc" id="L542">        return result;</span>
+    }
+
+    /**
+     * Encodes the colors of the splats of the chunk.
+     *
+     * @param count number of splats.
+     * @return 3 bytes for each splat.
+     */
+    private byte[] encodeColors(final int count) {
+<span class="fc" id="L552">        final var result = new byte[count * XYZ];</span>
+<span class="fc bfc" id="L553" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L554" title="All 2 branches covered.">            for (var channel = 0; channel &lt; XYZ; channel++) {</span>
+<span class="fc" id="L555">                result[i * XYZ + channel] = (byte) GaussianSplats.dcToSpzColor(splat.getDc(i, channel));</span>
+            }
+        }
+<span class="fc" id="L558">        return result;</span>
+    }
+
+    /**
+     * Encodes the scales of the splats of the chunk.
+     *
+     * @param count number of splats.
+     * @return 3 bytes for each splat.
+     */
+    private byte[] encodeScales(final int count) {
+<span class="fc" id="L568">        final var result = new byte[count * XYZ];</span>
+<span class="fc bfc" id="L569" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L570" title="All 2 branches covered.">            for (var axis = 0; axis &lt; XYZ; axis++) {</span>
+<span class="fc" id="L571">                result[i * XYZ + axis] = (byte) GaussianSplats.logToSpzScale(splat.getScale(i, axis));</span>
+            }
+        }
+<span class="fc" id="L574">        return result;</span>
+    }
+
+    /**
+     * Encodes the rotations of the splats of the chunk, changing from RDF to RUB.
+     *
+     * @param count number of splats.
+     * @return 4 bytes for each splat in version 3 and 3 in version 2.
+     */
+    private byte[] encodeRotations(final int count) {
+<span class="fc bfc" id="L584" title="All 2 branches covered.">        final var smallest = version == SPZVersion.V3;</span>
+<span class="fc bfc" id="L585" title="All 2 branches covered.">        final var size = smallest ? QUATERNION : XYZ;</span>
+<span class="fc" id="L586">        final var result = new byte[count * size];</span>
+<span class="fc" id="L587">        final var q = new float[QUATERNION];</span>
+<span class="fc" id="L588">        final var first = new int[XYZ];</span>
+<span class="fc bfc" id="L589" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L590" title="All 2 branches covered.">            for (var c = 0; c &lt; QUATERNION; c++) {</span>
+<span class="fc" id="L591">                q[c] = splat.getRotation(i, c);</span>
+            }
+<span class="fc" id="L593">            GaussianSplats.flipQuaternionAxes(q);</span>
+<span class="fc bfc" id="L594" title="All 2 branches covered.">            if (smallest) {</span>
+<span class="fc" id="L595">                final var packed = GaussianSplats.encodeSmallestThree(q);</span>
+<span class="fc bfc" id="L596" title="All 2 branches covered.">                for (var b = 0; b &lt; QUATERNION; b++) {</span>
+<span class="fc" id="L597">                    result[i * size + b] = (byte) ((packed &gt;&gt;&gt; (b * BYTE_BITS)) &amp; BYTE_MASK);</span>
+                }
+<span class="fc" id="L599">            } else {</span>
+<span class="fc" id="L600">                GaussianSplats.encodeFirstThree(q, first);</span>
+<span class="fc bfc" id="L601" title="All 2 branches covered.">                for (var b = 0; b &lt; XYZ; b++) {</span>
+<span class="fc" id="L602">                    result[i * size + b] = (byte) first[b];</span>
+                }
+            }
+        }
+<span class="fc" id="L606">        return result;</span>
+    }
+
+    /**
+     * Encodes the harmonics of the splats of the chunk, changing from RDF to RUB. The coefficient is the outer
+     * index and the color channel the inner one.
+     *
+     * @param count number of splats.
+     * @param chunk chunk that has the {@code f_rest} attributes.
+     * @return bytes of the harmonics of each splat.
+     */
+    private byte[] encodeHarmonics(final int count, final DataChunk chunk) {
+<span class="fc" id="L618">        final var sourcePerChannel = (sourceDegree + 1) * (sourceDegree + 1) - 1;</span>
+<span class="fc" id="L619">        final var perChannel = (degree + 1) * (degree + 1) - 1;</span>
+<span class="fc" id="L620">        final var values = new float[XYZ * sourcePerChannel][];</span>
+<span class="fc bfc" id="L621" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L622">            values[i] = chunk.getVertexAttribute(GaussianSplats.restName(i)).getValues();</span>
+        }
+<span class="fc" id="L624">        final var size = perChannel * XYZ;</span>
+<span class="fc" id="L625">        final var result = new byte[count * size];</span>
+<span class="fc bfc" id="L626" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L627" title="All 2 branches covered.">            for (var j = 0; j &lt; perChannel; j++) {</span>
+<span class="fc bfc" id="L628" title="All 2 branches covered.">                final var bits = GaussianSplats.harmonicBits(j &lt; DEGREE_1_COEFFICIENTS ? 1 : 2);</span>
+<span class="fc bfc" id="L629" title="All 2 branches covered.">                for (var channel = 0; channel &lt; XYZ; channel++) {</span>
+<span class="fc" id="L630">                    final var value = values[channel * sourcePerChannel + j][i] * GaussianSplats.harmonicSign(j);</span>
+<span class="fc" id="L631">                    result[i * size + j * XYZ + channel] = (byte) (GaussianSplats.valueToHarmonic(value, bits)</span>
+                            &amp; BYTE_MASK);
+                }
+            }
+        }
+<span class="fc" id="L636">        return result;</span>
+    }
+
+    /**
+     * Output that flushes but does not close the stream that it wraps, so that the compressed stream can be closed
+     * (which releases its compressor) while the output of the writer stays open.
+     */
+    private static final class OpenOutputStream extends FilterOutputStream {
+
+        /**
+         * Constructor.
+         *
+         * @param out stream that is wrapped.
+         */
+        OpenOutputStream(final OutputStream out) {
+<span class="fc" id="L651">            super(out);</span>
+<span class="fc" id="L652">        }</span>
+
+        /**
+         * Writes bytes directly, without the byte by byte copy of the parent class.
+         *
+         * @param b      bytes.
+         * @param offset first byte.
+         * @param length number of bytes.
+         * @throws IOException if writing fails.
+         */
+        @Override
+        public void write(final byte[] b, final int offset, final int length) throws IOException {
+<span class="fc" id="L664">            out.write(b, offset, length);</span>
+<span class="fc" id="L665">        }</span>
+
+        /**
+         * Flushes the wrapped stream but does not close it.
+         *
+         * @throws IOException if flushing fails.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L674">            flush();</span>
+<span class="fc" id="L675">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

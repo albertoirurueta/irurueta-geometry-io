@@ -1,0 +1,1262 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="" lang="">
+<head><meta http-equiv="content-type" content="text/html; charset=UTF-8" />
+<title>COLLADASceneReaderTest xref</title>
+<link type="text/css" rel="stylesheet" href="../../../../../../stylesheet.css" />
+</head>
+<body>
+<div id="overview"><a href="../../../../../../../testapidocs/com/irurueta/geometry/io/internal/collada/COLLADASceneReaderTest.html">View Javadoc</a></div><pre>
+<a class="jxr_linenumber" name="L1" href="#L1">1</a>   <em class="jxr_comment">/*</em>
+<a class="jxr_linenumber" name="L2" href="#L2">2</a>   <em class="jxr_comment"> * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)</em>
+<a class="jxr_linenumber" name="L3" href="#L3">3</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L4" href="#L4">4</a>   <em class="jxr_comment"> * Licensed under the Apache License, Version 2.0 (the "License");</em>
+<a class="jxr_linenumber" name="L5" href="#L5">5</a>   <em class="jxr_comment"> * you may not use this file except in compliance with the License.</em>
+<a class="jxr_linenumber" name="L6" href="#L6">6</a>   <em class="jxr_comment"> * You may obtain a copy of the License at</em>
+<a class="jxr_linenumber" name="L7" href="#L7">7</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L8" href="#L8">8</a>   <em class="jxr_comment"> *         <a href="http://www.apache.org/licenses/LICENSE-2.0" target="alexandria_uri">http://www.apache.org/licenses/LICENSE-2.0</a></em>
+<a class="jxr_linenumber" name="L9" href="#L9">9</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L10" href="#L10">10</a>  <em class="jxr_comment"> * Unless required by applicable law or agreed to in writing, software</em>
+<a class="jxr_linenumber" name="L11" href="#L11">11</a>  <em class="jxr_comment"> * distributed under the License is distributed on an "AS IS" BASIS,</em>
+<a class="jxr_linenumber" name="L12" href="#L12">12</a>  <em class="jxr_comment"> * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</em>
+<a class="jxr_linenumber" name="L13" href="#L13">13</a>  <em class="jxr_comment"> * See the License for the specific language governing permissions and</em>
+<a class="jxr_linenumber" name="L14" href="#L14">14</a>  <em class="jxr_comment"> * limitations under the License.</em>
+<a class="jxr_linenumber" name="L15" href="#L15">15</a>  <em class="jxr_comment"> */</em>
+<a class="jxr_linenumber" name="L16" href="#L16">16</a>  <strong class="jxr_keyword">package</strong> com.irurueta.geometry.io.internal.collada;
+<a class="jxr_linenumber" name="L17" href="#L17">17</a>  
+<a class="jxr_linenumber" name="L18" href="#L18">18</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.DataChunk;
+<a class="jxr_linenumber" name="L19" href="#L19">19</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.GeometryDataException;
+<a class="jxr_linenumber" name="L20" href="#L20">20</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.PrimitiveType;
+<a class="jxr_linenumber" name="L21" href="#L21">21</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.TestFiles;
+<a class="jxr_linenumber" name="L22" href="#L22">22</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
+<a class="jxr_linenumber" name="L23" href="#L23">23</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.internal.core.StagedScene;
+<a class="jxr_linenumber" name="L24" href="#L24">24</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.internal.gltf.GLTFScene;
+<a class="jxr_linenumber" name="L25" href="#L25">25</a>  <strong class="jxr_keyword">import</strong> java.io.ByteArrayInputStream;
+<a class="jxr_linenumber" name="L26" href="#L26">26</a>  <strong class="jxr_keyword">import</strong> java.io.FileInputStream;
+<a class="jxr_linenumber" name="L27" href="#L27">27</a>  <strong class="jxr_keyword">import</strong> java.io.IOException;
+<a class="jxr_linenumber" name="L28" href="#L28">28</a>  <strong class="jxr_keyword">import</strong> java.nio.charset.StandardCharsets;
+<a class="jxr_linenumber" name="L29" href="#L29">29</a>  <strong class="jxr_keyword">import</strong> java.nio.file.Files;
+<a class="jxr_linenumber" name="L30" href="#L30">30</a>  <strong class="jxr_keyword">import</strong> java.util.ArrayList;
+<a class="jxr_linenumber" name="L31" href="#L31">31</a>  <strong class="jxr_keyword">import</strong> java.util.List;
+<a class="jxr_linenumber" name="L32" href="#L32">32</a>  <strong class="jxr_keyword">import</strong> java.util.stream.Stream;
+<a class="jxr_linenumber" name="L33" href="#L33">33</a>  <strong class="jxr_keyword">import</strong> org.junit.jupiter.api.Test;
+<a class="jxr_linenumber" name="L34" href="#L34">34</a>  <strong class="jxr_keyword">import</strong> org.junit.jupiter.params.ParameterizedTest;
+<a class="jxr_linenumber" name="L35" href="#L35">35</a>  <strong class="jxr_keyword">import</strong> org.junit.jupiter.params.provider.Arguments;
+<a class="jxr_linenumber" name="L36" href="#L36">36</a>  <strong class="jxr_keyword">import</strong> org.junit.jupiter.params.provider.MethodSource;
+<a class="jxr_linenumber" name="L37" href="#L37">37</a>  <strong class="jxr_keyword">import</strong> org.junit.jupiter.params.provider.ValueSource;
+<a class="jxr_linenumber" name="L38" href="#L38">38</a>  
+<a class="jxr_linenumber" name="L39" href="#L39">39</a>  
+<a class="jxr_linenumber" name="L40" href="#L40">40</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertArrayEquals;
+<a class="jxr_linenumber" name="L41" href="#L41">41</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertEquals;
+<a class="jxr_linenumber" name="L42" href="#L42">42</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertFalse;
+<a class="jxr_linenumber" name="L43" href="#L43">43</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertNotNull;
+<a class="jxr_linenumber" name="L44" href="#L44">44</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertNull;
+<a class="jxr_linenumber" name="L45" href="#L45">45</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertThrows;
+<a class="jxr_linenumber" name="L46" href="#L46">46</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertTrue;
+<a class="jxr_linenumber" name="L47" href="#L47">47</a>  
+<a class="jxr_linenumber" name="L48" href="#L48">48</a>  <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L49" href="#L49">49</a>  <em class="jxr_javadoccomment"> * Tests for {@link COLLADASceneReader}.</em>
+<a class="jxr_linenumber" name="L50" href="#L50">50</a>  <em class="jxr_javadoccomment"> */</em>
+<a class="jxr_linenumber" name="L51" href="#L51">51</a>  <strong class="jxr_keyword">class</strong> <a name="COLLADASceneReaderTest" href="../../../../../../com/irurueta/geometry/io/internal/collada/COLLADASceneReaderTest.html#COLLADASceneReaderTest">COLLADASceneReaderTest</a> {
+<a class="jxr_linenumber" name="L52" href="#L52">52</a>  
+<a class="jxr_linenumber" name="L53" href="#L53">53</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L54" href="#L54">54</a>  <em class="jxr_javadoccomment">     * Tolerance used to compare floats.</em>
+<a class="jxr_linenumber" name="L55" href="#L55">55</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L56" href="#L56">56</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">float</strong> ABSOLUTE_ERROR = 1e-4f;
+<a class="jxr_linenumber" name="L57" href="#L57">57</a>  
+<a class="jxr_linenumber" name="L58" href="#L58">58</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L59" href="#L59">59</a>  <em class="jxr_javadoccomment">     * Memory limit of the stager.</em>
+<a class="jxr_linenumber" name="L60" href="#L60">60</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L61" href="#L61">61</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">long</strong> BUFFERED_INTS = 65_536L;
+<a class="jxr_linenumber" name="L62" href="#L62">62</a>  
+<a class="jxr_linenumber" name="L63" href="#L63">63</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L64" href="#L64">64</a>  <em class="jxr_javadoccomment">     * Distance between the cuts of a sample.</em>
+<a class="jxr_linenumber" name="L65" href="#L65">65</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L66" href="#L66">66</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> CUT_STEP = 3;
+<a class="jxr_linenumber" name="L67" href="#L67">67</a>  
+<a class="jxr_linenumber" name="L68" href="#L68">68</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L69" href="#L69">69</a>  <em class="jxr_javadoccomment">     * Maximum number of vertices of a chunk.</em>
+<a class="jxr_linenumber" name="L70" href="#L70">70</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L71" href="#L71">71</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> MAX_VERTICES = 1_048_576;
+<a class="jxr_linenumber" name="L72" href="#L72">72</a>  
+<a class="jxr_linenumber" name="L73" href="#L73">73</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L74" href="#L74">74</a>  <em class="jxr_javadoccomment">     * Number of coordinates of a vertex.</em>
+<a class="jxr_linenumber" name="L75" href="#L75">75</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L76" href="#L76">76</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> COORDS = 3;
+<a class="jxr_linenumber" name="L77" href="#L77">77</a>  
+<a class="jxr_linenumber" name="L78" href="#L78">78</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L79" href="#L79">79</a>  <em class="jxr_javadoccomment">     * Number of indices of a triangle.</em>
+<a class="jxr_linenumber" name="L80" href="#L80">80</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L81" href="#L81">81</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> CORNERS = 3;
+<a class="jxr_linenumber" name="L82" href="#L82">82</a>  
+<a class="jxr_linenumber" name="L83" href="#L83">83</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L84" href="#L84">84</a>  <em class="jxr_javadoccomment">     * Number of nodes nested beyond the limit.</em>
+<a class="jxr_linenumber" name="L85" href="#L85">85</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L86" href="#L86">86</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> TOO_DEEP = COLLADASceneReader.MAX_NODE_DEPTH + 10;
+<a class="jxr_linenumber" name="L87" href="#L87">87</a>  
+<a class="jxr_linenumber" name="L88" href="#L88">88</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L89" href="#L89">89</a>  <em class="jxr_javadoccomment">     * Number of levels of the expansion bomb.</em>
+<a class="jxr_linenumber" name="L90" href="#L90">90</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L91" href="#L91">91</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> BOMB_LEVELS = 8;
+<a class="jxr_linenumber" name="L92" href="#L92">92</a>  
+<a class="jxr_linenumber" name="L93" href="#L93">93</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L94" href="#L94">94</a>  <em class="jxr_javadoccomment">     * Number of instances of the next level in each level of the expansion bomb.</em>
+<a class="jxr_linenumber" name="L95" href="#L95">95</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L96" href="#L96">96</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> BOMB_FAN_OUT = 10;
+<a class="jxr_linenumber" name="L97" href="#L97">97</a>  
+<a class="jxr_linenumber" name="L98" href="#L98">98</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L99" href="#L99">99</a>  <em class="jxr_javadoccomment">     * Number of components of a color with alpha.</em>
+<a class="jxr_linenumber" name="L100" href="#L100">100</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L101" href="#L101">101</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> RGBA = 4;
+<a class="jxr_linenumber" name="L102" href="#L102">102</a> 
+<a class="jxr_linenumber" name="L103" href="#L103">103</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L104" href="#L104">104</a> <em class="jxr_javadoccomment">     * Half of a byte, as the color 0.5 is stored.</em>
+<a class="jxr_linenumber" name="L105" href="#L105">105</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L106" href="#L106">106</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> HALF_BYTE = 128;
+<a class="jxr_linenumber" name="L107" href="#L107">107</a> 
+<a class="jxr_linenumber" name="L108" href="#L108">108</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L109" href="#L109">109</a> <em class="jxr_javadoccomment">     * Value of a full color component.</em>
+<a class="jxr_linenumber" name="L110" href="#L110">110</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L111" href="#L111">111</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> FULL_BYTE = 255;
+<a class="jxr_linenumber" name="L112" href="#L112">112</a> 
+<a class="jxr_linenumber" name="L113" href="#L113">113</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L114" href="#L114">114</a> <em class="jxr_javadoccomment">     * Number of meshes of a geometry whose primitives have two layouts, one of them twice.</em>
+<a class="jxr_linenumber" name="L115" href="#L115">115</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L116" href="#L116">116</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> LAYOUT_MESHES = 3;
+<a class="jxr_linenumber" name="L117" href="#L117">117</a> 
+<a class="jxr_linenumber" name="L118" href="#L118">118</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L119" href="#L119">119</a> <em class="jxr_javadoccomment">     * Number of geometries of the document without scene that have a mesh.</em>
+<a class="jxr_linenumber" name="L120" href="#L120">120</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L121" href="#L121">121</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> GEOMETRIES = 3;
+<a class="jxr_linenumber" name="L122" href="#L122">122</a> 
+<a class="jxr_linenumber" name="L123" href="#L123">123</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L124" href="#L124">124</a> <em class="jxr_javadoccomment">     * Z coordinate of the second instance of a node.</em>
+<a class="jxr_linenumber" name="L125" href="#L125">125</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L126" href="#L126">126</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">float</strong> SECOND_Z = 5.0f;
+<a class="jxr_linenumber" name="L127" href="#L127">127</a> 
+<a class="jxr_linenumber" name="L128" href="#L128">128</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L129" href="#L129">129</a> <em class="jxr_javadoccomment">     * Specular coefficient of the material of a test.</em>
+<a class="jxr_linenumber" name="L130" href="#L130">130</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L131" href="#L131">131</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">float</strong> SHININESS = 32.0f;
+<a class="jxr_linenumber" name="L132" href="#L132">132</a> 
+<a class="jxr_linenumber" name="L133" href="#L133">133</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L134" href="#L134">134</a> <em class="jxr_javadoccomment">     * Percentage of transparency of a transparent alpha of 0.25.</em>
+<a class="jxr_linenumber" name="L135" href="#L135">135</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L136" href="#L136">136</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">short</strong> QUARTER_OPACITY_PERCENT = 75;
+<a class="jxr_linenumber" name="L137" href="#L137">137</a> 
+<a class="jxr_linenumber" name="L138" href="#L138">138</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L139" href="#L139">139</a> <em class="jxr_javadoccomment">     * Percentage of transparency when the luminance of the transparent color is 0.5.</em>
+<a class="jxr_linenumber" name="L140" href="#L140">140</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L141" href="#L141">141</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">short</strong> HALF_OPACITY_PERCENT = 50;
+<a class="jxr_linenumber" name="L142" href="#L142">142</a> 
+<a class="jxr_linenumber" name="L143" href="#L143">143</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L144" href="#L144">144</a> <em class="jxr_javadoccomment">     * Number of triangles of the cube samples.</em>
+<a class="jxr_linenumber" name="L145" href="#L145">145</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L146" href="#L146">146</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> CUBE_TRIANGLES = 12;
+<a class="jxr_linenumber" name="L147" href="#L147">147</a> 
+<a class="jxr_linenumber" name="L148" href="#L148">148</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L149" href="#L149">149</a> <em class="jxr_javadoccomment">     * Meters per unit of the cube sample in centimeters.</em>
+<a class="jxr_linenumber" name="L150" href="#L150">150</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L151" href="#L151">151</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> CENTIMETER = 0.01;
+<a class="jxr_linenumber" name="L152" href="#L152">152</a> 
+<a class="jxr_linenumber" name="L153" href="#L153">153</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L154" href="#L154">154</a> <em class="jxr_javadoccomment">     * Meters per unit of a sample in inches.</em>
+<a class="jxr_linenumber" name="L155" href="#L155">155</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L156" href="#L156">156</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> INCH = 0.0254;
+<a class="jxr_linenumber" name="L157" href="#L157">157</a> 
+<a class="jxr_linenumber" name="L158" href="#L158">158</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L159" href="#L159">159</a> <em class="jxr_javadoccomment">     * Number of textures of the sample with textures.</em>
+<a class="jxr_linenumber" name="L160" href="#L160">160</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L161" href="#L161">161</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> SAMPLE_TEXTURES = 3;
+<a class="jxr_linenumber" name="L162" href="#L162">162</a> 
+<a class="jxr_linenumber" name="L163" href="#L163">163</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L164" href="#L164">164</a> <em class="jxr_javadoccomment">     * Angle of the skew test, whose tangent is 1.</em>
+<a class="jxr_linenumber" name="L165" href="#L165">165</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L166" href="#L166">166</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> SKEW_ANGLE = 45;
+<a class="jxr_linenumber" name="L167" href="#L167">167</a> 
+<a class="jxr_linenumber" name="L168" href="#L168">168</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L169" href="#L169">169</a> <em class="jxr_javadoccomment">     * Distance of the eye of the look at test.</em>
+<a class="jxr_linenumber" name="L170" href="#L170">170</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L171" href="#L171">171</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">float</strong> EYE_DISTANCE = 5.0f;
+<a class="jxr_linenumber" name="L172" href="#L172">172</a> 
+<a class="jxr_linenumber" name="L173" href="#L173">173</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L174" href="#L174">174</a> <em class="jxr_javadoccomment">     * Positions of the square, in order.</em>
+<a class="jxr_linenumber" name="L175" href="#L175">175</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L176" href="#L176">176</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> String SQUARE_POSITIONS = <span class="jxr_string">"0 0 0 1 0 0 1 1 0 0 1 0"</span>;
+<a class="jxr_linenumber" name="L177" href="#L177">177</a> 
+<a class="jxr_linenumber" name="L178" href="#L178">178</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L179" href="#L179">179</a> <em class="jxr_javadoccomment">     * Source of the positions of the square, and the vertices that use it.</em>
+<a class="jxr_linenumber" name="L180" href="#L180">180</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L181" href="#L181">181</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> String SQUARE = source(<span class="jxr_string">"pos"</span>, SQUARE_POSITIONS, 4, 3, 0, <span class="jxr_string">"X Y Z"</span>)
+<a class="jxr_linenumber" name="L182" href="#L182">182</a>             + <span class="jxr_string">"&lt;vertices id=\&quot;vtx\&quot;&gt;&lt;input semantic=\&quot;POSITION\&quot; source=\&quot;#pos\&quot;/&gt;&lt;/vertices&gt;"</span>;
+<a class="jxr_linenumber" name="L183" href="#L183">183</a> 
+<a class="jxr_linenumber" name="L184" href="#L184">184</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L185" href="#L185">185</a> <em class="jxr_javadoccomment">     * Verifies that a triangle is read.</em>
+<a class="jxr_linenumber" name="L186" href="#L186">186</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L187" href="#L187">187</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L188" href="#L188">188</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L189" href="#L189">189</a>     @Test
+<a class="jxr_linenumber" name="L190" href="#L190">190</a>     <strong class="jxr_keyword">void</strong> read_whenTriangles_stagesTriangle() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L191" href="#L191">191</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(squareDocument(triangles(<span class="jxr_string">"0 1 2"</span>)));
+<a class="jxr_linenumber" name="L192" href="#L192">192</a> 
+<a class="jxr_linenumber" name="L193" href="#L193">193</a>         assertEquals(1, chunks.size());
+<a class="jxr_linenumber" name="L194" href="#L194">194</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunks.getFirst();
+<a class="jxr_linenumber" name="L195" href="#L195">195</a>         assertEquals(CORNERS, chunk.getIndicesData().length);
+<a class="jxr_linenumber" name="L196" href="#L196">196</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 1, 1, 0}, triangleCoordinates(chunk, 0), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L197" href="#L197">197</a>         assertEquals(<span class="jxr_string">"N"</span>, chunk.getName());
+<a class="jxr_linenumber" name="L198" href="#L198">198</a>         assertEquals(PrimitiveType.TRIANGLES, chunk.getPrimitiveType());
+<a class="jxr_linenumber" name="L199" href="#L199">199</a>     }
+<a class="jxr_linenumber" name="L200" href="#L200">200</a> 
+<a class="jxr_linenumber" name="L201" href="#L201">201</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L202" href="#L202">202</a> <em class="jxr_javadoccomment">     * Verifies that a polylist of a quad gives two triangles.</em>
+<a class="jxr_linenumber" name="L203" href="#L203">203</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L204" href="#L204">204</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L205" href="#L205">205</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L206" href="#L206">206</a>     @Test
+<a class="jxr_linenumber" name="L207" href="#L207">207</a>     <strong class="jxr_keyword">void</strong> read_whenPolylistQuad_giveTwoTriangles() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L208" href="#L208">208</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(squareDocument(polylist(<span class="jxr_string">"4"</span>, <span class="jxr_string">"0 1 2 3"</span>)));
+<a class="jxr_linenumber" name="L209" href="#L209">209</a> 
+<a class="jxr_linenumber" name="L210" href="#L210">210</a>         assertEquals(1, chunks.size());
+<a class="jxr_linenumber" name="L211" href="#L211">211</a>         assertEquals(2 * CORNERS, chunks.getFirst().getIndicesData().length);
+<a class="jxr_linenumber" name="L212" href="#L212">212</a>         assertEquals(COORDS * 4, chunks.getFirst().getVerticesCoordinatesData().length);
+<a class="jxr_linenumber" name="L213" href="#L213">213</a>     }
+<a class="jxr_linenumber" name="L214" href="#L214">214</a> 
+<a class="jxr_linenumber" name="L215" href="#L215">215</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L216" href="#L216">216</a> <em class="jxr_javadoccomment">     * Verifies that a polylist with empty polygons, a line and a triangle gives a triangle chunk and a line chunk.</em>
+<a class="jxr_linenumber" name="L217" href="#L217">217</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L218" href="#L218">218</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L219" href="#L219">219</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L220" href="#L220">220</a>     @Test
+<a class="jxr_linenumber" name="L221" href="#L221">221</a>     <strong class="jxr_keyword">void</strong> read_whenPolylistWithEmptyAndSmallPolygons_skipsEmptyAndKeepsLines() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L222" href="#L222">222</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(squareDocument(polylist(<span class="jxr_string">"0 3 0 2"</span>, <span class="jxr_string">"0 1 2 2 3"</span>)));
+<a class="jxr_linenumber" name="L223" href="#L223">223</a> 
+<a class="jxr_linenumber" name="L224" href="#L224">224</a>         assertEquals(2, chunks.size());
+<a class="jxr_linenumber" name="L225" href="#L225">225</a>         assertEquals(CORNERS, chunks.get(0).getIndicesData().length);
+<a class="jxr_linenumber" name="L226" href="#L226">226</a>         assertEquals(PrimitiveType.LINES, chunks.get(1).getPrimitiveType());
+<a class="jxr_linenumber" name="L227" href="#L227">227</a>         assertEquals(2, chunks.get(1).getIndicesData().length);
+<a class="jxr_linenumber" name="L228" href="#L228">228</a>     }
+<a class="jxr_linenumber" name="L229" href="#L229">229</a> 
+<a class="jxr_linenumber" name="L230" href="#L230">230</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L231" href="#L231">231</a> <em class="jxr_javadoccomment">     * Verifies that a polylist with a single corner gives a point.</em>
+<a class="jxr_linenumber" name="L232" href="#L232">232</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L233" href="#L233">233</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L234" href="#L234">234</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L235" href="#L235">235</a>     @Test
+<a class="jxr_linenumber" name="L236" href="#L236">236</a>     <strong class="jxr_keyword">void</strong> read_whenPolylistWithSingleCorner_givesPoint() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L237" href="#L237">237</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(squareDocument(polylist(<span class="jxr_string">"1"</span>, <span class="jxr_string">"2"</span>)));
+<a class="jxr_linenumber" name="L238" href="#L238">238</a> 
+<a class="jxr_linenumber" name="L239" href="#L239">239</a>         assertEquals(1, chunks.size());
+<a class="jxr_linenumber" name="L240" href="#L240">240</a>         assertEquals(PrimitiveType.POINTS, chunks.getFirst().getPrimitiveType());
+<a class="jxr_linenumber" name="L241" href="#L241">241</a>     }
+<a class="jxr_linenumber" name="L242" href="#L242">242</a> 
+<a class="jxr_linenumber" name="L243" href="#L243">243</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L244" href="#L244">244</a> <em class="jxr_javadoccomment">     * Verifies that polygons with the outer polygon of a {@code ph} and a plain polygon are read, without holes.</em>
+<a class="jxr_linenumber" name="L245" href="#L245">245</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L246" href="#L246">246</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L247" href="#L247">247</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L248" href="#L248">248</a>     @Test
+<a class="jxr_linenumber" name="L249" href="#L249">249</a>     <strong class="jxr_keyword">void</strong> read_whenPolygonsWithPh_readsOuterPolygonsWithoutHoles() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L250" href="#L250">250</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> primitives = <span class="jxr_string">"&lt;polygons count=\&quot;3\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L251" href="#L251">251</a>                 + <span class="jxr_string">"&lt;ph&gt;&lt;p&gt;0 1 2 3&lt;/p&gt;&lt;h&gt;0 1 2&lt;/h&gt;&lt;/ph&gt;&lt;p&gt;0 1 2&lt;/p&gt;&lt;p&gt;0 1&lt;/p&gt;&lt;/polygons&gt;"</span>;
+<a class="jxr_linenumber" name="L252" href="#L252">252</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(squareDocument(primitives));
+<a class="jxr_linenumber" name="L253" href="#L253">253</a> 
+<a class="jxr_linenumber" name="L254" href="#L254">254</a>         assertEquals(1, chunks.size());
+<a class="jxr_linenumber" name="L255" href="#L255">255</a>         assertEquals(3 * CORNERS, chunks.getFirst().getIndicesData().length);
+<a class="jxr_linenumber" name="L256" href="#L256">256</a>     }
+<a class="jxr_linenumber" name="L257" href="#L257">257</a> 
+<a class="jxr_linenumber" name="L258" href="#L258">258</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L259" href="#L259">259</a> <em class="jxr_javadoccomment">     * Verifies that triangle strips alternate the winding.</em>
+<a class="jxr_linenumber" name="L260" href="#L260">260</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L261" href="#L261">261</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L262" href="#L262">262</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L263" href="#L263">263</a>     @Test
+<a class="jxr_linenumber" name="L264" href="#L264">264</a>     <strong class="jxr_keyword">void</strong> read_whenTriangleStrips_alternatesWinding() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L265" href="#L265">265</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> primitives = <span class="jxr_string">"&lt;tristrips count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L266" href="#L266">266</a>                 + <span class="jxr_string">"&lt;p&gt;0 1 3 2&lt;/p&gt;&lt;/tristrips&gt;"</span>;
+<a class="jxr_linenumber" name="L267" href="#L267">267</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(squareDocument(primitives)).getFirst();
+<a class="jxr_linenumber" name="L268" href="#L268">268</a> 
+<a class="jxr_linenumber" name="L269" href="#L269">269</a>         assertEquals(2 * CORNERS, chunk.getIndicesData().length);
+<a class="jxr_linenumber" name="L270" href="#L270">270</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 0, 1, 0}, triangleCoordinates(chunk, 0), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L271" href="#L271">271</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 1, 0, 1, 0, 0, 1, 1, 0}, triangleCoordinates(chunk, 1), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L272" href="#L272">272</a>     }
+<a class="jxr_linenumber" name="L273" href="#L273">273</a> 
+<a class="jxr_linenumber" name="L274" href="#L274">274</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L275" href="#L275">275</a> <em class="jxr_javadoccomment">     * Verifies that degenerate triangles of a strip are dropped.</em>
+<a class="jxr_linenumber" name="L276" href="#L276">276</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L277" href="#L277">277</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L278" href="#L278">278</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L279" href="#L279">279</a>     @Test
+<a class="jxr_linenumber" name="L280" href="#L280">280</a>     <strong class="jxr_keyword">void</strong> read_whenTriangleStripHasRepeatedIndices_dropsDegenerateTriangles() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L281" href="#L281">281</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> primitives = <span class="jxr_string">"&lt;tristrips count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L282" href="#L282">282</a>                 + <span class="jxr_string">"&lt;p&gt;0 1 2 2 3&lt;/p&gt;&lt;/tristrips&gt;"</span>;
+<a class="jxr_linenumber" name="L283" href="#L283">283</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(squareDocument(primitives)).getFirst();
+<a class="jxr_linenumber" name="L284" href="#L284">284</a> 
+<a class="jxr_linenumber" name="L285" href="#L285">285</a>         assertEquals(CORNERS, chunk.getIndicesData().length);
+<a class="jxr_linenumber" name="L286" href="#L286">286</a>     }
+<a class="jxr_linenumber" name="L287" href="#L287">287</a> 
+<a class="jxr_linenumber" name="L288" href="#L288">288</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L289" href="#L289">289</a> <em class="jxr_javadoccomment">     * Verifies that triangle fans share their first corner.</em>
+<a class="jxr_linenumber" name="L290" href="#L290">290</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L291" href="#L291">291</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L292" href="#L292">292</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L293" href="#L293">293</a>     @Test
+<a class="jxr_linenumber" name="L294" href="#L294">294</a>     <strong class="jxr_keyword">void</strong> read_whenTriangleFans_sharesFirstCorner() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L295" href="#L295">295</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> primitives = <span class="jxr_string">"&lt;trifans count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L296" href="#L296">296</a>                 + <span class="jxr_string">"&lt;p&gt;0 1 2 3&lt;/p&gt;&lt;/trifans&gt;"</span>;
+<a class="jxr_linenumber" name="L297" href="#L297">297</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(squareDocument(primitives)).getFirst();
+<a class="jxr_linenumber" name="L298" href="#L298">298</a> 
+<a class="jxr_linenumber" name="L299" href="#L299">299</a>         assertEquals(2 * CORNERS, chunk.getIndicesData().length);
+<a class="jxr_linenumber" name="L300" href="#L300">300</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 1, 1, 0}, triangleCoordinates(chunk, 0), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L301" href="#L301">301</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 1, 0, 0, 1, 0}, triangleCoordinates(chunk, 1), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L302" href="#L302">302</a>     }
+<a class="jxr_linenumber" name="L303" href="#L303">303</a> 
+<a class="jxr_linenumber" name="L304" href="#L304">304</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L305" href="#L305">305</a> <em class="jxr_javadoccomment">     * Verifies that lines and line strips give line chunks.</em>
+<a class="jxr_linenumber" name="L306" href="#L306">306</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L307" href="#L307">307</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L308" href="#L308">308</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L309" href="#L309">309</a>     @Test
+<a class="jxr_linenumber" name="L310" href="#L310">310</a>     <strong class="jxr_keyword">void</strong> read_whenLinesAndLineStrips_giveSegments() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L311" href="#L311">311</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> primitives = <span class="jxr_string">"&lt;lines count=\&quot;2\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L312" href="#L312">312</a>                 + <span class="jxr_string">"&lt;p&gt;0 1 2 3&lt;/p&gt;&lt;/lines&gt;"</span>
+<a class="jxr_linenumber" name="L313" href="#L313">313</a>                 + <span class="jxr_string">"&lt;linestrips count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L314" href="#L314">314</a>                 + <span class="jxr_string">"&lt;p&gt;0 1 2&lt;/p&gt;&lt;/linestrips&gt;"</span>;
+<a class="jxr_linenumber" name="L315" href="#L315">315</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(squareDocument(primitives));
+<a class="jxr_linenumber" name="L316" href="#L316">316</a> 
+<a class="jxr_linenumber" name="L317" href="#L317">317</a>         assertEquals(1, chunks.size());
+<a class="jxr_linenumber" name="L318" href="#L318">318</a>         assertEquals(PrimitiveType.LINES, chunks.getFirst().getPrimitiveType());
+<a class="jxr_linenumber" name="L319" href="#L319">319</a>         assertEquals(2 * 2 * 2, chunks.getFirst().getIndicesData().length);
+<a class="jxr_linenumber" name="L320" href="#L320">320</a>     }
+<a class="jxr_linenumber" name="L321" href="#L321">321</a> 
+<a class="jxr_linenumber" name="L322" href="#L322">322</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L323" href="#L323">323</a> <em class="jxr_javadoccomment">     * Verifies that an accessor with offset and stride, and inputs with different offsets, are read.</em>
+<a class="jxr_linenumber" name="L324" href="#L324">324</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L325" href="#L325">325</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L326" href="#L326">326</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L327" href="#L327">327</a>     @Test
+<a class="jxr_linenumber" name="L328" href="#L328">328</a>     <strong class="jxr_keyword">void</strong> read_whenAccessorHasOffsetAndStride_readsRightComponents() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L329" href="#L329">329</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = source(<span class="jxr_string">"pos"</span>, <span class="jxr_string">"9 9 0 0 0 9 9 1 0 0 9 9 1 1 0 9 9 0 1 0"</span>, 4, 5, 2, <span class="jxr_string">"X Y Z"</span>)
+<a class="jxr_linenumber" name="L330" href="#L330">330</a>                 + source(<span class="jxr_string">"nrm"</span>, <span class="jxr_string">"0 0 1"</span>, 1, 3, 0, <span class="jxr_string">"X Y Z"</span>)
+<a class="jxr_linenumber" name="L331" href="#L331">331</a>                 + <span class="jxr_string">"&lt;vertices id=\&quot;vtx\&quot;&gt;&lt;input semantic=\&quot;POSITION\&quot; source=\&quot;#pos\&quot;/&gt;&lt;/vertices&gt;"</span>
+<a class="jxr_linenumber" name="L332" href="#L332">332</a>                 + <span class="jxr_string">"&lt;triangles count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L333" href="#L333">333</a>                 + <span class="jxr_string">"&lt;input semantic=\&quot;NORMAL\&quot; source=\&quot;#nrm\&quot; offset=\&quot;1\&quot;/&gt;&lt;p&gt;0 0 1 0 2 0&lt;/p&gt;&lt;/triangles&gt;"</span>;
+<a class="jxr_linenumber" name="L334" href="#L334">334</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(meshDocument(mesh)).getFirst();
+<a class="jxr_linenumber" name="L335" href="#L335">335</a> 
+<a class="jxr_linenumber" name="L336" href="#L336">336</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 1, 1, 0}, triangleCoordinates(chunk, 0), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L337" href="#L337">337</a>         assertEquals(COORDS * CORNERS, chunk.getNormalsData().length);
+<a class="jxr_linenumber" name="L338" href="#L338">338</a>         assertEquals(1.0f, chunk.getNormalsData()[2], ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L339" href="#L339">339</a>     }
+<a class="jxr_linenumber" name="L340" href="#L340">340</a> 
+<a class="jxr_linenumber" name="L341" href="#L341">341</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L342" href="#L342">342</a> <em class="jxr_javadoccomment">     * Verifies that normals, texture coordinates and colors of {@code vertices} are used.</em>
+<a class="jxr_linenumber" name="L343" href="#L343">343</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L344" href="#L344">344</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L345" href="#L345">345</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L346" href="#L346">346</a>     @Test
+<a class="jxr_linenumber" name="L347" href="#L347">347</a>     <strong class="jxr_keyword">void</strong> read_whenVerticesHaveOtherInputs_givesNormalsTextureCoordinatesAndColors() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L348" href="#L348">348</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE.replace(<span class="jxr_string">"&lt;/vertices&gt;"</span>, <span class="jxr_string">"&lt;input semantic=\&quot;NORMAL\&quot; source=\&quot;#nrm\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L349" href="#L349">349</a>                 + <span class="jxr_string">"&lt;input semantic=\&quot;TEXCOORD\&quot; source=\&quot;#uv\&quot;/&gt;&lt;input semantic=\&quot;COLOR\&quot; source=\&quot;#col\&quot;/&gt;&lt;/vertices&gt;"</span>)
+<a class="jxr_linenumber" name="L350" href="#L350">350</a>                 + source(<span class="jxr_string">"nrm"</span>, <span class="jxr_string">"0 0 1 0 0 1 0 0 1 0 0 1"</span>, 4, 3, 0, <span class="jxr_string">"X Y Z"</span>)
+<a class="jxr_linenumber" name="L351" href="#L351">351</a>                 + source(<span class="jxr_string">"uv"</span>, <span class="jxr_string">"0 0 1 0 1 1 0 1"</span>, 4, 2, 0, <span class="jxr_string">"S T"</span>)
+<a class="jxr_linenumber" name="L352" href="#L352">352</a>                 + source(<span class="jxr_string">"col"</span>, <span class="jxr_string">"1 0 0 0 1 0 0 0 1 1 1 1"</span>, 4, 3, 0, <span class="jxr_string">"R G B"</span>)
+<a class="jxr_linenumber" name="L353" href="#L353">353</a>                 + triangles(<span class="jxr_string">"0 1 2"</span>);
+<a class="jxr_linenumber" name="L354" href="#L354">354</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(meshDocument(mesh)).getFirst();
+<a class="jxr_linenumber" name="L355" href="#L355">355</a> 
+<a class="jxr_linenumber" name="L356" href="#L356">356</a>         assertTrue(chunk.isNormalsDataAvailable());
+<a class="jxr_linenumber" name="L357" href="#L357">357</a>         assertEquals(COORDS * 3, chunk.getNormalsData().length);
+<a class="jxr_linenumber" name="L358" href="#L358">358</a>         assertEquals(1.0f, chunk.getNormalsData()[2], ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L359" href="#L359">359</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 1, 0, 1, 1}, chunk.getTextureCoordinatesData(), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L360" href="#L360">360</a>         assertEquals(COORDS, chunk.getColorComponents());
+<a class="jxr_linenumber" name="L361" href="#L361">361</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">short</strong>[]{255, 0, 0, 0, 255, 0, 0, 0, 255}, chunk.getColorData());
+<a class="jxr_linenumber" name="L362" href="#L362">362</a>     }
+<a class="jxr_linenumber" name="L363" href="#L363">363</a> 
+<a class="jxr_linenumber" name="L364" href="#L364">364</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L365" href="#L365">365</a> <em class="jxr_javadoccomment">     * Verifies that colors with alpha keep 4 components.</em>
+<a class="jxr_linenumber" name="L366" href="#L366">366</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L367" href="#L367">367</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L368" href="#L368">368</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L369" href="#L369">369</a>     @Test
+<a class="jxr_linenumber" name="L370" href="#L370">370</a>     <strong class="jxr_keyword">void</strong> read_whenColorsHaveAlpha_givesFourComponents() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L371" href="#L371">371</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE
+<a class="jxr_linenumber" name="L372" href="#L372">372</a>                 + source(<span class="jxr_string">"col"</span>, <span class="jxr_string">"1 0 0 0.5 0 1 0 1 0 0 1 1 1 1 1 0"</span>, 4, 4, 0, <span class="jxr_string">"R G B A"</span>)
+<a class="jxr_linenumber" name="L373" href="#L373">373</a>                 + <span class="jxr_string">"&lt;triangles count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L374" href="#L374">374</a>                 + <span class="jxr_string">"&lt;input semantic=\&quot;COLOR\&quot; source=\&quot;#col\&quot; offset=\&quot;0\&quot;/&gt;&lt;p&gt;0 1 2&lt;/p&gt;&lt;/triangles&gt;"</span>;
+<a class="jxr_linenumber" name="L375" href="#L375">375</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(meshDocument(mesh)).getFirst();
+<a class="jxr_linenumber" name="L376" href="#L376">376</a> 
+<a class="jxr_linenumber" name="L377" href="#L377">377</a>         assertEquals(RGBA, chunk.getColorComponents());
+<a class="jxr_linenumber" name="L378" href="#L378">378</a>         assertEquals(HALF_BYTE, chunk.getColorData()[RGBA - 1]);
+<a class="jxr_linenumber" name="L379" href="#L379">379</a>     }
+<a class="jxr_linenumber" name="L380" href="#L380">380</a> 
+<a class="jxr_linenumber" name="L381" href="#L381">381</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L382" href="#L382">382</a> <em class="jxr_javadoccomment">     * Verifies that the lowest set of texture coordinates is used, and the others are lost.</em>
+<a class="jxr_linenumber" name="L383" href="#L383">383</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L384" href="#L384">384</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L385" href="#L385">385</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L386" href="#L386">386</a>     @Test
+<a class="jxr_linenumber" name="L387" href="#L387">387</a>     <strong class="jxr_keyword">void</strong> read_whenSeveralTextureSets_usesLowestSet() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L388" href="#L388">388</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE
+<a class="jxr_linenumber" name="L389" href="#L389">389</a>                 + source(<span class="jxr_string">"uv1"</span>, <span class="jxr_string">"0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5"</span>, 4, 2, 0, <span class="jxr_string">"S T"</span>)
+<a class="jxr_linenumber" name="L390" href="#L390">390</a>                 + source(<span class="jxr_string">"uv0"</span>, <span class="jxr_string">"0 0 1 0 1 1 0 1"</span>, 4, 2, 0, <span class="jxr_string">"S T"</span>)
+<a class="jxr_linenumber" name="L391" href="#L391">391</a>                 + <span class="jxr_string">"&lt;triangles count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L392" href="#L392">392</a>                 + <span class="jxr_string">"&lt;input semantic=\&quot;TEXCOORD\&quot; source=\&quot;#uv1\&quot; offset=\&quot;1\&quot; set=\&quot;1\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L393" href="#L393">393</a>                 + <span class="jxr_string">"&lt;input semantic=\&quot;TEXCOORD\&quot; source=\&quot;#uv0\&quot; offset=\&quot;2\&quot; set=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L394" href="#L394">394</a>                 + <span class="jxr_string">"&lt;p&gt;0 0 0 1 1 1 2 2 2&lt;/p&gt;&lt;/triangles&gt;"</span>;
+<a class="jxr_linenumber" name="L395" href="#L395">395</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(meshDocument(mesh)).getFirst();
+<a class="jxr_linenumber" name="L396" href="#L396">396</a> 
+<a class="jxr_linenumber" name="L397" href="#L397">397</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 1, 0, 1, 1}, chunk.getTextureCoordinatesData(), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L398" href="#L398">398</a>     }
+<a class="jxr_linenumber" name="L399" href="#L399">399</a> 
+<a class="jxr_linenumber" name="L400" href="#L400">400</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L401" href="#L401">401</a> <em class="jxr_javadoccomment">     * Verifies that primitives with different inputs go to different instances of the same geometry.</em>
+<a class="jxr_linenumber" name="L402" href="#L402">402</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L403" href="#L403">403</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L404" href="#L404">404</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L405" href="#L405">405</a>     @Test
+<a class="jxr_linenumber" name="L406" href="#L406">406</a>     <strong class="jxr_keyword">void</strong> read_whenPrimitivesHaveDifferentInputs_createsOneMeshForEachLayout() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L407" href="#L407">407</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE + source(<span class="jxr_string">"nrm"</span>, <span class="jxr_string">"0 0 1"</span>, 1, 3, 0, <span class="jxr_string">"X Y Z"</span>)
+<a class="jxr_linenumber" name="L408" href="#L408">408</a>                 + triangles(<span class="jxr_string">"0 1 2"</span>)
+<a class="jxr_linenumber" name="L409" href="#L409">409</a>                 + <span class="jxr_string">"&lt;triangles count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L410" href="#L410">410</a>                 + <span class="jxr_string">"&lt;input semantic=\&quot;NORMAL\&quot; source=\&quot;#nrm\&quot; offset=\&quot;1\&quot;/&gt;&lt;p&gt;0 0 1 0 2 0&lt;/p&gt;&lt;/triangles&gt;"</span>
+<a class="jxr_linenumber" name="L411" href="#L411">411</a>                 + triangles(<span class="jxr_string">"0 2 3"</span>);
+<a class="jxr_linenumber" name="L412" href="#L412">412</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> scene = readScene(meshDocument(mesh))) {
+<a class="jxr_linenumber" name="L413" href="#L413">413</a>             assertEquals(LAYOUT_MESHES, scene.getInstances().size());
+<a class="jxr_linenumber" name="L414" href="#L414">414</a>         }
+<a class="jxr_linenumber" name="L415" href="#L415">415</a>     }
+<a class="jxr_linenumber" name="L416" href="#L416">416</a> 
+<a class="jxr_linenumber" name="L417" href="#L417">417</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L418" href="#L418">418</a> <em class="jxr_javadoccomment">     * Verifies that consecutive primitives with the same inputs share a mesh and are grouped by material.</em>
+<a class="jxr_linenumber" name="L419" href="#L419">419</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L420" href="#L420">420</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L421" href="#L421">421</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L422" href="#L422">422</a>     @Test
+<a class="jxr_linenumber" name="L423" href="#L423">423</a>     <strong class="jxr_keyword">void</strong> read_whenConsecutivePrimitivesShareLayout_sharesMeshAndSplitsByMaterial() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L424" href="#L424">424</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>).replace(<span class="jxr_string">"&lt;triangles "</span>, <span class="jxr_string">"&lt;triangles material=\&quot;a\&quot; "</span>)
+<a class="jxr_linenumber" name="L425" href="#L425">425</a>                 + triangles(<span class="jxr_string">"0 2 3"</span>).replace(<span class="jxr_string">"&lt;triangles "</span>, <span class="jxr_string">"&lt;triangles material=\&quot;b\&quot; "</span>);
+<a class="jxr_linenumber" name="L426" href="#L426">426</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> scene = readScene(meshDocument(mesh))) {
+<a class="jxr_linenumber" name="L427" href="#L427">427</a>             assertEquals(1, scene.getInstances().size());
+<a class="jxr_linenumber" name="L428" href="#L428">428</a>             assertEquals(2, scene.getInstances().getFirst().mesh().getGroups().size());
+<a class="jxr_linenumber" name="L429" href="#L429">429</a>         }
+<a class="jxr_linenumber" name="L430" href="#L430">430</a>     }
+<a class="jxr_linenumber" name="L431" href="#L431">431</a> 
+<a class="jxr_linenumber" name="L432" href="#L432">432</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L433" href="#L433">433</a> <em class="jxr_javadoccomment">     * Verifies the transform of each kind of transformation of a node.</em>
+<a class="jxr_linenumber" name="L434" href="#L434">434</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L435" href="#L435">435</a> <em class="jxr_javadoccomment">     * @param transform XML of the transformation.</em>
+<a class="jxr_linenumber" name="L436" href="#L436">436</a> <em class="jxr_javadoccomment">     * @param expected  expected coordinates of the triangle.</em>
+<a class="jxr_linenumber" name="L437" href="#L437">437</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L438" href="#L438">438</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L439" href="#L439">439</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L440" href="#L440">440</a>     @MethodSource(<span class="jxr_string">"transforms"</span>)
+<a class="jxr_linenumber" name="L441" href="#L441">441</a>     <strong class="jxr_keyword">void</strong> read_whenNodeHasTransformation_appliesIt(<strong class="jxr_keyword">final</strong> String transform, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">float</strong>[] expected) <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L442" href="#L442">442</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> document = document(geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>))
+<a class="jxr_linenumber" name="L443" href="#L443">443</a>                 + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;"</span> + transform + <span class="jxr_string">"&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;"</span>));
+<a class="jxr_linenumber" name="L444" href="#L444">444</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(document).getFirst();
+<a class="jxr_linenumber" name="L445" href="#L445">445</a> 
+<a class="jxr_linenumber" name="L446" href="#L446">446</a>         assertArrayEquals(expected, triangleCoordinates(chunk, 0), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L447" href="#L447">447</a>     }
+<a class="jxr_linenumber" name="L448" href="#L448">448</a> 
+<a class="jxr_linenumber" name="L449" href="#L449">449</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L450" href="#L450">450</a> <em class="jxr_javadoccomment">     * Verifies that nested nodes compose their matrices, and that a node without name gives the name of its geometry.</em>
+<a class="jxr_linenumber" name="L451" href="#L451">451</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L452" href="#L452">452</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L453" href="#L453">453</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L454" href="#L454">454</a>     @Test
+<a class="jxr_linenumber" name="L455" href="#L455">455</a>     <strong class="jxr_keyword">void</strong> read_whenNodesAreNested_composesMatrices() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L456" href="#L456">456</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> nodes = <span class="jxr_string">"&lt;node id=\&quot;a\&quot; name=\&quot;A\&quot;&gt;&lt;translate&gt;1 0 0&lt;/translate&gt;"</span>
+<a class="jxr_linenumber" name="L457" href="#L457">457</a>                 + <span class="jxr_string">"&lt;node id=\&quot;b\&quot;&gt;&lt;translate&gt;0 2 0&lt;/translate&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;&lt;/node&gt;"</span>;
+<a class="jxr_linenumber" name="L458" href="#L458">458</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(document(geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"Geometry"</span>, SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>)) + scene(nodes)));
+<a class="jxr_linenumber" name="L459" href="#L459">459</a> 
+<a class="jxr_linenumber" name="L460" href="#L460">460</a>         assertEquals(1, chunks.size());
+<a class="jxr_linenumber" name="L461" href="#L461">461</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{1, 2, 0, 2, 2, 0, 2, 3, 0}, triangleCoordinates(chunks.getFirst(), 0),
+<a class="jxr_linenumber" name="L462" href="#L462">462</a>                 ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L463" href="#L463">463</a>         assertEquals(<span class="jxr_string">"Geometry"</span>, chunks.getFirst().getName());
+<a class="jxr_linenumber" name="L464" href="#L464">464</a>     }
+<a class="jxr_linenumber" name="L465" href="#L465">465</a> 
+<a class="jxr_linenumber" name="L466" href="#L466">466</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L467" href="#L467">467</a> <em class="jxr_javadoccomment">     * Verifies that instances of nodes of a library are expanded, once for each instance.</em>
+<a class="jxr_linenumber" name="L468" href="#L468">468</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L469" href="#L469">469</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L470" href="#L470">470</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L471" href="#L471">471</a>     @Test
+<a class="jxr_linenumber" name="L472" href="#L472">472</a>     <strong class="jxr_keyword">void</strong> read_whenNodeIsInstanced_expandsEachInstance() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L473" href="#L473">473</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> libraryNodes = <span class="jxr_string">"&lt;library_nodes&gt;&lt;node id=\&quot;lib\&quot; name=\&quot;Lib\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L474" href="#L474">474</a>                 + <span class="jxr_string">"&lt;/node&gt;&lt;/library_nodes&gt;"</span>;
+<a class="jxr_linenumber" name="L475" href="#L475">475</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> nodes = <span class="jxr_string">"&lt;node id=\&quot;a\&quot;&gt;&lt;translate&gt;1 0 0&lt;/translate&gt;&lt;instance_node url=\&quot;#lib\&quot;/&gt;&lt;/node&gt;"</span>
+<a class="jxr_linenumber" name="L476" href="#L476">476</a>                 + <span class="jxr_string">"&lt;node id=\&quot;b\&quot;&gt;&lt;translate&gt;0 0 5&lt;/translate&gt;&lt;instance_node url=\&quot;#lib\&quot;/&gt;&lt;/node&gt;"</span>;
+<a class="jxr_linenumber" name="L477" href="#L477">477</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(document(libraryNodes + geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>))
+<a class="jxr_linenumber" name="L478" href="#L478">478</a>                 + scene(nodes)));
+<a class="jxr_linenumber" name="L479" href="#L479">479</a> 
+<a class="jxr_linenumber" name="L480" href="#L480">480</a>         assertEquals(2, chunks.size());
+<a class="jxr_linenumber" name="L481" href="#L481">481</a>         assertEquals(<span class="jxr_string">"Lib"</span>, chunks.get(0).getName());
+<a class="jxr_linenumber" name="L482" href="#L482">482</a>         assertEquals(1.0f, chunks.get(0).getVerticesCoordinatesData()[0], ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L483" href="#L483">483</a>         assertEquals(SECOND_Z, chunks.get(1).getVerticesCoordinatesData()[2], ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L484" href="#L484">484</a>     }
+<a class="jxr_linenumber" name="L485" href="#L485">485</a> 
+<a class="jxr_linenumber" name="L486" href="#L486">486</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L487" href="#L487">487</a> <em class="jxr_javadoccomment">     * Verifies that a controller gives its source geometry with the bind shape matrix, also through another</em>
+<a class="jxr_linenumber" name="L488" href="#L488">488</a> <em class="jxr_javadoccomment">     * controller, and that the libraries can be in any order.</em>
+<a class="jxr_linenumber" name="L489" href="#L489">489</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L490" href="#L490">490</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L491" href="#L491">491</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L492" href="#L492">492</a>     @Test
+<a class="jxr_linenumber" name="L493" href="#L493">493</a>     <strong class="jxr_keyword">void</strong> read_whenInstanceController_usesSourceGeometryWithBindShape() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L494" href="#L494">494</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> controllers = <span class="jxr_string">"&lt;library_controllers&gt;&lt;controller id=\&quot;outer\&quot;&gt;&lt;morph source=\&quot;#inner\&quot;/&gt;&lt;/controller&gt;"</span>
+<a class="jxr_linenumber" name="L495" href="#L495">495</a>                 + <span class="jxr_string">"&lt;controller id=\&quot;inner\&quot;&gt;&lt;skin source=\&quot;#g\&quot;&gt;&lt;bind_shape_matrix&gt;1 0 0 3 0 1 0 0 0 0 1 0 0 0 0 1"</span>
+<a class="jxr_linenumber" name="L496" href="#L496">496</a>                 + <span class="jxr_string">"&lt;/bind_shape_matrix&gt;&lt;source id=\&quot;ignored\&quot;/&gt;&lt;/skin&gt;&lt;extra/&gt;&lt;/controller&gt;&lt;/library_controllers&gt;"</span>;
+<a class="jxr_linenumber" name="L497" href="#L497">497</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> body = scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot; name=\&quot;Skinned\&quot;&gt;&lt;translate&gt;0 1 0&lt;/translate&gt;"</span>
+<a class="jxr_linenumber" name="L498" href="#L498">498</a>                 + <span class="jxr_string">"&lt;instance_controller url=\&quot;#outer\&quot;&gt;&lt;skeleton&gt;#n&lt;/skeleton&gt;&lt;/instance_controller&gt;&lt;/node&gt;"</span>)
+<a class="jxr_linenumber" name="L499" href="#L499">499</a>                 + controllers + geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>));
+<a class="jxr_linenumber" name="L500" href="#L500">500</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(document(body)).getFirst();
+<a class="jxr_linenumber" name="L501" href="#L501">501</a> 
+<a class="jxr_linenumber" name="L502" href="#L502">502</a>         assertArrayEquals(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{3, 1, 0, 4, 1, 0, 4, 2, 0}, triangleCoordinates(chunk, 0), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L503" href="#L503">503</a>         assertEquals(<span class="jxr_string">"Skinned"</span>, chunk.getName());
+<a class="jxr_linenumber" name="L504" href="#L504">504</a>     }
+<a class="jxr_linenumber" name="L505" href="#L505">505</a> 
+<a class="jxr_linenumber" name="L506" href="#L506">506</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L507" href="#L507">507</a> <em class="jxr_javadoccomment">     * Verifies that bound materials are given to the chunks, and that an unbound symbol has no material.</em>
+<a class="jxr_linenumber" name="L508" href="#L508">508</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L509" href="#L509">509</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L510" href="#L510">510</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L511" href="#L511">511</a>     @Test
+<a class="jxr_linenumber" name="L512" href="#L512">512</a>     <strong class="jxr_keyword">void</strong> read_whenMaterialsAreBound_givesMaterialsToChunks() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L513" href="#L513">513</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>).replace(<span class="jxr_string">"&lt;triangles "</span>, <span class="jxr_string">"&lt;triangles material=\&quot;red\&quot; "</span>)
+<a class="jxr_linenumber" name="L514" href="#L514">514</a>                 + triangles(<span class="jxr_string">"0 2 3"</span>).replace(<span class="jxr_string">"&lt;triangles "</span>, <span class="jxr_string">"&lt;triangles material=\&quot;other\&quot; "</span>);
+<a class="jxr_linenumber" name="L515" href="#L515">515</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> materials = <span class="jxr_string">"&lt;library_effects&gt;&lt;effect id=\&quot;fx\&quot;&gt;&lt;profile_COMMON&gt;&lt;technique sid=\&quot;common\&quot;&gt;&lt;phong&gt;"</span>
+<a class="jxr_linenumber" name="L516" href="#L516">516</a>                 + <span class="jxr_string">"&lt;diffuse&gt;&lt;color&gt;1 0 0 1&lt;/color&gt;&lt;/diffuse&gt;&lt;shininess&gt;&lt;float&gt;32&lt;/float&gt;&lt;/shininess&gt;&lt;/phong&gt;"</span>
+<a class="jxr_linenumber" name="L517" href="#L517">517</a>                 + <span class="jxr_string">"&lt;/technique&gt;&lt;/profile_COMMON&gt;&lt;/effect&gt;&lt;/library_effects&gt;"</span>
+<a class="jxr_linenumber" name="L518" href="#L518">518</a>                 + <span class="jxr_string">"&lt;library_materials&gt;&lt;material id=\&quot;mat\&quot;&gt;&lt;instance_effect url=\&quot;#fx\&quot;/&gt;&lt;/material&gt;"</span>
+<a class="jxr_linenumber" name="L519" href="#L519">519</a>                 + <span class="jxr_string">"&lt;/library_materials&gt;"</span>;
+<a class="jxr_linenumber" name="L520" href="#L520">520</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> node = <span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;&gt;&lt;bind_material&gt;&lt;technique_common&gt;"</span>
+<a class="jxr_linenumber" name="L521" href="#L521">521</a>                 + <span class="jxr_string">"&lt;instance_material symbol=\&quot;red\&quot; target=\&quot;#mat\&quot;&gt;&lt;bind_vertex_input semantic=\&quot;UV\&quot; "</span>
+<a class="jxr_linenumber" name="L522" href="#L522">522</a>                 + <span class="jxr_string">"input_semantic=\&quot;TEXCOORD\&quot; input_set=\&quot;0\&quot;/&gt;&lt;/instance_material&gt;&lt;/technique_common&gt;"</span>
+<a class="jxr_linenumber" name="L523" href="#L523">523</a>                 + <span class="jxr_string">"&lt;/bind_material&gt;&lt;/instance_geometry&gt;&lt;/node&gt;"</span>;
+<a class="jxr_linenumber" name="L524" href="#L524">524</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(document(materials + geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, mesh) + scene(node)));
+<a class="jxr_linenumber" name="L525" href="#L525">525</a> 
+<a class="jxr_linenumber" name="L526" href="#L526">526</a>         assertEquals(2, chunks.size());
+<a class="jxr_linenumber" name="L527" href="#L527">527</a>         assertEquals(FULL_BYTE, chunks.get(0).getMaterial().getDiffuseRedColor());
+<a class="jxr_linenumber" name="L528" href="#L528">528</a>         assertEquals(SHININESS, chunks.get(0).getMaterial().getSpecularCoefficient(), ABSOLUTE_ERROR);
+<a class="jxr_linenumber" name="L529" href="#L529">529</a>         assertFalse(chunks.get(1).isMaterialAvailable());
+<a class="jxr_linenumber" name="L530" href="#L530">530</a>     }
+<a class="jxr_linenumber" name="L531" href="#L531">531</a> 
+<a class="jxr_linenumber" name="L532" href="#L532">532</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L533" href="#L533">533</a> <em class="jxr_javadoccomment">     * Verifies that materials with a diffuse texture are reported as texture materials.</em>
+<a class="jxr_linenumber" name="L534" href="#L534">534</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L535" href="#L535">535</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L536" href="#L536">536</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L537" href="#L537">537</a>     @Test
+<a class="jxr_linenumber" name="L538" href="#L538">538</a>     <strong class="jxr_keyword">void</strong> read_whenMaterialHasTexture_reportsTextureMaterial() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L539" href="#L539">539</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> materials = <span class="jxr_string">"&lt;library_images&gt;&lt;image id=\&quot;img\&quot;&gt;&lt;init_from&gt;textures/a%20b.png&lt;/init_from&gt;&lt;/image&gt;"</span>
+<a class="jxr_linenumber" name="L540" href="#L540">540</a>                 + <span class="jxr_string">"&lt;/library_images&gt;&lt;library_effects&gt;&lt;effect id=\&quot;fx\&quot;&gt;&lt;profile_COMMON&gt;&lt;newparam sid=\&quot;s\&quot;&gt;&lt;sampler2D&gt;"</span>
+<a class="jxr_linenumber" name="L541" href="#L541">541</a>                 + <span class="jxr_string">"&lt;instance_image url=\&quot;#img\&quot;/&gt;&lt;/sampler2D&gt;&lt;/newparam&gt;&lt;technique sid=\&quot;t\&quot;&gt;&lt;lambert&gt;&lt;diffuse&gt;"</span>
+<a class="jxr_linenumber" name="L542" href="#L542">542</a>                 + <span class="jxr_string">"&lt;texture texture=\&quot;s\&quot; texcoord=\&quot;UV\&quot;/&gt;&lt;/diffuse&gt;&lt;/lambert&gt;&lt;/technique&gt;&lt;/profile_COMMON&gt;"</span>
+<a class="jxr_linenumber" name="L543" href="#L543">543</a>                 + <span class="jxr_string">"&lt;/effect&gt;&lt;/library_effects&gt;&lt;library_materials&gt;&lt;material id=\&quot;mat\&quot;&gt;&lt;instance_effect url=\&quot;#fx\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L544" href="#L544">544</a>                 + <span class="jxr_string">"&lt;/material&gt;&lt;/library_materials&gt;"</span>;
+<a class="jxr_linenumber" name="L545" href="#L545">545</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> node = <span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;&gt;&lt;bind_material&gt;&lt;technique_common&gt;"</span>
+<a class="jxr_linenumber" name="L546" href="#L546">546</a>                 + <span class="jxr_string">"&lt;instance_material symbol=\&quot;m\&quot; target=\&quot;#mat\&quot;/&gt;&lt;/technique_common&gt;&lt;/bind_material&gt;"</span>
+<a class="jxr_linenumber" name="L547" href="#L547">547</a>                 + <span class="jxr_string">"&lt;/instance_geometry&gt;&lt;/node&gt;"</span>;
+<a class="jxr_linenumber" name="L548" href="#L548">548</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>).replace(<span class="jxr_string">"&lt;triangles "</span>, <span class="jxr_string">"&lt;triangles material=\&quot;m\&quot; "</span>);
+<a class="jxr_linenumber" name="L549" href="#L549">549</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> scene = readScene(document(materials + geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, mesh) + scene(node)))) {
+<a class="jxr_linenumber" name="L550" href="#L550">550</a>             assertEquals(1, scene.getTextureMaterials().size());
+<a class="jxr_linenumber" name="L551" href="#L551">551</a>             assertEquals(<span class="jxr_string">"textures/a b.png"</span>, scene.getTextureMaterials().getFirst().getDiffuseTextureMap()
+<a class="jxr_linenumber" name="L552" href="#L552">552</a>                     .getFileName());
+<a class="jxr_linenumber" name="L553" href="#L553">553</a>         }
+<a class="jxr_linenumber" name="L554" href="#L554">554</a>     }
+<a class="jxr_linenumber" name="L555" href="#L555">555</a> 
+<a class="jxr_linenumber" name="L556" href="#L556">556</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L557" href="#L557">557</a> <em class="jxr_javadoccomment">     * Verifies that unknown elements are skipped inside a material of COLLADA 1.4 (surface and sampler) and that the</em>
+<a class="jxr_linenumber" name="L558" href="#L558">558</a> <em class="jxr_javadoccomment">     * texture and the colors are still read.</em>
+<a class="jxr_linenumber" name="L559" href="#L559">559</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L560" href="#L560">560</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L561" href="#L561">561</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L562" href="#L562">562</a>     @Test
+<a class="jxr_linenumber" name="L563" href="#L563">563</a>     <strong class="jxr_keyword">void</strong> read_whenUnknownElementsAreInMaterial_readsTexture() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L564" href="#L564">564</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> materials = <span class="jxr_string">"&lt;library_images&gt;&lt;image id=\&quot;img\&quot;&gt;&lt;init_from&gt;&lt;ref&gt;textures/a%20b.png&lt;/ref&gt;"</span>
+<a class="jxr_linenumber" name="L565" href="#L565">565</a>                 + <span class="jxr_string">"&lt;/init_from&gt;&lt;/image&gt;&lt;/library_images&gt;&lt;library_effects&gt;&lt;effect id=\&quot;fx\&quot;&gt;"</span>
+<a class="jxr_linenumber" name="L566" href="#L566">566</a>                 + <span class="jxr_string">"&lt;newparam sid=\&quot;e\&quot;&gt;&lt;float&gt;1&lt;/float&gt;&lt;/newparam&gt;&lt;profile_COMMON&gt;"</span>
+<a class="jxr_linenumber" name="L567" href="#L567">567</a>                 + <span class="jxr_string">"&lt;newparam sid=\&quot;surf\&quot;&gt;&lt;surface type=\&quot;2D\&quot;&gt;&lt;init_from&gt;img&lt;/init_from&gt;&lt;/surface&gt;&lt;/newparam&gt;"</span>
+<a class="jxr_linenumber" name="L568" href="#L568">568</a>                 + <span class="jxr_string">"&lt;newparam sid=\&quot;s\&quot;&gt;&lt;sampler2D&gt;&lt;source&gt;surf&lt;/source&gt;&lt;/sampler2D&gt;&lt;/newparam&gt;"</span>
+<a class="jxr_linenumber" name="L569" href="#L569">569</a>                 + <span class="jxr_string">"&lt;technique sid=\&quot;t\&quot;&gt;&lt;newparam sid=\&quot;tp\&quot;&gt;&lt;float&gt;2&lt;/float&gt;&lt;/newparam&gt;&lt;phong&gt;"</span>
+<a class="jxr_linenumber" name="L570" href="#L570">570</a>                 + <span class="jxr_string">"&lt;ambient&gt;&lt;param ref=\&quot;tp\&quot;/&gt;&lt;/ambient&gt;"</span>
+<a class="jxr_linenumber" name="L571" href="#L571">571</a>                 + <span class="jxr_string">"&lt;diffuse&gt;&lt;texture texture=\&quot;s\&quot; texcoord=\&quot;UV\&quot;/&gt;&lt;/diffuse&gt;"</span>
+<a class="jxr_linenumber" name="L572" href="#L572">572</a>                 + <span class="jxr_string">"&lt;specular&gt;&lt;color&gt;1 1 1 1&lt;/color&gt;&lt;/specular&gt;&lt;shininess&gt;&lt;float&gt;0.5&lt;/float&gt;&lt;/shininess&gt;"</span>
+<a class="jxr_linenumber" name="L573" href="#L573">573</a>                 + <span class="jxr_string">"&lt;emission&gt;&lt;color&gt;0 0 0 1&lt;/color&gt;&lt;/emission&gt;"</span>
+<a class="jxr_linenumber" name="L574" href="#L574">574</a>                 + <span class="jxr_string">"&lt;transparent opaque=\&quot;A_ONE\&quot;&gt;&lt;color&gt;0 0 0 1&lt;/color&gt;&lt;/transparent&gt;"</span>
+<a class="jxr_linenumber" name="L575" href="#L575">575</a>                 + <span class="jxr_string">"&lt;transparency&gt;&lt;float&gt;0.5&lt;/float&gt;&lt;/transparency&gt;&lt;/phong&gt;&lt;/technique&gt;"</span>
+<a class="jxr_linenumber" name="L576" href="#L576">576</a>                 + <span class="jxr_string">"&lt;technique sid=\&quot;u\&quot;&gt;&lt;lambert/&gt;&lt;/technique&gt;&lt;/profile_COMMON&gt;"</span>
+<a class="jxr_linenumber" name="L577" href="#L577">577</a>                 + <span class="jxr_string">"&lt;/effect&gt;&lt;/library_effects&gt;&lt;library_materials&gt;&lt;material id=\&quot;mat\&quot;&gt;&lt;instance_effect url=\&quot;#fx\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L578" href="#L578">578</a>                 + <span class="jxr_string">"&lt;/material&gt;&lt;/library_materials&gt;"</span>;
+<a class="jxr_linenumber" name="L579" href="#L579">579</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> node = <span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;&gt;&lt;bind_material&gt;&lt;technique_common&gt;"</span>
+<a class="jxr_linenumber" name="L580" href="#L580">580</a>                 + <span class="jxr_string">"&lt;instance_material symbol=\&quot;m\&quot; target=\&quot;#mat\&quot;/&gt;&lt;/technique_common&gt;&lt;/bind_material&gt;"</span>
+<a class="jxr_linenumber" name="L581" href="#L581">581</a>                 + <span class="jxr_string">"&lt;/instance_geometry&gt;&lt;/node&gt;"</span>;
+<a class="jxr_linenumber" name="L582" href="#L582">582</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>).replace(<span class="jxr_string">"&lt;triangles "</span>, <span class="jxr_string">"&lt;triangles material=\&quot;m\&quot; "</span>);
+<a class="jxr_linenumber" name="L583" href="#L583">583</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> original = document(materials + geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, mesh) + scene(node));
+<a class="jxr_linenumber" name="L584" href="#L584">584</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> modified = original.replaceAll(<span class="jxr_string">"&lt;([A-Za-z][^&lt;&gt;/]*)&gt;"</span>,
+<a class="jxr_linenumber" name="L585" href="#L585">585</a>                 <span class="jxr_string">"&lt;$1&gt;&lt;unknown_element a=\&quot;1\&quot;&gt;text&lt;deep/&gt;&lt;/unknown_element&gt;"</span>);
+<a class="jxr_linenumber" name="L586" href="#L586">586</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> scene = readScene(modified)) {
+<a class="jxr_linenumber" name="L587" href="#L587">587</a>             assertEquals(1, scene.getTextureMaterials().size());
+<a class="jxr_linenumber" name="L588" href="#L588">588</a>             assertEquals(<span class="jxr_string">"textures/a b.png"</span>, scene.getTextureMaterials().getFirst().getDiffuseTextureMap()
+<a class="jxr_linenumber" name="L589" href="#L589">589</a>                     .getFileName());
+<a class="jxr_linenumber" name="L590" href="#L590">590</a>         }
+<a class="jxr_linenumber" name="L591" href="#L591">591</a>     }
+<a class="jxr_linenumber" name="L592" href="#L592">592</a> 
+<a class="jxr_linenumber" name="L593" href="#L593">593</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L594" href="#L594">594</a> <em class="jxr_javadoccomment">     * Verifies that both modes of {@code opaque} reach the material.</em>
+<a class="jxr_linenumber" name="L595" href="#L595">595</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L596" href="#L596">596</a> <em class="jxr_javadoccomment">     * @param opaque   value of the attribute.</em>
+<a class="jxr_linenumber" name="L597" href="#L597">597</a> <em class="jxr_javadoccomment">     * @param expected expected percentage of transparency.</em>
+<a class="jxr_linenumber" name="L598" href="#L598">598</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L599" href="#L599">599</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L600" href="#L600">600</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L601" href="#L601">601</a>     @MethodSource(<span class="jxr_string">"opaqueModes"</span>)
+<a class="jxr_linenumber" name="L602" href="#L602">602</a>     <strong class="jxr_keyword">void</strong> read_whenOpaqueMode_computesTransparency(<strong class="jxr_keyword">final</strong> String opaque, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">short</strong> expected) <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L603" href="#L603">603</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> materials = <span class="jxr_string">"&lt;library_effects&gt;&lt;effect id=\&quot;fx\&quot;&gt;&lt;profile_COMMON&gt;&lt;technique sid=\&quot;t\&quot;&gt;&lt;blinn&gt;"</span>
+<a class="jxr_linenumber" name="L604" href="#L604">604</a>                 + <span class="jxr_string">"&lt;transparent"</span> + opaque + <span class="jxr_string">"&gt;&lt;color&gt;0.5 0.5 0.5 0.25&lt;/color&gt;&lt;/transparent&gt;"</span>
+<a class="jxr_linenumber" name="L605" href="#L605">605</a>                 + <span class="jxr_string">"&lt;transparency&gt;&lt;float&gt;1&lt;/float&gt;&lt;/transparency&gt;&lt;/blinn&gt;&lt;/technique&gt;&lt;/profile_COMMON&gt;&lt;/effect&gt;"</span>
+<a class="jxr_linenumber" name="L606" href="#L606">606</a>                 + <span class="jxr_string">"&lt;/library_effects&gt;&lt;library_materials&gt;&lt;material id=\&quot;mat\&quot;&gt;&lt;instance_effect url=\&quot;#fx\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L607" href="#L607">607</a>                 + <span class="jxr_string">"&lt;/material&gt;&lt;/library_materials&gt;"</span>;
+<a class="jxr_linenumber" name="L608" href="#L608">608</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> node = <span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;&gt;&lt;bind_material&gt;&lt;technique_common&gt;"</span>
+<a class="jxr_linenumber" name="L609" href="#L609">609</a>                 + <span class="jxr_string">"&lt;instance_material symbol=\&quot;m\&quot; target=\&quot;#mat\&quot;/&gt;&lt;/technique_common&gt;&lt;/bind_material&gt;"</span>
+<a class="jxr_linenumber" name="L610" href="#L610">610</a>                 + <span class="jxr_string">"&lt;/instance_geometry&gt;&lt;/node&gt;"</span>;
+<a class="jxr_linenumber" name="L611" href="#L611">611</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>).replace(<span class="jxr_string">"&lt;triangles "</span>, <span class="jxr_string">"&lt;triangles material=\&quot;m\&quot; "</span>);
+<a class="jxr_linenumber" name="L612" href="#L612">612</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = chunksOf(document(materials + geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, mesh) + scene(node))).getFirst();
+<a class="jxr_linenumber" name="L613" href="#L613">613</a> 
+<a class="jxr_linenumber" name="L614" href="#L614">614</a>         assertEquals(expected, chunk.getMaterial().getTransparency());
+<a class="jxr_linenumber" name="L615" href="#L615">615</a>     }
+<a class="jxr_linenumber" name="L616" href="#L616">616</a> 
+<a class="jxr_linenumber" name="L617" href="#L617">617</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L618" href="#L618">618</a> <em class="jxr_javadoccomment">     * Verifies that without a scene every geometry is returned once, without transform.</em>
+<a class="jxr_linenumber" name="L619" href="#L619">619</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L620" href="#L620">620</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L621" href="#L621">621</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L622" href="#L622">622</a>     @Test
+<a class="jxr_linenumber" name="L623" href="#L623">623</a>     <strong class="jxr_keyword">void</strong> read_whenThereIsNoScene_returnsEveryGeometryOnce() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L624" href="#L624">624</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> body = geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"First"</span>, SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>))
+<a class="jxr_linenumber" name="L625" href="#L625">625</a>                 .replace(<span class="jxr_string">"&lt;/library_geometries&gt;"</span>, <span class="jxr_string">"&lt;geometry id=\&quot;h\&quot;&gt;&lt;mesh&gt;"</span> + SQUARE + triangles(<span class="jxr_string">"0 2 3"</span>)
+<a class="jxr_linenumber" name="L626" href="#L626">626</a>                         + <span class="jxr_string">"&lt;/mesh&gt;&lt;/geometry&gt;&lt;geometry&gt;&lt;mesh&gt;"</span> + SQUARE + triangles(<span class="jxr_string">"0 1 3"</span>)
+<a class="jxr_linenumber" name="L627" href="#L627">627</a>                         + <span class="jxr_string">"&lt;/mesh&gt;&lt;/geometry&gt;&lt;geometry id=\&quot;s\&quot;&gt;&lt;spline/&gt;&lt;/geometry&gt;&lt;/library_geometries&gt;"</span>);
+<a class="jxr_linenumber" name="L628" href="#L628">628</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunks = chunksOf(document(body));
+<a class="jxr_linenumber" name="L629" href="#L629">629</a> 
+<a class="jxr_linenumber" name="L630" href="#L630">630</a>         assertEquals(GEOMETRIES, chunks.size());
+<a class="jxr_linenumber" name="L631" href="#L631">631</a>         assertEquals(<span class="jxr_string">"First"</span>, chunks.get(0).getName());
+<a class="jxr_linenumber" name="L632" href="#L632">632</a>         assertEquals(<span class="jxr_string">"h"</span>, chunks.get(1).getName());
+<a class="jxr_linenumber" name="L633" href="#L633">633</a>         assertNull(chunks.get(2).getName());
+<a class="jxr_linenumber" name="L634" href="#L634">634</a>     }
+<a class="jxr_linenumber" name="L635" href="#L635">635</a> 
+<a class="jxr_linenumber" name="L636" href="#L636">636</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L637" href="#L637">637</a> <em class="jxr_javadoccomment">     * Verifies that geometries that are not instanced by the scene are not returned.</em>
+<a class="jxr_linenumber" name="L638" href="#L638">638</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L639" href="#L639">639</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L640" href="#L640">640</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L641" href="#L641">641</a>     @Test
+<a class="jxr_linenumber" name="L642" href="#L642">642</a>     <strong class="jxr_keyword">void</strong> read_whenGeometryIsNotInstanced_doesNotReturnIt() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L643" href="#L643">643</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> body = geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>))
+<a class="jxr_linenumber" name="L644" href="#L644">644</a>                 .replace(<span class="jxr_string">"&lt;/library_geometries&gt;"</span>, <span class="jxr_string">"&lt;geometry id=\&quot;unused\&quot;&gt;&lt;mesh&gt;"</span> + SQUARE + triangles(<span class="jxr_string">"0 2 3"</span>)
+<a class="jxr_linenumber" name="L645" href="#L645">645</a>                         + <span class="jxr_string">"&lt;/mesh&gt;&lt;/geometry&gt;&lt;/library_geometries&gt;"</span>)
+<a class="jxr_linenumber" name="L646" href="#L646">646</a>                 + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;"</span>);
+<a class="jxr_linenumber" name="L647" href="#L647">647</a> 
+<a class="jxr_linenumber" name="L648" href="#L648">648</a>         assertEquals(1, chunksOf(document(body)).size());
+<a class="jxr_linenumber" name="L649" href="#L649">649</a>     }
+<a class="jxr_linenumber" name="L650" href="#L650">650</a> 
+<a class="jxr_linenumber" name="L651" href="#L651">651</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L652" href="#L652">652</a> <em class="jxr_javadoccomment">     * Verifies the units and the up axis of a document, and their defaults.</em>
+<a class="jxr_linenumber" name="L653" href="#L653">653</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L654" href="#L654">654</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L655" href="#L655">655</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L656" href="#L656">656</a>     @Test
+<a class="jxr_linenumber" name="L657" href="#L657">657</a>     <strong class="jxr_keyword">void</strong> getMetersPerUnit_whenAssetHasUnitsAndUpAxis_returnsThem() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L658" href="#L658">658</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> reader = <strong class="jxr_keyword">new</strong> COLLADASceneReader(BUFFERED_INTS);
+<a class="jxr_linenumber" name="L659" href="#L659">659</a>         assertEquals(1.0, reader.getMetersPerUnit(), 0.0);
+<a class="jxr_linenumber" name="L660" href="#L660">660</a>         assertEquals('Y', reader.getUpAxis());
+<a class="jxr_linenumber" name="L661" href="#L661">661</a> 
+<a class="jxr_linenumber" name="L662" href="#L662">662</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> asset = <span class="jxr_string">"&lt;asset&gt;&lt;contributor&gt;&lt;author&gt;x&lt;/author&gt;&lt;/contributor&gt;&lt;unit meter=\&quot;0.01\&quot; name=\&quot;cm\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L663" href="#L663">663</a>                 + <span class="jxr_string">"&lt;up_axis&gt;Z_UP&lt;/up_axis&gt;&lt;/asset&gt;"</span>;
+<a class="jxr_linenumber" name="L664" href="#L664">664</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> ignore = reader.read(stream(document(asset)))) {
+<a class="jxr_linenumber" name="L665" href="#L665">665</a>             assertEquals(CENTIMETER, reader.getMetersPerUnit(), 0.0);
+<a class="jxr_linenumber" name="L666" href="#L666">666</a>             assertEquals('Z', reader.getUpAxis());
+<a class="jxr_linenumber" name="L667" href="#L667">667</a>         }
+<a class="jxr_linenumber" name="L668" href="#L668">668</a>     }
+<a class="jxr_linenumber" name="L669" href="#L669">669</a> 
+<a class="jxr_linenumber" name="L670" href="#L670">670</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L671" href="#L671">671</a> <em class="jxr_javadoccomment">     * Verifies that a document encoded in UTF-16 is read.</em>
+<a class="jxr_linenumber" name="L672" href="#L672">672</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L673" href="#L673">673</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L674" href="#L674">674</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L675" href="#L675">675</a>     @Test
+<a class="jxr_linenumber" name="L676" href="#L676">676</a>     <strong class="jxr_keyword">void</strong> read_whenDocumentIsUtf16_readsIt() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L677" href="#L677">677</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> xml = squareDocument(triangles(<span class="jxr_string">"0 1 2"</span>)).replace(<span class="jxr_string">"UTF-8"</span>, <span class="jxr_string">"UTF-16"</span>);
+<a class="jxr_linenumber" name="L678" href="#L678">678</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> reader = <strong class="jxr_keyword">new</strong> COLLADASceneReader(BUFFERED_INTS);
+<a class="jxr_linenumber" name="L679" href="#L679">679</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> scene = reader.read(<strong class="jxr_keyword">new</strong> ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_16)))) {
+<a class="jxr_linenumber" name="L680" href="#L680">680</a>             assertEquals(1, scene.getInstances().size());
+<a class="jxr_linenumber" name="L681" href="#L681">681</a>         }
+<a class="jxr_linenumber" name="L682" href="#L682">682</a>     }
+<a class="jxr_linenumber" name="L683" href="#L683">683</a> 
+<a class="jxr_linenumber" name="L684" href="#L684">684</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L685" href="#L685">685</a> <em class="jxr_javadoccomment">     * Verifies that the sample with a camera, a light and a box is read.</em>
+<a class="jxr_linenumber" name="L686" href="#L686">686</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L687" href="#L687">687</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L688" href="#L688">688</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L689" href="#L689">689</a>     @Test
+<a class="jxr_linenumber" name="L690" href="#L690">690</a>     <strong class="jxr_keyword">void</strong> read_whenCubeSample_readsTwelveTriangles() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L691" href="#L691">691</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> reader = <strong class="jxr_keyword">new</strong> COLLADASceneReader(BUFFERED_INTS);
+<a class="jxr_linenumber" name="L692" href="#L692">692</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> in = <strong class="jxr_keyword">new</strong> FileInputStream(TestFiles.get(<span class="jxr_string">"collada/assimp-cube_triangulate.dae"</span>));
+<a class="jxr_linenumber" name="L693" href="#L693">693</a>              <strong class="jxr_keyword">var</strong> scene = reader.read(in)) {
+<a class="jxr_linenumber" name="L694" href="#L694">694</a>             <strong class="jxr_keyword">var</strong> indices = 0;
+<a class="jxr_linenumber" name="L695" href="#L695">695</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk : chunksOf(scene)) {
+<a class="jxr_linenumber" name="L696" href="#L696">696</a>                 indices += chunk.getIndicesData().length;
+<a class="jxr_linenumber" name="L697" href="#L697">697</a>                 assertTrue(chunk.isNormalsDataAvailable());
+<a class="jxr_linenumber" name="L698" href="#L698">698</a>             }
+<a class="jxr_linenumber" name="L699" href="#L699">699</a>             assertEquals(CUBE_TRIANGLES * CORNERS, indices);
+<a class="jxr_linenumber" name="L700" href="#L700">700</a>             assertEquals(CENTIMETER, reader.getMetersPerUnit(), 0.0);
+<a class="jxr_linenumber" name="L701" href="#L701">701</a>             assertEquals('Y', reader.getUpAxis());
+<a class="jxr_linenumber" name="L702" href="#L702">702</a>         }
+<a class="jxr_linenumber" name="L703" href="#L703">703</a>     }
+<a class="jxr_linenumber" name="L704" href="#L704">704</a> 
+<a class="jxr_linenumber" name="L705" href="#L705">705</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L706" href="#L706">706</a> <em class="jxr_javadoccomment">     * Verifies that the sample with textures and colors reports its texture materials.</em>
+<a class="jxr_linenumber" name="L707" href="#L707">707</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L708" href="#L708">708</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L709" href="#L709">709</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L710" href="#L710">710</a>     @Test
+<a class="jxr_linenumber" name="L711" href="#L711">711</a>     <strong class="jxr_keyword">void</strong> read_whenSampleWithTextures_reportsThreeTextureMaterials() <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L712" href="#L712">712</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> reader = <strong class="jxr_keyword">new</strong> COLLADASceneReader(BUFFERED_INTS);
+<a class="jxr_linenumber" name="L713" href="#L713">713</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> in = <strong class="jxr_keyword">new</strong> FileInputStream(TestFiles.get(<span class="jxr_string">"collada/assimp-kwxport_test_vcolors.dae"</span>));
+<a class="jxr_linenumber" name="L714" href="#L714">714</a>              <strong class="jxr_keyword">var</strong> scene = reader.read(in)) {
+<a class="jxr_linenumber" name="L715" href="#L715">715</a>             assertEquals(SAMPLE_TEXTURES, scene.getTextureMaterials().size());
+<a class="jxr_linenumber" name="L716" href="#L716">716</a>             <strong class="jxr_keyword">var</strong> indices = 0;
+<a class="jxr_linenumber" name="L717" href="#L717">717</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk : chunksOf(scene)) {
+<a class="jxr_linenumber" name="L718" href="#L718">718</a>                 indices += chunk.getIndicesData().length;
+<a class="jxr_linenumber" name="L719" href="#L719">719</a>                 assertTrue(chunk.isColorDataAvailable());
+<a class="jxr_linenumber" name="L720" href="#L720">720</a>                 assertTrue(chunk.isTextureCoordinatesDataAvailable());
+<a class="jxr_linenumber" name="L721" href="#L721">721</a>                 assertTrue(chunk.getMaterial().isDiffuseTextureMapAvailable());
+<a class="jxr_linenumber" name="L722" href="#L722">722</a>             }
+<a class="jxr_linenumber" name="L723" href="#L723">723</a>             assertEquals(CUBE_TRIANGLES * CORNERS, indices);
+<a class="jxr_linenumber" name="L724" href="#L724">724</a>             assertEquals(INCH, reader.getMetersPerUnit(), 0.0);
+<a class="jxr_linenumber" name="L725" href="#L725">725</a>             assertEquals('Z', reader.getUpAxis());
+<a class="jxr_linenumber" name="L726" href="#L726">726</a>         }
+<a class="jxr_linenumber" name="L727" href="#L727">727</a>     }
+<a class="jxr_linenumber" name="L728" href="#L728">728</a> 
+<a class="jxr_linenumber" name="L729" href="#L729">729</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L730" href="#L730">730</a> <em class="jxr_javadoccomment">     * Verifies that elements that the reader does not know, with children and text, are skipped wherever they are:</em>
+<a class="jxr_linenumber" name="L731" href="#L731">731</a> <em class="jxr_javadoccomment">     * after the start tag of every element of the samples, and that the result does not change.</em>
+<a class="jxr_linenumber" name="L732" href="#L732">732</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L733" href="#L733">733</a> <em class="jxr_javadoccomment">     * @param name name of the sample.</em>
+<a class="jxr_linenumber" name="L734" href="#L734">734</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L735" href="#L735">735</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L736" href="#L736">736</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L737" href="#L737">737</a>     @ValueSource(strings = {<span class="jxr_string">"collada/assimp-cube_triangulate.dae"</span>, <span class="jxr_string">"collada/assimp-kwxport_test_vcolors.dae"</span>})
+<a class="jxr_linenumber" name="L738" href="#L738">738</a>     <strong class="jxr_keyword">void</strong> read_whenUnknownElementsAreEverywhere_givesTheSameResult(<strong class="jxr_keyword">final</strong> String name) <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L739" href="#L739">739</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> original = Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
+<a class="jxr_linenumber" name="L740" href="#L740">740</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> modified = original.replaceAll(<span class="jxr_string">"&lt;([A-Za-z][^&lt;&gt;/]*)&gt;"</span>,
+<a class="jxr_linenumber" name="L741" href="#L741">741</a>                 <span class="jxr_string">"&lt;$1&gt;&lt;unknown_element a=\&quot;1\&quot;&gt;text&lt;deep/&gt;&lt;/unknown_element&gt;"</span>);
+<a class="jxr_linenumber" name="L742" href="#L742">742</a>         assertTrue(modified.length() &gt; original.length());
+<a class="jxr_linenumber" name="L743" href="#L743">743</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> expected = indicesAndVertices(original);
+<a class="jxr_linenumber" name="L744" href="#L744">744</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> actual = indicesAndVertices(modified);
+<a class="jxr_linenumber" name="L745" href="#L745">745</a>         assertArrayEquals(expected, actual);
+<a class="jxr_linenumber" name="L746" href="#L746">746</a>     }
+<a class="jxr_linenumber" name="L747" href="#L747">747</a> 
+<a class="jxr_linenumber" name="L748" href="#L748">748</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L749" href="#L749">749</a> <em class="jxr_javadoccomment">     * Verifies that a sample cut at some characters is either read or a {@link GeometryDataException}, never another</em>
+<a class="jxr_linenumber" name="L750" href="#L750">750</a> <em class="jxr_javadoccomment">     * exception.</em>
+<a class="jxr_linenumber" name="L751" href="#L751">751</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L752" href="#L752">752</a> <em class="jxr_javadoccomment">     * @param name name of the sample.</em>
+<a class="jxr_linenumber" name="L753" href="#L753">753</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails with another exception.</em>
+<a class="jxr_linenumber" name="L754" href="#L754">754</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L755" href="#L755">755</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L756" href="#L756">756</a>     @ValueSource(strings = {<span class="jxr_string">"collada/assimp-cube_triangulate.dae"</span>, <span class="jxr_string">"collada/assimp-kwxport_test_vcolors.dae"</span>})
+<a class="jxr_linenumber" name="L757" href="#L757">757</a>     <strong class="jxr_keyword">void</strong> read_whenSampleIsCut_readsItOrThrowsGeometryDataException(<strong class="jxr_keyword">final</strong> String name) <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L758" href="#L758">758</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> text = Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
+<a class="jxr_linenumber" name="L759" href="#L759">759</a>         <strong class="jxr_keyword">var</strong> failures = 0;
+<a class="jxr_linenumber" name="L760" href="#L760">760</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> length = 0; length &lt; text.length(); length += CUT_STEP) {
+<a class="jxr_linenumber" name="L761" href="#L761">761</a>             <strong class="jxr_keyword">try</strong> {
+<a class="jxr_linenumber" name="L762" href="#L762">762</a>                 indicesAndVertices(text.substring(0, length));
+<a class="jxr_linenumber" name="L763" href="#L763">763</a>             } <strong class="jxr_keyword">catch</strong> (<strong class="jxr_keyword">final</strong> GeometryDataException e) {
+<a class="jxr_linenumber" name="L764" href="#L764">764</a>                 failures++;
+<a class="jxr_linenumber" name="L765" href="#L765">765</a>             }
+<a class="jxr_linenumber" name="L766" href="#L766">766</a>         }
+<a class="jxr_linenumber" name="L767" href="#L767">767</a>         assertTrue(failures &gt; text.length() / (2 * CUT_STEP));
+<a class="jxr_linenumber" name="L768" href="#L768">768</a>     }
+<a class="jxr_linenumber" name="L769" href="#L769">769</a> 
+<a class="jxr_linenumber" name="L770" href="#L770">770</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L771" href="#L771">771</a> <em class="jxr_javadoccomment">     * Verifies that documents that cannot be interpreted are a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L772" href="#L772">772</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L773" href="#L773">773</a> <em class="jxr_javadoccomment">     * @param xml document.</em>
+<a class="jxr_linenumber" name="L774" href="#L774">774</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L775" href="#L775">775</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L776" href="#L776">776</a>     @MethodSource(<span class="jxr_string">"invalidDocuments"</span>)
+<a class="jxr_linenumber" name="L777" href="#L777">777</a>     <strong class="jxr_keyword">void</strong> read_whenDocumentIsNotValid_throwsGeometryDataException(<strong class="jxr_keyword">final</strong> String xml) {
+<a class="jxr_linenumber" name="L778" href="#L778">778</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> reader = <strong class="jxr_keyword">new</strong> COLLADASceneReader(BUFFERED_INTS);
+<a class="jxr_linenumber" name="L779" href="#L779">779</a> 
+<a class="jxr_linenumber" name="L780" href="#L780">780</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; reader.read(stream(xml)));
+<a class="jxr_linenumber" name="L781" href="#L781">781</a>     }
+<a class="jxr_linenumber" name="L782" href="#L782">782</a> 
+<a class="jxr_linenumber" name="L783" href="#L783">783</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L784" href="#L784">784</a> <em class="jxr_javadoccomment">     * Verifies that a document with an unexpected end is a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L785" href="#L785">785</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L786" href="#L786">786</a> <em class="jxr_javadoccomment">     * @param xml document.</em>
+<a class="jxr_linenumber" name="L787" href="#L787">787</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L788" href="#L788">788</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L789" href="#L789">789</a>     @ValueSource(strings = {<span class="jxr_string">""</span>, <span class="jxr_string">"&lt;COLLADA&gt;"</span>, <span class="jxr_string">"&lt;COLLADA&gt;&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;"</span>})
+<a class="jxr_linenumber" name="L790" href="#L790">790</a>     <strong class="jxr_keyword">void</strong> read_whenDocumentIsTruncated_throwsGeometryDataException(<strong class="jxr_keyword">final</strong> String xml) {
+<a class="jxr_linenumber" name="L791" href="#L791">791</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> reader = <strong class="jxr_keyword">new</strong> COLLADASceneReader(BUFFERED_INTS);
+<a class="jxr_linenumber" name="L792" href="#L792">792</a> 
+<a class="jxr_linenumber" name="L793" href="#L793">793</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; reader.read(stream(xml)));
+<a class="jxr_linenumber" name="L794" href="#L794">794</a>     }
+<a class="jxr_linenumber" name="L795" href="#L795">795</a> 
+<a class="jxr_linenumber" name="L796" href="#L796">796</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L797" href="#L797">797</a> <em class="jxr_javadoccomment">     * Verifies that a cycle of {@code instance_node} is a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L798" href="#L798">798</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L799" href="#L799">799</a>     @Test
+<a class="jxr_linenumber" name="L800" href="#L800">800</a>     <strong class="jxr_keyword">void</strong> read_whenNodesInstanceEachOther_throwsGeometryDataException() {
+<a class="jxr_linenumber" name="L801" href="#L801">801</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> libraryNodes = <span class="jxr_string">"&lt;library_nodes&gt;&lt;node id=\&quot;a\&quot;&gt;&lt;instance_node url=\&quot;#b\&quot;/&gt;&lt;/node&gt;"</span>
+<a class="jxr_linenumber" name="L802" href="#L802">802</a>                 + <span class="jxr_string">"&lt;node id=\&quot;b\&quot;&gt;&lt;instance_node url=\&quot;#a\&quot;/&gt;&lt;/node&gt;&lt;/library_nodes&gt;"</span>;
+<a class="jxr_linenumber" name="L803" href="#L803">803</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> xml = document(libraryNodes + scene(<span class="jxr_string">"&lt;node id=\&quot;r\&quot;&gt;&lt;instance_node url=\&quot;#a\&quot;/&gt;&lt;/node&gt;"</span>));
+<a class="jxr_linenumber" name="L804" href="#L804">804</a> 
+<a class="jxr_linenumber" name="L805" href="#L805">805</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> e = assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(xml));
+<a class="jxr_linenumber" name="L806" href="#L806">806</a>         assertTrue(e.getMessage().contains(<span class="jxr_string">"contains itself"</span>));
+<a class="jxr_linenumber" name="L807" href="#L807">807</a>     }
+<a class="jxr_linenumber" name="L808" href="#L808">808</a> 
+<a class="jxr_linenumber" name="L809" href="#L809">809</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L810" href="#L810">810</a> <em class="jxr_javadoccomment">     * Verifies that a node of the scene that instances its own ancestor is a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L811" href="#L811">811</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L812" href="#L812">812</a>     @Test
+<a class="jxr_linenumber" name="L813" href="#L813">813</a>     <strong class="jxr_keyword">void</strong> read_whenNodeInstancesItsAncestor_throwsGeometryDataException() {
+<a class="jxr_linenumber" name="L814" href="#L814">814</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> xml = document(scene(<span class="jxr_string">"&lt;node id=\&quot;r\&quot;&gt;&lt;node id=\&quot;c\&quot;&gt;&lt;instance_node url=\&quot;#r\&quot;/&gt;&lt;/node&gt;&lt;/node&gt;"</span>));
+<a class="jxr_linenumber" name="L815" href="#L815">815</a> 
+<a class="jxr_linenumber" name="L816" href="#L816">816</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(xml));
+<a class="jxr_linenumber" name="L817" href="#L817">817</a>     }
+<a class="jxr_linenumber" name="L818" href="#L818">818</a> 
+<a class="jxr_linenumber" name="L819" href="#L819">819</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L820" href="#L820">820</a> <em class="jxr_javadoccomment">     * Verifies that a cycle of controllers is a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L821" href="#L821">821</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L822" href="#L822">822</a>     @Test
+<a class="jxr_linenumber" name="L823" href="#L823">823</a>     <strong class="jxr_keyword">void</strong> read_whenControllersReferToEachOther_throwsGeometryDataException() {
+<a class="jxr_linenumber" name="L824" href="#L824">824</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> controllers = <span class="jxr_string">"&lt;library_controllers&gt;&lt;controller id=\&quot;a\&quot;&gt;&lt;skin source=\&quot;#b\&quot;/&gt;&lt;/controller&gt;"</span>
+<a class="jxr_linenumber" name="L825" href="#L825">825</a>                 + <span class="jxr_string">"&lt;controller id=\&quot;b\&quot;&gt;&lt;skin source=\&quot;#a\&quot;/&gt;&lt;/controller&gt;&lt;/library_controllers&gt;"</span>;
+<a class="jxr_linenumber" name="L826" href="#L826">826</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> xml = document(controllers + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_controller url=\&quot;#a\&quot;/&gt;&lt;/node&gt;"</span>));
+<a class="jxr_linenumber" name="L827" href="#L827">827</a> 
+<a class="jxr_linenumber" name="L828" href="#L828">828</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(xml));
+<a class="jxr_linenumber" name="L829" href="#L829">829</a>     }
+<a class="jxr_linenumber" name="L830" href="#L830">830</a> 
+<a class="jxr_linenumber" name="L831" href="#L831">831</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L832" href="#L832">832</a> <em class="jxr_javadoccomment">     * Verifies that nodes nested deeper than the limit are a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L833" href="#L833">833</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L834" href="#L834">834</a>     @Test
+<a class="jxr_linenumber" name="L835" href="#L835">835</a>     <strong class="jxr_keyword">void</strong> read_whenNodesAreNestedTooDeep_throwsGeometryDataException() {
+<a class="jxr_linenumber" name="L836" href="#L836">836</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> nodes = <span class="jxr_string">"&lt;node&gt;"</span>.repeat(TOO_DEEP) + <span class="jxr_string">"&lt;/node&gt;"</span>.repeat(TOO_DEEP);
+<a class="jxr_linenumber" name="L837" href="#L837">837</a> 
+<a class="jxr_linenumber" name="L838" href="#L838">838</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(document(scene(nodes))));
+<a class="jxr_linenumber" name="L839" href="#L839">839</a>     }
+<a class="jxr_linenumber" name="L840" href="#L840">840</a> 
+<a class="jxr_linenumber" name="L841" href="#L841">841</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L842" href="#L842">842</a> <em class="jxr_javadoccomment">     * Verifies that a chain of instances that would expand without end is a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L843" href="#L843">843</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L844" href="#L844">844</a>     @Test
+<a class="jxr_linenumber" name="L845" href="#L845">845</a>     <strong class="jxr_keyword">void</strong> read_whenInstancesExpandWithoutEnd_throwsGeometryDataException() {
+<a class="jxr_linenumber" name="L846" href="#L846">846</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> library = <strong class="jxr_keyword">new</strong> StringBuilder(<span class="jxr_string">"&lt;library_nodes&gt;"</span>);
+<a class="jxr_linenumber" name="L847" href="#L847">847</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> i = 0; i &lt; BOMB_LEVELS; i++) {
+<a class="jxr_linenumber" name="L848" href="#L848">848</a>             library.append(<span class="jxr_string">"&lt;node id=\&quot;n"</span>).append(i).append(<span class="jxr_string">"\&quot;&gt;"</span>);
+<a class="jxr_linenumber" name="L849" href="#L849">849</a>             library.append((<span class="jxr_string">"&lt;instance_node url=\&quot;#n"</span> + (i + 1) + <span class="jxr_string">"\&quot;/&gt;"</span>).repeat(BOMB_FAN_OUT));
+<a class="jxr_linenumber" name="L850" href="#L850">850</a>             library.append(<span class="jxr_string">"&lt;/node&gt;"</span>);
+<a class="jxr_linenumber" name="L851" href="#L851">851</a>         }
+<a class="jxr_linenumber" name="L852" href="#L852">852</a>         library.append(<span class="jxr_string">"&lt;node id=\&quot;n"</span>).append(BOMB_LEVELS).append(<span class="jxr_string">"\&quot;/&gt;&lt;/library_nodes&gt;"</span>);
+<a class="jxr_linenumber" name="L853" href="#L853">853</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> xml = document(library + scene(<span class="jxr_string">"&lt;node id=\&quot;r\&quot;&gt;&lt;instance_node url=\&quot;#n0\&quot;/&gt;&lt;/node&gt;"</span>));
+<a class="jxr_linenumber" name="L854" href="#L854">854</a> 
+<a class="jxr_linenumber" name="L855" href="#L855">855</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> e = assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(xml));
+<a class="jxr_linenumber" name="L856" href="#L856">856</a>         assertTrue(e.getMessage().contains(String.valueOf(COLLADASceneReader.MAX_INSTANCES)));
+<a class="jxr_linenumber" name="L857" href="#L857">857</a>     }
+<a class="jxr_linenumber" name="L858" href="#L858">858</a> 
+<a class="jxr_linenumber" name="L859" href="#L859">859</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L860" href="#L860">860</a> <em class="jxr_javadoccomment">     * Verifies that references to elements that do not exist are a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L861" href="#L861">861</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L862" href="#L862">862</a> <em class="jxr_javadoccomment">     * @param body content of the document.</em>
+<a class="jxr_linenumber" name="L863" href="#L863">863</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L864" href="#L864">864</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L865" href="#L865">865</a>     @MethodSource(<span class="jxr_string">"missingReferences"</span>)
+<a class="jxr_linenumber" name="L866" href="#L866">866</a>     <strong class="jxr_keyword">void</strong> read_whenReferenceIsMissing_throwsGeometryDataException(<strong class="jxr_keyword">final</strong> String body) {
+<a class="jxr_linenumber" name="L867" href="#L867">867</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(document(body)));
+<a class="jxr_linenumber" name="L868" href="#L868">868</a>     }
+<a class="jxr_linenumber" name="L869" href="#L869">869</a> 
+<a class="jxr_linenumber" name="L870" href="#L870">870</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L871" href="#L871">871</a> <em class="jxr_javadoccomment">     * Verifies that primitives with invalid indices are a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L872" href="#L872">872</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L873" href="#L873">873</a> <em class="jxr_javadoccomment">     * @param primitives primitives of the mesh.</em>
+<a class="jxr_linenumber" name="L874" href="#L874">874</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L875" href="#L875">875</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L876" href="#L876">876</a>     @MethodSource(<span class="jxr_string">"invalidPrimitives"</span>)
+<a class="jxr_linenumber" name="L877" href="#L877">877</a>     <strong class="jxr_keyword">void</strong> read_whenPrimitivesAreNotValid_throwsGeometryDataException(<strong class="jxr_keyword">final</strong> String primitives) {
+<a class="jxr_linenumber" name="L878" href="#L878">878</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(squareDocument(primitives)));
+<a class="jxr_linenumber" name="L879" href="#L879">879</a>     }
+<a class="jxr_linenumber" name="L880" href="#L880">880</a> 
+<a class="jxr_linenumber" name="L881" href="#L881">881</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L882" href="#L882">882</a> <em class="jxr_javadoccomment">     * Verifies that an accessor that exceeds its array is a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L883" href="#L883">883</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L884" href="#L884">884</a>     @Test
+<a class="jxr_linenumber" name="L885" href="#L885">885</a>     <strong class="jxr_keyword">void</strong> read_whenAccessorExceedsArray_throwsGeometryDataException() {
+<a class="jxr_linenumber" name="L886" href="#L886">886</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = source(<span class="jxr_string">"pos"</span>, <span class="jxr_string">"0 0 0 1 0 0"</span>, 4, 3, 0, <span class="jxr_string">"X Y Z"</span>)
+<a class="jxr_linenumber" name="L887" href="#L887">887</a>                 + <span class="jxr_string">"&lt;vertices id=\&quot;vtx\&quot;&gt;&lt;input semantic=\&quot;POSITION\&quot; source=\&quot;#pos\&quot;/&gt;&lt;/vertices&gt;"</span> + triangles(<span class="jxr_string">"0 1 2"</span>);
+<a class="jxr_linenumber" name="L888" href="#L888">888</a> 
+<a class="jxr_linenumber" name="L889" href="#L889">889</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(meshDocument(mesh)));
+<a class="jxr_linenumber" name="L890" href="#L890">890</a>     }
+<a class="jxr_linenumber" name="L891" href="#L891">891</a> 
+<a class="jxr_linenumber" name="L892" href="#L892">892</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L893" href="#L893">893</a> <em class="jxr_javadoccomment">     * Verifies that a source without array is a {@link GeometryDataException}.</em>
+<a class="jxr_linenumber" name="L894" href="#L894">894</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L895" href="#L895">895</a>     @Test
+<a class="jxr_linenumber" name="L896" href="#L896">896</a>     <strong class="jxr_keyword">void</strong> read_whenSourceHasNoArray_throwsGeometryDataException() {
+<a class="jxr_linenumber" name="L897" href="#L897">897</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> mesh = <span class="jxr_string">"&lt;source id=\&quot;pos\&quot;&gt;&lt;technique_common&gt;&lt;accessor source=\&quot;#a\&quot; count=\&quot;1\&quot; stride=\&quot;3\&quot;&gt;"</span>
+<a class="jxr_linenumber" name="L898" href="#L898">898</a>                 + <span class="jxr_string">"&lt;param name=\&quot;X\&quot;/&gt;&lt;param name=\&quot;Y\&quot;/&gt;&lt;param name=\&quot;Z\&quot;/&gt;&lt;/accessor&gt;&lt;/technique_common&gt;&lt;/source&gt;"</span>
+<a class="jxr_linenumber" name="L899" href="#L899">899</a>                 + <span class="jxr_string">"&lt;vertices id=\&quot;vtx\&quot;&gt;&lt;input semantic=\&quot;POSITION\&quot; source=\&quot;#pos\&quot;/&gt;&lt;/vertices&gt;"</span> + triangles(<span class="jxr_string">"0 0 0"</span>);
+<a class="jxr_linenumber" name="L900" href="#L900">900</a> 
+<a class="jxr_linenumber" name="L901" href="#L901">901</a>         assertThrows(GeometryDataException.<strong class="jxr_keyword">class</strong>, () -&gt; chunksOf(meshDocument(mesh)));
+<a class="jxr_linenumber" name="L902" href="#L902">902</a>     }
+<a class="jxr_linenumber" name="L903" href="#L903">903</a> 
+<a class="jxr_linenumber" name="L904" href="#L904">904</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L905" href="#L905">905</a> <em class="jxr_javadoccomment">     * Gets the transformations to test.</em>
+<a class="jxr_linenumber" name="L906" href="#L906">906</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L907" href="#L907">907</a> <em class="jxr_javadoccomment">     * @return transformation and the expected coordinates of the triangle (0, 0, 0), (1, 0, 0), (1, 1, 0).</em>
+<a class="jxr_linenumber" name="L908" href="#L908">908</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L909" href="#L909">909</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> Stream&lt;Arguments&gt; transforms() {
+<a class="jxr_linenumber" name="L910" href="#L910">910</a>         <strong class="jxr_keyword">return</strong> Stream.of(
+<a class="jxr_linenumber" name="L911" href="#L911">911</a>                 Arguments.of(<span class="jxr_string">"&lt;translate&gt;1 2 3&lt;/translate&gt;"</span>, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{1, 2, 3, 2, 2, 3, 2, 3, 3}),
+<a class="jxr_linenumber" name="L912" href="#L912">912</a>                 Arguments.of(<span class="jxr_string">"&lt;scale&gt;2 3 4&lt;/scale&gt;"</span>, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 2, 0, 0, 2, 3, 0}),
+<a class="jxr_linenumber" name="L913" href="#L913">913</a>                 Arguments.of(<span class="jxr_string">"&lt;rotate&gt;0 0 1 90&lt;/rotate&gt;"</span>, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 0, 1, 0, -1, 1, 0}),
+<a class="jxr_linenumber" name="L914" href="#L914">914</a>                 Arguments.of(<span class="jxr_string">"&lt;rotate&gt;0 0 0 90&lt;/rotate&gt;"</span>, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 1, 1, 0}),
+<a class="jxr_linenumber" name="L915" href="#L915">915</a>                 Arguments.of(<span class="jxr_string">"&lt;matrix&gt;1 0 0 5 0 1 0 6 0 0 1 7 0 0 0 1&lt;/matrix&gt;"</span>,
+<a class="jxr_linenumber" name="L916" href="#L916">916</a>                         <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{5, 6, 7, 6, 6, 7, 6, 7, 7}),
+<a class="jxr_linenumber" name="L917" href="#L917">917</a>                 Arguments.of(<span class="jxr_string">"&lt;translate&gt;1 0 0&lt;/translate&gt;&lt;scale&gt;2 2 2&lt;/scale&gt;"</span>,
+<a class="jxr_linenumber" name="L918" href="#L918">918</a>                         <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{1, 0, 0, 3, 0, 0, 3, 2, 0}),
+<a class="jxr_linenumber" name="L919" href="#L919">919</a>                 Arguments.of(<span class="jxr_string">"&lt;scale&gt;2 2 2&lt;/scale&gt;&lt;translate&gt;1 0 0&lt;/translate&gt;"</span>,
+<a class="jxr_linenumber" name="L920" href="#L920">920</a>                         <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{2, 0, 0, 4, 0, 0, 4, 2, 0}),
+<a class="jxr_linenumber" name="L921" href="#L921">921</a>                 Arguments.of(<span class="jxr_string">"&lt;skew&gt;"</span> + SKEW_ANGLE + <span class="jxr_string">" 0 1 0 1 0 0&lt;/skew&gt;"</span>, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 2, 1, 0}),
+<a class="jxr_linenumber" name="L922" href="#L922">922</a>                 Arguments.of(<span class="jxr_string">"&lt;skew&gt;"</span> + SKEW_ANGLE + <span class="jxr_string">" 0 0 0 1 0 0&lt;/skew&gt;"</span>, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 1, 1, 0}),
+<a class="jxr_linenumber" name="L923" href="#L923">923</a>                 Arguments.of(<span class="jxr_string">"&lt;lookat&gt;0 0 "</span> + EYE_DISTANCE + <span class="jxr_string">" 0 0 0 0 1 0&lt;/lookat&gt;"</span>,
+<a class="jxr_linenumber" name="L924" href="#L924">924</a>                         <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, -EYE_DISTANCE, 1, 0, -EYE_DISTANCE, 1, 1, -EYE_DISTANCE}),
+<a class="jxr_linenumber" name="L925" href="#L925">925</a>                 Arguments.of(<span class="jxr_string">"&lt;lookat&gt;0 0 1 0 0 1 0 1 0&lt;/lookat&gt;"</span>, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 1, 1, 0}),
+<a class="jxr_linenumber" name="L926" href="#L926">926</a>                 Arguments.of(<span class="jxr_string">"&lt;lookat&gt;0 0 1 0 0 0 0 0 1&lt;/lookat&gt;"</span>, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[]{0, 0, 0, 1, 0, 0, 1, 1, 0}));
+<a class="jxr_linenumber" name="L927" href="#L927">927</a>     }
+<a class="jxr_linenumber" name="L928" href="#L928">928</a> 
+<a class="jxr_linenumber" name="L929" href="#L929">929</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L930" href="#L930">930</a> <em class="jxr_javadoccomment">     * Gets the modes of {@code opaque}.</em>
+<a class="jxr_linenumber" name="L931" href="#L931">931</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L932" href="#L932">932</a> <em class="jxr_javadoccomment">     * @return attribute and expected percentage of transparency of a transparent color of (0.5, 0.5, 0.5, 0.25).</em>
+<a class="jxr_linenumber" name="L933" href="#L933">933</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L934" href="#L934">934</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> Stream&lt;Arguments&gt; opaqueModes() {
+<a class="jxr_linenumber" name="L935" href="#L935">935</a>         <strong class="jxr_keyword">return</strong> Stream.of(
+<a class="jxr_linenumber" name="L936" href="#L936">936</a>                 Arguments.of(<span class="jxr_string">""</span>, QUARTER_OPACITY_PERCENT),
+<a class="jxr_linenumber" name="L937" href="#L937">937</a>                 Arguments.of(<span class="jxr_string">" opaque=\&quot;A_ONE\&quot;"</span>, QUARTER_OPACITY_PERCENT),
+<a class="jxr_linenumber" name="L938" href="#L938">938</a>                 Arguments.of(<span class="jxr_string">" opaque=\&quot;RGB_ZERO\&quot;"</span>, HALF_OPACITY_PERCENT));
+<a class="jxr_linenumber" name="L939" href="#L939">939</a>     }
+<a class="jxr_linenumber" name="L940" href="#L940">940</a> 
+<a class="jxr_linenumber" name="L941" href="#L941">941</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L942" href="#L942">942</a> <em class="jxr_javadoccomment">     * Gets documents that cannot be read.</em>
+<a class="jxr_linenumber" name="L943" href="#L943">943</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L944" href="#L944">944</a> <em class="jxr_javadoccomment">     * @return documents.</em>
+<a class="jxr_linenumber" name="L945" href="#L945">945</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L946" href="#L946">946</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> Stream&lt;String&gt; invalidDocuments() {
+<a class="jxr_linenumber" name="L947" href="#L947">947</a>         <strong class="jxr_keyword">return</strong> Stream.of(
+<a class="jxr_linenumber" name="L948" href="#L948">948</a>                 <span class="jxr_string">"&lt;html/&gt;"</span>,
+<a class="jxr_linenumber" name="L949" href="#L949">949</a>                 <span class="jxr_string">"&lt;!DOCTYPE COLLADA [&lt;!ENTITY x \&quot;y\&quot;&gt;]&gt;&lt;COLLADA/&gt;"</span>,
+<a class="jxr_linenumber" name="L950" href="#L950">950</a>                 <span class="jxr_string">"&lt;COLLADA&gt;&lt;library_effects&gt;&lt;/COLLADA&gt;"</span>,
+<a class="jxr_linenumber" name="L951" href="#L951">951</a>                 document(<span class="jxr_string">"&lt;asset&gt;&lt;unit meter=\&quot;abc\&quot;/&gt;&lt;/asset&gt;"</span>),
+<a class="jxr_linenumber" name="L952" href="#L952">952</a>                 document(<span class="jxr_string">"&lt;asset&gt;&lt;unit meter=\&quot;NaN\&quot;/&gt;&lt;/asset&gt;"</span>),
+<a class="jxr_linenumber" name="L953" href="#L953">953</a>                 document(<span class="jxr_string">"&lt;library_effects&gt;&lt;effect id=\&quot;e\&quot;&gt;&lt;profile_COMMON&gt;&lt;technique&gt;&lt;phong&gt;&lt;diffuse&gt;&lt;color&gt;1 0"</span>
+<a class="jxr_linenumber" name="L954" href="#L954">954</a>                         + <span class="jxr_string">"&lt;/color&gt;&lt;/diffuse&gt;&lt;/phong&gt;&lt;/technique&gt;&lt;/profile_COMMON&gt;&lt;/effect&gt;&lt;/library_effects&gt;"</span>),
+<a class="jxr_linenumber" name="L955" href="#L955">955</a>                 document(<span class="jxr_string">"&lt;library_effects&gt;&lt;effect id=\&quot;e\&quot;&gt;&lt;profile_COMMON&gt;&lt;technique&gt;&lt;phong&gt;&lt;diffuse&gt;&lt;float&gt;1 2"</span>
+<a class="jxr_linenumber" name="L956" href="#L956">956</a>                         + <span class="jxr_string">"&lt;/float&gt;&lt;/diffuse&gt;&lt;/phong&gt;&lt;/technique&gt;&lt;/profile_COMMON&gt;&lt;/effect&gt;&lt;/library_effects&gt;"</span>),
+<a class="jxr_linenumber" name="L957" href="#L957">957</a>                 document(scene(<span class="jxr_string">"&lt;node&gt;&lt;matrix&gt;1 2 3&lt;/matrix&gt;&lt;/node&gt;"</span>)),
+<a class="jxr_linenumber" name="L958" href="#L958">958</a>                 document(scene(<span class="jxr_string">"&lt;node&gt;&lt;instance_geometry/&gt;&lt;/node&gt;"</span>)),
+<a class="jxr_linenumber" name="L959" href="#L959">959</a>                 document(<span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;&lt;source id=\&quot;s\&quot;&gt;&lt;float_array&gt;1 x"</span>
+<a class="jxr_linenumber" name="L960" href="#L960">960</a>                         + <span class="jxr_string">"&lt;/float_array&gt;&lt;/source&gt;&lt;/mesh&gt;&lt;/geometry&gt;&lt;/library_geometries&gt;"</span>),
+<a class="jxr_linenumber" name="L961" href="#L961">961</a>                 document(<span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;&lt;source id=\&quot;s\&quot;&gt;&lt;technique_common&gt;"</span>
+<a class="jxr_linenumber" name="L962" href="#L962">962</a>                         + <span class="jxr_string">"&lt;accessor count=\&quot;-1\&quot;/&gt;&lt;/technique_common&gt;&lt;/source&gt;&lt;/mesh&gt;&lt;/geometry&gt;"</span>
+<a class="jxr_linenumber" name="L963" href="#L963">963</a>                         + <span class="jxr_string">"&lt;/library_geometries&gt;"</span>),
+<a class="jxr_linenumber" name="L964" href="#L964">964</a>                 document(<span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;&lt;source id=\&quot;s\&quot;&gt;&lt;technique_common&gt;"</span>
+<a class="jxr_linenumber" name="L965" href="#L965">965</a>                         + <span class="jxr_string">"&lt;accessor count=\&quot;1\&quot; stride=\&quot;0\&quot;/&gt;&lt;/technique_common&gt;&lt;/source&gt;&lt;/mesh&gt;&lt;/geometry&gt;"</span>
+<a class="jxr_linenumber" name="L966" href="#L966">966</a>                         + <span class="jxr_string">"&lt;/library_geometries&gt;"</span>),
+<a class="jxr_linenumber" name="L967" href="#L967">967</a>                 document(<span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;&lt;source id=\&quot;s\&quot;&gt;&lt;technique_common&gt;"</span>
+<a class="jxr_linenumber" name="L968" href="#L968">968</a>                         + <span class="jxr_string">"&lt;accessor count=\&quot;1\&quot; stride=\&quot;x\&quot;/&gt;&lt;/technique_common&gt;&lt;/source&gt;&lt;/mesh&gt;&lt;/geometry&gt;"</span>
+<a class="jxr_linenumber" name="L969" href="#L969">969</a>                         + <span class="jxr_string">"&lt;/library_geometries&gt;"</span>),
+<a class="jxr_linenumber" name="L970" href="#L970">970</a>                 document(<span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;&lt;vertices id=\&quot;v\&quot;&gt;"</span>
+<a class="jxr_linenumber" name="L971" href="#L971">971</a>                         + <span class="jxr_string">"&lt;input semantic=\&quot;POSITION\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L972" href="#L972">972</a>                         + <span class="jxr_string">"&lt;/vertices&gt;&lt;/mesh&gt;&lt;/geometry&gt;&lt;/library_geometries&gt;"</span>),
+<a class="jxr_linenumber" name="L973" href="#L973">973</a>                 document(<span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;&lt;vertices id=\&quot;v\&quot;&gt;&lt;input source=\&quot;#s\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L974" href="#L974">974</a>                         + <span class="jxr_string">"&lt;/vertices&gt;&lt;/mesh&gt;&lt;/geometry&gt;&lt;/library_geometries&gt;"</span>),
+<a class="jxr_linenumber" name="L975" href="#L975">975</a>                 document(<span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;"</span> + SQUARE
+<a class="jxr_linenumber" name="L976" href="#L976">976</a>                         + <span class="jxr_string">"&lt;triangles&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;256\&quot;/&gt;&lt;p&gt;0 1 2&lt;/p&gt;"</span>
+<a class="jxr_linenumber" name="L977" href="#L977">977</a>                         + <span class="jxr_string">"&lt;/triangles&gt;&lt;/mesh&gt;&lt;/geometry&gt;&lt;/library_geometries&gt;"</span>),
+<a class="jxr_linenumber" name="L978" href="#L978">978</a>                 document(<span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;g\&quot;&gt;&lt;mesh&gt;"</span> + SQUARE
+<a class="jxr_linenumber" name="L979" href="#L979">979</a>                         + <span class="jxr_string">"&lt;triangles&gt;&lt;input semantic=\&quot;POSITION\&quot; source=\&quot;#pos\&quot;/&gt;&lt;p&gt;0 1 2&lt;/p&gt;&lt;/triangles&gt;"</span>
+<a class="jxr_linenumber" name="L980" href="#L980">980</a>                         + <span class="jxr_string">"&lt;/mesh&gt;&lt;/geometry&gt;&lt;/library_geometries&gt;"</span>));
+<a class="jxr_linenumber" name="L981" href="#L981">981</a>     }
+<a class="jxr_linenumber" name="L982" href="#L982">982</a> 
+<a class="jxr_linenumber" name="L983" href="#L983">983</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L984" href="#L984">984</a> <em class="jxr_javadoccomment">     * Gets documents with references to elements that do not exist.</em>
+<a class="jxr_linenumber" name="L985" href="#L985">985</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L986" href="#L986">986</a> <em class="jxr_javadoccomment">     * @return content of the documents.</em>
+<a class="jxr_linenumber" name="L987" href="#L987">987</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L988" href="#L988">988</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> Stream&lt;String&gt; missingReferences() {
+<a class="jxr_linenumber" name="L989" href="#L989">989</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> geometry = geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"G"</span>, SQUARE + triangles(<span class="jxr_string">"0 1 2"</span>));
+<a class="jxr_linenumber" name="L990" href="#L990">990</a>         <strong class="jxr_keyword">return</strong> Stream.of(
+<a class="jxr_linenumber" name="L991" href="#L991">991</a>                 scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#missing\&quot;/&gt;&lt;/node&gt;"</span>),
+<a class="jxr_linenumber" name="L992" href="#L992">992</a>                 scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_node url=\&quot;#missing\&quot;/&gt;&lt;/node&gt;"</span>),
+<a class="jxr_linenumber" name="L993" href="#L993">993</a>                 scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_controller url=\&quot;#missing\&quot;/&gt;&lt;/node&gt;"</span>),
+<a class="jxr_linenumber" name="L994" href="#L994">994</a>                 <span class="jxr_string">"&lt;scene&gt;&lt;instance_visual_scene url=\&quot;#missing\&quot;/&gt;&lt;/scene&gt;"</span>,
+<a class="jxr_linenumber" name="L995" href="#L995">995</a>                 geometry + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;g\&quot;/&gt;&lt;/node&gt;"</span>),
+<a class="jxr_linenumber" name="L996" href="#L996">996</a>                 geometry.replace(<span class="jxr_string">"#vtx"</span>, <span class="jxr_string">"#nothing"</span>) + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;"</span>),
+<a class="jxr_linenumber" name="L997" href="#L997">997</a>                 geometry.replace(<span class="jxr_string">"source=\&quot;#pos\&quot;"</span>, <span class="jxr_string">"source=\&quot;#nothing\&quot;"</span>)
+<a class="jxr_linenumber" name="L998" href="#L998">998</a>                         + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;"</span>),
+<a class="jxr_linenumber" name="L999" href="#L999">999</a>                 geometry.replace(<span class="jxr_string">"&lt;vertices id=\&quot;vtx\&quot;&gt;&lt;input semantic=\&quot;POSITION\&quot; source=\&quot;#pos\&quot;/&gt;"</span>,
+<a class="jxr_linenumber" name="L1000" href="#L1000">1000</a>                         <span class="jxr_string">"&lt;vertices id=\&quot;vtx\&quot;&gt;&lt;input semantic=\&quot;NORMAL\&quot; source=\&quot;#pos\&quot;/&gt;"</span>)
+<a class="jxr_linenumber" name="L1001" href="#L1001">1001</a>                         + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;"</span>),
+<a class="jxr_linenumber" name="L1002" href="#L1002">1002</a>                 geometry.replace(<span class="jxr_string">"&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>, <span class="jxr_string">""</span>)
+<a class="jxr_linenumber" name="L1003" href="#L1003">1003</a>                         + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;"</span>),
+<a class="jxr_linenumber" name="L1004" href="#L1004">1004</a>                 geometry.replace(<span class="jxr_string">"count=\&quot;4\&quot; stride=\&quot;3\&quot;"</span>, <span class="jxr_string">"count=\&quot;4\&quot; stride=\&quot;4\&quot;"</span>)
+<a class="jxr_linenumber" name="L1005" href="#L1005">1005</a>                         + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;"</span>));
+<a class="jxr_linenumber" name="L1006" href="#L1006">1006</a>     }
+<a class="jxr_linenumber" name="L1007" href="#L1007">1007</a> 
+<a class="jxr_linenumber" name="L1008" href="#L1008">1008</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1009" href="#L1009">1009</a> <em class="jxr_javadoccomment">     * Gets primitives with invalid indices.</em>
+<a class="jxr_linenumber" name="L1010" href="#L1010">1010</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1011" href="#L1011">1011</a> <em class="jxr_javadoccomment">     * @return primitives.</em>
+<a class="jxr_linenumber" name="L1012" href="#L1012">1012</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1013" href="#L1013">1013</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> Stream&lt;String&gt; invalidPrimitives() {
+<a class="jxr_linenumber" name="L1014" href="#L1014">1014</a>         <strong class="jxr_keyword">return</strong> Stream.of(
+<a class="jxr_linenumber" name="L1015" href="#L1015">1015</a>                 triangles(<span class="jxr_string">"0 1 9"</span>),
+<a class="jxr_linenumber" name="L1016" href="#L1016">1016</a>                 triangles(<span class="jxr_string">"0 1 -1"</span>),
+<a class="jxr_linenumber" name="L1017" href="#L1017">1017</a>                 triangles(<span class="jxr_string">"0 1 2.5"</span>),
+<a class="jxr_linenumber" name="L1018" href="#L1018">1018</a>                 triangles(<span class="jxr_string">"0 1 99999999999"</span>),
+<a class="jxr_linenumber" name="L1019" href="#L1019">1019</a>                 triangles(<span class="jxr_string">"0 1 2 3"</span>),
+<a class="jxr_linenumber" name="L1020" href="#L1020">1020</a>                 <span class="jxr_string">"&lt;lines count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;&lt;p&gt;0 1 2&lt;/p&gt;&lt;/lines&gt;"</span>,
+<a class="jxr_linenumber" name="L1021" href="#L1021">1021</a>                 <span class="jxr_string">"&lt;polylist count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;&lt;p&gt;0 1 2&lt;/p&gt;"</span>
+<a class="jxr_linenumber" name="L1022" href="#L1022">1022</a>                         + <span class="jxr_string">"&lt;/polylist&gt;"</span>,
+<a class="jxr_linenumber" name="L1023" href="#L1023">1023</a>                 polylist(<span class="jxr_string">"3"</span>, <span class="jxr_string">"0 1"</span>),
+<a class="jxr_linenumber" name="L1024" href="#L1024">1024</a>                 polylist(<span class="jxr_string">"3"</span>, <span class="jxr_string">"0 1 2 3"</span>),
+<a class="jxr_linenumber" name="L1025" href="#L1025">1025</a>                 polylist(<span class="jxr_string">"3 3"</span>, <span class="jxr_string">"0 1 2"</span>),
+<a class="jxr_linenumber" name="L1026" href="#L1026">1026</a>                 <span class="jxr_string">"&lt;triangles count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;"</span>
+<a class="jxr_linenumber" name="L1027" href="#L1027">1027</a>                         + <span class="jxr_string">"&lt;input semantic=\&quot;NORMAL\&quot; source=\&quot;#pos\&quot; offset=\&quot;1\&quot;/&gt;&lt;p&gt;0 0 1&lt;/p&gt;&lt;/triangles&gt;"</span>);
+<a class="jxr_linenumber" name="L1028" href="#L1028">1028</a>     }
+<a class="jxr_linenumber" name="L1029" href="#L1029">1029</a> 
+<a class="jxr_linenumber" name="L1030" href="#L1030">1030</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1031" href="#L1031">1031</a> <em class="jxr_javadoccomment">     * Creates a document.</em>
+<a class="jxr_linenumber" name="L1032" href="#L1032">1032</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1033" href="#L1033">1033</a> <em class="jxr_javadoccomment">     * @param body content of the {@code COLLADA} element.</em>
+<a class="jxr_linenumber" name="L1034" href="#L1034">1034</a> <em class="jxr_javadoccomment">     * @return document.</em>
+<a class="jxr_linenumber" name="L1035" href="#L1035">1035</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1036" href="#L1036">1036</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> String document(<strong class="jxr_keyword">final</strong> String body) {
+<a class="jxr_linenumber" name="L1037" href="#L1037">1037</a>         <strong class="jxr_keyword">return</strong> <span class="jxr_string">"&lt;?xml version=\&quot;1.0\&quot; encoding=\&quot;UTF-8\&quot;?&gt;\n"</span>
+<a class="jxr_linenumber" name="L1038" href="#L1038">1038</a>                 + <span class="jxr_string">"&lt;COLLADA xmlns=\&quot;http://www.collada.org/2005/11/COLLADASchema\&quot; version=\&quot;1.4.1\&quot;&gt;"</span>
+<a class="jxr_linenumber" name="L1039" href="#L1039">1039</a>                 + body + <span class="jxr_string">"&lt;/COLLADA&gt;"</span>;
+<a class="jxr_linenumber" name="L1040" href="#L1040">1040</a>     }
+<a class="jxr_linenumber" name="L1041" href="#L1041">1041</a> 
+<a class="jxr_linenumber" name="L1042" href="#L1042">1042</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1043" href="#L1043">1043</a> <em class="jxr_javadoccomment">     * Creates the library of geometries with one geometry.</em>
+<a class="jxr_linenumber" name="L1044" href="#L1044">1044</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1045" href="#L1045">1045</a> <em class="jxr_javadoccomment">     * @param id      identifier.</em>
+<a class="jxr_linenumber" name="L1046" href="#L1046">1046</a> <em class="jxr_javadoccomment">     * @param name    name.</em>
+<a class="jxr_linenumber" name="L1047" href="#L1047">1047</a> <em class="jxr_javadoccomment">     * @param content content of the mesh.</em>
+<a class="jxr_linenumber" name="L1048" href="#L1048">1048</a> <em class="jxr_javadoccomment">     * @return XML.</em>
+<a class="jxr_linenumber" name="L1049" href="#L1049">1049</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1050" href="#L1050">1050</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> String geometry(<strong class="jxr_keyword">final</strong> String id, <strong class="jxr_keyword">final</strong> String name, <strong class="jxr_keyword">final</strong> String content) {
+<a class="jxr_linenumber" name="L1051" href="#L1051">1051</a>         <strong class="jxr_keyword">return</strong> <span class="jxr_string">"&lt;library_geometries&gt;&lt;geometry id=\&quot;"</span> + id + <span class="jxr_string">"\&quot; name=\&quot;"</span> + name + <span class="jxr_string">"\&quot;&gt;&lt;mesh&gt;"</span> + content
+<a class="jxr_linenumber" name="L1052" href="#L1052">1052</a>                 + <span class="jxr_string">"&lt;/mesh&gt;&lt;/geometry&gt;&lt;/library_geometries&gt;"</span>;
+<a class="jxr_linenumber" name="L1053" href="#L1053">1053</a>     }
+<a class="jxr_linenumber" name="L1054" href="#L1054">1054</a> 
+<a class="jxr_linenumber" name="L1055" href="#L1055">1055</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1056" href="#L1056">1056</a> <em class="jxr_javadoccomment">     * Creates a visual scene and the scene that uses it.</em>
+<a class="jxr_linenumber" name="L1057" href="#L1057">1057</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1058" href="#L1058">1058</a> <em class="jxr_javadoccomment">     * @param nodes nodes of the visual scene.</em>
+<a class="jxr_linenumber" name="L1059" href="#L1059">1059</a> <em class="jxr_javadoccomment">     * @return XML.</em>
+<a class="jxr_linenumber" name="L1060" href="#L1060">1060</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1061" href="#L1061">1061</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> String scene(<strong class="jxr_keyword">final</strong> String nodes) {
+<a class="jxr_linenumber" name="L1062" href="#L1062">1062</a>         <strong class="jxr_keyword">return</strong> <span class="jxr_string">"&lt;library_visual_scenes&gt;&lt;visual_scene id=\&quot;vs\&quot;&gt;"</span> + nodes + <span class="jxr_string">"&lt;/visual_scene&gt;&lt;/library_visual_scenes&gt;"</span>
+<a class="jxr_linenumber" name="L1063" href="#L1063">1063</a>                 + <span class="jxr_string">"&lt;scene&gt;&lt;instance_visual_scene url=\&quot;#vs\&quot;/&gt;&lt;/scene&gt;"</span>;
+<a class="jxr_linenumber" name="L1064" href="#L1064">1064</a>     }
+<a class="jxr_linenumber" name="L1065" href="#L1065">1065</a> 
+<a class="jxr_linenumber" name="L1066" href="#L1066">1066</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1067" href="#L1067">1067</a> <em class="jxr_javadoccomment">     * Creates a source with a float array and its accessor.</em>
+<a class="jxr_linenumber" name="L1068" href="#L1068">1068</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1069" href="#L1069">1069</a> <em class="jxr_javadoccomment">     * @param id         identifier.</em>
+<a class="jxr_linenumber" name="L1070" href="#L1070">1070</a> <em class="jxr_javadoccomment">     * @param values     values of the array.</em>
+<a class="jxr_linenumber" name="L1071" href="#L1071">1071</a> <em class="jxr_javadoccomment">     * @param count      count of the accessor.</em>
+<a class="jxr_linenumber" name="L1072" href="#L1072">1072</a> <em class="jxr_javadoccomment">     * @param stride     stride of the accessor.</em>
+<a class="jxr_linenumber" name="L1073" href="#L1073">1073</a> <em class="jxr_javadoccomment">     * @param offset     offset of the accessor.</em>
+<a class="jxr_linenumber" name="L1074" href="#L1074">1074</a> <em class="jxr_javadoccomment">     * @param components names of the parameters of the accessor, separated by spaces.</em>
+<a class="jxr_linenumber" name="L1075" href="#L1075">1075</a> <em class="jxr_javadoccomment">     * @return XML.</em>
+<a class="jxr_linenumber" name="L1076" href="#L1076">1076</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1077" href="#L1077">1077</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> String source(<strong class="jxr_keyword">final</strong> String id, <strong class="jxr_keyword">final</strong> String values, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> count, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> stride,
+<a class="jxr_linenumber" name="L1078" href="#L1078">1078</a>                                  <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> offset, <strong class="jxr_keyword">final</strong> String components) {
+<a class="jxr_linenumber" name="L1079" href="#L1079">1079</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> params = <strong class="jxr_keyword">new</strong> StringBuilder();
+<a class="jxr_linenumber" name="L1080" href="#L1080">1080</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> component : components.split(<span class="jxr_string">" "</span>)) {
+<a class="jxr_linenumber" name="L1081" href="#L1081">1081</a>             params.append(<span class="jxr_string">"&lt;param name=\&quot;"</span>).append(component).append(<span class="jxr_string">"\&quot; type=\&quot;float\&quot;/&gt;"</span>);
+<a class="jxr_linenumber" name="L1082" href="#L1082">1082</a>         }
+<a class="jxr_linenumber" name="L1083" href="#L1083">1083</a>         <strong class="jxr_keyword">return</strong> <span class="jxr_string">"&lt;source id=\&quot;"</span> + id + <span class="jxr_string">"\&quot;&gt;&lt;float_array id=\&quot;"</span> + id + <span class="jxr_string">"-array\&quot; count=\&quot;"</span> + values.split(<span class="jxr_string">" "</span>).length
+<a class="jxr_linenumber" name="L1084" href="#L1084">1084</a>                 + <span class="jxr_string">"\&quot;&gt;"</span> + values + <span class="jxr_string">"&lt;/float_array&gt;&lt;technique_common&gt;&lt;accessor source=\&quot;#"</span> + id + <span class="jxr_string">"-array\&quot; count=\&quot;"</span>
+<a class="jxr_linenumber" name="L1085" href="#L1085">1085</a>                 + count + <span class="jxr_string">"\&quot; stride=\&quot;"</span> + stride + <span class="jxr_string">"\&quot; offset=\&quot;"</span> + offset + <span class="jxr_string">"\&quot;&gt;"</span> + params
+<a class="jxr_linenumber" name="L1086" href="#L1086">1086</a>                 + <span class="jxr_string">"&lt;/accessor&gt;&lt;/technique_common&gt;&lt;/source&gt;"</span>;
+<a class="jxr_linenumber" name="L1087" href="#L1087">1087</a>     }
+<a class="jxr_linenumber" name="L1088" href="#L1088">1088</a> 
+<a class="jxr_linenumber" name="L1089" href="#L1089">1089</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1090" href="#L1090">1090</a> <em class="jxr_javadoccomment">     * Creates a {@code triangles} element with only the position.</em>
+<a class="jxr_linenumber" name="L1091" href="#L1091">1091</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1092" href="#L1092">1092</a> <em class="jxr_javadoccomment">     * @param indices indices.</em>
+<a class="jxr_linenumber" name="L1093" href="#L1093">1093</a> <em class="jxr_javadoccomment">     * @return XML.</em>
+<a class="jxr_linenumber" name="L1094" href="#L1094">1094</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1095" href="#L1095">1095</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> String triangles(<strong class="jxr_keyword">final</strong> String indices) {
+<a class="jxr_linenumber" name="L1096" href="#L1096">1096</a>         <strong class="jxr_keyword">return</strong> <span class="jxr_string">"&lt;triangles count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;&lt;p&gt;"</span> + indices
+<a class="jxr_linenumber" name="L1097" href="#L1097">1097</a>                 + <span class="jxr_string">"&lt;/p&gt;&lt;/triangles&gt;"</span>;
+<a class="jxr_linenumber" name="L1098" href="#L1098">1098</a>     }
+<a class="jxr_linenumber" name="L1099" href="#L1099">1099</a> 
+<a class="jxr_linenumber" name="L1100" href="#L1100">1100</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1101" href="#L1101">1101</a> <em class="jxr_javadoccomment">     * Creates a {@code polylist} element with only the position.</em>
+<a class="jxr_linenumber" name="L1102" href="#L1102">1102</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1103" href="#L1103">1103</a> <em class="jxr_javadoccomment">     * @param counts  values of {@code vcount}.</em>
+<a class="jxr_linenumber" name="L1104" href="#L1104">1104</a> <em class="jxr_javadoccomment">     * @param indices indices.</em>
+<a class="jxr_linenumber" name="L1105" href="#L1105">1105</a> <em class="jxr_javadoccomment">     * @return XML.</em>
+<a class="jxr_linenumber" name="L1106" href="#L1106">1106</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1107" href="#L1107">1107</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> String polylist(<strong class="jxr_keyword">final</strong> String counts, <strong class="jxr_keyword">final</strong> String indices) {
+<a class="jxr_linenumber" name="L1108" href="#L1108">1108</a>         <strong class="jxr_keyword">return</strong> <span class="jxr_string">"&lt;polylist count=\&quot;1\&quot;&gt;&lt;input semantic=\&quot;VERTEX\&quot; source=\&quot;#vtx\&quot; offset=\&quot;0\&quot;/&gt;&lt;vcount&gt;"</span> + counts
+<a class="jxr_linenumber" name="L1109" href="#L1109">1109</a>                 + <span class="jxr_string">"&lt;/vcount&gt;&lt;p&gt;"</span> + indices + <span class="jxr_string">"&lt;/p&gt;&lt;/polylist&gt;"</span>;
+<a class="jxr_linenumber" name="L1110" href="#L1110">1110</a>     }
+<a class="jxr_linenumber" name="L1111" href="#L1111">1111</a> 
+<a class="jxr_linenumber" name="L1112" href="#L1112">1112</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1113" href="#L1113">1113</a> <em class="jxr_javadoccomment">     * Creates a document with a square mesh, a node that instances it and the given primitives.</em>
+<a class="jxr_linenumber" name="L1114" href="#L1114">1114</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1115" href="#L1115">1115</a> <em class="jxr_javadoccomment">     * @param primitives primitives of the mesh.</em>
+<a class="jxr_linenumber" name="L1116" href="#L1116">1116</a> <em class="jxr_javadoccomment">     * @return document.</em>
+<a class="jxr_linenumber" name="L1117" href="#L1117">1117</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1118" href="#L1118">1118</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> String squareDocument(<strong class="jxr_keyword">final</strong> String primitives) {
+<a class="jxr_linenumber" name="L1119" href="#L1119">1119</a>         <strong class="jxr_keyword">return</strong> meshDocument(SQUARE + primitives);
+<a class="jxr_linenumber" name="L1120" href="#L1120">1120</a>     }
+<a class="jxr_linenumber" name="L1121" href="#L1121">1121</a> 
+<a class="jxr_linenumber" name="L1122" href="#L1122">1122</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1123" href="#L1123">1123</a> <em class="jxr_javadoccomment">     * Creates a document with a mesh and a node named N that instances it.</em>
+<a class="jxr_linenumber" name="L1124" href="#L1124">1124</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1125" href="#L1125">1125</a> <em class="jxr_javadoccomment">     * @param mesh content of the mesh.</em>
+<a class="jxr_linenumber" name="L1126" href="#L1126">1126</a> <em class="jxr_javadoccomment">     * @return document.</em>
+<a class="jxr_linenumber" name="L1127" href="#L1127">1127</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1128" href="#L1128">1128</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> String meshDocument(<strong class="jxr_keyword">final</strong> String mesh) {
+<a class="jxr_linenumber" name="L1129" href="#L1129">1129</a>         <strong class="jxr_keyword">return</strong> document(geometry(<span class="jxr_string">"g"</span>, <span class="jxr_string">"Square"</span>, mesh)
+<a class="jxr_linenumber" name="L1130" href="#L1130">1130</a>                 + scene(<span class="jxr_string">"&lt;node id=\&quot;n\&quot; name=\&quot;N\&quot;&gt;&lt;instance_geometry url=\&quot;#g\&quot;/&gt;&lt;/node&gt;"</span>));
+<a class="jxr_linenumber" name="L1131" href="#L1131">1131</a>     }
+<a class="jxr_linenumber" name="L1132" href="#L1132">1132</a> 
+<a class="jxr_linenumber" name="L1133" href="#L1133">1133</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1134" href="#L1134">1134</a> <em class="jxr_javadoccomment">     * Creates a stream with a document.</em>
+<a class="jxr_linenumber" name="L1135" href="#L1135">1135</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1136" href="#L1136">1136</a> <em class="jxr_javadoccomment">     * @param xml document.</em>
+<a class="jxr_linenumber" name="L1137" href="#L1137">1137</a> <em class="jxr_javadoccomment">     * @return stream.</em>
+<a class="jxr_linenumber" name="L1138" href="#L1138">1138</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1139" href="#L1139">1139</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> ByteArrayInputStream stream(<strong class="jxr_keyword">final</strong> String xml) {
+<a class="jxr_linenumber" name="L1140" href="#L1140">1140</a>         <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
+<a class="jxr_linenumber" name="L1141" href="#L1141">1141</a>     }
+<a class="jxr_linenumber" name="L1142" href="#L1142">1142</a> 
+<a class="jxr_linenumber" name="L1143" href="#L1143">1143</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1144" href="#L1144">1144</a> <em class="jxr_javadoccomment">     * Reads a document into a scene.</em>
+<a class="jxr_linenumber" name="L1145" href="#L1145">1145</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1146" href="#L1146">1146</a> <em class="jxr_javadoccomment">     * @param xml document.</em>
+<a class="jxr_linenumber" name="L1147" href="#L1147">1147</a> <em class="jxr_javadoccomment">     * @return scene, which the caller closes.</em>
+<a class="jxr_linenumber" name="L1148" href="#L1148">1148</a> <em class="jxr_javadoccomment">     * @throws IOException           if an I/O error occurs.</em>
+<a class="jxr_linenumber" name="L1149" href="#L1149">1149</a> <em class="jxr_javadoccomment">     * @throws GeometryDataException if the document cannot be read.</em>
+<a class="jxr_linenumber" name="L1150" href="#L1150">1150</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1151" href="#L1151">1151</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> StagedScene readScene(<strong class="jxr_keyword">final</strong> String xml) <strong class="jxr_keyword">throws</strong> IOException, GeometryDataException {
+<a class="jxr_linenumber" name="L1152" href="#L1152">1152</a>         <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> COLLADASceneReader(BUFFERED_INTS).read(stream(xml));
+<a class="jxr_linenumber" name="L1153" href="#L1153">1153</a>     }
+<a class="jxr_linenumber" name="L1154" href="#L1154">1154</a> 
+<a class="jxr_linenumber" name="L1155" href="#L1155">1155</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1156" href="#L1156">1156</a> <em class="jxr_javadoccomment">     * Reads a document and counts the indices and vertices of its chunks.</em>
+<a class="jxr_linenumber" name="L1157" href="#L1157">1157</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1158" href="#L1158">1158</a> <em class="jxr_javadoccomment">     * @param xml document.</em>
+<a class="jxr_linenumber" name="L1159" href="#L1159">1159</a> <em class="jxr_javadoccomment">     * @return indices, coordinates and texture materials.</em>
+<a class="jxr_linenumber" name="L1160" href="#L1160">1160</a> <em class="jxr_javadoccomment">     * @throws Exception if reading fails.</em>
+<a class="jxr_linenumber" name="L1161" href="#L1161">1161</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1162" href="#L1162">1162</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">int</strong>[] indicesAndVertices(<strong class="jxr_keyword">final</strong> String xml) <strong class="jxr_keyword">throws</strong> Exception {
+<a class="jxr_linenumber" name="L1163" href="#L1163">1163</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> reader = <strong class="jxr_keyword">new</strong> COLLADASceneReader(BUFFERED_INTS);
+<a class="jxr_linenumber" name="L1164" href="#L1164">1164</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> in = <strong class="jxr_keyword">new</strong> ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)); <strong class="jxr_keyword">var</strong> scene = reader.read(in)) {
+<a class="jxr_linenumber" name="L1165" href="#L1165">1165</a>             <strong class="jxr_keyword">var</strong> indices = 0;
+<a class="jxr_linenumber" name="L1166" href="#L1166">1166</a>             <strong class="jxr_keyword">var</strong> coordinates = 0;
+<a class="jxr_linenumber" name="L1167" href="#L1167">1167</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk : chunksOf(scene)) {
+<a class="jxr_linenumber" name="L1168" href="#L1168">1168</a>                 indices += chunk.getIndicesData().length;
+<a class="jxr_linenumber" name="L1169" href="#L1169">1169</a>                 coordinates += chunk.getVerticesCoordinatesData().length;
+<a class="jxr_linenumber" name="L1170" href="#L1170">1170</a>             }
+<a class="jxr_linenumber" name="L1171" href="#L1171">1171</a>             <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">int</strong>[]{indices, coordinates, scene.getTextureMaterials().size()};
+<a class="jxr_linenumber" name="L1172" href="#L1172">1172</a>         }
+<a class="jxr_linenumber" name="L1173" href="#L1173">1173</a>     }
+<a class="jxr_linenumber" name="L1174" href="#L1174">1174</a> 
+<a class="jxr_linenumber" name="L1175" href="#L1175">1175</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1176" href="#L1176">1176</a> <em class="jxr_javadoccomment">     * Reads a document and builds all its chunks.</em>
+<a class="jxr_linenumber" name="L1177" href="#L1177">1177</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1178" href="#L1178">1178</a> <em class="jxr_javadoccomment">     * @param xml document.</em>
+<a class="jxr_linenumber" name="L1179" href="#L1179">1179</a> <em class="jxr_javadoccomment">     * @return chunks.</em>
+<a class="jxr_linenumber" name="L1180" href="#L1180">1180</a> <em class="jxr_javadoccomment">     * @throws IOException           if an I/O error occurs.</em>
+<a class="jxr_linenumber" name="L1181" href="#L1181">1181</a> <em class="jxr_javadoccomment">     * @throws GeometryDataException if the document cannot be read.</em>
+<a class="jxr_linenumber" name="L1182" href="#L1182">1182</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1183" href="#L1183">1183</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> List&lt;DataChunk&gt; chunksOf(<strong class="jxr_keyword">final</strong> String xml) <strong class="jxr_keyword">throws</strong> IOException, GeometryDataException {
+<a class="jxr_linenumber" name="L1184" href="#L1184">1184</a>         <strong class="jxr_keyword">try</strong> (<strong class="jxr_keyword">var</strong> scene = readScene(xml)) {
+<a class="jxr_linenumber" name="L1185" href="#L1185">1185</a>             <strong class="jxr_keyword">return</strong> chunksOf(scene);
+<a class="jxr_linenumber" name="L1186" href="#L1186">1186</a>         }
+<a class="jxr_linenumber" name="L1187" href="#L1187">1187</a>     }
+<a class="jxr_linenumber" name="L1188" href="#L1188">1188</a> 
+<a class="jxr_linenumber" name="L1189" href="#L1189">1189</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1190" href="#L1190">1190</a> <em class="jxr_javadoccomment">     * Builds all the chunks of a scene, with the transform of each instance applied.</em>
+<a class="jxr_linenumber" name="L1191" href="#L1191">1191</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1192" href="#L1192">1192</a> <em class="jxr_javadoccomment">     * @param scene scene.</em>
+<a class="jxr_linenumber" name="L1193" href="#L1193">1193</a> <em class="jxr_javadoccomment">     * @return chunks.</em>
+<a class="jxr_linenumber" name="L1194" href="#L1194">1194</a> <em class="jxr_javadoccomment">     * @throws IOException           if an I/O error occurs.</em>
+<a class="jxr_linenumber" name="L1195" href="#L1195">1195</a> <em class="jxr_javadoccomment">     * @throws GeometryDataException if the staged data cannot be read.</em>
+<a class="jxr_linenumber" name="L1196" href="#L1196">1196</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1197" href="#L1197">1197</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> List&lt;DataChunk&gt; chunksOf(<strong class="jxr_keyword">final</strong> StagedScene scene) <strong class="jxr_keyword">throws</strong> IOException, GeometryDataException {
+<a class="jxr_linenumber" name="L1198" href="#L1198">1198</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> result = <strong class="jxr_keyword">new</strong> ArrayList&lt;DataChunk&gt;();
+<a class="jxr_linenumber" name="L1199" href="#L1199">1199</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> instance : scene.getInstances()) {
+<a class="jxr_linenumber" name="L1200" href="#L1200">1200</a>             chunksOf(instance, result);
+<a class="jxr_linenumber" name="L1201" href="#L1201">1201</a>         }
+<a class="jxr_linenumber" name="L1202" href="#L1202">1202</a>         <strong class="jxr_keyword">return</strong> result;
+<a class="jxr_linenumber" name="L1203" href="#L1203">1203</a>     }
+<a class="jxr_linenumber" name="L1204" href="#L1204">1204</a> 
+<a class="jxr_linenumber" name="L1205" href="#L1205">1205</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1206" href="#L1206">1206</a> <em class="jxr_javadoccomment">     * Builds the chunks of an instance.</em>
+<a class="jxr_linenumber" name="L1207" href="#L1207">1207</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1208" href="#L1208">1208</a> <em class="jxr_javadoccomment">     * @param instance instance.</em>
+<a class="jxr_linenumber" name="L1209" href="#L1209">1209</a> <em class="jxr_javadoccomment">     * @param result   list where chunks are added.</em>
+<a class="jxr_linenumber" name="L1210" href="#L1210">1210</a> <em class="jxr_javadoccomment">     * @param &lt;K&gt;      type of the keys of the mesh.</em>
+<a class="jxr_linenumber" name="L1211" href="#L1211">1211</a> <em class="jxr_javadoccomment">     * @throws IOException           if an I/O error occurs.</em>
+<a class="jxr_linenumber" name="L1212" href="#L1212">1212</a> <em class="jxr_javadoccomment">     * @throws GeometryDataException if the staged data cannot be read.</em>
+<a class="jxr_linenumber" name="L1213" href="#L1213">1213</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1214" href="#L1214">1214</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> &lt;K&gt; <strong class="jxr_keyword">void</strong> chunksOf(<strong class="jxr_keyword">final</strong> StagedScene.Instance&lt;K&gt; instance, <strong class="jxr_keyword">final</strong> List&lt;DataChunk&gt; result)
+<a class="jxr_linenumber" name="L1215" href="#L1215">1215</a>             <strong class="jxr_keyword">throws</strong> IOException, GeometryDataException {
+<a class="jxr_linenumber" name="L1216" href="#L1216">1216</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> builder = <strong class="jxr_keyword">new</strong> IndexedChunkBuilder&lt;&gt;(instance.mesh(), instance.materials(), MAX_VERTICES);
+<a class="jxr_linenumber" name="L1217" href="#L1217">1217</a>         <strong class="jxr_keyword">while</strong> (builder.hasNext()) {
+<a class="jxr_linenumber" name="L1218" href="#L1218">1218</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> chunk = builder.next();
+<a class="jxr_linenumber" name="L1219" href="#L1219">1219</a>             <strong class="jxr_keyword">if</strong> (instance.name() != <strong class="jxr_keyword">null</strong>) {
+<a class="jxr_linenumber" name="L1220" href="#L1220">1220</a>                 chunk.setName(instance.name());
+<a class="jxr_linenumber" name="L1221" href="#L1221">1221</a>             }
+<a class="jxr_linenumber" name="L1222" href="#L1222">1222</a>             <strong class="jxr_keyword">if</strong> (instance.transform() != <strong class="jxr_keyword">null</strong>) {
+<a class="jxr_linenumber" name="L1223" href="#L1223">1223</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> transform = GLTFScene.transformOf(instance.transform());
+<a class="jxr_linenumber" name="L1224" href="#L1224">1224</a>                 <strong class="jxr_keyword">if</strong> (transform != <strong class="jxr_keyword">null</strong>) {
+<a class="jxr_linenumber" name="L1225" href="#L1225">1225</a>                     chunk.setTransform(transform);
+<a class="jxr_linenumber" name="L1226" href="#L1226">1226</a>                     chunk.applyTransform();
+<a class="jxr_linenumber" name="L1227" href="#L1227">1227</a>                 }
+<a class="jxr_linenumber" name="L1228" href="#L1228">1228</a>             }
+<a class="jxr_linenumber" name="L1229" href="#L1229">1229</a>             result.add(chunk);
+<a class="jxr_linenumber" name="L1230" href="#L1230">1230</a>         }
+<a class="jxr_linenumber" name="L1231" href="#L1231">1231</a>     }
+<a class="jxr_linenumber" name="L1232" href="#L1232">1232</a> 
+<a class="jxr_linenumber" name="L1233" href="#L1233">1233</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L1234" href="#L1234">1234</a> <em class="jxr_javadoccomment">     * Gets the coordinates of the corners of a triangle of a chunk.</em>
+<a class="jxr_linenumber" name="L1235" href="#L1235">1235</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L1236" href="#L1236">1236</a> <em class="jxr_javadoccomment">     * @param chunk    chunk.</em>
+<a class="jxr_linenumber" name="L1237" href="#L1237">1237</a> <em class="jxr_javadoccomment">     * @param triangle index of the triangle.</em>
+<a class="jxr_linenumber" name="L1238" href="#L1238">1238</a> <em class="jxr_javadoccomment">     * @return 9 coordinates.</em>
+<a class="jxr_linenumber" name="L1239" href="#L1239">1239</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L1240" href="#L1240">1240</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">float</strong>[] triangleCoordinates(<strong class="jxr_keyword">final</strong> DataChunk chunk, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> triangle) {
+<a class="jxr_linenumber" name="L1241" href="#L1241">1241</a>         assertNotNull(chunk.getIndicesData());
+<a class="jxr_linenumber" name="L1242" href="#L1242">1242</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> result = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">float</strong>[COORDS * CORNERS];
+<a class="jxr_linenumber" name="L1243" href="#L1243">1243</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> corner = 0; corner &lt; CORNERS; corner++) {
+<a class="jxr_linenumber" name="L1244" href="#L1244">1244</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> vertex = chunk.getIndicesData()[triangle * CORNERS + corner];
+<a class="jxr_linenumber" name="L1245" href="#L1245">1245</a>             System.arraycopy(chunk.getVerticesCoordinatesData(), vertex * COORDS, result, corner * COORDS, COORDS);
+<a class="jxr_linenumber" name="L1246" href="#L1246">1246</a>         }
+<a class="jxr_linenumber" name="L1247" href="#L1247">1247</a>         <strong class="jxr_keyword">return</strong> result;
+<a class="jxr_linenumber" name="L1248" href="#L1248">1248</a>     }
+<a class="jxr_linenumber" name="L1249" href="#L1249">1249</a> }
+</pre>
+<hr/>
+<div id="footer">© 2017–2026</div>
+</body>
+</html>

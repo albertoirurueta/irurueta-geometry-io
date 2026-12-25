@@ -1,0 +1,810 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFAccessorReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFAccessorReader.java</span></div><h1>GLTFAccessorReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.util.Arrays;
+
+/**
+ * Reads the values of a glTF accessor by blocks from a file access, so that arrays in memory and staging files are
+ * served by the same code and memory does not depend on the number of elements.
+ * &lt;p&gt;
+ * Supported are the component types allowed by glTF 2.0 for accessors ({@code BYTE}, {@code UNSIGNED_BYTE},
+ * {@code SHORT}, {@code UNSIGNED_SHORT}, {@code UNSIGNED_INT} and {@code FLOAT}, all of them little-endian, so
+ * {@code KHR_mesh_quantization} data is read), the types {@code SCALAR}, {@code VEC2}, {@code VEC3}, {@code VEC4},
+ * {@code MAT2}, {@code MAT3} and {@code MAT4} (with the column padding of the specification), normalised or not, with
+ * an optional {@code byteStride}, with sparse substitution (indices strictly increasing, merged while reading) and
+ * without buffer view (all zeros, before the sparse substitution if any).
+ * &lt;p&gt;
+ * Every layout is validated with {@code long} arithmetic by the constructor, before any block is allocated or read: the
+ * type, the alignment, and that the data fits in the buffer view and the buffer. Positions are {@code long}.
+ * &lt;p&gt;
+ * Data is read from the file access by blocks of up to {@value #BUFFER_SIZE} bytes and decoded from them, because a
+ * call to the file access for each value is slow, and is a system call when the file is not mapped.
+ * &lt;p&gt;
+ * This class is not thread safe and moves the position of the file access: each block seeks where it needs.
+ * It takes plain parameters instead of a document because glTF documents are parsed elsewhere; a local class
+ * is needed because no irurueta library reads glTF accessors.
+ */
+final class GLTFAccessorReader {
+
+    /**
+     * Maximum size in bytes of the blocks that are read. It is larger than any element.
+     */
+    static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Mask to get an unsigned short.
+     */
+    private static final int SHORT_MASK = 0xFFFF;
+
+    /**
+     * Mask to get an unsigned int.
+     */
+    private static final long INT_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Alignment in bytes of the columns of a matrix.
+     */
+    private static final int COLUMN_ALIGNMENT = 4;
+
+    /**
+     * Rows of a three-component type ({@code VEC3}, {@code MAT3}).
+     */
+    private static final int THREE_ROWS = 3;
+
+    /**
+     * Rows of a four-component type ({@code VEC4}, {@code MAT4}).
+     */
+    private static final int FOUR_ROWS = 4;
+
+    /**
+     * Size in bytes of 32-bit components.
+     */
+    private static final int INT_SIZE = 4;
+
+    /**
+     * Type {@code MAT2}, not defined in {@link GLTFFormat}.
+     */
+    private static final String TYPE_MAT2 = &quot;MAT2&quot;;
+
+    /**
+     * Type {@code MAT3}, not defined in {@link GLTFFormat}.
+     */
+    private static final String TYPE_MAT3 = &quot;MAT3&quot;;
+
+    /**
+     * Largest value of a signed byte, divisor of normalised bytes.
+     */
+    private static final float MAX_BYTE = 127.0f;
+
+    /**
+     * Largest value of an unsigned byte, divisor of normalised unsigned bytes.
+     */
+    private static final float MAX_UNSIGNED_BYTE = 255.0f;
+
+    /**
+     * Largest value of a signed short, divisor of normalised shorts.
+     */
+    private static final float MAX_SHORT = 32767.0f;
+
+    /**
+     * Largest value of an unsigned short, divisor of normalised unsigned shorts.
+     */
+    private static final float MAX_UNSIGNED_SHORT = 65535.0f;
+
+    /**
+     * File access to the data.
+     */
+    private final AbstractFileAccess fileAccess;
+
+    /**
+     * Number of elements of the accessor.
+     */
+    private final long count;
+
+    /**
+     * Component type of the accessor.
+     */
+    private final int componentType;
+
+    /**
+     * Number of components of each element.
+     */
+    private final int components;
+
+    /**
+     * Number of rows of a matrix, or {@code components} for scalars and vectors.
+     */
+    private final int rows;
+
+    /**
+     * Whether the type is a matrix.
+     */
+    private final boolean matrix;
+
+    /**
+     * Whether integer values are normalised to floats.
+     */
+    private final boolean normalized;
+
+    /**
+     * Number of bytes of a component.
+     */
+    private final int componentSize;
+
+    /**
+     * Number of bytes of a matrix column, with padding.
+     */
+    private final int columnSize;
+
+    /**
+     * Number of bytes of an element.
+     */
+    private final int elementSize;
+
+    /**
+     * Distance in bytes between elements.
+     */
+    private final long stride;
+
+    /**
+     * Position in the file access to the first element, or -1 when there is no buffer view.
+     */
+    private final long dataStart;
+
+    /**
+     * Sparse substitution, or {@code null}.
+     */
+    private final Sparse sparse;
+
+    /**
+     * Position in the file access to the first sparse index.
+     */
+    private final long sparseIndicesStart;
+
+    /**
+     * Position in the file access to the first sparse value.
+     */
+    private final long sparseValuesStart;
+
+    /**
+     * Number of bytes of a sparse index.
+     */
+    private final int sparseIndexSize;
+
+    /**
+     * Block of the data of the accessor, or {@code null} when there is no buffer view.
+     */
+    private final Window data;
+
+    /**
+     * Block of the sparse indices, or {@code null} when there is no sparse substitution.
+     */
+    private final Window sparseIndices;
+
+    /**
+     * Block of the sparse values, or {@code null} when there is no sparse substitution.
+     */
+    private final Window sparseValues;
+
+    /**
+     * Element that follows the last block that was merged with the sparse substitution.
+     */
+    private long nextMergeStart;
+
+    /**
+     * First sparse entry that is not before {@link #nextMergeStart}.
+     */
+    private long nextSparseEntry;
+
+    /**
+     * Validates the layout and prepares the reader.
+     *
+     * @param fileAccess    file access to the buffers.
+     * @param count         number of elements of the accessor.
+     * @param componentType component type of the accessor.
+     * @param type          type of the accessor ({@code SCALAR}, {@code VEC2}...{@code MAT4}).
+     * @param normalized    whether integer values are normalised.
+     * @param view          where data is stored, or {@code null} when the accessor has no buffer view (zeros).
+     * @param sparse        sparse substitution, or {@code null}.
+     * @throws GeometryDataException if the type or the component type are not supported, the alignment is not valid,
+     *                               normalisation is not allowed, sparse data is invalid, or data does not fit in the
+     *                               buffer view or the buffer.
+     * @throws IOException           if the indices of the sparse substitution cannot be read.
+     */
+    GLTFAccessorReader(final AbstractFileAccess fileAccess, final long count, final int componentType,
+                       final String type, final boolean normalized, final View view, final Sparse sparse)
+<span class="fc" id="L241">            throws GeometryDataException, IOException {</span>
+<span class="pc bpc" id="L242" title="1 of 4 branches missed.">        if (fileAccess == null || type == null) {</span>
+<span class="fc" id="L243">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc bfc" id="L245" title="All 2 branches covered.">        if (count &lt; 0) {</span>
+<span class="fc" id="L246">            throw new GeometryDataException(&quot;Accessor count must not be negative: &quot; + count);</span>
+        }
+<span class="fc" id="L248">        this.fileAccess = fileAccess;</span>
+<span class="fc" id="L249">        this.count = count;</span>
+<span class="fc" id="L250">        this.componentType = componentType;</span>
+<span class="fc" id="L251">        this.normalized = normalized;</span>
+<span class="fc" id="L252">        this.sparse = sparse;</span>
+<span class="fc" id="L253">        this.componentSize = componentSize(componentType);</span>
+<span class="pc bpc" id="L254" title="1 of 6 branches missed.">        if (normalized &amp;&amp; (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT</span>
+                || componentType == GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT)) {
+<span class="fc" id="L256">            throw new GeometryDataException(&quot;Component type &quot; + componentType + &quot; cannot be normalised&quot;);</span>
+        }
+
+        final int cols;
+<span class="pc bpc" id="L260" title="2 of 8 branches missed.">        switch (type) {</span>
+            case GLTFFormat.TYPE_SCALAR -&gt; {
+<span class="fc" id="L262">                rows = 1;</span>
+<span class="fc" id="L263">                cols = 1;</span>
+<span class="fc" id="L264">            }</span>
+            case GLTFFormat.TYPE_VEC2 -&gt; {
+<span class="fc" id="L266">                rows = 2;</span>
+<span class="fc" id="L267">                cols = 1;</span>
+<span class="fc" id="L268">            }</span>
+            case GLTFFormat.TYPE_VEC3 -&gt; {
+<span class="fc" id="L270">                rows = THREE_ROWS;</span>
+<span class="fc" id="L271">                cols = 1;</span>
+<span class="fc" id="L272">            }</span>
+            case GLTFFormat.TYPE_VEC4 -&gt; {
+<span class="fc" id="L274">                rows = FOUR_ROWS;</span>
+<span class="fc" id="L275">                cols = 1;</span>
+<span class="fc" id="L276">            }</span>
+            case TYPE_MAT2 -&gt; {
+<span class="nc" id="L278">                rows = 2;</span>
+<span class="nc" id="L279">                cols = 2;</span>
+<span class="nc" id="L280">            }</span>
+            case TYPE_MAT3 -&gt; {
+<span class="fc" id="L282">                rows = THREE_ROWS;</span>
+<span class="fc" id="L283">                cols = THREE_ROWS;</span>
+<span class="fc" id="L284">            }</span>
+            case GLTFFormat.TYPE_MAT4 -&gt; {
+<span class="nc" id="L286">                rows = FOUR_ROWS;</span>
+<span class="nc" id="L287">                cols = FOUR_ROWS;</span>
+<span class="nc" id="L288">            }</span>
+<span class="fc" id="L289">            default -&gt; throw new GeometryDataException(&quot;Unsupported accessor type: &quot; + type);</span>
+        }
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        this.matrix = cols &gt; 1;</span>
+<span class="fc" id="L292">        this.components = rows * cols;</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (matrix) {</span>
+<span class="fc" id="L294">            this.columnSize = roundUp((long) rows * componentSize, COLUMN_ALIGNMENT);</span>
+<span class="fc" id="L295">            this.elementSize = cols * columnSize;</span>
+        } else {
+<span class="fc" id="L297">            this.columnSize = rows * componentSize;</span>
+<span class="fc" id="L298">            this.elementSize = columnSize;</span>
+        }
+
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        if (view == null) {</span>
+<span class="fc" id="L302">            this.stride = elementSize;</span>
+<span class="fc" id="L303">            this.dataStart = -1;</span>
+<span class="fc" id="L304">            this.data = null;</span>
+        } else {
+<span class="fc bfc" id="L306" title="All 2 branches covered.">            this.stride = view.byteStride() == 0 ? elementSize : view.byteStride();</span>
+<span class="fc bfc" id="L307" title="All 4 branches covered.">            if (view.byteStride() &lt; 0 || (view.byteStride() != 0</span>
+<span class="fc bfc" id="L308" title="All 4 branches covered.">                    &amp;&amp; (view.byteStride() &lt; elementSize || view.byteStride() % componentSize != 0))) {</span>
+<span class="fc" id="L309">                throw new GeometryDataException(&quot;Invalid byte stride: &quot; + view.byteStride());</span>
+            }
+<span class="fc" id="L311">            this.dataStart = checkRegion(view, count, elementSize, stride, componentSize, &quot;Accessor&quot;);</span>
+<span class="pc bpc" id="L312" title="1 of 2 branches missed.">            this.data = new Window(count == 0 ? dataStart : dataStart + (count - 1) * stride + elementSize);</span>
+        }
+
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        if (sparse == null) {</span>
+<span class="fc" id="L316">            sparseIndicesStart = -1;</span>
+<span class="fc" id="L317">            sparseValuesStart = -1;</span>
+<span class="fc" id="L318">            sparseIndexSize = 0;</span>
+<span class="fc" id="L319">            sparseIndices = null;</span>
+<span class="fc" id="L320">            sparseValues = null;</span>
+        } else {
+<span class="pc bpc" id="L322" title="2 of 6 branches missed.">            if (sparse.count() &lt; 1 || sparse.count() &gt; count || sparse.indices() == null</span>
+<span class="pc bpc" id="L323" title="1 of 2 branches missed.">                    || sparse.values() == null) {</span>
+<span class="fc" id="L324">                throw new GeometryDataException(&quot;Invalid sparse accessor&quot;);</span>
+            }
+<span class="pc bpc" id="L326" title="1 of 2 branches missed.">            if (sparse.indicesComponentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">                    &amp;&amp; sparse.indicesComponentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT</span>
+<span class="pc bpc" id="L328" title="1 of 2 branches missed.">                    &amp;&amp; sparse.indicesComponentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT) {</span>
+<span class="fc" id="L329">                throw new GeometryDataException(&quot;Invalid sparse index type: &quot; + sparse.indicesComponentType());</span>
+            }
+<span class="fc" id="L331">            sparseIndexSize = componentSize(sparse.indicesComponentType());</span>
+<span class="fc" id="L332">            sparseIndicesStart = checkRegion(sparse.indices(), sparse.count(), sparseIndexSize, sparseIndexSize,</span>
+                    sparseIndexSize, &quot;Sparse indices&quot;);
+<span class="fc" id="L334">            sparseValuesStart = checkRegion(sparse.values(), sparse.count(), elementSize, elementSize,</span>
+                    componentSize, &quot;Sparse values&quot;);
+<span class="fc" id="L336">            sparseIndices = new Window(sparseIndicesStart + sparse.count() * sparseIndexSize);</span>
+<span class="fc" id="L337">            sparseValues = new Window(sparseValuesStart + sparse.count() * elementSize);</span>
+<span class="fc" id="L338">            checkSparseIndices();</span>
+        }
+<span class="fc" id="L340">    }</span>
+
+    /**
+     * Gets the number of elements of the accessor.
+     *
+     * @return number of elements.
+     */
+    long getCount() {
+<span class="fc" id="L348">        return count;</span>
+    }
+
+    /**
+     * Gets the number of components of each element (1 for scalars, 4 for {@code VEC4}, 16 for {@code MAT4}...).
+     *
+     * @return number of components.
+     */
+    int getComponents() {
+<span class="fc" id="L357">        return components;</span>
+    }
+
+    /**
+     * Reads a block of elements as {@code float} values. Integer values are divided by the largest value of their
+     * type when the accessor is normalised (clamped to -1 for signed types), and converted otherwise.
+     *
+     * @param start        index of the first element to read.
+     * @param n            number of elements to read.
+     * @param dest         array that receives {@code n * getComponents()} values, element after element.
+     * @param destPosition position in {@code dest} of the first value.
+     * @throws GeometryDataException if the range of elements or of the array is not valid, or sparse data is invalid.
+     * @throws IOException           if the file access fails.
+     */
+    void readFloats(final long start, final int n, final float[] dest, final int destPosition)
+            throws GeometryDataException, IOException {
+<span class="fc bfc" id="L373" title="All 2 branches covered.">        checkBlock(start, n, dest == null ? -1 : dest.length, destPosition);</span>
+<span class="fc bfc" id="L374" title="All 2 branches covered.">        if (dataStart &lt; 0) {</span>
+<span class="fc" id="L375">            Arrays.fill(dest, destPosition, destPosition + n * components, 0.0f);</span>
+        } else {
+<span class="fc" id="L377">            readElements(data, dataStart + start * stride, stride, n, dest, null, destPosition);</span>
+        }
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        if (sparse != null) {</span>
+<span class="fc" id="L380">            mergeSparse(start, n, dest, null, destPosition);</span>
+        }
+<span class="fc" id="L382">    }</span>
+
+    /**
+     * Reads a block of elements as {@code int} values, without normalisation. It is meant for indices.
+     *
+     * @param start        index of the first element to read.
+     * @param n            number of elements to read.
+     * @param dest         array that receives {@code n * getComponents()} values, element after element.
+     * @param destPosition position in {@code dest} of the first value.
+     * @throws GeometryDataException if the accessor is of float type, the range of elements or of the array is not
+     *                               valid, a value does not fit in an {@code int}, or sparse data is invalid.
+     * @throws IOException           if the file access fails.
+     */
+    void readInts(final long start, final int n, final int[] dest, final int destPosition)
+            throws GeometryDataException, IOException {
+<span class="fc bfc" id="L397" title="All 2 branches covered.">        if (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT) {</span>
+<span class="fc" id="L398">            throw new GeometryDataException(&quot;Float data cannot be read as integers&quot;);</span>
+        }
+<span class="pc bpc" id="L400" title="1 of 2 branches missed.">        checkBlock(start, n, dest == null ? -1 : dest.length, destPosition);</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">        if (dataStart &lt; 0) {</span>
+<span class="fc" id="L402">            Arrays.fill(dest, destPosition, destPosition + n * components, 0);</span>
+        } else {
+<span class="fc" id="L404">            readElements(data, dataStart + start * stride, stride, n, null, dest, destPosition);</span>
+        }
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        if (sparse != null) {</span>
+<span class="fc" id="L407">            mergeSparse(start, n, null, dest, destPosition);</span>
+        }
+<span class="fc" id="L409">    }</span>
+
+    /**
+     * Validates that a block can be read and stored.
+     *
+     * @param start        first element.
+     * @param n            number of elements.
+     * @param destLength   length of the destination array, or -1 if it is {@code null}.
+     * @param destPosition position in the destination.
+     * @throws GeometryDataException if the range is not valid.
+     */
+    private void checkBlock(final long start, final int n, final int destLength, final int destPosition)
+            throws GeometryDataException {
+<span class="fc bfc" id="L422" title="All 2 branches covered.">        if (destLength &lt; 0) {</span>
+<span class="fc" id="L423">            throw new IllegalArgumentException();</span>
+        }
+<span class="pc bpc" id="L425" title="2 of 8 branches missed.">        if (start &lt; 0 || n &lt; 0 || start &gt; count || n &gt; count - start) {</span>
+<span class="fc" id="L426">            throw new GeometryDataException(&quot;Range of elements out of the accessor: &quot; + start + &quot; + &quot; + n</span>
+                    + &quot; of &quot; + count);
+        }
+<span class="pc bpc" id="L429" title="1 of 4 branches missed.">        if (destPosition &lt; 0 || (long) destPosition + (long) n * components &gt; destLength) {</span>
+<span class="fc" id="L430">            throw new GeometryDataException(&quot;Destination array too small&quot;);</span>
+        }
+<span class="fc" id="L432">    }</span>
+
+    /**
+     * Reads elements stored with a stride.
+     *
+     * @param window       block of the data.
+     * @param first        position of the first element to be read.
+     * @param step         distance between elements.
+     * @param n            number of elements.
+     * @param floats       destination of floats, or {@code null}.
+     * @param ints         destination of ints, or {@code null}.
+     * @param destPosition first position in the destination.
+     * @throws GeometryDataException if a value is not valid or data ends before expected.
+     * @throws IOException           if the file access fails.
+     */
+    private void readElements(final Window window, final long first, final long step, final int n,
+                              final float[] floats, final int[] ints, final int destPosition)
+            throws GeometryDataException, IOException {
+<span class="fc bfc" id="L450" title="All 4 branches covered.">        if (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT &amp;&amp; step == (long) components * INT_SIZE) {</span>
+<span class="fc" id="L451">            readContiguousFloats(window, first, n * components, floats, destPosition);</span>
+<span class="fc" id="L452">            return;</span>
+        }
+<span class="fc" id="L454">        var position = destPosition;</span>
+<span class="fc bfc" id="L455" title="All 2 branches covered.">        for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L456">            final var offset = window.locate(first + i * step, elementSize);</span>
+<span class="fc bfc" id="L457" title="All 2 branches covered.">            if (matrix) {</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">                for (var c = 0; c &lt; components; c++) {</span>
+<span class="fc" id="L459">                    store(window.bytes, offset + c / rows * columnSize + c % rows * componentSize, floats, ints,</span>
+                            position++);
+                }
+            } else {
+<span class="fc bfc" id="L463" title="All 2 branches covered.">                for (var c = 0; c &lt; components; c++) {</span>
+<span class="fc" id="L464">                    store(window.bytes, offset + c * componentSize, floats, ints, position++);</span>
+                }
+            }
+        }
+<span class="fc" id="L468">    }</span>
+
+    /**
+     * Reads {@code float} values without gaps between them, copying them by blocks.
+     *
+     * @param window       block of the data.
+     * @param first        position of the first value.
+     * @param length       number of values.
+     * @param dest         destination.
+     * @param destPosition first position in the destination.
+     * @throws GeometryDataException if data ends before expected.
+     * @throws IOException           if the file access fails.
+     */
+    private static void readContiguousFloats(final Window window, final long first, final int length,
+                                             final float[] dest, final int destPosition)
+            throws GeometryDataException, IOException {
+<span class="fc" id="L484">        var done = 0;</span>
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        while (done &lt; length) {</span>
+<span class="fc" id="L486">            final var offset = window.locate(first + (long) done * INT_SIZE, INT_SIZE);</span>
+            // all the positions of the values are multiples of the size of a float from the start of the block
+<span class="fc" id="L488">            final var n = Math.min(length - done, (window.length - offset) / INT_SIZE);</span>
+<span class="fc" id="L489">            window.floats.get(offset / INT_SIZE, dest, destPosition + done, n);</span>
+<span class="fc" id="L490">            done += n;</span>
+<span class="fc" id="L491">        }</span>
+<span class="fc" id="L492">    }</span>
+
+    /**
+     * Decodes a component and stores it.
+     *
+     * @param bytes    block that has the component.
+     * @param offset   offset of the component in the block.
+     * @param floats   destination of floats, or {@code null}.
+     * @param ints     destination of ints, or {@code null}.
+     * @param position index in the destination.
+     * @throws GeometryDataException if the value does not fit in an {@code int}.
+     */
+    private void store(final ByteBuffer bytes, final int offset, final float[] floats, final int[] ints,
+                       final int position) throws GeometryDataException {
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        if (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT) {</span>
+<span class="fc" id="L507">            floats[position] = bytes.getFloat(offset);</span>
+<span class="fc" id="L508">            return;</span>
+        }
+<span class="fc" id="L510">        final var raw = integerAt(bytes, offset, componentType);</span>
+<span class="fc bfc" id="L511" title="All 2 branches covered.">        if (ints != null) {</span>
+<span class="fc bfc" id="L512" title="All 2 branches covered.">            if (raw &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L513">                throw new GeometryDataException(&quot;Value does not fit in an int: &quot; + raw);</span>
+            }
+<span class="fc" id="L515">            ints[position] = (int) raw;</span>
+        } else {
+<span class="fc bfc" id="L517" title="All 2 branches covered.">            floats[position] = normalized ? normalize(raw) : (float) raw;</span>
+        }
+<span class="fc" id="L519">    }</span>
+
+    /**
+     * Converts an integer to the range of floats of its (normalised) component type.
+     *
+     * @param raw value read.
+     * @return normalised value.
+     */
+    private float normalize(final long raw) {
+<span class="fc bfc" id="L528" title="All 4 branches covered.">        return switch (componentType) {</span>
+<span class="fc" id="L529">            case GLTFFormat.COMPONENT_TYPE_BYTE -&gt; Math.max(raw / MAX_BYTE, -1.0f);</span>
+<span class="fc" id="L530">            case GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE -&gt; raw / MAX_UNSIGNED_BYTE;</span>
+<span class="fc" id="L531">            case GLTFFormat.COMPONENT_TYPE_SHORT -&gt; Math.max(raw / MAX_SHORT, -1.0f);</span>
+<span class="fc" id="L532">            default -&gt; raw / MAX_UNSIGNED_SHORT;</span>
+        };
+    }
+
+    /**
+     * Replaces the elements of a block that are in the sparse substitution.
+     *
+     * @param start        index of the first element of the block.
+     * @param n            number of elements of the block.
+     * @param floats       destination of floats, or {@code null}.
+     * @param ints         destination of ints, or {@code null}.
+     * @param destPosition position in the destination of the first element.
+     * @throws GeometryDataException if a value is not valid.
+     * @throws IOException           if the file access fails.
+     */
+    private void mergeSparse(final long start, final int n, final float[] floats, final int[] ints,
+                             final int destPosition) throws GeometryDataException, IOException {
+        // indices are sorted and were validated, and blocks are normally read in order
+<span class="fc bfc" id="L550" title="All 2 branches covered.">        var k = start == nextMergeStart ? nextSparseEntry : firstSparseEntry(start);</span>
+<span class="fc" id="L551">        final var end = start + n;</span>
+<span class="fc bfc" id="L552" title="All 2 branches covered.">        while (k &lt; sparse.count()) {</span>
+<span class="fc" id="L553">            final var index = readSparseIndex(k);</span>
+<span class="fc bfc" id="L554" title="All 2 branches covered.">            if (index &gt;= end) {</span>
+<span class="fc" id="L555">                break;</span>
+            }
+<span class="fc" id="L557">            final var destination = destPosition + (int) (index - start) * components;</span>
+<span class="fc" id="L558">            readElements(sparseValues, sparseValuesStart + k * elementSize, elementSize, 1, floats, ints, destination);</span>
+<span class="fc" id="L559">            k++;</span>
+<span class="fc" id="L560">        }</span>
+<span class="fc" id="L561">        nextMergeStart = end;</span>
+<span class="fc" id="L562">        nextSparseEntry = k;</span>
+<span class="fc" id="L563">    }</span>
+
+    /**
+     * Finds the first sparse entry whose element is not before another one.
+     *
+     * @param start index of an element of the accessor.
+     * @return number of the entry, or the number of entries if there is none.
+     * @throws GeometryDataException if data ends before expected.
+     * @throws IOException           if the file access fails.
+     */
+    private long firstSparseEntry(final long start) throws GeometryDataException, IOException {
+<span class="fc" id="L574">        var low = 0L;</span>
+<span class="fc" id="L575">        var high = sparse.count();</span>
+<span class="fc bfc" id="L576" title="All 2 branches covered.">        while (low &lt; high) {</span>
+<span class="fc" id="L577">            final var middle = (low + high) &gt;&gt;&gt; 1;</span>
+<span class="fc bfc" id="L578" title="All 2 branches covered.">            if (readSparseIndex(middle) &lt; start) {</span>
+<span class="fc" id="L579">                low = middle + 1;</span>
+            } else {
+<span class="fc" id="L581">                high = middle;</span>
+            }
+<span class="fc" id="L583">        }</span>
+<span class="fc" id="L584">        return low;</span>
+    }
+
+    /**
+     * Reads an index of the sparse substitution.
+     *
+     * @param k number of the entry.
+     * @return index of the substituted element.
+     * @throws GeometryDataException if data ends before expected.
+     * @throws IOException           if the file access fails.
+     */
+    private long readSparseIndex(final long k) throws GeometryDataException, IOException {
+<span class="fc" id="L596">        final var offset = sparseIndices.locate(sparseIndicesStart + k * sparseIndexSize, sparseIndexSize);</span>
+<span class="fc" id="L597">        return integerAt(sparseIndices.bytes, offset, sparse.indicesComponentType());</span>
+    }
+
+    /**
+     * Checks that sparse indices are strictly increasing and inside the accessor.
+     *
+     * @throws GeometryDataException if they are not.
+     * @throws IOException           if the file access fails.
+     */
+    private void checkSparseIndices() throws GeometryDataException, IOException {
+<span class="fc" id="L607">        var previous = -1L;</span>
+<span class="fc bfc" id="L608" title="All 2 branches covered.">        for (var k = 0L; k &lt; sparse.count(); k++) {</span>
+<span class="fc" id="L609">            final var index = readSparseIndex(k);</span>
+<span class="fc bfc" id="L610" title="All 4 branches covered.">            if (index &lt;= previous || index &gt;= count) {</span>
+<span class="fc" id="L611">                throw new GeometryDataException(&quot;Sparse indices must be strictly increasing and below the count: &quot;</span>
+                        + index);
+            }
+<span class="fc" id="L614">            previous = index;</span>
+        }
+<span class="fc" id="L616">    }</span>
+
+    /**
+     * Validates a region of a buffer and gives its position in the file access.
+     *
+     * @param view          region.
+     * @param n             number of elements.
+     * @param elementBytes  size of an element.
+     * @param step          distance between elements.
+     * @param alignment     required alignment of the start.
+     * @param name          name for messages.
+     * @return position of the first element in the file access.
+     * @throws GeometryDataException if it does not fit or is not aligned.
+     */
+    private static long checkRegion(final View view, final long n, final int elementBytes, final long step,
+                                    final int alignment, final String name) throws GeometryDataException {
+<span class="pc bpc" id="L632" title="3 of 8 branches missed.">        if (view.bufferStart() &lt; 0 || view.bufferLength() &lt; 0 || view.viewOffset() &lt; 0 || view.viewLength() &lt; 0</span>
+<span class="pc bpc" id="L633" title="1 of 2 branches missed.">                || view.byteOffset() &lt; 0) {</span>
+<span class="fc" id="L634">            throw new GeometryDataException(name + &quot; has a negative offset or length&quot;);</span>
+        }
+        try {
+<span class="fc" id="L637">            final var viewEnd = Math.addExact(view.viewOffset(), view.viewLength());</span>
+<span class="fc bfc" id="L638" title="All 2 branches covered.">            if (viewEnd &gt; view.bufferLength()) {</span>
+<span class="fc" id="L639">                throw new GeometryDataException(name + &quot;: buffer view out of the buffer&quot;);</span>
+            }
+<span class="fc" id="L641">            final var relative = Math.addExact(view.viewOffset(), view.byteOffset());</span>
+<span class="fc bfc" id="L642" title="All 2 branches covered.">            if (relative % alignment != 0) {</span>
+<span class="fc" id="L643">                throw new GeometryDataException(name + &quot;: offset is not aligned to &quot; + alignment + &quot; bytes&quot;);</span>
+            }
+<span class="pc bpc" id="L645" title="1 of 2 branches missed.">            if (n &gt; 0) {</span>
+<span class="fc" id="L646">                final var used = Math.addExact(Math.addExact(view.byteOffset(),</span>
+<span class="fc" id="L647">                        Math.multiplyExact(n - 1, step)), elementBytes);</span>
+<span class="fc bfc" id="L648" title="All 2 branches covered.">                if (used &gt; view.viewLength()) {</span>
+<span class="fc" id="L649">                    throw new GeometryDataException(name + &quot;: data out of the buffer view&quot;);</span>
+                }
+            }
+<span class="fc" id="L652">            return Math.addExact(view.bufferStart(), relative);</span>
+<span class="fc" id="L653">        } catch (final ArithmeticException e) {</span>
+<span class="fc" id="L654">            throw new GeometryDataException(name + &quot;: offsets or count overflow&quot;, e);</span>
+        }
+    }
+
+    /**
+     * Gets the number of bytes of a component type allowed in accessors.
+     *
+     * @param type component type.
+     * @return size in bytes.
+     * @throws GeometryDataException if the type is not allowed.
+     */
+    private static int componentSize(final int type) throws GeometryDataException {
+<span class="fc bfc" id="L666" title="All 4 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L667">            case GLTFFormat.COMPONENT_TYPE_BYTE, GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE -&gt; 1;</span>
+<span class="fc" id="L668">            case GLTFFormat.COMPONENT_TYPE_SHORT, GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT -&gt; 2;</span>
+<span class="fc" id="L669">            case GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT, GLTFFormat.COMPONENT_TYPE_FLOAT -&gt; INT_SIZE;</span>
+<span class="fc" id="L670">            default -&gt; throw new GeometryDataException(&quot;Unsupported component type: &quot; + type);</span>
+        };
+    }
+
+    /**
+     * Rounds a value up to a multiple.
+     *
+     * @param value    value.
+     * @param multiple multiple.
+     * @return rounded value.
+     */
+    private static int roundUp(final long value, final int multiple) {
+<span class="fc" id="L682">        return (int) ((value + multiple - 1) / multiple * multiple);</span>
+    }
+
+    /**
+     * Decodes an integer component, little-endian.
+     *
+     * @param bytes  block that has the component.
+     * @param offset offset of the component in the block.
+     * @param type   integer component type.
+     * @return value as a {@code long}.
+     */
+    private static long integerAt(final ByteBuffer bytes, final int offset, final int type) {
+<span class="fc bfc" id="L694" title="All 5 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L695">            case GLTFFormat.COMPONENT_TYPE_BYTE -&gt; bytes.get(offset);</span>
+<span class="fc" id="L696">            case GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE -&gt; bytes.get(offset) &amp; BYTE_MASK;</span>
+<span class="fc" id="L697">            case GLTFFormat.COMPONENT_TYPE_SHORT -&gt; bytes.getShort(offset);</span>
+<span class="fc" id="L698">            case GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT -&gt; bytes.getShort(offset) &amp; SHORT_MASK;</span>
+<span class="fc" id="L699">            default -&gt; bytes.getInt(offset) &amp; INT_MASK;</span>
+        };
+    }
+
+    /**
+     * Description of where data is stored: a buffer inside the file access, a range of it (the buffer view) and an
+     * offset of the accessor inside the view. All offsets are in bytes.
+     *
+     * @param bufferStart  position in the file access to the first byte of the buffer.
+     * @param bufferLength length of the buffer.
+     * @param viewOffset   offset of the buffer view from the start of the buffer.
+     * @param viewLength   length of the buffer view.
+     * @param byteOffset   offset of the accessor from the start of the buffer view.
+     * @param byteStride   distance between elements, 0 when they are tightly packed.
+     */
+<span class="fc" id="L714">    record View(long bufferStart, long bufferLength, long viewOffset, long viewLength, long byteOffset,</span>
+                int byteStride) {
+    }
+
+    /**
+     * Sparse substitution: some elements are replaced by values stored elsewhere.
+     *
+     * @param count                 number of substituted elements.
+     * @param indices               where the indices are stored (its stride is ignored: they are tightly packed).
+     * @param indicesComponentType  component type of the indices (unsigned byte, short or int).
+     * @param values                where the values are stored (its stride is ignored: they are tightly packed).
+     */
+<span class="fc" id="L726">    record Sparse(long count, View indices, int indicesComponentType, View values) {</span>
+    }
+
+    /**
+     * Block of the file that has been read into memory.
+     */
+    private final class Window {
+
+        /**
+         * Position of the file where the data ends, which is never exceeded.
+         */
+        private final long limit;
+
+        /**
+         * Bytes of the block, or {@code null} until the first one is read.
+         */
+        private ByteBuffer bytes;
+
+        /**
+         * The same bytes as {@code float} values.
+         */
+        private FloatBuffer floats;
+
+        /**
+         * Position in the file of the first byte of the block.
+         */
+        private long start;
+
+        /**
+         * Number of bytes of the block.
+         */
+        private int length;
+
+        /**
+         * Constructor.
+         *
+         * @param limit position of the file where the data ends.
+         */
+<span class="fc" id="L764">        Window(final long limit) {</span>
+<span class="fc" id="L765">            this.limit = limit;</span>
+<span class="fc" id="L766">        }</span>
+
+        /**
+         * Makes some bytes of the file available, reading the block that starts at them if needed.
+         *
+         * @param position position of the first byte in the file.
+         * @param size     number of bytes, at most {@link #BUFFER_SIZE}.
+         * @return offset of the first byte in the block.
+         * @throws GeometryDataException if the file ends before expected.
+         * @throws IOException           if the file access fails.
+         */
+        int locate(final long position, final int size) throws GeometryDataException, IOException {
+<span class="fc bfc" id="L778" title="All 4 branches covered.">            if (position &lt; start || position + size &gt; start + length) {</span>
+<span class="fc" id="L779">                fill(position);</span>
+            }
+<span class="fc" id="L781">            return (int) (position - start);</span>
+        }
+
+        /**
+         * Reads the block that starts at a position.
+         *
+         * @param position position of the file.
+         * @throws GeometryDataException if the file ends before expected.
+         * @throws IOException           if the file access fails.
+         */
+        private void fill(final long position) throws GeometryDataException, IOException {
+<span class="fc" id="L792">            final var size = (int) Math.min(BUFFER_SIZE, limit - position);</span>
+<span class="fc bfc" id="L793" title="All 4 branches covered.">            if (bytes == null || bytes.capacity() &lt; size) {</span>
+<span class="fc" id="L794">                bytes = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L795">                floats = bytes.asFloatBuffer();</span>
+            }
+<span class="fc" id="L797">            length = 0;</span>
+<span class="fc" id="L798">            fileAccess.seek(position);</span>
+<span class="fc bfc" id="L799" title="All 2 branches covered.">            while (length &lt; size) {</span>
+<span class="fc" id="L800">                final var n = fileAccess.read(bytes.array(), length, size - length);</span>
+<span class="fc bfc" id="L801" title="All 2 branches covered.">                if (n &lt;= 0) {</span>
+<span class="fc" id="L802">                    throw new GeometryDataException(&quot;Unexpected end of the data of an accessor&quot;);</span>
+                }
+<span class="fc" id="L804">                length += n;</span>
+<span class="fc" id="L805">            }</span>
+<span class="fc" id="L806">            start = position;</span>
+<span class="fc" id="L807">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

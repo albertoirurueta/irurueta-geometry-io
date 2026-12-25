@@ -1,0 +1,764 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SPZReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SPZReader.java</span></div><h1>SPZReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.GzipFiles;
+import com.irurueta.geometry.io.internal.splat.GaussianSplats;
+import com.irurueta.geometry.io.internal.splat.SPZFormat;
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.util.Arrays;
+
+/**
+ * Reads Gaussian splats stored in Niantic SPZ files, versions 1 to 3 (gzip-compressed, read with
+ * {@code java.util.zip}). Version 4 (ZSTD) is not supported and gives a {@link GeometryDataException}.
+ * &lt;p&gt;
+ * The file is decompressed to a temporary file, which is deleted when the reading ends, fails, is abandoned or this
+ * reader is closed, so memory does not grow with the number of splats. Each chunk of points has the positions, an
+ * 8-bit RGB colour (the stored colour) and the splat values with the convention of 3DGS PLY files, one attribute of
+ * one component each, in the axes of a 3DGS PLY (RDF: right, down, front; SPZ stores RUB): {@code f_dc_0..2},
+ * {@code f_rest_*} (all of red, then green, then blue), {@code opacity} (logit), {@code scale_0..2} (natural
+ * logarithm) and {@code rot_0..3} (w, x, y, z). Extensions of the file are skipped.
+ */
+public class SPZReader extends GeometryReader {
+
+    /**
+     * Beginning of the messages about versions.
+     */
+    private static final String VERSION_TEXT = &quot;SPZ version &quot;;
+
+    /**
+     * Number of axes.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Size of the header, in bytes.
+     */
+    private static final int HEADER_SIZE = 16;
+
+    /**
+     * Number of points of a block read at once.
+     */
+    private static final int BLOCK_POINTS = 8192;
+
+    /**
+     * Minimum version supported.
+     */
+    private static final int MIN_VERSION = 1;
+
+    /**
+     * Version in which rotations are stored with the smallest three components.
+     */
+    private static final int SMALLEST_THREE_VERSION = 3;
+
+    /**
+     * First version that uses ZSTD.
+     */
+    private static final int ZSTD_VERSION = 4;
+
+    /**
+     * Flag of antialiased splats.
+     */
+    private static final int ANTIALIASED_FLAG = 1;
+
+    /**
+     * Flag of extensions.
+     */
+    private static final int EXTENSIONS_FLAG = 2;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Mask of 16 bits.
+     */
+    private static final int SHORT_MASK = 0xFFFF;
+
+    /**
+     * Mask of 32 bits.
+     */
+    private static final long INT_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Bytes of a half float.
+     */
+    private static final int HALF_BYTES = 2;
+
+    /**
+     * Bytes of a 24-bit coordinate.
+     */
+    private static final int FIXED_BYTES = 3;
+
+    /**
+     * Progress that is reached once the file has been decompressed.
+     */
+    private static final float DECOMPRESSED_PROGRESS = 0.5f;
+
+    /**
+     * Rotation of the file format in the order w, x, y, z.
+     */
+    private static final int ROTATION_COMPONENTS = GaussianSplats.QUATERNION_COMPONENTS;
+
+    /**
+     * Number of arrays of a file.
+     */
+    private static final int ARRAYS = 6;
+
+    /**
+     * Index of the positions.
+     */
+    private static final int POSITIONS = 0;
+
+    /**
+     * Index of the alphas.
+     */
+    private static final int ALPHAS = 1;
+
+    /**
+     * Index of the colours.
+     */
+    private static final int COLORS = 2;
+
+    /**
+     * Index of the scales.
+     */
+    private static final int SCALES = 3;
+
+    /**
+     * Index of the rotations.
+     */
+    private static final int ROTATIONS = 4;
+
+    /**
+     * Index of the harmonics.
+     */
+    private static final int HARMONICS = 5;
+
+    /**
+     * Attributes before the harmonics: opacity, scale (3) and rotation (4), plus the colour (3).
+     */
+    private static final int ROTATIONS_END_BASE = 11;
+
+    /**
+     * Decompressed file of the reading in progress, or null.
+     */
+    private File decompressed;
+
+    /**
+     * File with the arrays of the reading in progress, or null.
+     */
+    private RandomAccessFile data;
+
+    /**
+     * Indicates whether the splats of the last file are antialiased.
+     */
+    private boolean antialiased;
+
+    /**
+     * Degree of the harmonics of the last file.
+     */
+    private int harmonicsDegree;
+
+    /**
+     * Constructor.
+     */
+    public SPZReader() {
+<span class="fc" id="L186">        super();</span>
+<span class="fc" id="L187">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public SPZReader(final int maxVerticesInChunk) {
+<span class="fc" id="L196">        super();</span>
+<span class="fc" id="L197">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L198">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if the file cannot be opened.
+     */
+    public SPZReader(final File f) throws IOException {
+<span class="fc" id="L207">        super(f);</span>
+<span class="fc" id="L208">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IOException              if the file cannot be opened.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public SPZReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L219">        super(f);</span>
+<span class="fc" id="L220">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L221">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading events.
+     */
+    public SPZReader(final GeometryReaderListener listener) {
+<span class="fc" id="L229">        super(listener);</span>
+<span class="fc" id="L230">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading events.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public SPZReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L240">        super(listener);</span>
+<span class="fc" id="L241">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L242">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading events.
+     * @throws IOException if the file cannot be opened.
+     */
+    public SPZReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L252">        super(f, listener);</span>
+<span class="fc" id="L253">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading events.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IOException              if the file cannot be opened.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public SPZReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L266">        super(f, listener);</span>
+<span class="fc" id="L267">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L268">    }</span>
+
+    /**
+     * Indicates whether this reader is ready to read a file.
+     *
+     * @return true if a file has been set.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L277">        return hasFile();</span>
+    }
+
+    /**
+     * Gets the format handled by this reader.
+     *
+     * @return {@link GeometryFormat#SPZ}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L287">        return GeometryFormat.SPZ;</span>
+    }
+
+    /**
+     * Indicates whether the file is gzip-compressed and starts with the SPZ magic number.
+     *
+     * @return true if the file can be read by this reader.
+     * @throws LockedException if this reader is locked.
+     * @throws IOException     if no file has been set or an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L299">        checkCanValidateFile();</span>
+<span class="fc" id="L300">        final var head = GzipFiles.readHead(file, HEADER_SIZE);</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        return head.length &gt;= HEADER_SIZE</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">                &amp;&amp; ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getInt() == SPZFormat.MAGIC;</span>
+    }
+
+    /**
+     * Indicates whether the splats of the last file read are antialiased.
+     *
+     * @return true if the antialiased flag of the header is set; false before reading.
+     */
+    public boolean isAntialiased() {
+<span class="fc" id="L311">        return antialiased;</span>
+    }
+
+    /**
+     * Gets the degree of the spherical harmonics of the last file read.
+     *
+     * @return degree, from 0 to 4; 0 before reading.
+     */
+    public int getHarmonicsDegree() {
+<span class="fc" id="L320">        return harmonicsDegree;</span>
+    }
+
+    /**
+     * Starts reading the file.
+     *
+     * @return iterator that returns the chunks of the file.
+     * @throws LockedException       if this reader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid SPZ file, it is version 4 or it is truncated.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L334">        prepareReading();</span>
+
+<span class="fc" id="L336">        final var iterator = readReleasingLockOnFailure(this::startReading);</span>
+<span class="fc" id="L337">        iterator.setListener(createRestartingIteratorListener());</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without splats never calls next
+<span class="fc" id="L340">            createRestartingIteratorListener().onIteratorFinished(iterator);</span>
+        }
+<span class="fc" id="L342">        return iterator;</span>
+    }
+
+    /**
+     * Closes the file provided to this reader and deletes the temporary file, if any.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L352">        releaseResources();</span>
+<span class="fc" id="L353">        super.close();</span>
+<span class="fc" id="L354">    }</span>
+
+    /**
+     * Abandons the reading process, if any, deleting the temporary file.
+     */
+    @Override
+    void abandonReading() {
+<span class="fc" id="L361">        releaseResources();</span>
+<span class="fc" id="L362">        super.abandonReading();</span>
+<span class="fc" id="L363">    }</span>
+
+    /**
+     * Decompresses the file, checks the header and creates the iterator.
+     *
+     * @return iterator over the chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not valid.
+     */
+    private SPZReaderIterator startReading() throws IOException, GeometryDataException {
+<span class="fc" id="L373">        releaseResources();</span>
+<span class="fc" id="L374">        antialiased = false;</span>
+<span class="fc" id="L375">        harmonicsDegree = 0;</span>
+        try {
+<span class="fc" id="L377">            checkNotZstd();</span>
+<span class="fc" id="L378">            decompressed = GzipFiles.decompress(file, Long.MAX_VALUE);</span>
+<span class="fc" id="L379">            data = new RandomAccessFile(decompressed, &quot;r&quot;);</span>
+<span class="fc bfc" id="L380" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L381">                listener.onReadProgressChange(this, DECOMPRESSED_PROGRESS);</span>
+            }
+<span class="fc" id="L383">            return new SPZReaderIterator();</span>
+<span class="fc" id="L384">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L385">            releaseResources();</span>
+<span class="fc" id="L386">            throw e;</span>
+        }
+    }
+
+    /**
+     * Rejects a file that starts with the magic number without compression, which is version 4.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not compressed and starts with the magic number.
+     */
+    private void checkNotZstd() throws IOException, GeometryDataException {
+<span class="fc" id="L397">        fileAccess.seek(0);</span>
+<span class="fc" id="L398">        final var magic = new byte[Integer.BYTES];</span>
+<span class="fc" id="L399">        var done = 0;</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">        while (done &lt; magic.length) {</span>
+<span class="fc" id="L401">            final var n = fileAccess.read(magic, done, magic.length - done);</span>
+<span class="pc bpc" id="L402" title="1 of 2 branches missed.">            if (n &lt;= 0) {</span>
+<span class="nc" id="L403">                break;</span>
+            }
+<span class="fc" id="L405">            done += n;</span>
+<span class="fc" id="L406">        }</span>
+<span class="fc" id="L407">        fileAccess.seek(0);</span>
+<span class="pc bpc" id="L408" title="1 of 4 branches missed.">        if (done == magic.length &amp;&amp; ByteBuffer.wrap(magic).order(ByteOrder.LITTLE_ENDIAN).getInt() == SPZFormat.MAGIC) {</span>
+<span class="fc" id="L409">            throw new GeometryDataException(VERSION_TEXT + ZSTD_VERSION + &quot; is not supported: it uses ZSTD&quot;);</span>
+        }
+<span class="fc" id="L411">    }</span>
+
+    /**
+     * Deletes the temporary file and closes it.
+     */
+    private void releaseResources() {
+<span class="fc bfc" id="L417" title="All 2 branches covered.">        if (data != null) {</span>
+            try {
+<span class="fc" id="L419">                data.close();</span>
+<span class="nc" id="L420">            } catch (final IOException ignored) {</span>
+                // best effort: nothing else can be done
+<span class="fc" id="L422">            }</span>
+<span class="fc" id="L423">            data = null;</span>
+        }
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        if (decompressed != null) {</span>
+            try {
+<span class="fc" id="L427">                Files.deleteIfExists(decompressed.toPath());</span>
+<span class="nc" id="L428">            } catch (final IOException ignored) {</span>
+                // best effort: the file is a temporary one
+<span class="fc" id="L430">            }</span>
+<span class="fc" id="L431">            decompressed = null;</span>
+        }
+<span class="fc" id="L433">    }</span>
+
+    /**
+     * Iterator that reads the splats in chunks.
+     */
+    private final class SPZReaderIterator implements DataChunkIterator {
+
+        /**
+         * Version of the file.
+         */
+        private final int version;
+
+        /**
+         * Number of splats.
+         */
+        private final long count;
+
+        /**
+         * Degree of the harmonics.
+         */
+        private final int degree;
+
+        /**
+         * Number of harmonics values of a splat.
+         */
+        private final int harmonics;
+
+        /**
+         * Fractional bits of the positions.
+         */
+        private final int fractionalBits;
+
+        /**
+         * Position in the file of each array: positions, alphas, colours, scales, rotations and harmonics.
+         */
+<span class="fc" id="L468">        private final long[] arrayStart = new long[ARRAYS];</span>
+
+        /**
+         * Bytes of each element of the arrays, in the same order.
+         */
+<span class="fc" id="L473">        private final int[] elementBytes = new int[ARRAYS];</span>
+
+        /**
+         * Splats not yet returned.
+         */
+        private long remaining;
+
+        /**
+         * Splats returned.
+         */
+        private long returned;
+
+        /**
+         * Listener notified when this iterator finishes.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Constructor. Reads and checks the header.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the header is not valid or the file is too short.
+         */
+<span class="fc" id="L496">        SPZReaderIterator() throws IOException, GeometryDataException {</span>
+<span class="fc" id="L497">            final var length = data.length();</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">            if (length &lt; HEADER_SIZE) {</span>
+<span class="fc" id="L499">                throw new GeometryDataException(&quot;Truncated SPZ header&quot;);</span>
+            }
+<span class="fc" id="L501">            final var header = new byte[HEADER_SIZE];</span>
+<span class="fc" id="L502">            data.seek(0);</span>
+<span class="fc" id="L503">            data.readFully(header);</span>
+<span class="fc" id="L504">            final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">            if (buffer.getInt() != SPZFormat.MAGIC) {</span>
+<span class="fc" id="L506">                throw new GeometryDataException(&quot;Not an SPZ file: invalid magic number&quot;);</span>
+            }
+<span class="fc" id="L508">            version = buffer.getInt();</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">            if (version &gt;= ZSTD_VERSION) {</span>
+<span class="fc" id="L510">                throw new GeometryDataException(VERSION_TEXT + version + &quot; is not supported&quot;);</span>
+            }
+<span class="fc bfc" id="L512" title="All 2 branches covered.">            if (version &lt; MIN_VERSION) {</span>
+<span class="fc" id="L513">                throw new GeometryDataException(&quot;Unknown SPZ version &quot; + version);</span>
+            }
+<span class="fc" id="L515">            count = buffer.getInt() &amp; INT_MASK;</span>
+<span class="fc" id="L516">            degree = buffer.get() &amp; BYTE_MASK;</span>
+<span class="fc bfc" id="L517" title="All 2 branches covered.">            if (degree &gt; GaussianSplats.MAX_DEGREE) {</span>
+<span class="fc" id="L518">                throw new GeometryDataException(&quot;Unsupported degree of the harmonics: &quot; + degree);</span>
+            }
+<span class="fc" id="L520">            fractionalBits = buffer.get() &amp; BYTE_MASK;</span>
+<span class="fc" id="L521">            final var flags = buffer.get() &amp; BYTE_MASK;</span>
+<span class="fc" id="L522">            harmonics = GaussianSplats.harmonicsOf(degree);</span>
+
+<span class="fc bfc" id="L524" title="All 2 branches covered.">            elementBytes[POSITIONS] = AXES * (version == 1 ? HALF_BYTES : FIXED_BYTES);</span>
+<span class="fc" id="L525">            elementBytes[ALPHAS] = 1;</span>
+<span class="fc" id="L526">            elementBytes[COLORS] = AXES;</span>
+<span class="fc" id="L527">            elementBytes[SCALES] = AXES;</span>
+<span class="fc bfc" id="L528" title="All 2 branches covered.">            elementBytes[ROTATIONS] = version == SMALLEST_THREE_VERSION ? Integer.BYTES : AXES;</span>
+<span class="fc" id="L529">            elementBytes[HARMONICS] = harmonics;</span>
+<span class="fc" id="L530">            var position = (long) HEADER_SIZE;</span>
+<span class="fc bfc" id="L531" title="All 2 branches covered.">            for (var i = 0; i &lt; ARRAYS; i++) {</span>
+<span class="fc" id="L532">                arrayStart[i] = position;</span>
+<span class="fc" id="L533">                position += count * elementBytes[i];</span>
+            }
+<span class="fc bfc" id="L535" title="All 2 branches covered.">            final var hasExtensions = (flags &amp; EXTENSIONS_FLAG) != 0;</span>
+<span class="fc bfc" id="L536" title="All 6 branches covered.">            if (position &gt; length || !hasExtensions &amp;&amp; position != length) {</span>
+<span class="fc" id="L537">                throw new GeometryDataException(&quot;The number of splats (&quot; + count</span>
+                        + &quot;) does not match the size of the file&quot;);
+            }
+<span class="fc bfc" id="L540" title="All 2 branches covered.">            antialiased = (flags &amp; ANTIALIASED_FLAG) != 0;</span>
+<span class="fc" id="L541">            harmonicsDegree = degree;</span>
+<span class="fc" id="L542">            remaining = count;</span>
+<span class="fc" id="L543">        }</span>
+
+        /**
+         * Indicates whether more splats can be read.
+         *
+         * @return true if a chunk is available.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L552" title="All 2 branches covered.">            return remaining &gt; 0;</span>
+        }
+
+        /**
+         * Reads the next chunk.
+         *
+         * @return chunk of points.
+         * @throws NotAvailableException if no more splats are available.
+         * @throws GeometryDataException if the file is truncated.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="pc bpc" id="L565" title="1 of 6 branches missed.">            if (fileAccess == null || hasNext() &amp;&amp; data == null) {</span>
+<span class="fc" id="L566">                throw new IOException();</span>
+            }
+<span class="fc bfc" id="L568" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L569">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L571">            return readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Sets the listener notified when this iterator finishes.
+         *
+         * @param listener listener to be set.
+         */
+        void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L580">            this.listener = listener;</span>
+<span class="fc" id="L581">        }</span>
+
+        /**
+         * Reads the next chunk.
+         *
+         * @return chunk.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
+         */
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
+<span class="fc" id="L591">            final var points = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);</span>
+<span class="fc" id="L592">            final var coords = new float[AXES * points];</span>
+<span class="fc" id="L593">            final var colors = new short[AXES * points];</span>
+<span class="fc" id="L594">            final var values = new float[ROTATIONS_END_BASE + harmonics][];</span>
+<span class="fc bfc" id="L595" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L596">                values[i] = new float[points];</span>
+            }
+<span class="fc" id="L598">            final var min = new float[AXES];</span>
+<span class="fc" id="L599">            final var max = new float[AXES];</span>
+<span class="fc" id="L600">            Arrays.fill(min, Float.MAX_VALUE);</span>
+<span class="fc" id="L601">            Arrays.fill(max, -Float.MAX_VALUE);</span>
+<span class="fc" id="L602">            final var bounds = new float[][]{min, max};</span>
+
+<span class="fc" id="L604">            final var blocks = new byte[ARRAYS][];</span>
+<span class="fc bfc" id="L605" title="All 2 branches covered.">            for (var i = 0; i &lt; ARRAYS; i++) {</span>
+<span class="fc" id="L606">                blocks[i] = new byte[Math.min(points, BLOCK_POINTS) * elementBytes[i]];</span>
+            }
+<span class="fc" id="L608">            var done = 0;</span>
+<span class="fc bfc" id="L609" title="All 2 branches covered.">            while (done &lt; points) {</span>
+<span class="fc" id="L610">                final var n = Math.min(points - done, BLOCK_POINTS);</span>
+<span class="fc bfc" id="L611" title="All 2 branches covered.">                for (var i = 0; i &lt; ARRAYS; i++) {</span>
+<span class="fc bfc" id="L612" title="All 2 branches covered.">                    if (elementBytes[i] &gt; 0) {</span>
+<span class="fc" id="L613">                        data.seek(arrayStart[i] + (returned + done) * elementBytes[i]);</span>
+<span class="fc" id="L614">                        data.readFully(blocks[i], 0, n * elementBytes[i]);</span>
+                    }
+                }
+<span class="fc" id="L617">                decodeBlock(blocks, n, done, coords, colors, values, bounds);</span>
+<span class="fc" id="L618">                done += n;</span>
+<span class="fc" id="L619">            }</span>
+<span class="fc" id="L620">            returned += points;</span>
+<span class="fc" id="L621">            remaining -= points;</span>
+<span class="fc bfc" id="L622" title="All 2 branches covered.">            if (SPZReader.this.listener != null) {</span>
+<span class="fc" id="L623">                SPZReader.this.listener.onReadProgressChange(SPZReader.this, DECOMPRESSED_PROGRESS</span>
+                        + (1.0f - DECOMPRESSED_PROGRESS) * returned / count);
+            }
+
+<span class="fc" id="L627">            final var chunk = new DataChunk();</span>
+<span class="fc" id="L628">            chunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L629">            chunk.setVerticesCoordinatesData(coords);</span>
+<span class="fc" id="L630">            chunk.setMinX(min[0]);</span>
+<span class="fc" id="L631">            chunk.setMinY(min[1]);</span>
+<span class="fc" id="L632">            chunk.setMinZ(min[2]);</span>
+<span class="fc" id="L633">            chunk.setMaxX(max[0]);</span>
+<span class="fc" id="L634">            chunk.setMaxY(max[1]);</span>
+<span class="fc" id="L635">            chunk.setMaxZ(max[2]);</span>
+<span class="fc" id="L636">            chunk.setColorData(colors);</span>
+<span class="fc" id="L637">            chunk.setColorComponents(AXES);</span>
+<span class="fc" id="L638">            addAttributes(chunk, values);</span>
+
+<span class="fc bfc" id="L640" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L641">                releaseResources();</span>
+<span class="pc bpc" id="L642" title="1 of 2 branches missed.">                if (listener != null) {</span>
+<span class="fc" id="L643">                    listener.onIteratorFinished(this);</span>
+                }
+            }
+<span class="fc" id="L646">            return chunk;</span>
+        }
+
+        /**
+         * Adds the attributes in the order of a 3DGS PLY file.
+         *
+         * @param chunk  chunk.
+         * @param values values of each attribute, in the order of {@link #decodeBlock}.
+         */
+        private void addAttributes(final DataChunk chunk, final float[][] values) {
+<span class="fc bfc" id="L656" title="All 2 branches covered.">            for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc" id="L657">                chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.dcName(i), 1, values[i]));</span>
+            }
+<span class="fc bfc" id="L659" title="All 2 branches covered.">            for (var i = 0; i &lt; harmonics; i++) {</span>
+<span class="fc" id="L660">                chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.restName(i), 1, values[AXES + i]));</span>
+            }
+<span class="fc" id="L662">            final var base = AXES + harmonics;</span>
+<span class="fc" id="L663">            chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.OPACITY, 1, values[base]));</span>
+<span class="fc bfc" id="L664" title="All 2 branches covered.">            for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc" id="L665">                chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.scaleName(i), 1,</span>
+                        values[base + 1 + i]));
+            }
+<span class="fc bfc" id="L668" title="All 2 branches covered.">            for (var i = 0; i &lt; ROTATION_COMPONENTS; i++) {</span>
+<span class="fc" id="L669">                chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.rotName(i), 1,</span>
+                        values[base + 1 + AXES + i]));
+            }
+<span class="fc" id="L672">        }</span>
+
+        /**
+         * Decodes a block of splats.
+         *
+         * @param blocks bytes of each array for the block.
+         * @param n      number of splats of the block.
+         * @param first  index of the first splat of the block in the chunk.
+         * @param coords destination of the coordinates.
+         * @param colors destination of the colours.
+         * @param values destination of the attributes: f_dc, f_rest, opacity, scale and rotation.
+         * @param bounds minimum and maximum of each axis, updated.
+         */
+        private void decodeBlock(final byte[][] blocks, final int n, final int first, final float[] coords,
+                                 final short[] colors, final float[][] values, final float[][] bounds) {
+<span class="fc" id="L687">            final var min = bounds[0];</span>
+<span class="fc" id="L688">            final var max = bounds[1];</span>
+<span class="fc" id="L689">            final var pos = ByteBuffer.wrap(blocks[POSITIONS]).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L690">            final var rot = ByteBuffer.wrap(blocks[ROTATIONS]).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L691">            final var base = AXES + harmonics;</span>
+<span class="fc" id="L692">            final var quaternion = new float[ROTATION_COMPONENTS];</span>
+<span class="fc" id="L693">            final var perChannel = harmonics / AXES;</span>
+<span class="fc bfc" id="L694" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L695">                final var p = first + i;</span>
+<span class="fc bfc" id="L696" title="All 2 branches covered.">                for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L697">                    var value = position(pos, i, axis);</span>
+<span class="fc bfc" id="L698" title="All 2 branches covered.">                    if (axis &gt; 0) {</span>
+<span class="fc" id="L699">                        value = -value;</span>
+                    }
+<span class="fc" id="L701">                    coords[AXES * p + axis] = value;</span>
+<span class="fc" id="L702">                    min[axis] = Math.min(min[axis], value);</span>
+<span class="fc" id="L703">                    max[axis] = Math.max(max[axis], value);</span>
+                }
+<span class="fc" id="L705">                values[base][p] = GaussianSplats.alphaToLogit(blocks[ALPHAS][i] &amp; BYTE_MASK);</span>
+<span class="fc bfc" id="L706" title="All 2 branches covered.">                for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="fc" id="L707">                    final var color = blocks[COLORS][AXES * i + c] &amp; BYTE_MASK;</span>
+<span class="fc" id="L708">                    colors[AXES * p + c] = (short) color;</span>
+<span class="fc" id="L709">                    values[c][p] = GaussianSplats.spzColorToDc(color);</span>
+<span class="fc" id="L710">                    values[base + 1 + c][p] = GaussianSplats.spzScaleToLog(blocks[SCALES][AXES * i + c] &amp; BYTE_MASK);</span>
+                }
+<span class="fc" id="L712">                decodeRotation(blocks[ROTATIONS], rot, i, quaternion);</span>
+<span class="fc" id="L713">                GaussianSplats.flipQuaternionAxes(quaternion);</span>
+<span class="fc bfc" id="L714" title="All 2 branches covered.">                for (var c = 0; c &lt; ROTATION_COMPONENTS; c++) {</span>
+<span class="fc" id="L715">                    values[base + 1 + AXES + c][p] = quaternion[c];</span>
+                }
+<span class="fc bfc" id="L717" title="All 2 branches covered.">                for (var h = 0; h &lt; harmonics; h++) {</span>
+<span class="fc" id="L718">                    final var ply = GaussianSplats.spzToPlyIndex(h, perChannel);</span>
+<span class="fc" id="L719">                    final var raw = blocks[HARMONICS][i * harmonics + h] &amp; BYTE_MASK;</span>
+<span class="fc" id="L720">                    values[AXES + ply][p] = GaussianSplats.harmonicToValue(raw)</span>
+<span class="fc" id="L721">                            * GaussianSplats.harmonicSign(h / AXES);</span>
+                }
+            }
+<span class="fc" id="L724">        }</span>
+
+        /**
+         * Decodes the rotation of a splat, in the axes of the file.
+         *
+         * @param bytes      bytes of the block.
+         * @param buffer     little endian view of the bytes.
+         * @param index      index of the splat in the block.
+         * @param quaternion destination, in the order w, x, y, z.
+         */
+        private void decodeRotation(final byte[] bytes, final ByteBuffer buffer, final int index,
+                                    final float[] quaternion) {
+<span class="fc bfc" id="L736" title="All 2 branches covered.">            if (version == SMALLEST_THREE_VERSION) {</span>
+<span class="fc" id="L737">                GaussianSplats.decodeSmallestThree(buffer.getInt(index * Integer.BYTES), quaternion);</span>
+            } else {
+<span class="fc" id="L739">                final var at = index * AXES;</span>
+<span class="fc" id="L740">                GaussianSplats.decodeFirstThree(bytes[at] &amp; BYTE_MASK, bytes[at + 1] &amp; BYTE_MASK,</span>
+                        bytes[at + 2] &amp; BYTE_MASK, quaternion);
+            }
+<span class="fc" id="L743">        }</span>
+
+        /**
+         * Decodes a coordinate of the position of a splat, in the axes of the file.
+         *
+         * @param buffer little endian view of the positions of the block.
+         * @param index  index of the splat in the block.
+         * @param axis   axis.
+         * @return coordinate.
+         */
+        private float position(final ByteBuffer buffer, final int index, final int axis) {
+<span class="fc bfc" id="L754" title="All 2 branches covered.">            if (version == 1) {</span>
+<span class="fc" id="L755">                return GaussianSplats.halfToFloat(buffer.getShort((index * AXES + axis) * HALF_BYTES) &amp; SHORT_MASK);</span>
+            }
+<span class="fc" id="L757">            final var at = (index * AXES + axis) * FIXED_BYTES;</span>
+<span class="fc" id="L758">            final var bits = (buffer.get(at) &amp; BYTE_MASK) | (buffer.get(at + 1) &amp; BYTE_MASK) &lt;&lt; Byte.SIZE</span>
+<span class="fc" id="L759">                    | (buffer.get(at + 2) &amp; BYTE_MASK) &lt;&lt; (2 * Byte.SIZE);</span>
+<span class="fc" id="L760">            return GaussianSplats.fixedToFloat(bits, fractionalBits);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

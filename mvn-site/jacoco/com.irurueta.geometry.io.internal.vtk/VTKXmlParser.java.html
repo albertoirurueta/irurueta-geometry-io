@@ -1,0 +1,1197 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VTKXmlParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.vtk</a> &gt; <span class="el_source">VTKXmlParser.java</span></div><h1>VTKXmlParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.vtk;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.NumberTokenizer;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.XmlReaders;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+
+/**
+ * Parser of VTK XML {@code PolyData} files ({@code .vtp}) that fills a {@link MeshStager}. Each {@code Piece} is a
+ * mesh of its own. The {@code DataArray} elements may be {@code ascii}, {@code binary} (base64 inside the element)
+ * or {@code appended} (in the {@code AppendedData} element, {@code raw} or {@code base64}), uncompressed or
+ * compressed with {@code vtkZLibDataCompressor}, with {@code UInt32} (default) or {@code UInt64} headers and any
+ * byte order.
+ * &lt;p&gt;
+ * Raw appended data is not valid XML, so the file is scanned once for {@code &lt;AppendedData} and the XML parser
+ * (StAX, through {@link XmlReaders}) only gets the bytes before it. Appended arrays are read at their offsets with
+ * positional reads, so they may be in any order. Arrays are decoded as a stream by {@link VTKXmlDecoder}, so memory
+ * does not depend on the size of the arrays.
+ * &lt;p&gt;
+ * Mapping: points are the positions; {@code Verts}, {@code Lines}, {@code Polys} and {@code Strips} are points,
+ * segments, polygons and triangles (see {@link VTKXmlCells}); points that no cell uses are returned only when the
+ * piece has no cells at all (a point cloud). The arrays of {@code PointData} are: the normals (3 components named
+ * by the {@code Normals} attribute), the texture coordinates (named by {@code TCoords}, the first 2 components), the
+ * colours (a {@code UInt8} array of 3 or 4 components that is the active {@code Scalars} or is named {@code RGB},
+ * {@code RGBA} or {@code Colors} ignoring case) and extra attributes with their name and components (arrays of
+ * another type than the numeric ones, such as strings, are skipped). {@code CellData} and {@code FieldData} are
+ * skipped. A missing {@code byte_order} is little endian.
+ */
+public final class VTKXmlParser {
+
+    /**
+     * Name of the root element.
+     */
+    private static final String ROOT = &quot;VTKFile&quot;;
+
+    /**
+     * Name of the element {@code Piece}.
+     */
+    private static final String PIECE = &quot;Piece&quot;;
+
+    /**
+     * Name of the element {@code DataArray}.
+     */
+    private static final String DATA_ARRAY = &quot;DataArray&quot;;
+
+    /**
+     * Name of the element {@code PointData}.
+     */
+    private static final String POINT_DATA = &quot;PointData&quot;;
+
+    /**
+     * Name of the element {@code Points}.
+     */
+    private static final String POINTS = &quot;Points&quot;;
+
+    /**
+     * Name of the element {@code CellData}.
+     */
+    private static final String CELL_DATA = &quot;CellData&quot;;
+
+    /**
+     * Name of the element {@code FieldData}.
+     */
+    private static final String FIELD_DATA = &quot;FieldData&quot;;
+
+    /**
+     * Name of the element {@code Verts}.
+     */
+    private static final String VERTS = &quot;Verts&quot;;
+
+    /**
+     * Name of the element {@code Lines}.
+     */
+    private static final String LINES = &quot;Lines&quot;;
+
+    /**
+     * Name of the element {@code Strips}.
+     */
+    private static final String STRIPS = &quot;Strips&quot;;
+
+    /**
+     * Name of the element {@code Polys}.
+     */
+    private static final String POLYS = &quot;Polys&quot;;
+
+    /**
+     * Name of the element {@code PolyData}.
+     */
+    private static final String POLY_DATA = &quot;PolyData&quot;;
+
+    /**
+     * Name of the array with the offsets of the cells.
+     */
+    private static final String OFFSETS_NAME = &quot;offsets&quot;;
+
+    /**
+     * Name of the array with the connectivity of the cells.
+     */
+    private static final String CONNECTIVITY_NAME = &quot;connectivity&quot;;
+
+    /**
+     * Name of the attribute with the type.
+     */
+    private static final String TYPE_ATTRIBUTE = &quot;type&quot;;
+
+    /**
+     * Start of the message of an invalid offset.
+     */
+    private static final String INVALID_OFFSET = &quot;invalid offset &quot;;
+
+    /**
+     * Start of the message of an invalid number of components.
+     */
+    private static final String INVALID_COMPONENTS = &quot;invalid NumberOfComponents &quot;;
+
+    /**
+     * Start of the messages about an array.
+     */
+    private static final String THE_ARRAY = &quot;the array &quot;;
+
+    /**
+     * Name of the element of the appended data.
+     */
+    private static final String APPENDED = &quot;AppendedData&quot;;
+
+    /**
+     * Characters of the start of the appended data element.
+     */
+<span class="fc" id="L161">    private static final byte[] APPENDED_START = (&quot;&lt;&quot; + APPENDED).getBytes(StandardCharsets.US_ASCII);</span>
+
+    /**
+     * Shift that gives the size of the buffers that read the file.
+     */
+    private static final int BUFFER_SHIFT = 16;
+
+    /**
+     * Shift that gives the maximum size of the tag of the appended data.
+     */
+    private static final int TAG_SHIFT = 13;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xff;
+
+    /**
+     * Size of the buffers that read the file.
+     */
+    private static final int BUFFER_SIZE = 1 &lt;&lt; BUFFER_SHIFT;
+
+    /**
+     * Maximum number of bytes of the tag of the appended data and white space after it.
+     */
+    private static final int TAG_LIMIT = 1 &lt;&lt; TAG_SHIFT;
+
+    /**
+     * Key of the group of primitives.
+     */
+<span class="fc" id="L191">    private static final Integer KEY = 0;</span>
+
+    /**
+     * Number of components of the positions and normals.
+     */
+    private static final int VECTOR_COMPONENTS = 3;
+
+    /**
+     * Number of components of texture coordinates.
+     */
+    private static final int TEXTURE_COMPONENTS = 2;
+
+    /**
+     * Number of components of colors with alpha.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Value of an opaque alpha.
+     */
+    private static final int OPAQUE = 255;
+
+    /**
+     * Stager that receives the meshes.
+     */
+    private final MeshStager&lt;Integer&gt; stager;
+
+    /**
+     * Constructor.
+     *
+     * @param stager stager that receives the meshes.
+     */
+<span class="fc" id="L223">    public VTKXmlParser(final MeshStager&lt;Integer&gt; stager) {</span>
+<span class="fc" id="L224">        this.stager = stager;</span>
+<span class="fc" id="L225">    }</span>
+
+    /**
+     * Reads a file.
+     *
+     * @param file file to be read.
+     * @return the staged meshes, one for each non empty piece. The caller must close them.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid {@code PolyData} file or uses features that are not
+     *                               supported (another compressor, for example). No file is left open or staged.
+     */
+    public List&lt;StagedMesh&lt;Integer&gt;&gt; read(final File file) throws IOException, GeometryDataException {
+<span class="fc" id="L237">        final var meshes = new ArrayList&lt;StagedMesh&lt;Integer&gt;&gt;();</span>
+<span class="fc" id="L238">        try (var channel = FileChannel.open(file.toPath(), StandardOpenOption.READ)) {</span>
+<span class="fc" id="L239">            final var layout = locate(channel);</span>
+<span class="fc" id="L240">            new Session(channel, layout, meshes).run();</span>
+<span class="fc" id="L241">            return meshes;</span>
+<span class="fc" id="L242">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc bfc" id="L243" title="All 2 branches covered.">            for (final var mesh : meshes) {</span>
+<span class="fc" id="L244">                mesh.close();</span>
+<span class="fc" id="L245">            }</span>
+<span class="fc" id="L246">            stager.close();</span>
+<span class="fc" id="L247">            throw e;</span>
+        }
+    }
+
+    /**
+     * Scans the file for the appended data.
+     *
+     * @param channel channel of the file.
+     * @return layout of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the appended data element is malformed.
+     */
+    private static Layout locate(final FileChannel channel) throws IOException, GeometryDataException {
+<span class="fc" id="L260">        final var size = channel.size();</span>
+<span class="fc" id="L261">        final var buffer = ByteBuffer.allocate(BUFFER_SIZE);</span>
+<span class="fc" id="L262">        var position = 0L;</span>
+<span class="fc" id="L263">        var matched = 0;</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        while (position &lt; size) {</span>
+<span class="fc" id="L265">            buffer.clear();</span>
+<span class="fc" id="L266">            final var n = channel.read(buffer, position);</span>
+<span class="pc bpc" id="L267" title="1 of 2 branches missed.">            if (n &lt;= 0) {</span>
+<span class="nc" id="L268">                break;</span>
+            }
+<span class="fc" id="L270">            final var bytes = buffer.array();</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L272">                final var b = bytes[i];</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">                if (b == APPENDED_START[matched]) {</span>
+<span class="fc" id="L274">                    matched++;</span>
+<span class="fc bfc" id="L275" title="All 2 branches covered.">                    if (matched == APPENDED_START.length) {</span>
+<span class="fc" id="L276">                        return parseAppendedTag(channel, position + i + 1 - APPENDED_START.length);</span>
+                    }
+                } else {
+<span class="fc bfc" id="L279" title="All 2 branches covered.">                    matched = b == APPENDED_START[0] ? 1 : 0;</span>
+                }
+            }
+<span class="fc" id="L282">            position += n;</span>
+<span class="fc" id="L283">        }</span>
+<span class="fc" id="L284">        return new Layout(size, -1, false);</span>
+    }
+
+    /**
+     * Reads the tag of the appended data.
+     *
+     * @param channel channel of the file.
+     * @param start   position of the {@code &lt;}.
+     * @return layout of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the tag is malformed.
+     */
+    private static Layout parseAppendedTag(final FileChannel channel, final long start) throws IOException,
+            GeometryDataException {
+<span class="fc" id="L298">        final var buffer = ByteBuffer.allocate(TAG_LIMIT);</span>
+<span class="fc" id="L299">        final var n = channel.read(buffer, start);</span>
+<span class="fc" id="L300">        final var text = new String(buffer.array(), 0, Math.max(n, 0), StandardCharsets.ISO_8859_1);</span>
+<span class="fc" id="L301">        final var close = text.indexOf('&gt;');</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">        if (close &lt; 0) {</span>
+<span class="fc" id="L303">            throw new GeometryDataException(&quot;the AppendedData element is malformed&quot;);</span>
+        }
+<span class="fc" id="L305">        final var tag = text.substring(0, close);</span>
+<span class="fc" id="L306">        var i = close + 1;</span>
+<span class="fc bfc" id="L307" title="All 4 branches covered.">        while (i &lt; text.length() &amp;&amp; Character.isWhitespace(text.charAt(i))) {</span>
+<span class="fc" id="L308">            i++;</span>
+        }
+<span class="fc bfc" id="L310" title="All 4 branches covered.">        if (i &gt;= text.length() || text.charAt(i) != '_') {</span>
+<span class="fc" id="L311">            throw new GeometryDataException(&quot;the appended data does not start with an underscore&quot;);</span>
+        }
+<span class="fc" id="L313">        return new Layout(start, start + i + 1, tag.contains(&quot;base64&quot;));</span>
+    }
+
+    /**
+     * Layout of the file.
+     *
+     * @param headLength length of the part of the file that is XML.
+     * @param dataStart  position where appended data starts, after the underscore, or -1 if there is none.
+     * @param base64     true if appended data is encoded in base64.
+     */
+<span class="fc" id="L323">    private record Layout(long headLength, long dataStart, boolean base64) {</span>
+    }
+
+    /**
+     * Kinds of arrays that the sinks of tuples build.
+     */
+<span class="fc" id="L329">    private enum Mode {</span>
+        /**
+         * Positions.
+         */
+<span class="fc" id="L333">        POSITION,</span>
+        /**
+         * Normals.
+         */
+<span class="fc" id="L337">        NORMAL,</span>
+        /**
+         * Texture coordinates.
+         */
+<span class="fc" id="L341">        TEXTURE,</span>
+        /**
+         * Colors.
+         */
+<span class="fc" id="L345">        COLOR,</span>
+        /**
+         * Extra attribute.
+         */
+<span class="fc" id="L349">        ATTRIBUTE</span>
+    }
+
+    /**
+     * Stream over the first bytes of a file, read with positional reads.
+     */
+    private static final class BoundedStream extends InputStream {
+
+        /**
+         * Channel of the file.
+         */
+        private final FileChannel channel;
+
+        /**
+         * Number of bytes that can be read.
+         */
+        private final long limit;
+
+        /**
+         * Single byte buffer.
+         */
+<span class="fc" id="L370">        private final byte[] single = new byte[1];</span>
+
+        /**
+         * Position of the next byte.
+         */
+        private long position;
+
+        /**
+         * Constructor.
+         *
+         * @param channel channel of the file.
+         * @param limit   number of bytes that can be read.
+         */
+<span class="fc" id="L383">        BoundedStream(final FileChannel channel, final long limit) {</span>
+<span class="fc" id="L384">            this.channel = channel;</span>
+<span class="fc" id="L385">            this.limit = limit;</span>
+<span class="fc" id="L386">        }</span>
+
+        @Override
+        public int read() throws IOException {
+<span class="fc" id="L390">            final var n = read(single, 0, 1);</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">            return n &lt; 0 ? -1 : single[0] &amp; BYTE_MASK;</span>
+        }
+
+        @Override
+        public int read(final byte[] b, final int off, final int len) throws IOException {
+<span class="pc bpc" id="L396" title="1 of 2 branches missed.">            if (len == 0) {</span>
+<span class="nc" id="L397">                return 0;</span>
+            }
+<span class="fc bfc" id="L399" title="All 2 branches covered.">            if (position &gt;= limit) {</span>
+<span class="fc" id="L400">                return -1;</span>
+            }
+<span class="fc" id="L402">            final var n = (int) Math.min(len, limit - position);</span>
+<span class="fc" id="L403">            final var read = channel.read(ByteBuffer.wrap(b, off, n), position);</span>
+<span class="pc bpc" id="L404" title="1 of 2 branches missed.">            if (read &gt; 0) {</span>
+<span class="fc" id="L405">                position += read;</span>
+            }
+<span class="fc" id="L407">            return read;</span>
+        }
+    }
+
+    /**
+     * Sink of the tuples of an array that go to the stager.
+     */
+    private final class TupleSink implements VTKXmlDecoder.Sink {
+
+        /**
+         * What the tuples are.
+         */
+        private final Mode mode;
+
+        /**
+         * Name of the array, for attributes.
+         */
+        private final String name;
+
+        /**
+         * Number of components.
+         */
+        private final int components;
+
+        /**
+         * Number of tuples expected, or -1 if it is unknown.
+         */
+        private final long expected;
+
+        /**
+         * Piece of the array.
+         */
+        private final Session session;
+
+        /**
+         * Components of the tuple being read.
+         */
+        private final float[] tuple;
+
+        /**
+         * Number of components read of the tuple.
+         */
+        private int filled;
+
+        /**
+         * Number of tuples read.
+         */
+        private long count;
+
+        /**
+         * Constructor.
+         *
+         * @param session    session that owns the array.
+         * @param mode       what the tuples are.
+         * @param name       name, for attributes.
+         * @param components number of components.
+         * @param expected   number of tuples expected, or -1.
+         */
+        TupleSink(final Session session, final Mode mode, final String name, final int components,
+<span class="fc" id="L466">                  final long expected) {</span>
+<span class="fc" id="L467">            this.session = session;</span>
+<span class="fc" id="L468">            this.mode = mode;</span>
+<span class="fc" id="L469">            this.name = name;</span>
+<span class="fc" id="L470">            this.components = components;</span>
+<span class="fc" id="L471">            this.expected = expected;</span>
+<span class="fc" id="L472">            this.tuple = new float[components];</span>
+<span class="fc" id="L473">        }</span>
+
+        @Override
+        public void value(final double value) throws IOException {
+<span class="fc" id="L477">            tuple[filled++] = (float) value;</span>
+<span class="fc bfc" id="L478" title="All 2 branches covered.">            if (filled == components) {</span>
+<span class="fc" id="L479">                filled = 0;</span>
+<span class="fc" id="L480">                count++;</span>
+<span class="fc bfc" id="L481" title="All 5 branches covered.">                switch (mode) {</span>
+<span class="fc" id="L482">                    case POSITION -&gt; stager.addPosition(tuple[0], tuple[1], tuple[2]);</span>
+<span class="fc" id="L483">                    case NORMAL -&gt; stager.addNormal(tuple[0], tuple[1], tuple[2]);</span>
+<span class="fc" id="L484">                    case TEXTURE -&gt; stager.addTextureCoordinate(tuple[0], tuple[1]);</span>
+<span class="fc" id="L485">                    case COLOR -&gt; stager.addColor((int) tuple[0], (int) tuple[1], (int) tuple[2],</span>
+<span class="fc bfc" id="L486" title="All 2 branches covered.">                            components == RGBA_COMPONENTS ? (int) tuple[VECTOR_COMPONENTS] : OPAQUE);</span>
+<span class="fc" id="L487">                    default -&gt; stager.addAttribute(name, tuple);</span>
+                }
+            }
+<span class="fc" id="L490">        }</span>
+
+        @Override
+        public void end() throws GeometryDataException {
+<span class="fc bfc" id="L494" title="All 2 branches covered.">            if (filled != 0) {</span>
+<span class="fc" id="L495">                throw new GeometryDataException(THE_ARRAY + name + &quot; ends inside a tuple&quot;);</span>
+            }
+<span class="pc bpc" id="L497" title="1 of 4 branches missed.">            if (expected &gt;= 0 &amp;&amp; count != expected) {</span>
+<span class="fc" id="L498">                throw new GeometryDataException(THE_ARRAY + name + &quot; has &quot; + count + &quot; tuples instead of &quot; + expected);</span>
+            }
+<span class="fc" id="L500">            session.pointArrayEnded(mode, count);</span>
+<span class="fc" id="L501">        }</span>
+    }
+
+    /**
+     * Converts the numbers of ascii text to values of a sink.
+     */
+    private static final class AsciiAdapter implements NumberTokenizer.Sink {
+
+        /**
+         * Receiver of the values.
+         */
+        private final VTKXmlDecoder.Sink sink;
+
+        /**
+         * Constructor.
+         *
+         * @param sink receiver of the values.
+         */
+<span class="fc" id="L519">        AsciiAdapter(final VTKXmlDecoder.Sink sink) {</span>
+<span class="fc" id="L520">            this.sink = sink;</span>
+<span class="fc" id="L521">        }</span>
+
+        @Override
+        public void onLong(final long value) throws GeometryDataException {
+<span class="fc" id="L525">            onDouble(value);</span>
+<span class="fc" id="L526">        }</span>
+
+        @Override
+        public void onDouble(final double value) throws GeometryDataException {
+            try {
+<span class="fc" id="L531">                sink.value(value);</span>
+<span class="nc" id="L532">            } catch (final IOException e) {</span>
+<span class="nc" id="L533">                throw new GeometryDataException(e);</span>
+<span class="fc" id="L534">            }</span>
+<span class="fc" id="L535">        }</span>
+    }
+
+    /**
+     * State of the reading of one file.
+     */
+    private final class Session {
+
+        /**
+         * Channel of the file.
+         */
+        private final FileChannel channel;
+
+        /**
+         * Layout of the file.
+         */
+        private final Layout layout;
+
+        /**
+         * Meshes that were read.
+         */
+        private final List&lt;StagedMesh&lt;Integer&gt;&gt; meshes;
+
+        /**
+         * Names of the attributes of the piece.
+         */
+<span class="fc" id="L561">        private final Set&lt;String&gt; attributeNames = new HashSet&lt;&gt;();</span>
+
+        /**
+         * Number of tuples of each array of points of the piece.
+         */
+<span class="fc" id="L566">        private final List&lt;Long&gt; pointArrayCounts = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Buffer of text.
+         */
+<span class="fc" id="L571">        private final char[] text = new char[BUFFER_SIZE];</span>
+
+        /**
+         * Byte order of the binary data.
+         */
+<span class="fc" id="L576">        private ByteOrder byteOrder = ByteOrder.LITTLE_ENDIAN;</span>
+
+        /**
+         * True if headers of binary data have 8 bytes.
+         */
+        private boolean longHeader;
+
+        /**
+         * True if binary data is compressed.
+         */
+        private boolean compressed;
+
+        /**
+         * True after the root element.
+         */
+        private boolean rootFound;
+
+        /**
+         * True after the end of the poly data.
+         */
+        private boolean finished;
+
+        /**
+         * True while a piece is being read.
+         */
+        private boolean inPiece;
+
+        /**
+         * Name of the section being read, or null.
+         */
+        private String section;
+
+        /**
+         * Number of points declared by the piece, or -1.
+         */
+        private long numberOfPoints;
+
+        /**
+         * Number of positions read.
+         */
+        private long positionCount;
+
+        /**
+         * Name of the array of normals.
+         */
+        private String normalsName;
+
+        /**
+         * Name of the array of texture coordinates.
+         */
+        private String textureName;
+
+        /**
+         * Name of the active scalars.
+         */
+        private String scalarsName;
+
+        /**
+         * True if the stager has normals.
+         */
+        private boolean hasNormals;
+
+        /**
+         * True if the stager has texture coordinates.
+         */
+        private boolean hasTexture;
+
+        /**
+         * True if the stager has colors.
+         */
+        private boolean hasColors;
+
+        /**
+         * True if the piece has cells.
+         */
+        private boolean hasCells;
+
+        /**
+         * Number of arrays found in the piece, to name those without a name.
+         */
+        private int arrayCount;
+
+        /**
+         * Cells of the section being read.
+         */
+        private VTKXmlCells cells;
+
+        /**
+         * Depth of the elements nested in the array that is being read.
+         */
+        private int nested;
+
+        /**
+         * Tokenizer of the ascii array being read.
+         */
+        private NumberTokenizer tokenizer;
+
+        /**
+         * Sink of the ascii array being read.
+         */
+        private VTKXmlDecoder.Sink asciiSink;
+
+        /**
+         * Decoder of the inline binary array being read.
+         */
+        private VTKXmlDecoder decoder;
+
+        /**
+         * Constructor.
+         *
+         * @param channel channel of the file.
+         * @param layout  layout of the file.
+         * @param meshes  list where meshes are added.
+         */
+<span class="fc" id="L690">        Session(final FileChannel channel, final Layout layout, final List&lt;StagedMesh&lt;Integer&gt;&gt; meshes) {</span>
+<span class="fc" id="L691">            this.channel = channel;</span>
+<span class="fc" id="L692">            this.layout = layout;</span>
+<span class="fc" id="L693">            this.meshes = meshes;</span>
+<span class="fc" id="L694">        }</span>
+
+        /**
+         * Reads the XML.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is not valid.
+         */
+        void run() throws IOException, GeometryDataException {
+<span class="fc" id="L703">            XMLStreamReader reader = null;</span>
+            try {
+<span class="fc" id="L705">                reader = XmlReaders.newReader(new BoundedStream(channel, layout.headLength()));</span>
+<span class="fc bfc" id="L706" title="All 4 branches covered.">                while (!finished &amp;&amp; reader.hasNext()) {</span>
+<span class="fc bfc" id="L707" title="All 4 branches covered.">                    switch (reader.next()) {</span>
+<span class="fc" id="L708">                        case XMLStreamConstants.START_ELEMENT -&gt; start(reader);</span>
+<span class="fc" id="L709">                        case XMLStreamConstants.END_ELEMENT -&gt; end(reader.getLocalName());</span>
+                        case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE -&gt;
+<span class="fc" id="L711">                                characters(reader);</span>
+                        default -&gt; {
+                            // nothing to do
+<span class="fc" id="L714">                        }</span>
+                    }
+                }
+<span class="fc" id="L717">            } catch (final XMLStreamException e) {</span>
+<span class="fc" id="L718">                throw new GeometryDataException(&quot;the file is not a valid VTK XML file: &quot; + e.getMessage(), e);</span>
+            } finally {
+<span class="fc" id="L720">                closeQuietly(reader);</span>
+<span class="fc bfc" id="L721" title="All 2 branches covered.">                if (cells != null) {</span>
+<span class="fc" id="L722">                    cells.close();</span>
+                }
+            }
+<span class="fc bfc" id="L725" title="All 2 branches covered.">            if (!finished) {</span>
+<span class="fc" id="L726">                throw new GeometryDataException(&quot;the file does not have a PolyData element&quot;);</span>
+            }
+<span class="fc" id="L728">        }</span>
+
+        /**
+         * Called when an array of points ends, to check that all of them have the same number of tuples.
+         *
+         * @param mode  what the array is.
+         * @param count number of tuples.
+         */
+        void pointArrayEnded(final Mode mode, final long count) {
+<span class="fc bfc" id="L737" title="All 2 branches covered.">            if (mode == Mode.POSITION) {</span>
+<span class="fc" id="L738">                positionCount = count;</span>
+            } else {
+<span class="fc" id="L740">                pointArrayCounts.add(count);</span>
+            }
+<span class="fc" id="L742">        }</span>
+
+        /**
+         * Handles the start of an element.
+         *
+         * @param reader reader.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is not valid.
+         */
+        private void start(final XMLStreamReader reader) throws IOException, GeometryDataException {
+<span class="pc bpc" id="L752" title="1 of 4 branches missed.">            if (tokenizer != null || decoder != null) {</span>
+<span class="fc" id="L753">                nested++;</span>
+<span class="fc" id="L754">                return;</span>
+            }
+<span class="fc" id="L756">            final var name = reader.getLocalName();</span>
+<span class="fc bfc" id="L757" title="All 2 branches covered.">            if (!rootFound) {</span>
+<span class="fc bfc" id="L758" title="All 2 branches covered.">                if (!ROOT.equals(name)) {</span>
+<span class="fc" id="L759">                    throw new GeometryDataException(&quot;the root element is &quot; + name + &quot; instead of &quot; + ROOT);</span>
+                }
+<span class="fc" id="L761">                rootFound = true;</span>
+<span class="fc" id="L762">                configure(reader);</span>
+<span class="fc" id="L763">                return;</span>
+            }
+<span class="fc bfc" id="L765" title="All 6 branches covered.">            switch (name) {</span>
+<span class="fc" id="L766">                case PIECE -&gt; beginPiece(reader);</span>
+                case DATA_ARRAY -&gt; {
+<span class="pc bpc" id="L768" title="1 of 2 branches missed.">                    if (inPiece) {</span>
+<span class="fc" id="L769">                        beginArray(reader);</span>
+                    }
+                }
+                case POINT_DATA -&gt; {
+<span class="fc" id="L773">                    section = name;</span>
+<span class="fc" id="L774">                    normalsName = reader.getAttributeValue(null, &quot;Normals&quot;);</span>
+<span class="fc" id="L775">                    textureName = reader.getAttributeValue(null, &quot;TCoords&quot;);</span>
+<span class="fc" id="L776">                    scalarsName = reader.getAttributeValue(null, &quot;Scalars&quot;);</span>
+<span class="fc" id="L777">                }</span>
+<span class="fc" id="L778">                case POINTS, CELL_DATA, FIELD_DATA -&gt; section = name;</span>
+                case VERTS, LINES, STRIPS, POLYS -&gt; {
+<span class="fc" id="L780">                    section = name;</span>
+<span class="pc bpc" id="L781" title="1 of 2 branches missed.">                    if (inPiece) {</span>
+<span class="fc" id="L782">                        cells = new VTKXmlCells(kindOf(name), stager);</span>
+                    }
+                }
+                default -&gt; {
+                    // not used
+                }
+            }
+<span class="fc" id="L789">        }</span>
+
+        /**
+         * Handles the end of an element.
+         *
+         * @param name name of the element.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is not valid.
+         */
+        private void end(final String name) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L799" title="All 2 branches covered.">            if (nested &gt; 0) {</span>
+<span class="fc" id="L800">                nested--;</span>
+<span class="fc" id="L801">                return;</span>
+            }
+<span class="fc bfc" id="L803" title="All 6 branches covered.">            switch (name) {</span>
+<span class="fc" id="L804">                case DATA_ARRAY -&gt; endArray();</span>
+<span class="fc" id="L805">                case PIECE -&gt; endPiece();</span>
+                case VERTS, LINES, STRIPS, POLYS -&gt; {
+<span class="pc bpc" id="L807" title="1 of 2 branches missed.">                    if (cells != null) {</span>
+<span class="fc" id="L808">                        final var emitted = cells.getCells();</span>
+<span class="fc" id="L809">                        final var done = cells;</span>
+<span class="fc" id="L810">                        cells = null;</span>
+<span class="fc" id="L811">                        done.finish();</span>
+<span class="fc bfc" id="L812" title="All 2 branches covered.">                        hasCells |= emitted &gt; 0;</span>
+                    }
+<span class="fc" id="L814">                    section = null;</span>
+<span class="fc" id="L815">                }</span>
+<span class="fc" id="L816">                case POINTS, POINT_DATA, CELL_DATA, FIELD_DATA -&gt; section = null;</span>
+<span class="fc" id="L817">                case POLY_DATA -&gt; finished = true;</span>
+                default -&gt; {
+                    // not used
+                }
+            }
+<span class="fc" id="L822">        }</span>
+
+        /**
+         * Gets the kind of cells of a section.
+         *
+         * @param name name of the element of the section.
+         * @return kind of cells.
+         */
+        private VTKXmlCells.Kind kindOf(final String name) {
+<span class="fc bfc" id="L831" title="All 4 branches covered.">            return switch (name) {</span>
+<span class="fc" id="L832">                case VERTS -&gt; VTKXmlCells.Kind.VERTS;</span>
+<span class="fc" id="L833">                case LINES -&gt; VTKXmlCells.Kind.LINES;</span>
+<span class="fc" id="L834">                case STRIPS -&gt; VTKXmlCells.Kind.STRIPS;</span>
+<span class="fc" id="L835">                default -&gt; VTKXmlCells.Kind.POLYS;</span>
+            };
+        }
+
+        /**
+         * Reads the attributes of the root element.
+         *
+         * @param reader reader.
+         * @throws GeometryDataException if the file is not a supported {@code PolyData} file.
+         */
+        private void configure(final XMLStreamReader reader) throws GeometryDataException {
+<span class="fc" id="L846">            final var type = reader.getAttributeValue(null, TYPE_ATTRIBUTE);</span>
+<span class="fc bfc" id="L847" title="All 2 branches covered.">            if (!POLY_DATA.equals(type)) {</span>
+<span class="fc" id="L848">                throw new GeometryDataException(&quot;the VTK XML data set &quot; + type + &quot; is not supported, only PolyData&quot;);</span>
+            }
+<span class="fc" id="L850">            final var order = reader.getAttributeValue(null, &quot;byte_order&quot;);</span>
+<span class="fc bfc" id="L851" title="All 4 branches covered.">            if (order == null || &quot;LittleEndian&quot;.equals(order)) {</span>
+<span class="fc" id="L852">                byteOrder = ByteOrder.LITTLE_ENDIAN;</span>
+<span class="fc bfc" id="L853" title="All 2 branches covered.">            } else if (&quot;BigEndian&quot;.equals(order)) {</span>
+<span class="fc" id="L854">                byteOrder = ByteOrder.BIG_ENDIAN;</span>
+            } else {
+<span class="fc" id="L856">                throw new GeometryDataException(&quot;unknown byte order &quot; + order);</span>
+            }
+<span class="fc" id="L858">            final var header = reader.getAttributeValue(null, &quot;header_type&quot;);</span>
+<span class="fc bfc" id="L859" title="All 4 branches covered.">            if (header == null || &quot;UInt32&quot;.equals(header)) {</span>
+<span class="fc" id="L860">                longHeader = false;</span>
+<span class="fc bfc" id="L861" title="All 2 branches covered.">            } else if (&quot;UInt64&quot;.equals(header)) {</span>
+<span class="fc" id="L862">                longHeader = true;</span>
+            } else {
+<span class="fc" id="L864">                throw new GeometryDataException(&quot;unsupported header type &quot; + header);</span>
+            }
+<span class="fc" id="L866">            final var compressor = reader.getAttributeValue(null, &quot;compressor&quot;);</span>
+<span class="pc bpc" id="L867" title="1 of 6 branches missed.">            if (compressor != null &amp;&amp; !compressor.isEmpty() &amp;&amp; !VTKXmlDecoder.ZLIB_COMPRESSOR.equals(compressor)) {</span>
+<span class="fc" id="L868">                throw new GeometryDataException(&quot;the compressor &quot; + compressor + &quot; is not supported, only &quot;</span>
+                        + VTKXmlDecoder.ZLIB_COMPRESSOR);
+            }
+<span class="pc bpc" id="L871" title="1 of 4 branches missed.">            compressed = compressor != null &amp;&amp; !compressor.isEmpty();</span>
+<span class="fc" id="L872">        }</span>
+
+        /**
+         * Starts a piece.
+         *
+         * @param reader reader.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the attributes are not valid.
+         */
+        private void beginPiece(final XMLStreamReader reader) throws IOException, GeometryDataException {
+<span class="fc" id="L882">            final var points = reader.getAttributeValue(null, &quot;NumberOfPoints&quot;);</span>
+            try {
+<span class="fc bfc" id="L884" title="All 2 branches covered.">                numberOfPoints = points == null ? -1 : Long.parseLong(points.trim());</span>
+<span class="fc" id="L885">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L886">                throw new GeometryDataException(&quot;invalid NumberOfPoints &quot; + points, e);</span>
+<span class="fc" id="L887">            }</span>
+<span class="fc" id="L888">            stager.beginMesh(null, 1);</span>
+<span class="fc" id="L889">            inPiece = true;</span>
+<span class="fc" id="L890">            positionCount = 0;</span>
+<span class="fc" id="L891">            hasNormals = false;</span>
+<span class="fc" id="L892">            hasTexture = false;</span>
+<span class="fc" id="L893">            hasColors = false;</span>
+<span class="fc" id="L894">            hasCells = false;</span>
+<span class="fc" id="L895">            arrayCount = 0;</span>
+<span class="fc" id="L896">            attributeNames.clear();</span>
+<span class="fc" id="L897">            pointArrayCounts.clear();</span>
+<span class="fc" id="L898">        }</span>
+
+        /**
+         * Finishes a piece and stages its mesh.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the piece is not valid.
+         */
+        private void endPiece() throws IOException, GeometryDataException {
+<span class="pc bpc" id="L907" title="1 of 2 branches missed.">            if (!inPiece) {</span>
+<span class="nc" id="L908">                return;</span>
+            }
+<span class="fc" id="L910">            inPiece = false;</span>
+<span class="fc bfc" id="L911" title="All 2 branches covered.">            for (final var count : pointArrayCounts) {</span>
+<span class="pc bpc" id="L912" title="1 of 2 branches missed.">                if (count != positionCount) {</span>
+<span class="nc" id="L913">                    throw new GeometryDataException(&quot;an array of the points has &quot; + count + &quot; tuples but there are &quot;</span>
+                            + positionCount + &quot; points&quot;);
+                }
+<span class="fc" id="L916">            }</span>
+<span class="fc bfc" id="L917" title="All 2 branches covered.">            if (!hasCells) {</span>
+<span class="fc" id="L918">                final var corner = new int[1];</span>
+<span class="fc bfc" id="L919" title="All 2 branches covered.">                for (var i = 0L; i &lt; positionCount; i++) {</span>
+<span class="fc" id="L920">                    corner[0] = (int) i;</span>
+<span class="fc" id="L921">                    stager.addPoint(KEY, corner);</span>
+                }
+            }
+<span class="fc" id="L924">            final var mesh = stager.endMesh();</span>
+<span class="fc bfc" id="L925" title="All 2 branches covered.">            if (positionCount == 0) {</span>
+<span class="fc" id="L926">                mesh.close();</span>
+            } else {
+<span class="fc" id="L928">                meshes.add(mesh);</span>
+            }
+<span class="fc" id="L930">        }</span>
+
+        /**
+         * Starts a {@code DataArray}: creates its sink and, when its data is appended, reads it.
+         *
+         * @param reader reader.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
+         */
+        private void beginArray(final XMLStreamReader reader) throws IOException, GeometryDataException {
+<span class="fc" id="L940">            arrayCount++;</span>
+<span class="fc" id="L941">            final var typeName = reader.getAttributeValue(null, TYPE_ATTRIBUTE);</span>
+<span class="fc" id="L942">            final var type = VTKXmlDecoder.Type.of(typeName);</span>
+<span class="fc" id="L943">            final var name = reader.getAttributeValue(null, &quot;Name&quot;);</span>
+<span class="fc" id="L944">            final var componentsText = reader.getAttributeValue(null, &quot;NumberOfComponents&quot;);</span>
+            final int components;
+            try {
+<span class="fc bfc" id="L947" title="All 2 branches covered.">                components = componentsText == null ? 1 : Integer.parseInt(componentsText.trim());</span>
+<span class="fc" id="L948">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L949">                throw new GeometryDataException(INVALID_COMPONENTS + componentsText, e);</span>
+<span class="fc" id="L950">            }</span>
+<span class="fc bfc" id="L951" title="All 2 branches covered.">            if (components &lt; 1) {</span>
+<span class="fc" id="L952">                throw new GeometryDataException(INVALID_COMPONENTS + componentsText);</span>
+            }
+<span class="fc" id="L954">            final var sink = createSink(typeName, type, name, components);</span>
+<span class="fc bfc" id="L955" title="All 2 branches covered.">            if (sink == null) {</span>
+<span class="fc" id="L956">                return;</span>
+            }
+<span class="fc" id="L958">            final var format = reader.getAttributeValue(null, &quot;format&quot;);</span>
+<span class="fc bfc" id="L959" title="All 2 branches covered.">            if (&quot;ascii&quot;.equals(format)) {</span>
+<span class="fc" id="L960">                asciiSink = sink;</span>
+<span class="fc" id="L961">                tokenizer = new NumberTokenizer(new AsciiAdapter(sink), false);</span>
+<span class="fc bfc" id="L962" title="All 2 branches covered.">            } else if (&quot;binary&quot;.equals(format)) {</span>
+<span class="fc" id="L963">                decoder = new VTKXmlDecoder(sink, type, byteOrder, longHeader, compressed);</span>
+<span class="fc bfc" id="L964" title="All 2 branches covered.">            } else if (&quot;appended&quot;.equals(format)) {</span>
+<span class="fc" id="L965">                readAppended(new VTKXmlDecoder(sink, type, byteOrder, longHeader, compressed),</span>
+<span class="fc" id="L966">                        reader.getAttributeValue(null, &quot;offset&quot;));</span>
+            } else {
+<span class="fc" id="L968">                throw new GeometryDataException(&quot;unknown format &quot; + format + &quot; of the array &quot; + name);</span>
+            }
+<span class="fc" id="L970">        }</span>
+
+        /**
+         * Finishes the {@code DataArray} that is being read.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
+         */
+        private void endArray() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L979" title="All 2 branches covered.">            if (tokenizer != null) {</span>
+<span class="fc" id="L980">                final var done = tokenizer;</span>
+<span class="fc" id="L981">                final var sink = asciiSink;</span>
+<span class="fc" id="L982">                tokenizer = null;</span>
+<span class="fc" id="L983">                asciiSink = null;</span>
+<span class="fc" id="L984">                done.end();</span>
+<span class="fc" id="L985">                sink.end();</span>
+<span class="fc bfc" id="L986" title="All 2 branches covered.">            } else if (decoder != null) {</span>
+<span class="fc" id="L987">                final var done = decoder;</span>
+<span class="fc" id="L988">                decoder = null;</span>
+<span class="fc" id="L989">                done.end();</span>
+            }
+<span class="fc" id="L991">        }</span>
+
+        /**
+         * Handles text inside an element.
+         *
+         * @param reader reader.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the text is not valid.
+         * @throws XMLStreamException    if the XML cannot be read.
+         */
+        private void characters(final XMLStreamReader reader) throws IOException, GeometryDataException,
+                XMLStreamException {
+<span class="fc bfc" id="L1003" title="All 6 branches covered.">            if (nested &gt; 0 || (tokenizer == null &amp;&amp; decoder == null)) {</span>
+<span class="fc" id="L1004">                return;</span>
+            }
+<span class="fc" id="L1006">            final var length = reader.getTextLength();</span>
+<span class="fc" id="L1007">            var start = 0;</span>
+<span class="fc bfc" id="L1008" title="All 2 branches covered.">            while (start &lt; length) {</span>
+<span class="fc" id="L1009">                final var n = reader.getTextCharacters(start, text, 0, Math.min(text.length, length - start));</span>
+<span class="pc bpc" id="L1010" title="1 of 2 branches missed.">                if (n &lt;= 0) {</span>
+<span class="nc" id="L1011">                    break;</span>
+                }
+<span class="fc bfc" id="L1013" title="All 2 branches covered.">                if (tokenizer != null) {</span>
+<span class="fc" id="L1014">                    tokenizer.accept(text, 0, n);</span>
+                } else {
+<span class="fc" id="L1016">                    decoder.acceptBase64(text, 0, n);</span>
+                }
+<span class="fc" id="L1018">                start += n;</span>
+<span class="fc" id="L1019">            }</span>
+<span class="fc" id="L1020">        }</span>
+
+        /**
+         * Reads an array of the appended data.
+         *
+         * @param appended decoder of the array.
+         * @param offset   text of the {@code offset} attribute.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
+         */
+        private void readAppended(final VTKXmlDecoder appended, final String offset) throws IOException,
+                GeometryDataException {
+<span class="fc bfc" id="L1032" title="All 2 branches covered.">            if (layout.dataStart() &lt; 0) {</span>
+<span class="fc" id="L1033">                throw new GeometryDataException(&quot;the file has no AppendedData element&quot;);</span>
+            }
+            final long start;
+            try {
+<span class="pc bpc" id="L1037" title="1 of 2 branches missed.">                start = offset == null ? 0 : Long.parseLong(offset.trim());</span>
+<span class="fc" id="L1038">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L1039">                throw new GeometryDataException(INVALID_OFFSET + offset, e);</span>
+<span class="fc" id="L1040">            }</span>
+<span class="fc bfc" id="L1041" title="All 2 branches covered.">            if (start &lt; 0) {</span>
+<span class="fc" id="L1042">                throw new GeometryDataException(INVALID_OFFSET + offset);</span>
+            }
+<span class="fc" id="L1044">            final var buffer = ByteBuffer.allocate(BUFFER_SIZE);</span>
+<span class="fc" id="L1045">            var position = layout.dataStart() + start;</span>
+<span class="fc bfc" id="L1046" title="All 2 branches covered.">            while (!appended.isDone()) {</span>
+<span class="fc" id="L1047">                buffer.clear();</span>
+<span class="fc" id="L1048">                final var n = channel.read(buffer, position);</span>
+<span class="fc bfc" id="L1049" title="All 2 branches covered.">                if (n &lt;= 0) {</span>
+<span class="fc" id="L1050">                    break;</span>
+                }
+<span class="fc" id="L1052">                position += n;</span>
+<span class="fc bfc" id="L1053" title="All 2 branches covered.">                if (layout.base64()) {</span>
+<span class="fc" id="L1054">                    appended.acceptBase64(buffer.array(), 0, n);</span>
+                } else {
+<span class="fc" id="L1056">                    appended.acceptRaw(buffer.array(), 0, n);</span>
+                }
+<span class="fc" id="L1058">            }</span>
+<span class="fc" id="L1059">            appended.end();</span>
+<span class="fc" id="L1060">        }</span>
+
+        /**
+         * Creates the sink of an array according to its section.
+         *
+         * @param typeName   name of the type in the file.
+         * @param type       type, or null if it is not supported.
+         * @param name       name of the array, or null.
+         * @param components number of components.
+         * @return the sink, or null if the array is skipped.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
+         */
+        private VTKXmlDecoder.Sink createSink(final String typeName, final VTKXmlDecoder.Type type,
+                                              final String name, final int components) throws IOException,
+                GeometryDataException {
+<span class="pc bpc" id="L1076" title="1 of 2 branches missed.">            if (section == null) {</span>
+<span class="nc" id="L1077">                return null;</span>
+            }
+<span class="fc bfc" id="L1079" title="All 4 branches covered.">            return switch (section) {</span>
+                case POINTS -&gt; {
+<span class="fc" id="L1081">                    requireType(typeName, type);</span>
+<span class="fc bfc" id="L1082" title="All 2 branches covered.">                    if (components != VECTOR_COMPONENTS) {</span>
+<span class="fc" id="L1083">                        throw new GeometryDataException(&quot;the points have &quot; + components + &quot; components instead of 3&quot;);</span>
+                    }
+<span class="fc" id="L1085">                    yield new TupleSink(this, Mode.POSITION, POINTS, components, numberOfPoints);</span>
+                }
+<span class="fc bfc" id="L1087" title="All 2 branches covered.">                case POINT_DATA -&gt; type == null ? null : pointDataSink(type, name, components);</span>
+<span class="fc" id="L1088">                case VERTS, LINES, STRIPS, POLYS -&gt; cellsSink(typeName, type, name);</span>
+<span class="fc" id="L1089">                default -&gt; null;</span>
+            };
+        }
+
+        /**
+         * Creates the sink of an array of a cell section.
+         *
+         * @param typeName name of the type in the file.
+         * @param type     type, or null if it is not supported.
+         * @param name     name of the array, or null.
+         * @return the sink, or null if the array is skipped.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
+         */
+        private VTKXmlDecoder.Sink cellsSink(final String typeName, final VTKXmlDecoder.Type type,
+                                             final String name) throws IOException, GeometryDataException {
+<span class="pc bpc" id="L1105" title="1 of 2 branches missed.">            if (cells == null) {</span>
+<span class="nc" id="L1106">                return null;</span>
+            }
+<span class="fc bfc" id="L1108" title="All 2 branches covered.">            if (CONNECTIVITY_NAME.equals(name)) {</span>
+<span class="fc" id="L1109">                requireType(typeName, type);</span>
+<span class="fc" id="L1110">                return cells.connectivity();</span>
+            }
+<span class="pc bpc" id="L1112" title="1 of 2 branches missed.">            if (OFFSETS_NAME.equals(name)) {</span>
+<span class="fc" id="L1113">                requireType(typeName, type);</span>
+<span class="fc" id="L1114">                return cells.offsets();</span>
+            }
+<span class="nc" id="L1116">            return null;</span>
+        }
+
+        /**
+         * Creates the sink of an array of point data, declaring it in the stager.
+         *
+         * @param type       type of the array.
+         * @param name       name of the array, or null.
+         * @param components number of components.
+         * @return the sink, or null if the array is skipped (a duplicated name).
+         * @throws IOException if an I/O error occurs.
+         */
+        private VTKXmlDecoder.Sink pointDataSink(final VTKXmlDecoder.Type type, final String name,
+                                                 final int components) throws IOException {
+<span class="fc bfc" id="L1130" title="All 2 branches covered.">            final var arrayName = name == null ? &quot;array&quot; + arrayCount : name;</span>
+<span class="fc bfc" id="L1131" title="All 6 branches covered.">            if (!hasNormals &amp;&amp; components == VECTOR_COMPONENTS &amp;&amp; arrayName.equals(normalsName)) {</span>
+<span class="fc" id="L1132">                hasNormals = true;</span>
+<span class="fc" id="L1133">                stager.useNormals(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L1134">                return new TupleSink(this, Mode.NORMAL, arrayName, components, numberOfPoints);</span>
+            }
+<span class="fc bfc" id="L1136" title="All 6 branches covered.">            if (!hasTexture &amp;&amp; components &gt;= TEXTURE_COMPONENTS &amp;&amp; arrayName.equals(textureName)) {</span>
+<span class="fc" id="L1137">                hasTexture = true;</span>
+<span class="fc" id="L1138">                stager.useTextureCoordinates(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L1139">                return new TupleSink(this, Mode.TEXTURE, arrayName, components, numberOfPoints);</span>
+            }
+<span class="fc bfc" id="L1141" title="All 8 branches covered.">            if (!hasColors &amp;&amp; type == VTKXmlDecoder.Type.UINT8</span>
+<span class="pc bpc" id="L1142" title="1 of 2 branches missed.">                    &amp;&amp; (components == VECTOR_COMPONENTS || components == RGBA_COMPONENTS) &amp;&amp; isColorName(arrayName)) {</span>
+<span class="fc" id="L1143">                hasColors = true;</span>
+<span class="fc" id="L1144">                stager.useColors(components, StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L1145">                return new TupleSink(this, Mode.COLOR, arrayName, components, numberOfPoints);</span>
+            }
+<span class="fc bfc" id="L1147" title="All 2 branches covered.">            if (!attributeNames.add(arrayName)) {</span>
+<span class="fc" id="L1148">                return null;</span>
+            }
+<span class="fc" id="L1150">            stager.useAttribute(arrayName, components, StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L1151">            return new TupleSink(this, Mode.ATTRIBUTE, arrayName, components, numberOfPoints);</span>
+        }
+
+        /**
+         * Indicates whether an array of bytes with this name gives the colors.
+         *
+         * @param arrayName name of the array.
+         * @return true if it is the active scalars or is named like colors.
+         */
+        private boolean isColorName(final String arrayName) {
+<span class="fc bfc" id="L1161" title="All 2 branches covered.">            if (arrayName.equals(scalarsName)) {</span>
+<span class="fc" id="L1162">                return true;</span>
+            }
+<span class="fc" id="L1164">            final var lower = arrayName.toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L1165" title="1 of 6 branches missed.">            return &quot;rgb&quot;.equals(lower) || &quot;rgba&quot;.equals(lower) || &quot;colors&quot;.equals(lower);</span>
+        }
+
+        /**
+         * Checks that a type is supported.
+         *
+         * @param typeName name of the type in the file.
+         * @param type     type, or null.
+         * @throws GeometryDataException if the type is null.
+         */
+        private void requireType(final String typeName, final VTKXmlDecoder.Type type) throws GeometryDataException {
+<span class="fc bfc" id="L1176" title="All 2 branches covered.">            if (type == null) {</span>
+<span class="fc" id="L1177">                throw new GeometryDataException(&quot;the type &quot; + typeName + &quot; is not supported here&quot;);</span>
+            }
+<span class="fc" id="L1179">        }</span>
+
+        /**
+         * Closes a reader ignoring failures.
+         *
+         * @param reader reader, or null.
+         */
+        private void closeQuietly(final XMLStreamReader reader) {
+<span class="fc bfc" id="L1187" title="All 2 branches covered.">            if (reader != null) {</span>
+                try {
+<span class="fc" id="L1189">                    reader.close();</span>
+<span class="nc" id="L1190">                } catch (final XMLStreamException ignored) {</span>
+                    // nothing else can be done
+<span class="fc" id="L1192">                }</span>
+            }
+<span class="fc" id="L1194">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

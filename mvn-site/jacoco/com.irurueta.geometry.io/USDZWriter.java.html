@@ -1,0 +1,1228 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDZWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">USDZWriter.java</span></div><h1>USDZWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import com.irurueta.geometry.io.internal.usd.USDALayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDCLayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDFormat;
+import com.irurueta.geometry.io.internal.usd.USDLayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDMaterialWriter;
+import com.irurueta.geometry.io.internal.usd.USDNames;
+import com.irurueta.geometry.io.internal.usd.USDZPackageWriter;
+import java.io.BufferedOutputStream;
+import java.io.Closeable;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.zip.CRC32;
+
+/**
+ * Writes a mesh as a USD layer, either to a file or to a stream. The mesh is read once from the reader, one chunk at a
+ * time, so memory does not depend on the number of vertices or faces: every {@link DataChunk} becomes a {@code Mesh},
+ * {@code Points} or {@code BasisCurves} prim under the root prim, and every material a {@code UsdPreviewSurface}
+ * material.
+ * &lt;p&gt;
+ * Two options select what is written (they are independent):
+ * &lt;ul&gt;
+ * &lt;li&gt;the encoding of the layer ({@link USDLayerEncoding}): {@code USDA} is text and {@code USDC} is the binary crate
+ * format;&lt;/li&gt;
+ * &lt;li&gt;whether the layer is inside a USDZ package ({@link #isPackaged()}): an uncompressed ZIP whose files are aligned
+ *     to
+ * 64 bytes, with the layer as its first file and the images in {@code textures/}. Otherwise only the layer is written
+ * and its images go next to it.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * By default a file that ends in {@code .usdz}, and any stream, is a package with a USDC layer; {@code .usda} is a
+ * plain text layer; and {@code .usdc} and {@code .usd} are plain crate layers. Anything else is a package.
+ * &lt;p&gt;
+ * The layer and the images are staged in temporary files when they are packaged (the layer must be the first file of
+ * the package and its CRC must be known before its data), and a USDC layer is staged because its header is completed at
+ * the end. They need about the size of the output, and are deleted when writing ends (also after a failure). A package
+ * is limited to 4 GiB and 65535 files, because the format of the package has no ZIP64 extension in OpenUSD: writing
+ * fails with an {@link IOException} before the output is opened if it would exceed them, and a plain {@code .usdc}
+ * file, which has no limit, is recommended instead. A plain USDA layer is streamed to the output.
+ * &lt;p&gt;
+ * Images must be PNG or JPEG (found by their signature); other images are reported as lost. When a plain layer is
+ * written to a stream, the listener must be a {@link USDZWriterListener} to get the images; otherwise they are lost.
+ * Without a listener, the material library and the images of an OBJ source are found next to it, as {@link OBJWriter}
+ * does.
+ * &lt;p&gt;
+ * Units and the up axis are only declared (see {@link #setMetersPerUnit(double)} and {@link #setUpAxis(USDUpAxis)}):
+ * coordinates are never scaled or rotated. Features that USD cannot hold are reported through
+ * {@link #getLostFeatures()} (see {@link GeometryWriter}). The output is never written over the file read by the
+ * reader.
+ */
+public class USDZWriter extends GeometryWriter {
+
+    /**
+     * Width of points and lines by default, in units of the scene.
+     */
+    public static final float DEFAULT_WIDTH = USDChunkWriter.DEFAULT_WIDTH;
+
+    /**
+     * Number of meters of a unit of the scene by default.
+     */
+    public static final double DEFAULT_METERS_PER_UNIT = USDFormat.DEFAULT_METERS_PER_UNIT;
+
+    /**
+     * Largest array of indices of a chunk that is written compressed in a USDC layer. Measured with 64M vertices and
+     * 128M faces, compressed indices make the file 42% smaller when the faces are in order, 23% smaller when they are
+     * in random order and 27% smaller on a real reconstruction, for 0 to 15% more time; larger arrays stay raw so
+     * the temporary memory stays bounded.
+     */
+    private static final int COMPRESSED_INDICES_LIMIT = 4 * 1024 * 1024;
+
+    /**
+     * Base name of the layer inside a package when writing to a stream, or when the file has no name.
+     */
+    private static final String DEFAULT_STREAM_NAME = &quot;model&quot;;
+
+    /**
+     * Prefix of the temporary file that stages the layer.
+     */
+    private static final String LAYER_PREFIX = &quot;usdz-layer-&quot;;
+
+    /**
+     * Prefix of the temporary file that stages the images of a package.
+     */
+    private static final String IMAGES_PREFIX = &quot;usdz-images-&quot;;
+
+    /**
+     * Prefix of the temporary files that keep the images embedded in the source.
+     */
+    private static final String TEXTURE_PREFIX = &quot;usdz-texture-&quot;;
+
+    /**
+     * Suffix of the temporary files.
+     */
+    private static final String TEMPORARY_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Extension of a PNG image, as found by its signature.
+     */
+    private static final String PNG_EXTENSION = &quot;.png&quot;;
+
+    /**
+     * Extension of a JPEG image, as found by its signature.
+     */
+    private static final String JPEG_EXTENSION = &quot;.jpg&quot;;
+
+    /**
+     * Message of the failure when the output would overwrite the file read by the reader.
+     */
+    private static final String OUTPUT_IS_SOURCE = &quot;The output file is the file read by the reader&quot;;
+
+    /**
+     * Size in bytes of the blocks used to read staged files.
+     */
+    private static final int BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * File where the layer or package is written, or null when writing to a stream.
+     */
+    private final File file;
+
+    /**
+     * Encoding set by the user, or null to use the default one.
+     */
+    private USDLayerEncoding layerEncoding;
+
+    /**
+     * Packaging set by the user, or null to use the default one.
+     */
+    private Boolean packaged;
+
+    /**
+     * Number of meters of a unit of the scene.
+     */
+<span class="fc" id="L163">    private double metersPerUnit = DEFAULT_METERS_PER_UNIT;</span>
+
+    /**
+     * Up axis of the scene.
+     */
+<span class="fc" id="L168">    private USDUpAxis upAxis = USDUpAxis.Y;</span>
+
+    /**
+     * Width of points and lines.
+     */
+<span class="fc" id="L173">    private float width = DEFAULT_WIDTH;</span>
+
+    /**
+     * Folder of the temporary files, or null to use the default one.
+     */
+    private File temporaryFolder;
+
+    /**
+     * Largest size in bytes of a package.
+     */
+<span class="fc" id="L183">    private long maxPackageSize = USDZPackageWriter.MAX_UINT32;</span>
+
+    /**
+     * Largest number of files of a package.
+     */
+<span class="fc" id="L188">    private int maxPackageFiles = USDZPackageWriter.MAX_FILES;</span>
+
+    /**
+     * Encoding of the writing in progress.
+     */
+    private USDLayerEncoding encoding;
+
+    /**
+     * Indicates that the writing in progress writes a package.
+     */
+    private boolean packagedOutput;
+
+    /**
+     * Writer of the layer of the writing in progress.
+     */
+    private USDLayerWriter layer;
+
+    /**
+     * Writer of the chunks of the writing in progress.
+     */
+    private USDChunkWriter chunkWriter;
+
+    /**
+     * Writer of the materials of the writing in progress.
+     */
+    private USDMaterialWriter materials;
+
+    /**
+     * Stream where a USDA layer is written when it is staged, or null.
+     */
+    private OutputStream layerStream;
+
+    /**
+     * Output where a plain USDA layer is streamed, or null.
+     */
+    private OutputStream output;
+
+    /**
+     * Temporary file that stages the layer, or null.
+     */
+    private File staged;
+
+    /**
+     * Temporary file that stages the images of a package, or null.
+     */
+    private File stagedImages;
+
+    /**
+     * Stream of the file that stages the images, or null.
+     */
+    private OutputStream imagesStream;
+
+    /**
+     * Number of bytes written to the file that stages the images.
+     */
+    private long imagesLength;
+
+    /**
+     * Image of a package that is being copied, or null.
+     */
+    private StagedImageStream currentImage;
+
+    /**
+     * Images staged for the package, in order.
+     */
+<span class="fc" id="L253">    private final List&lt;StagedImage&gt; images = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Copier of the images of a plain layer, or the one that gives them a unique name in a package.
+     */
+    private TextureOutput textureOutput;
+
+    /**
+     * Texture whose image is being copied.
+     */
+    private Texture currentTexture;
+
+    /**
+     * Stream of the image being copied, given by the listener.
+     */
+    private OutputStream textureStream;
+
+    /**
+     * Indicates that the listener refused the image being copied.
+     */
+    private boolean textureSkipped;
+
+    /**
+     * Keys of the images that have been written.
+     */
+<span class="fc" id="L278">    private final Set&lt;String&gt; imageKeys = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Temporary files holding images embedded in the source that have not been processed yet.
+     */
+<span class="fc" id="L283">    private final List&lt;File&gt; temporaryTextures = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Indicates that the output file has been opened by the writing in progress.
+     */
+    private boolean fileOpened;
+
+    /**
+     * Indicates that the writing in progress has finished successfully.
+     */
+    private boolean completed;
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the mesh to be written.
+     * @param file   file where the layer or package is written.
+     */
+    public USDZWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L302">        super(reader, null);</span>
+<span class="fc" id="L303">        this.file = file;</span>
+<span class="fc" id="L304">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader of the mesh to be written.
+     * @param file     file where the layer or package is written.
+     * @param listener listener to be notified of events (it can be a {@link USDZWriterListener}).
+     */
+    public USDZWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L314">        super(reader, null, listener);</span>
+<span class="fc" id="L315">        this.file = file;</span>
+<span class="fc" id="L316">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the mesh to be written.
+     * @param stream stream where the layer or package is written. It is not closed.
+     */
+    public USDZWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L325">        super(reader, stream);</span>
+<span class="fc" id="L326">        this.file = null;</span>
+<span class="fc" id="L327">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader of the mesh to be written.
+     * @param stream   stream where the layer or package is written. It is not closed.
+     * @param listener listener to be notified of events (it must be a {@link USDZWriterListener} to get the images of
+     *                 a plain layer written to a stream).
+     */
+    public USDZWriter(final GeometryReader reader, final OutputStream stream,
+                      final GeometryWriterListener listener) {
+<span class="fc" id="L339">        super(reader, stream, listener);</span>
+<span class="fc" id="L340">        this.file = null;</span>
+<span class="fc" id="L341">    }</span>
+
+    /**
+     * Gets the file where the layer or package is written.
+     *
+     * @return file, or null when writing to a stream.
+     */
+    public File getFile() {
+<span class="fc" id="L349">        return file;</span>
+    }
+
+    /**
+     * Indicates if this writer is ready to write.
+     *
+     * @return true if there is a reader and either a file or a stream.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L359" title="All 6 branches covered.">        return reader != null &amp;&amp; (file != null || stream != null);</span>
+    }
+
+    /**
+     * Gets the encoding of the layer.
+     *
+     * @return the encoding set by {@link #setLayerEncoding(USDLayerEncoding)} or, by default, {@code USDA} for a file
+     * that ends in {@code .usda} and {@code USDC} otherwise.
+     */
+    public USDLayerEncoding getLayerEncoding() {
+<span class="fc bfc" id="L369" title="All 2 branches covered.">        if (layerEncoding != null) {</span>
+<span class="fc" id="L370">            return layerEncoding;</span>
+        }
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        return hasExtension(USDFormat.EXTENSION_USDA) ? USDLayerEncoding.USDA : USDLayerEncoding.USDC;</span>
+    }
+
+    /**
+     * Sets the encoding of the layer.
+     *
+     * @param layerEncoding encoding, or null to use the default one (see {@link #getLayerEncoding()}).
+     * @throws LockedException if this writer is locked.
+     */
+    public void setLayerEncoding(final USDLayerEncoding layerEncoding) throws LockedException {
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L383">            throw new LockedException();</span>
+        }
+<span class="fc" id="L385">        this.layerEncoding = layerEncoding;</span>
+<span class="fc" id="L386">    }</span>
+
+    /**
+     * Indicates if the layer is written inside a USDZ package.
+     *
+     * @return the value set by {@link #setPackaged(boolean)} or, by default, false for a file that ends in
+     * {@code .usda}, {@code .usdc} or {@code .usd}, and true otherwise (a {@code .usdz} file, any other file and any
+     * stream).
+     */
+    public boolean isPackaged() {
+<span class="fc bfc" id="L396" title="All 2 branches covered.">        if (packaged != null) {</span>
+<span class="fc" id="L397">            return packaged;</span>
+        }
+<span class="fc bfc" id="L399" title="All 4 branches covered.">        return !(hasExtension(USDFormat.EXTENSION_USDA) || hasExtension(USDFormat.EXTENSION_USDC)</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">                || hasExtension(USDFormat.EXTENSION_USD));</span>
+    }
+
+    /**
+     * Sets whether the layer is written inside a USDZ package. A package is limited to 4 GiB and 65535 files.
+     *
+     * @param packaged true to write a package, false to write only the layer, with its images next to it.
+     * @throws LockedException if this writer is locked.
+     */
+    public void setPackaged(final boolean packaged) throws LockedException {
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L411">            throw new LockedException();</span>
+        }
+<span class="fc" id="L413">        this.packaged = packaged;</span>
+<span class="fc" id="L414">    }</span>
+
+    /**
+     * Gets the number of meters of a unit of the scene, which is declared in the layer.
+     *
+     * @return value of {@code metersPerUnit}, {@link #DEFAULT_METERS_PER_UNIT} unless it has been set.
+     */
+    public double getMetersPerUnit() {
+<span class="fc" id="L422">        return metersPerUnit;</span>
+    }
+
+    /**
+     * Sets the number of meters of a unit of the scene. Coordinates are not scaled.
+     *
+     * @param metersPerUnit value of {@code metersPerUnit}, positive and finite.
+     * @throws LockedException          if this writer is locked.
+     * @throws IllegalArgumentException if the value is not positive and finite.
+     */
+    public void setMetersPerUnit(final double metersPerUnit) throws LockedException {
+<span class="fc bfc" id="L433" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L434">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L436" title="All 4 branches covered.">        if (!(metersPerUnit &gt; 0.0) || !Double.isFinite(metersPerUnit)) {</span>
+<span class="fc" id="L437">            throw new IllegalArgumentException(&quot;The meters per unit must be positive and finite&quot;);</span>
+        }
+<span class="fc" id="L439">        this.metersPerUnit = metersPerUnit;</span>
+<span class="fc" id="L440">    }</span>
+
+    /**
+     * Gets the up axis of the scene, which is declared in the layer.
+     *
+     * @return up axis, {@link USDUpAxis#Y} unless it has been set.
+     */
+    public USDUpAxis getUpAxis() {
+<span class="fc" id="L448">        return upAxis;</span>
+    }
+
+    /**
+     * Sets the up axis of the scene. Coordinates are not rotated.
+     *
+     * @param upAxis up axis.
+     * @throws LockedException          if this writer is locked.
+     * @throws IllegalArgumentException if the axis is null.
+     */
+    public void setUpAxis(final USDUpAxis upAxis) throws LockedException {
+<span class="fc bfc" id="L459" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L460">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L462" title="All 2 branches covered.">        if (upAxis == null) {</span>
+<span class="fc" id="L463">            throw new IllegalArgumentException(&quot;upAxis&quot;);</span>
+        }
+<span class="fc" id="L465">        this.upAxis = upAxis;</span>
+<span class="fc" id="L466">    }</span>
+
+    /**
+     * Gets the width of points and lines.
+     *
+     * @return width in units of the scene, {@link #DEFAULT_WIDTH} unless it has been set.
+     */
+    public float getWidth() {
+<span class="fc" id="L474">        return width;</span>
+    }
+
+    /**
+     * Sets the width of points and lines, which are written with a constant width.
+     *
+     * @param width width in units of the scene, positive and finite.
+     * @throws LockedException          if this writer is locked.
+     * @throws IllegalArgumentException if the width is not positive and finite.
+     */
+    public void setWidth(final float width) throws LockedException {
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L486">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L488" title="All 4 branches covered.">        if (!(width &gt; 0.0f) || !Float.isFinite(width)) {</span>
+<span class="fc" id="L489">            throw new IllegalArgumentException(&quot;The width must be positive and finite&quot;);</span>
+        }
+<span class="fc" id="L491">        this.width = width;</span>
+<span class="fc" id="L492">    }</span>
+
+    /**
+     * Gets the folder of the temporary files.
+     *
+     * @return temporary folder, or null (default) to use the folder of the output file or, when writing to a stream,
+     * the temporary folder of the system.
+     */
+    public File getTemporaryFolder() {
+<span class="fc" id="L501">        return temporaryFolder;</span>
+    }
+
+    /**
+     * Sets the folder of the temporary files, which are needed to stage a package and a USDC layer (about the size of
+     * the output) and to keep the images embedded in binary or JSON sources.
+     *
+     * @param temporaryFolder temporary folder, or null to use the folder of the output file or, when writing to a
+     *                        stream, the temporary folder of the system.
+     * @throws LockedException if this writer is locked.
+     */
+    public void setTemporaryFolder(final File temporaryFolder) throws LockedException {
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L514">            throw new LockedException();</span>
+        }
+<span class="fc" id="L516">        this.temporaryFolder = temporaryFolder;</span>
+<span class="fc" id="L517">    }</span>
+
+    /**
+     * Writes the mesh read by the reader.
+     *
+     * @throws GeometryDataException if reading fails or a value cannot be written, including a
+     *                               {@link LostDataException} in strict mode.
+     * @throws IOException           if an I/O error occurs, a package would exceed its limits, or the output would
+     *                               overwrite the file read by the reader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L531">        checkCanWrite();</span>
+<span class="fc bfc" id="L532" title="All 4 branches covered.">        if (file != null &amp;&amp; isReaderFile(file)) {</span>
+<span class="fc" id="L533">            throw new IOException(OUTPUT_IS_SOURCE);</span>
+        }
+
+        try {
+<span class="fc" id="L537">            runWriting(this::writeUsd);</span>
+        } finally {
+<span class="fc" id="L539">            release();</span>
+        }
+<span class="fc" id="L541">    }</span>
+
+    /**
+     * Copies the image of a texture to the output.
+     *
+     * @param texture     texture whose image is copied.
+     * @param textureFile file containing the image.
+     * @throws IOException if the image cannot be copied.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+        try {
+<span class="pc bpc" id="L553" title="2 of 4 branches missed.">            if (chunkWriter != null &amp;&amp; textureFile.exists()) {</span>
+<span class="fc" id="L554">                addImage(texture, textureFile);</span>
+            }
+        } finally {
+<span class="fc bfc" id="L557" title="All 2 branches covered.">            if (temporaryTextures.remove(textureFile)) {</span>
+<span class="fc" id="L558">                deleteQuietly(textureFile);</span>
+            }
+<span class="fc" id="L560">            closeTextureStream();</span>
+        }
+<span class="fc" id="L562">    }</span>
+
+    /**
+     * Gets the material library of an OBJ source, found next to it.
+     *
+     * @param sourceReader reader of the OBJ file.
+     * @param path         path of the library, as written by the source.
+     * @return reader of the library, or null if it cannot be read.
+     */
+    @Override
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+<span class="fc" id="L573">        return WriterHooks.materialReader(sourceReader.file, path, (MaterialReaderListener) getInternalListeners());</span>
+    }
+
+    /**
+     * Gets the image of a texture, found next to the source.
+     *
+     * @param texture texture to be found.
+     * @return file containing the image, or null if it is not available.
+     */
+    @Override
+    File defaultTextureFile(final Texture texture) {
+<span class="fc" id="L584">        return findSourceImage(texture);</span>
+    }
+
+    /**
+     * Creates a temporary file where the reader writes an image embedded in the source.
+     *
+     * @return temporary file, or null if it cannot be created.
+     */
+    @Override
+    File defaultReceivedTextureFile() {
+<span class="fc" id="L594">        return WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, temporaryFolderOrDefault(),</span>
+                temporaryTextures);
+    }
+
+    /**
+     * Sets the limits of a package, so that they can be tested.
+     *
+     * @param newMaxSize  largest size in bytes of the data of a package.
+     * @param newMaxFiles largest number of files of a package.
+     */
+    void setPackageLimits(final long newMaxSize, final int newMaxFiles) {
+<span class="fc" id="L605">        this.maxPackageSize = newMaxSize;</span>
+<span class="fc" id="L606">        this.maxPackageFiles = newMaxFiles;</span>
+<span class="fc" id="L607">    }</span>
+
+    /**
+     * Reads the mesh and writes the layer or package.
+     *
+     * @throws GeometryIOException   if reading or writing fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeUsd() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L618">        completed = false;</span>
+<span class="fc" id="L619">        encoding = getLayerEncoding();</span>
+<span class="fc" id="L620">        packagedOutput = isPackaged();</span>
+<span class="fc" id="L621">        open();</span>
+<span class="fc" id="L622">        final var iter = readChunks();</span>
+<span class="fc" id="L623">        writeDeclaredTextures();</span>
+<span class="fc" id="L624">        writeChunks(iter);</span>
+<span class="fc" id="L625">        finishLayer();</span>
+<span class="fc bfc" id="L626" title="All 2 branches covered.">        if (packagedOutput) {</span>
+<span class="fc" id="L627">            writePackage();</span>
+<span class="fc bfc" id="L628" title="All 2 branches covered.">        } else if (encoding == USDLayerEncoding.USDC) {</span>
+<span class="fc" id="L629">            writeStagedLayer();</span>
+        } else {
+<span class="fc" id="L631">            closeOutput();</span>
+        }
+<span class="fc" id="L633">        completed = true;</span>
+<span class="fc" id="L634">    }</span>
+
+    /**
+     * Creates the destination of the layer and starts it.
+     *
+     * @throws IOException           if a file cannot be created.
+     * @throws GeometryDataException if the metadata of the layer cannot be written.
+     */
+    private void open() throws IOException, GeometryDataException {
+<span class="fc" id="L643">        imageKeys.clear();</span>
+<span class="fc" id="L644">        images.clear();</span>
+<span class="fc" id="L645">        imagesLength = 0L;</span>
+<span class="fc" id="L646">        final var names = new USDNames.Unique();</span>
+<span class="fc bfc" id="L647" title="All 2 branches covered.">        if (packagedOutput) {</span>
+<span class="fc" id="L648">            textureOutput = new TextureOutput(this::openStagedImage);</span>
+<span class="fc bfc" id="L649" title="All 2 branches covered.">        } else if (file != null) {</span>
+<span class="fc" id="L650">            textureOutput = new TextureOutput(folder());</span>
+<span class="fc bfc" id="L651" title="All 2 branches covered.">        } else if (listener instanceof USDZWriterListener) {</span>
+<span class="fc" id="L652">            textureOutput = new TextureOutput(this::openListenerTexture);</span>
+        }
+<span class="fc bfc" id="L654" title="All 2 branches covered.">        if (textureOutput != null) {</span>
+            // USD tools choose how to read an image by its extension
+<span class="fc" id="L656">            textureOutput.useImageExtensions();</span>
+        }
+
+<span class="fc bfc" id="L659" title="All 4 branches covered.">        if (!packagedOutput &amp;&amp; encoding == USDLayerEncoding.USDA) {</span>
+<span class="fc" id="L660">            output = openTarget();</span>
+<span class="fc" id="L661">            layer = new USDALayerWriter(output);</span>
+        } else {
+<span class="fc" id="L663">            staged = createTemporaryFile(LAYER_PREFIX);</span>
+<span class="fc bfc" id="L664" title="All 2 branches covered.">            if (encoding == USDLayerEncoding.USDA) {</span>
+<span class="fc" id="L665">                layerStream = new BufferedOutputStream(new FileOutputStream(staged), GeometryOutput.BUFFER_SIZE);</span>
+<span class="fc" id="L666">                layer = new USDALayerWriter(layerStream);</span>
+            } else {
+<span class="fc" id="L668">                final var crate = new USDCLayerWriter(staged);</span>
+<span class="fc" id="L669">                crate.setCompressedIntArrayLimit(COMPRESSED_INDICES_LIMIT);</span>
+<span class="fc" id="L670">                layer = crate;</span>
+            }
+        }
+
+<span class="fc" id="L674">        layer.begin(USDFormat.ROOT_PRIM, metersPerUnit, upAxis);</span>
+<span class="fc" id="L675">        layer.beginPrim(USDFormat.TYPE_XFORM, USDFormat.ROOT_PRIM,</span>
+                new USDLayerWriter.PrimOptions(USDFormat.KIND_COMPONENT, null, null));
+<span class="fc" id="L677">        materials = new USDMaterialWriter(layer, names);</span>
+<span class="fc" id="L678">        chunkWriter = new USDChunkWriter(layer, names);</span>
+<span class="fc" id="L679">        chunkWriter.setWidth(width);</span>
+<span class="fc" id="L680">    }</span>
+
+    /**
+     * Opens the output file or stream.
+     *
+     * @return output, which does not close the stream of the caller.
+     * @throws IOException if the file cannot be opened.
+     */
+    private OutputStream openTarget() throws IOException {
+<span class="fc bfc" id="L689" title="All 2 branches covered.">        final var target = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);</span>
+<span class="fc" id="L690">        final var result = target.open();</span>
+<span class="fc bfc" id="L691" title="All 2 branches covered.">        fileOpened = file != null;</span>
+<span class="fc" id="L692">        return result;</span>
+    }
+
+    /**
+     * Writes the chunks of the mesh to the layer.
+     *
+     * @param iter iterator of the chunks.
+     * @throws GeometryIOException   if a chunk is not valid or a feature is lost in strict mode.
+     * @throws IOException           if the data cannot be written.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeChunks(final DataChunkIterator iter)
+            throws GeometryIOException, IOException, NotAvailableException {
+<span class="fc bfc" id="L705" title="All 2 branches covered.">        while (iter.hasNext()) {</span>
+<span class="fc" id="L706">            final var chunk = iter.next();</span>
+<span class="fc bfc" id="L707" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L708">                listener.onChunkAvailable(this, chunk);</span>
+            }
+
+            // so that no more textures are written
+<span class="fc" id="L712">            ignoreTextureValidation = true;</span>
+
+<span class="fc" id="L714">            throwPendingLoss();</span>
+<span class="fc bfc" id="L715" title="All 2 branches covered.">            final var material = chunk.isMaterialAvailable() ? chunk.getMaterial() : null;</span>
+<span class="fc bfc" id="L716" title="All 4 branches covered.">            final var hasColors = chunk.isColorDataAvailable() || chunk.isFloatColorDataAvailable();</span>
+<span class="fc" id="L717">            final var binding = materials.write(material, chunk.isTextureCoordinatesDataAvailable(),</span>
+<span class="fc" id="L718">                    chunk.isSecondTextureCoordinatesDataAvailable(), hasColors,</span>
+<span class="fc" id="L719">                    USDChunkWriter.hasTranslucentColors(chunk));</span>
+<span class="fc bfc" id="L720" title="All 2 branches covered.">            if (binding != null) {</span>
+<span class="fc bfc" id="L721" title="All 2 branches covered.">                for (final var feature : binding.lostFeatures()) {</span>
+<span class="fc" id="L722">                    reportLost(feature);</span>
+<span class="fc" id="L723">                }</span>
+            }
+<span class="fc bfc" id="L725" title="All 2 branches covered.">            final var path = binding != null ? binding.path() : null;</span>
+<span class="pc bpc" id="L726" title="1 of 4 branches missed.">            final var doubleSided = material != null &amp;&amp; material.isDoubleSided();</span>
+<span class="fc bfc" id="L727" title="All 2 branches covered.">            final var colorFactor = binding != null ? binding.colorFactor() : null;</span>
+<span class="fc bfc" id="L728" title="All 2 branches covered.">            for (final var feature : chunkWriter.writeChunk(chunk, path, doubleSided, colorFactor)) {</span>
+<span class="fc" id="L729">                reportLost(feature);</span>
+<span class="fc" id="L730">            }</span>
+<span class="fc" id="L731">        }</span>
+<span class="fc" id="L732">    }</span>
+
+    /**
+     * Ends the layer and closes the files that stage the data.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    private void finishLayer() throws IOException {
+<span class="fc" id="L740">        layer.endPrim();</span>
+<span class="fc" id="L741">        layer.end();</span>
+<span class="fc" id="L742">        layer.close();</span>
+<span class="fc bfc" id="L743" title="All 2 branches covered.">        if (layerStream != null) {</span>
+<span class="fc" id="L744">            final var closing = layerStream;</span>
+<span class="fc" id="L745">            layerStream = null;</span>
+<span class="fc" id="L746">            closing.close();</span>
+        }
+<span class="fc bfc" id="L748" title="All 2 branches covered.">        if (imagesStream != null) {</span>
+<span class="fc" id="L749">            final var closing = imagesStream;</span>
+<span class="fc" id="L750">            imagesStream = null;</span>
+<span class="fc" id="L751">            closing.close();</span>
+        }
+<span class="fc" id="L753">    }</span>
+
+    /**
+     * Closes the output of a plain USDA layer.
+     *
+     * @throws IOException if it cannot be closed.
+     */
+    private void closeOutput() throws IOException {
+<span class="fc" id="L761">        final var closing = output;</span>
+<span class="fc" id="L762">        output = null;</span>
+<span class="fc" id="L763">        closing.close();</span>
+<span class="fc" id="L764">    }</span>
+
+    /**
+     * Copies the staged layer to the output.
+     *
+     * @throws IOException if it cannot be written.
+     */
+    private void writeStagedLayer() throws IOException {
+<span class="fc" id="L772">        try (var out = openTarget()) {</span>
+<span class="fc" id="L773">            Files.copy(staged.toPath(), out);</span>
+        }
+<span class="fc" id="L775">    }</span>
+
+    /**
+     * Writes the package: the layer first and then the images. Limits are checked before the output is opened.
+     *
+     * @throws IOException if a limit is exceeded or the package cannot be written.
+     */
+    private void writePackage() throws IOException {
+<span class="fc" id="L783">        final var layerSize = staged.length();</span>
+<span class="fc" id="L784">        final var layerCrc = crcOf(staged);</span>
+<span class="fc" id="L785">        USDZPackageWriter.checkLimits(1 + images.size(), layerSize + imagesLength, maxPackageSize, maxPackageFiles);</span>
+
+<span class="fc" id="L787">        try (var out = openTarget()) {</span>
+<span class="fc" id="L788">            final var zip = new USDZPackageWriter(out, maxPackageSize, maxPackageFiles);</span>
+<span class="fc" id="L789">            try (var input = new FileInputStream(staged)) {</span>
+<span class="fc" id="L790">                zip.add(layerEntryName(), layerSize, layerCrc, input);</span>
+            }
+<span class="fc bfc" id="L792" title="All 2 branches covered.">            for (final var image : images) {</span>
+<span class="fc" id="L793">                try (var input = new BoundedInputStream(stagedImages, image.offset(), image.size())) {</span>
+<span class="fc" id="L794">                    zip.add(USDFormat.TEXTURES_FOLDER + '/' + image.name(), image.size(), image.crc(), input);</span>
+                }
+<span class="fc" id="L796">            }</span>
+<span class="fc" id="L797">            zip.close();</span>
+        }
+<span class="fc" id="L799">    }</span>
+
+    /**
+     * Gets the name of the layer inside the package.
+     *
+     * @return name of the file, with the extension of the encoding.
+     */
+    private String layerEntryName() {
+<span class="fc" id="L807">        var base = DEFAULT_STREAM_NAME;</span>
+<span class="fc bfc" id="L808" title="All 2 branches covered.">        if (file != null) {</span>
+<span class="fc" id="L809">            final var name = file.getName();</span>
+<span class="fc" id="L810">            final var dot = name.lastIndexOf('.');</span>
+<span class="pc bpc" id="L811" title="3 of 4 branches missed.">            final var stem = cleanName(dot &gt; 0 ? name.substring(0, dot) : dot == 0 ? &quot;&quot; : name);</span>
+<span class="pc bpc" id="L812" title="1 of 2 branches missed.">            base = stem.isBlank() ? DEFAULT_STREAM_NAME : stem;</span>
+        }
+<span class="fc bfc" id="L814" title="All 2 branches covered.">        return base + (encoding == USDLayerEncoding.USDA ? USDFormat.EXTENSION_USDA : USDFormat.EXTENSION_USDC);</span>
+    }
+
+    /**
+     * Adds the image of a texture to the output, if it is a PNG or a JPEG.
+     *
+     * @param texture texture whose image is added.
+     * @param image   file containing the image.
+     * @throws IOException if the image cannot be copied.
+     */
+    private void addImage(final Texture texture, final File image) throws IOException {
+<span class="fc" id="L825">        final var key = GLTFMaterialWriter.imageKeyOf(texture);</span>
+<span class="fc bfc" id="L826" title="All 2 branches covered.">        if (imageKeys.contains(key)) {</span>
+<span class="fc" id="L827">            return;</span>
+        }
+<span class="fc" id="L829">        final var extension = TextureOutput.extensionOf(image);</span>
+<span class="fc bfc" id="L830" title="All 6 branches covered.">        if (textureOutput == null || !PNG_EXTENSION.equals(extension) &amp;&amp; !JPEG_EXTENSION.equals(extension)) {</span>
+<span class="fc" id="L831">            recordLost(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L832">            return;</span>
+        }
+
+<span class="fc" id="L835">        currentTexture = texture;</span>
+<span class="fc" id="L836">        textureSkipped = false;</span>
+<span class="fc" id="L837">        currentImage = null;</span>
+<span class="fc" id="L838">        final var name = textureOutput.register(texture, image);</span>
+<span class="fc" id="L839">        finishStagedImage();</span>
+<span class="pc bpc" id="L840" title="1 of 4 branches missed.">        if (textureSkipped || name == null) {</span>
+<span class="fc" id="L841">            recordLost(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L842">            return;</span>
+        }
+<span class="fc bfc" id="L844" title="All 2 branches covered.">        materials.registerImage(texture, packagedOutput ? USDFormat.TEXTURES_FOLDER + '/' + name : name);</span>
+<span class="fc" id="L845">        imageKeys.add(key);</span>
+<span class="fc" id="L846">    }</span>
+
+    /**
+     * Opens the stream that stages an image of a package.
+     *
+     * @param name name of the image.
+     * @return stream where the image is written.
+     * @throws IOException if the file that stages the images cannot be created.
+     */
+    private OutputStream openStagedImage(final String name) throws IOException {
+<span class="fc bfc" id="L856" title="All 2 branches covered.">        if (imagesStream == null) {</span>
+<span class="fc" id="L857">            stagedImages = createTemporaryFile(IMAGES_PREFIX);</span>
+<span class="fc" id="L858">            imagesStream = new BufferedOutputStream(new FileOutputStream(stagedImages),</span>
+                    GeometryOutput.BUFFER_SIZE);
+        }
+<span class="fc" id="L861">        currentImage = new StagedImageStream(name, imagesLength, imagesStream);</span>
+<span class="fc" id="L862">        return currentImage;</span>
+    }
+
+    /**
+     * Records the image of a package that has just been copied.
+     */
+    private void finishStagedImage() {
+<span class="fc" id="L869">        final var copied = currentImage;</span>
+<span class="fc" id="L870">        currentImage = null;</span>
+<span class="fc bfc" id="L871" title="All 2 branches covered.">        if (copied != null) {</span>
+<span class="fc" id="L872">            images.add(copied.toImage());</span>
+<span class="fc" id="L873">            imagesLength += copied.count;</span>
+        }
+<span class="fc" id="L875">    }</span>
+
+    /**
+     * Opens the stream of an image of a plain layer when writing to a stream.
+     *
+     * @param name name of the image.
+     * @return stream where the image is written, or null if it is skipped.
+     */
+    private OutputStream openListenerTexture(final String name) {
+        // a listener of this type is required to create this copier (see open)
+<span class="fc" id="L885">        textureStream = ((USDZWriterListener) listener).onTextureRequested(this, currentTexture, name);</span>
+<span class="fc bfc" id="L886" title="All 2 branches covered.">        textureSkipped = textureStream == null;</span>
+<span class="fc" id="L887">        return textureStream;</span>
+    }
+
+    /**
+     * Closes the stream of the image that has been copied.
+     *
+     * @throws IOException if it cannot be closed.
+     */
+    private void closeTextureStream() throws IOException {
+<span class="fc" id="L896">        final var opened = textureStream;</span>
+<span class="fc" id="L897">        textureStream = null;</span>
+<span class="fc bfc" id="L898" title="All 2 branches covered.">        if (opened != null) {</span>
+<span class="fc" id="L899">            opened.close();</span>
+        }
+<span class="fc" id="L901">    }</span>
+
+    /**
+     * Indicates if the file has an extension.
+     *
+     * @param extension extension, with its dot, in lower case.
+     * @return true if there is a file and its name ends in the extension, ignoring case.
+     */
+    private boolean hasExtension(final String extension) {
+<span class="fc bfc" id="L910" title="All 4 branches covered.">        return file != null &amp;&amp; file.getName().toLowerCase(Locale.ROOT).endsWith(extension);</span>
+    }
+
+    /**
+     * Gets the folder of the output file.
+     *
+     * @return folder.
+     */
+    private File folder() {
+<span class="fc" id="L919">        return file.getAbsoluteFile().getParentFile();</span>
+    }
+
+    /**
+     * Gets the folder of the temporary files.
+     *
+     * @return folder, or null to use the one of the system.
+     */
+    private File temporaryFolderOrDefault() {
+<span class="fc bfc" id="L928" title="All 2 branches covered.">        if (temporaryFolder != null) {</span>
+<span class="fc" id="L929">            return temporaryFolder;</span>
+        }
+<span class="fc bfc" id="L931" title="All 2 branches covered.">        return file != null ? folder() : null;</span>
+    }
+
+    /**
+     * Creates a temporary file.
+     *
+     * @param prefix prefix of its name.
+     * @return created file.
+     * @throws IOException if the file cannot be created.
+     */
+    private File createTemporaryFile(final String prefix) throws IOException {
+<span class="fc" id="L942">        return File.createTempFile(prefix, TEMPORARY_SUFFIX, temporaryFolderOrDefault());</span>
+    }
+
+    /**
+     * Releases everything used by the last writing, which also happens after a failure.
+     */
+    private void release() {
+<span class="fc" id="L949">        closeQuietly(layer);</span>
+<span class="fc" id="L950">        closeQuietly(layerStream);</span>
+<span class="fc" id="L951">        closeQuietly(imagesStream);</span>
+<span class="fc" id="L952">        closeQuietly(output);</span>
+<span class="fc" id="L953">        closeQuietly(textureStream);</span>
+<span class="fc" id="L954">        deleteQuietly(staged);</span>
+<span class="fc" id="L955">        deleteQuietly(stagedImages);</span>
+<span class="pc bpc" id="L956" title="1 of 2 branches missed.">        for (final var temporary : temporaryTextures) {</span>
+<span class="nc" id="L957">            deleteQuietly(temporary);</span>
+<span class="nc" id="L958">        }</span>
+<span class="fc bfc" id="L959" title="All 2 branches covered.">        if (!completed) {</span>
+<span class="fc bfc" id="L960" title="All 2 branches covered.">            if (fileOpened) {</span>
+<span class="fc" id="L961">                deleteQuietly(file);</span>
+            }
+<span class="pc bpc" id="L963" title="1 of 2 branches missed.">            if (textureOutput != null) {</span>
+<span class="fc" id="L964">                textureOutput.deleteUnused(Set.of());</span>
+            }
+        }
+
+<span class="fc" id="L968">        layer = null;</span>
+<span class="fc" id="L969">        chunkWriter = null;</span>
+<span class="fc" id="L970">        materials = null;</span>
+<span class="fc" id="L971">        layerStream = null;</span>
+<span class="fc" id="L972">        output = null;</span>
+<span class="fc" id="L973">        staged = null;</span>
+<span class="fc" id="L974">        stagedImages = null;</span>
+<span class="fc" id="L975">        imagesStream = null;</span>
+<span class="fc" id="L976">        imagesLength = 0L;</span>
+<span class="fc" id="L977">        currentImage = null;</span>
+<span class="fc" id="L978">        textureOutput = null;</span>
+<span class="fc" id="L979">        currentTexture = null;</span>
+<span class="fc" id="L980">        textureStream = null;</span>
+<span class="fc" id="L981">        temporaryTextures.clear();</span>
+<span class="fc" id="L982">        images.clear();</span>
+<span class="fc" id="L983">        imageKeys.clear();</span>
+<span class="fc" id="L984">        fileOpened = false;</span>
+<span class="fc" id="L985">        completed = false;</span>
+<span class="fc" id="L986">    }</span>
+
+    /**
+     * Computes the CRC-32 of a file in one pass.
+     *
+     * @param target file to read.
+     * @return CRC-32.
+     * @throws IOException if the file cannot be read.
+     */
+    private static long crcOf(final File target) throws IOException {
+<span class="fc" id="L996">        final var crc = new CRC32();</span>
+<span class="fc" id="L997">        try (var input = new FileInputStream(target)) {</span>
+<span class="fc" id="L998">            final var block = new byte[BLOCK_SIZE];</span>
+            int read;
+<span class="fc bfc" id="L1000" title="All 2 branches covered.">            while ((read = input.read(block)) &gt;= 0) {</span>
+<span class="fc" id="L1001">                crc.update(block, 0, read);</span>
+            }
+        }
+<span class="fc" id="L1004">        return crc.getValue();</span>
+    }
+
+    /**
+     * Closes a resource ignoring failures.
+     *
+     * @param closeable resource, which can be null.
+     */
+    private static void closeQuietly(final Closeable closeable) {
+<span class="fc bfc" id="L1013" title="All 2 branches covered.">        if (closeable != null) {</span>
+            try {
+<span class="fc" id="L1015">                closeable.close();</span>
+<span class="nc" id="L1016">            } catch (final IOException ignored) {</span>
+                // best effort: the writing has already failed or finished
+<span class="fc" id="L1018">            }</span>
+        }
+<span class="fc" id="L1020">    }</span>
+
+    /**
+     * Deletes a file ignoring failures.
+     *
+     * @param target file, which can be null.
+     */
+    private static void deleteQuietly(final File target) {
+<span class="fc bfc" id="L1028" title="All 2 branches covered.">        if (target != null) {</span>
+            try {
+<span class="fc" id="L1030">                Files.deleteIfExists(target.toPath());</span>
+<span class="nc" id="L1031">            } catch (final IOException ignored) {</span>
+                // best effort: a file that cannot be deleted stays as a leftover
+<span class="fc" id="L1033">            }</span>
+        }
+<span class="fc" id="L1035">    }</span>
+
+    /**
+     * Replaces control characters of a name.
+     *
+     * @param name name to clean.
+     * @return clean name.
+     */
+    private static String cleanName(final String name) {
+<span class="fc" id="L1044">        final var builder = new StringBuilder(name.length());</span>
+<span class="fc bfc" id="L1045" title="All 2 branches covered.">        for (var i = 0; i &lt; name.length(); i++) {</span>
+<span class="fc" id="L1046">            final var c = name.charAt(i);</span>
+<span class="pc bpc" id="L1047" title="1 of 2 branches missed.">            builder.append(Character.isISOControl(c) ? '_' : c);</span>
+        }
+<span class="fc" id="L1049">        return builder.toString();</span>
+    }
+
+    /**
+     * Image staged for a package.
+     *
+     * @param name   name of the image, without folder.
+     * @param offset position of its first byte in the file that stages the images.
+     * @param size   number of bytes.
+     * @param crc    CRC-32 of its bytes.
+     */
+<span class="fc" id="L1060">    private record StagedImage(String name, long offset, long size, long crc) {</span>
+    }
+
+    /**
+     * Stream that stages an image of a package, computing its CRC while it is copied.
+     */
+    private static final class StagedImageStream extends OutputStream {
+
+        /**
+         * Name of the image.
+         */
+        private final String name;
+
+        /**
+         * Position of the first byte of the image in the staging file.
+         */
+        private final long offset;
+
+        /**
+         * Staging file.
+         */
+        private final OutputStream target;
+
+        /**
+         * CRC-32 of the bytes written.
+         */
+<span class="fc" id="L1086">        private final CRC32 crc = new CRC32();</span>
+
+        /**
+         * Number of bytes written.
+         */
+        private long count;
+
+        /**
+         * Constructor.
+         *
+         * @param name   name of the image.
+         * @param offset position of the first byte of the image in the staging file.
+         * @param target staging file, which is not closed by this stream.
+         */
+<span class="fc" id="L1100">        StagedImageStream(final String name, final long offset, final OutputStream target) {</span>
+<span class="fc" id="L1101">            this.name = name;</span>
+<span class="fc" id="L1102">            this.offset = offset;</span>
+<span class="fc" id="L1103">            this.target = target;</span>
+<span class="fc" id="L1104">        }</span>
+
+        /**
+         * Writes a byte.
+         *
+         * @param value byte to write.
+         * @throws IOException if it cannot be written.
+         */
+        @Override
+        public void write(final int value) throws IOException {
+<span class="nc" id="L1114">            target.write(value);</span>
+<span class="nc" id="L1115">            crc.update(value);</span>
+<span class="nc" id="L1116">            count++;</span>
+<span class="nc" id="L1117">        }</span>
+
+        /**
+         * Writes bytes.
+         *
+         * @param bytes  array containing the bytes.
+         * @param start  index of the first byte.
+         * @param length number of bytes.
+         * @throws IOException if they cannot be written.
+         */
+        @Override
+        public void write(final byte[] bytes, final int start, final int length) throws IOException {
+<span class="fc" id="L1129">            target.write(bytes, start, length);</span>
+<span class="fc" id="L1130">            crc.update(bytes, start, length);</span>
+<span class="fc" id="L1131">            count += length;</span>
+<span class="fc" id="L1132">        }</span>
+
+        /**
+         * Gets the description of the image that has been copied.
+         *
+         * @return staged image.
+         */
+        StagedImage toImage() {
+<span class="fc" id="L1140">            return new StagedImage(name, offset, count, crc.getValue());</span>
+        }
+    }
+
+    /**
+     * Stream over a section of a file.
+     */
+    private static final class BoundedInputStream extends InputStream {
+
+        /**
+         * File opened at the start of the section.
+         */
+        private final FileInputStream input;
+
+        /**
+         * Number of bytes that remain in the section.
+         */
+        private long remaining;
+
+        /**
+         * Constructor.
+         *
+         * @param source file to read.
+         * @param offset position of the first byte of the section.
+         * @param length number of bytes of the section.
+         * @throws IOException if the file cannot be opened or positioned.
+         */
+<span class="fc" id="L1167">        BoundedInputStream(final File source, final long offset, final long length) throws IOException {</span>
+<span class="fc" id="L1168">            input = new FileInputStream(source);</span>
+            try {
+<span class="fc" id="L1170">                input.skipNBytes(offset);</span>
+<span class="nc" id="L1171">            } catch (final IOException ex) {</span>
+<span class="nc" id="L1172">                input.close();</span>
+<span class="nc" id="L1173">                throw ex;</span>
+<span class="fc" id="L1174">            }</span>
+<span class="fc" id="L1175">            remaining = length;</span>
+<span class="fc" id="L1176">        }</span>
+
+        /**
+         * Reads a byte.
+         *
+         * @return the byte, or -1 at the end of the section.
+         * @throws IOException if it cannot be read.
+         */
+        @Override
+        public int read() throws IOException {
+<span class="pc bpc" id="L1186" title="1 of 2 branches missed.">            if (remaining &lt;= 0) {</span>
+<span class="fc" id="L1187">                return -1;</span>
+            }
+<span class="nc" id="L1189">            final var value = input.read();</span>
+<span class="nc bnc" id="L1190" title="All 2 branches missed.">            if (value &gt;= 0) {</span>
+<span class="nc" id="L1191">                remaining--;</span>
+            }
+<span class="nc" id="L1193">            return value;</span>
+        }
+
+        /**
+         * Reads bytes.
+         *
+         * @param bytes  destination.
+         * @param start  index of the first byte.
+         * @param length maximum number of bytes.
+         * @return number of bytes read, or -1 at the end of the section.
+         * @throws IOException if they cannot be read.
+         */
+        @Override
+        public int read(final byte[] bytes, final int start, final int length) throws IOException {
+<span class="pc bpc" id="L1207" title="1 of 2 branches missed.">            if (remaining &lt;= 0) {</span>
+<span class="nc" id="L1208">                return -1;</span>
+            }
+<span class="fc" id="L1210">            final var read = input.read(bytes, start, (int) Math.min(length, remaining));</span>
+<span class="pc bpc" id="L1211" title="1 of 2 branches missed.">            if (read &gt; 0) {</span>
+<span class="fc" id="L1212">                remaining -= read;</span>
+            }
+<span class="fc" id="L1214">            return read;</span>
+        }
+
+        /**
+         * Closes the file.
+         *
+         * @throws IOException if it cannot be closed.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1224">            input.close();</span>
+<span class="fc" id="L1225">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

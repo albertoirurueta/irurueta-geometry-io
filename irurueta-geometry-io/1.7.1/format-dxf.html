@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>DXF Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How to read DXF (AutoCAD Drawing Exchange Format) meshes in Java with DXFReader: 3DFACE, polyface POLYLINE, MESH and INSERT entities, text and binary encodings, layers and colours, and the limits.">
+    <meta name="keywords" content="DXF format, DXFReader, AutoCAD, 3DFACE, POLYLINE, MESH, INSERT, binary DXF, Java DXF reader">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-dxf.html">DXF (read only)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-dxf.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">DXF Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>DXF (Drawing Exchange Format of AutoCAD, <code>.dxf</code>) is read by <code>DXFReader</code>, in its text and binary encodings. It is a source of every
+writer, but there is no DXF writer. What each conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_dxf_file"><a class="anchor" href="#_reading_a_dxf_file"></a>Reading a DXF file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new DXFReader(new File("drawing.dxf"));
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final String layer = chunk.getName();           // the layer of the entities
+    final var material = chunk.getMaterial();       // diffuse colour of the entities, or null
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>DXFReader</code> has the same eight constructors as <code>STLReader</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>isValidFile()</code> is <code>true</code> for the text head (a <code>0</code> group code followed by <code>SECTION</code>, after optional <code>999</code> comments) and for the binary sentinel
+<code>AutoCAD Binary DXF</code> followed by CR LF, SUB and NUL. The extension <code>.dxf</code> is used when the content is not recognised. The value of
+the format is <code>GeometryFormat.DXF</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Text files are pairs of lines (group code, value). Binary files have codes of 1 byte (up to R12) or 2 bytes and values by the range
+of the code. Sections <code>TABLES</code> (<code>LAYER</code>: name 2, colour 62, true colour 420), <code>BLOCKS</code> and <code>ENTITIES</code> are read.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 66.6667%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Entity</th>
+<th class="tableblock halign-left valign-top">Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>3DFACE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">corners 10-13, 20-23, 30-33; a triangle when the last two are equal, a quad otherwise</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POLYLINE</code> polyface (bit 64 of code 70)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VERTEX</code> with bits 128 and 64 is a position; with bit 128 only, a face (71 to 74, 1-based, a negative index is an invisible edge)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MESH</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">vertices (92, then 10, 20, 30) and faces (93, then the list of codes 90: count and indices); subdivision level 0</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>INSERT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">the block 2 expanded with its point, scale, rotation, columns and rows, and extrusion (arbitrary axis algorithm); nested inserts are expanded and a cycle is a <code>GeometryDataException</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Most real files keep their meshes in blocks, which is why <code>INSERT</code> is expanded. The name of a chunk is the layer, and its material has
+as diffuse colour the colour of the entity: the true colour (420), else the ACI index (62), where 256 is the colour of the layer and 0
+that of the <code>INSERT</code>. ACI 1 to 9 and 250 to 255 are a table and 10 to 249 are computed (24 hues, 5 levels, 2 saturations). Chunks
+without colour have no material. Coordinates are returned as stored.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_skipped"><a class="anchor" href="#_what_is_skipped"></a>What is skipped</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Lines, curves, solids (<code>3DSOLID</code>), <code>POLYLINE</code> M by N meshes, subdivision levels of <code>MESH</code> above 0, text, attributes and every
+other entity. Truncated or malformed files, wrong face indices and cycles of inserts are a <code>GeometryDataException</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_limits"><a class="anchor" href="#_limits"></a>Limits</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Vertices are staged in temporary files, so the heap does not depend on the number of vertices or faces.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>At most 64 levels of nested inserts.</p>
+</li>
+<li>
+<p>At most 1,000,000 inserts read from the file, and at most 1,000,000 instances after blocks and arrays are expanded
+(each mesh of an expanded block and each cell of an array counts).</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Exceeding either limit, as a cycle of inserts does, is a <code>GeometryDataException</code>.</p>
+</div>
+<div class="paragraph">
+<p>Each layer (of the entities and of every block) has its own mesh, so entities of different layers can be interleaved.
+The data that has not yet been written of all the meshes being filled shares one buffer of 8 MB, whatever the number of
+layers: when it is full, it is all written to the temporary files. Layers are not split, so each one is still one mesh.
+Each layer still takes a few KB of heap and, until the end of its section or block, two open temporary files, so
+thousands of layers need a system that allows that many open files.</p>
+</div>
+<div class="paragraph">
+<p>See
+<a href="reference.html#_scientific_and_legacy_formats_memory_and_speed" class="xref page">Scientific and legacy formats: memory and speed</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><code>DXFReader</code>, <code>GeometryFormat.DXF</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

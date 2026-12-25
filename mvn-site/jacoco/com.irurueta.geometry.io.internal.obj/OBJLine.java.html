@@ -1,0 +1,578 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OBJLine.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.obj</a> &gt; <span class="el_source">OBJLine.java</span></div><h1>OBJLine.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.obj;
+
+import com.irurueta.geometry.io.internal.core.DecimalParser;
+import com.irurueta.geometry.io.internal.core.TextBuffer;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * A logical line of an OBJ file, parsed in place so that no {@link String} is created for its numbers. The same
+ * instance is reused for every line.
+ * &lt;p&gt;
+ * A line is read by storing each physical line in the buffer returned by {@link #start()} or {@link #input()},
+ * then calling {@link #append()} while it indicates that the line is continued, and finally {@link #split()}:
+ * &lt;ul&gt;
+ * &lt;li&gt;Continued lines (those ending in a backslash) are joined as
+ * {@code TextLines.readLogicalLine} does.&lt;/li&gt;
+ * &lt;li&gt;The line is split on the white space of {@link Character#isWhitespace(int)}. The first word gives the kind
+ * of line and the following ones are its arguments.&lt;/li&gt;
+ * &lt;li&gt;Names, paths and comments must be taken from {@link #text()}.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * It is implemented here because no irurueta dependency parses text.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+<span class="fc" id="L39">public final class OBJLine {</span>
+
+    /**
+     * Number of parts ({@code v/vt/vn}) of the corner of a face.
+     */
+    public static final int CORNER_PARTS = 3;
+
+    /**
+     * Character that, at the end of a line, joins it with the next one.
+     */
+    private static final byte CONTINUATION = '\\';
+
+    /**
+     * Character that starts a comment line.
+     */
+    private static final byte COMMENT = '#';
+
+    /**
+     * Separator placed between a continued line and the following one.
+     */
+    private static final byte JOINER = ' ';
+
+    /**
+     * Separator of the indices of the corner of a face.
+     */
+    private static final byte INDEX_SEPARATOR = '/';
+
+    /**
+     * Highest ASCII character.
+     */
+    private static final char MAX_ASCII = 127;
+
+    /**
+     * Initial number of word bounds (start and end) that can be stored.
+     */
+    private static final int INITIAL_BOUNDS = 32;
+
+    /**
+     * Number of word bounds above which the array is released before splitting another line.
+     */
+    private static final int MAX_RETAINED_BOUNDS = 1024;
+
+    /**
+     * Length of the keywords {@code usemtl} and {@code mtllib}.
+     */
+    private static final int MATERIAL_KEYWORD_LENGTH = 6;
+
+    /**
+     * Keyword that sets the material in force.
+     */
+<span class="fc" id="L89">    private static final byte[] USEMTL = &quot;usemtl&quot;.getBytes(StandardCharsets.US_ASCII);</span>
+
+    /**
+     * Keyword that references a material library.
+     */
+<span class="fc" id="L94">    private static final byte[] MTLLIB = &quot;mtllib&quot;.getBytes(StandardCharsets.US_ASCII);</span>
+
+    /**
+     * Bytes of the logical line.
+     */
+<span class="fc" id="L99">    private TextBuffer line = new TextBuffer();</span>
+
+    /**
+     * Buffer where physical lines are read.
+     */
+<span class="fc" id="L104">    private TextBuffer physical = new TextBuffer();</span>
+
+    /**
+     * Indicates whether the next physical line is the first one of the logical line.
+     */
+    private boolean first;
+
+    /**
+     * Bytes that have been split: those of the line, or a copy where white space outside ASCII is a space.
+     */
+    private byte[] data;
+
+    /**
+     * Start and end of each word of the line, the first one being the keyword.
+     */
+<span class="fc" id="L119">    private int[] bounds = new int[INITIAL_BOUNDS];</span>
+
+    /**
+     * Number of words of the line.
+     */
+    private int words;
+
+    /**
+     * Kind of the line.
+     */
+<span class="fc" id="L129">    private Kind kind = Kind.OTHER;</span>
+
+    /**
+     * Start of each part of the selected corner.
+     */
+<span class="fc" id="L134">    private final int[] cornerStarts = new int[CORNER_PARTS];</span>
+
+    /**
+     * End of each part of the selected corner.
+     */
+<span class="fc" id="L139">    private final int[] cornerEnds = new int[CORNER_PARTS];</span>
+
+    /**
+     * Starts a new logical line.
+     *
+     * @return buffer where its first physical line must be stored.
+     */
+    public TextBuffer start() {
+<span class="fc" id="L147">        line.clear();</span>
+<span class="fc" id="L148">        first = true;</span>
+<span class="fc" id="L149">        return physical;</span>
+    }
+
+    /**
+     * Gets the buffer where physical lines are stored.
+     *
+     * @return buffer where the next physical line must be stored.
+     */
+    public TextBuffer input() {
+<span class="fc" id="L158">        return physical;</span>
+    }
+
+    /**
+     * Adds to the logical line the physical line that has been stored in the buffer.
+     *
+     * @return true if the line is continued on the next physical line, which must be added too unless the end of
+     * the file has been reached.
+     */
+    public boolean append() {
+        // comment lines are never continued, but lines joined to a previous one are not comments
+<span class="fc bfc" id="L169" title="All 4 branches covered.">        final var end = first &amp;&amp; isComment(physical) ? -1 : continuationIndex(physical);</span>
+<span class="fc bfc" id="L170" title="All 4 branches covered.">        if (first &amp;&amp; end &lt; 0) {</span>
+            // most lines are not continued, so they are not copied
+<span class="fc" id="L172">            final var swap = line;</span>
+<span class="fc" id="L173">            line = physical;</span>
+<span class="fc" id="L174">            physical = swap;</span>
+<span class="fc" id="L175">        } else {</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">            if (!first) {</span>
+<span class="fc" id="L177">                line.append(JOINER);</span>
+            }
+<span class="fc bfc" id="L179" title="All 2 branches covered.">            line.append(physical.array(), 0, end &lt; 0 ? physical.length() : end);</span>
+        }
+<span class="fc" id="L181">        first = false;</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">        return end &gt;= 0;</span>
+    }
+
+    /**
+     * Finds the kind of the logical line and splits it into words. The arguments of comments and of lines of
+     * unknown kind are not split.
+     */
+    public void split() {
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (bounds.length &gt; MAX_RETAINED_BOUNDS) {</span>
+<span class="fc" id="L191">            bounds = new int[INITIAL_BOUNDS];</span>
+        }
+<span class="fc" id="L193">        words = 0;</span>
+<span class="fc" id="L194">        kind = Kind.OTHER;</span>
+
+        final int length;
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        if (line.isAscii()) {</span>
+<span class="fc" id="L198">            data = line.array();</span>
+<span class="fc" id="L199">            length = line.length();</span>
+        } else {
+<span class="fc" id="L201">            data = replaceUnicodeSpaces(line.toString());</span>
+<span class="fc" id="L202">            length = data.length;</span>
+        }
+
+<span class="fc" id="L205">        var pos = nextWord(0, length);</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        while (pos &lt; length) {</span>
+<span class="fc" id="L207">            final var end = endOfWord(pos, length);</span>
+<span class="fc" id="L208">            addWord(pos, end);</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">            if (words == 1) {</span>
+<span class="fc" id="L210">                kind = kindOf(pos, end);</span>
+<span class="fc bfc" id="L211" title="All 4 branches covered.">                if (kind == Kind.COMMENT || kind == Kind.OTHER) {</span>
+<span class="fc" id="L212">                    return;</span>
+                }
+            }
+<span class="fc" id="L215">            pos = nextWord(end, length);</span>
+<span class="fc" id="L216">        }</span>
+<span class="fc" id="L217">    }</span>
+
+    /**
+     * Gets the original text of the logical line.
+     *
+     * @return text of the line.
+     */
+    public String text() {
+<span class="fc" id="L225">        return line.toString();</span>
+    }
+
+    /**
+     * Gets the kind of the line.
+     *
+     * @return kind of the line.
+     */
+    public Kind kind() {
+<span class="fc" id="L234">        return kind;</span>
+    }
+
+    /**
+     * Gets the number of words that follow the keyword. It is zero for comments and lines of unknown kind.
+     *
+     * @return number of arguments.
+     */
+    public int argumentCount() {
+<span class="fc" id="L243">        return Math.max(words - 1, 0);</span>
+    }
+
+    /**
+     * Indicates whether an argument starts with a given ASCII character.
+     *
+     * @param argument  zero-based index of the argument.
+     * @param character ASCII character.
+     * @return true if the argument starts with it.
+     * @throws IndexOutOfBoundsException if there is no such argument.
+     */
+    public boolean argumentStartsWith(final int argument, final char character) {
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        return data[bounds[wordOf(argument)]] == character;</span>
+    }
+
+    /**
+     * Parses an argument as a {@code float}.
+     *
+     * @param argument zero-based index of the argument.
+     * @return same value as {@link Float#parseFloat(String)}.
+     * @throws NumberFormatException     if the argument is not a number.
+     * @throws IndexOutOfBoundsException if there is no such argument.
+     */
+    public float parseFloat(final int argument) {
+<span class="fc" id="L267">        final var pos = wordOf(argument);</span>
+<span class="fc" id="L268">        return DecimalParser.parseFloat(data, bounds[pos], bounds[pos + 1] - bounds[pos]);</span>
+    }
+
+    /**
+     * Parses an argument as a {@code double}.
+     *
+     * @param argument zero-based index of the argument.
+     * @return same value as {@link Double#parseDouble(String)}.
+     * @throws NumberFormatException     if the argument is not a number.
+     * @throws IndexOutOfBoundsException if there is no such argument.
+     */
+    public double parseDouble(final int argument) {
+<span class="fc" id="L280">        final var pos = wordOf(argument);</span>
+<span class="fc" id="L281">        return DecimalParser.parseDouble(data, bounds[pos], bounds[pos + 1] - bounds[pos]);</span>
+    }
+
+    /**
+     * Selects an argument as the corner of a face, of the form {@code v/vt/vn}, so that its indices can be read
+     * with {@link #hasCornerIndex(int)} and {@link #cornerIndex(int)}. Parts after the third one are ignored.
+     *
+     * @param argument zero-based index of the argument.
+     * @throws IndexOutOfBoundsException if there is no such argument.
+     */
+    public void selectCorner(final int argument) {
+<span class="fc" id="L292">        final var word = wordOf(argument);</span>
+<span class="fc" id="L293">        var pos = bounds[word];</span>
+<span class="fc" id="L294">        final var end = bounds[word + 1];</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        for (var part = 0; part &lt; CORNER_PARTS; part++) {</span>
+<span class="fc" id="L296">            cornerStarts[part] = pos;</span>
+<span class="fc bfc" id="L297" title="All 4 branches covered.">            while (pos &lt; end &amp;&amp; data[pos] != INDEX_SEPARATOR) {</span>
+<span class="fc" id="L298">                pos++;</span>
+            }
+<span class="fc" id="L300">            cornerEnds[part] = pos;</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">            if (pos &lt; end) {</span>
+<span class="fc" id="L302">                pos++;</span>
+            }
+        }
+<span class="fc" id="L305">    }</span>
+
+    /**
+     * Indicates whether the selected corner has an index.
+     *
+     * @param part 0 for the vertex, 1 for the texture and 2 for the normal.
+     * @return true if the index is present.
+     * @throws IndexOutOfBoundsException if part is not 0, 1 or 2.
+     */
+    public boolean hasCornerIndex(final int part) {
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        return cornerEnds[part] &gt; cornerStarts[part];</span>
+    }
+
+    /**
+     * Parses an index of the selected corner.
+     *
+     * @param part 0 for the vertex, 1 for the texture and 2 for the normal.
+     * @return same value as {@link Long#parseLong(String)}.
+     * @throws NumberFormatException     if the index is not an integer that fits in a {@code long}.
+     * @throws IndexOutOfBoundsException if part is not 0, 1 or 2.
+     */
+    public long cornerIndex(final int part) {
+<span class="fc" id="L327">        return DecimalParser.parseLong(data, cornerStarts[part], cornerEnds[part] - cornerStarts[part]);</span>
+    }
+
+    /**
+     * Indicates whether the first non-blank character of a physical line is the comment marker.
+     *
+     * @param text physical line.
+     * @return true if the line is a comment.
+     */
+    private static boolean isComment(final TextBuffer text) {
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        if (text.isAscii()) {</span>
+<span class="fc" id="L338">            final var bytes = text.array();</span>
+<span class="fc bfc" id="L339" title="All 2 branches covered.">            for (var i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc bfc" id="L340" title="All 2 branches covered.">                if (!Character.isWhitespace(bytes[i])) {</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">                    return bytes[i] == COMMENT;</span>
+                }
+            }
+<span class="fc" id="L344">            return false;</span>
+        }
+<span class="fc" id="L346">        final var stripped = text.toString().stripLeading();</span>
+<span class="pc bpc" id="L347" title="1 of 4 branches missed.">        return !stripped.isEmpty() &amp;&amp; stripped.charAt(0) == COMMENT;</span>
+    }
+
+    /**
+     * Finds the backslash that ends a physical line, ignoring trailing white space.
+     *
+     * @param text physical line.
+     * @return position of the backslash in the buffer, or -1 if the line is not continued.
+     */
+    private static int continuationIndex(final TextBuffer text) {
+<span class="fc" id="L357">        final var bytes = text.array();</span>
+<span class="fc" id="L358">        var i = text.length() - 1;</span>
+<span class="fc bfc" id="L359" title="All 2 branches covered.">        if (text.isAscii()) {</span>
+<span class="fc bfc" id="L360" title="All 4 branches covered.">            while (i &gt;= 0 &amp;&amp; Character.isWhitespace(bytes[i])) {</span>
+<span class="fc" id="L361">                i--;</span>
+            }
+<span class="fc bfc" id="L363" title="All 4 branches covered.">            return i &gt;= 0 &amp;&amp; bytes[i] == CONTINUATION ? i : -1;</span>
+        }
+
+<span class="fc" id="L366">        final var stripped = text.toString().stripTrailing();</span>
+<span class="pc bpc" id="L367" title="1 of 4 branches missed.">        if (stripped.isEmpty() || stripped.charAt(stripped.length() - 1) != CONTINUATION) {</span>
+<span class="fc" id="L368">            return -1;</span>
+        }
+        // only white space follows the backslash, so it is the last one of the buffer
+<span class="fc bfc" id="L371" title="All 2 branches covered.">        while (bytes[i] != CONTINUATION) {</span>
+<span class="fc" id="L372">            i--;</span>
+        }
+<span class="fc" id="L374">        return i;</span>
+    }
+
+    /**
+     * Encodes a text replacing white space outside ASCII by spaces.
+     *
+     * @param text text of a line.
+     * @return UTF-8 bytes of the text.
+     */
+    private static byte[] replaceUnicodeSpaces(final String text) {
+<span class="fc" id="L384">        final var chars = text.toCharArray();</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        for (var i = 0; i &lt; chars.length; i++) {</span>
+<span class="fc bfc" id="L386" title="All 4 branches covered.">            if (chars[i] &gt; MAX_ASCII &amp;&amp; Character.isWhitespace(chars[i])) {</span>
+<span class="fc" id="L387">                chars[i] = JOINER;</span>
+            }
+        }
+<span class="fc" id="L390">        return new String(chars).getBytes(StandardCharsets.UTF_8);</span>
+    }
+
+    /**
+     * Finds the start of the next word.
+     *
+     * @param from   position where the search starts.
+     * @param length number of bytes of the line.
+     * @return position of the first byte that is not white space, or length if there is none.
+     */
+    private int nextWord(final int from, final int length) {
+<span class="fc" id="L401">        var pos = from;</span>
+        // bytes of multibyte characters are negative, so they are never white space
+<span class="fc bfc" id="L403" title="All 4 branches covered.">        while (pos &lt; length &amp;&amp; Character.isWhitespace(data[pos])) {</span>
+<span class="fc" id="L404">            pos++;</span>
+        }
+<span class="fc" id="L406">        return pos;</span>
+    }
+
+    /**
+     * Finds the end of a word.
+     *
+     * @param from   start of the word.
+     * @param length number of bytes of the line.
+     * @return position of the first white space, or length if there is none.
+     */
+    private int endOfWord(final int from, final int length) {
+<span class="fc" id="L417">        var pos = from;</span>
+<span class="fc bfc" id="L418" title="All 4 branches covered.">        while (pos &lt; length &amp;&amp; !Character.isWhitespace(data[pos])) {</span>
+<span class="fc" id="L419">            pos++;</span>
+        }
+<span class="fc" id="L421">        return pos;</span>
+    }
+
+    /**
+     * Stores the bounds of a word.
+     *
+     * @param start start of the word.
+     * @param end   end of the word.
+     */
+    private void addWord(final int start, final int end) {
+<span class="fc" id="L431">        final var pos = 2 * words;</span>
+<span class="fc bfc" id="L432" title="All 2 branches covered.">        if (pos == bounds.length) {</span>
+<span class="fc" id="L433">            final var larger = new int[2 * bounds.length];</span>
+<span class="fc" id="L434">            System.arraycopy(bounds, 0, larger, 0, pos);</span>
+<span class="fc" id="L435">            bounds = larger;</span>
+        }
+<span class="fc" id="L437">        bounds[pos] = start;</span>
+<span class="fc" id="L438">        bounds[pos + 1] = end;</span>
+<span class="fc" id="L439">        words++;</span>
+<span class="fc" id="L440">    }</span>
+
+    /**
+     * Gets the position in the bounds of an argument.
+     *
+     * @param argument zero-based index of the argument.
+     * @return position of its start.
+     * @throws IndexOutOfBoundsException if there is no such argument.
+     */
+    private int wordOf(final int argument) {
+<span class="fc bfc" id="L450" title="All 4 branches covered.">        if (argument &lt; 0 || argument &gt;= argumentCount()) {</span>
+<span class="fc" id="L451">            throw new IndexOutOfBoundsException(argument);</span>
+        }
+<span class="fc" id="L453">        return 2 * (argument + 1);</span>
+    }
+
+    /**
+     * Gets the kind of a line from its keyword.
+     *
+     * @param start start of the keyword.
+     * @param end   end of the keyword.
+     * @return kind of the line.
+     */
+    private Kind kindOf(final int start, final int end) {
+<span class="fc bfc" id="L464" title="All 2 branches covered.">        if (data[start] == COMMENT) {</span>
+<span class="fc" id="L465">            return Kind.COMMENT;</span>
+        }
+<span class="fc bfc" id="L467" title="All 4 branches covered.">        return switch (end - start) {</span>
+<span class="fc bfc" id="L468" title="All 7 branches covered.">            case 1 -&gt; switch (data[start]) {</span>
+<span class="fc" id="L469">                case 'v' -&gt; Kind.VERTEX;</span>
+<span class="fc" id="L470">                case 'f' -&gt; Kind.FACE;</span>
+<span class="fc" id="L471">                case 'l' -&gt; Kind.LINE;</span>
+<span class="fc" id="L472">                case 'p' -&gt; Kind.POINT;</span>
+<span class="fc" id="L473">                case 'o' -&gt; Kind.OBJECT;</span>
+<span class="fc" id="L474">                case 'g' -&gt; Kind.GROUP;</span>
+<span class="fc" id="L475">                default -&gt; Kind.OTHER;</span>
+            };
+            case 2 -&gt; {
+<span class="fc bfc" id="L478" title="All 2 branches covered.">                if (data[start] != 'v') {</span>
+<span class="fc" id="L479">                    yield Kind.OTHER;</span>
+                }
+<span class="fc bfc" id="L481" title="All 3 branches covered.">                yield switch (data[start + 1]) {</span>
+<span class="fc" id="L482">                        case 't' -&gt; Kind.TEXTURE;</span>
+<span class="fc" id="L483">                        case 'n' -&gt; Kind.NORMAL;</span>
+<span class="fc" id="L484">                        default -&gt; Kind.OTHER;</span>
+                    };
+            }
+            case MATERIAL_KEYWORD_LENGTH -&gt; {
+<span class="fc bfc" id="L488" title="All 2 branches covered.">                if (matches(start, USEMTL)) {</span>
+<span class="fc" id="L489">                    yield Kind.USEMTL;</span>
+                }
+<span class="fc bfc" id="L491" title="All 2 branches covered.">                yield matches(start, MTLLIB) ? Kind.MTLLIB : Kind.OTHER;</span>
+            }
+<span class="fc" id="L493">            default -&gt; Kind.OTHER;</span>
+        };
+    }
+
+    /**
+     * Indicates whether the bytes starting at a position are those of a keyword.
+     *
+     * @param start   position of the first byte.
+     * @param keyword keyword to compare with.
+     * @return true if they are equal.
+     */
+    private boolean matches(final int start, final byte[] keyword) {
+<span class="fc bfc" id="L505" title="All 2 branches covered.">        for (var i = 0; i &lt; keyword.length; i++) {</span>
+<span class="fc bfc" id="L506" title="All 2 branches covered.">            if (data[start + i] != keyword[i]) {</span>
+<span class="fc" id="L507">                return false;</span>
+            }
+        }
+<span class="fc" id="L510">        return true;</span>
+    }
+
+    /**
+     * Kind of a line, given by its first word.
+     */
+<span class="fc" id="L516">    public enum Kind {</span>
+        /**
+         * Vertex coordinates ({@code v}).
+         */
+<span class="fc" id="L520">        VERTEX,</span>
+
+        /**
+         * Texture coordinates ({@code vt}).
+         */
+<span class="fc" id="L525">        TEXTURE,</span>
+
+        /**
+         * Normal coordinates ({@code vn}).
+         */
+<span class="fc" id="L530">        NORMAL,</span>
+
+        /**
+         * Face ({@code f}).
+         */
+<span class="fc" id="L535">        FACE,</span>
+
+        /**
+         * Polyline ({@code l}).
+         */
+<span class="fc" id="L540">        LINE,</span>
+
+        /**
+         * Points ({@code p}).
+         */
+<span class="fc" id="L545">        POINT,</span>
+
+        /**
+         * Material in force ({@code usemtl}).
+         */
+<span class="fc" id="L550">        USEMTL,</span>
+
+        /**
+         * Material library ({@code mtllib}).
+         */
+<span class="fc" id="L555">        MTLLIB,</span>
+
+        /**
+         * Object name ({@code o}).
+         */
+<span class="fc" id="L560">        OBJECT,</span>
+
+        /**
+         * Group name ({@code g}).
+         */
+<span class="fc" id="L565">        GROUP,</span>
+
+        /**
+         * Comment.
+         */
+<span class="fc" id="L570">        COMMENT,</span>
+
+        /**
+         * Any other line, blank ones included.
+         */
+<span class="fc" id="L575">        OTHER</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
