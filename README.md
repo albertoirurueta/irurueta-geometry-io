@@ -103,6 +103,10 @@ final var writer = new GLTFWriter(GeometryReader.create(new File("input.ply")), 
 writer.write();
 ```
 
+`GLTFReader` flattens the node hierarchy by default. With `setAnimationEnabled(true)` (see `AnimatableReader`) it keeps it:
+`getScene()` gives the nodes, each chunk refers to its node, and `ScenePose` gives the matrices that a renderer needs to
+animate the model.
+
 `ThreeMFWriter` writes a `.3mf` package (core specification plus colours, base materials and textures): one object for each
 chunk, joined in a single assembly, with the unit declared by `setUnit` (millimetres by default; coordinates are never
 scaled). `ThreeMFReader` reads it, with the production extension, and rejects beam lattices with a clear error.

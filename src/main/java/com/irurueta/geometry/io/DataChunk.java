@@ -171,6 +171,11 @@ public class DataChunk {
     private ProjectiveTransformation3D transform;
 
     /**
+     * Node of the scene containing this chunk, or null.
+     */
+    private SceneNode node;
+
+    /**
      * Default Constructor.
      */
     public DataChunk() {
@@ -751,6 +756,38 @@ public class DataChunk {
     }
 
     /**
+     * Returns the node of the scene containing this chunk. It is null by default, and readers only set it when they are
+     * asked for the hierarchy of the file. With a node, the vertices and the bounding box are in the space of the mesh,
+     * {@link #getTransform()} is the global matrix of the node in the rest pose (null for the identity), and a renderer
+     * uses the matrix of a {@link ScenePose} instead of it, never both.
+     *
+     * @return node containing this chunk, or null.
+     */
+    public SceneNode getNode() {
+        return node;
+    }
+
+    /**
+     * Sets the node of the scene containing this chunk. The vertices and the bounding box must be in the space of the
+     * mesh, and {@link #setTransform(ProjectiveTransformation3D)} must have the global matrix of the node in the rest
+     * pose (null for the identity), so that writers place the chunk correctly.
+     *
+     * @param node node containing this chunk, or null.
+     */
+    public void setNode(final SceneNode node) {
+        this.node = node;
+    }
+
+    /**
+     * Indicates if a node of the scene has been set.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isNodeAvailable() {
+        return node != null;
+    }
+
+    /**
      * Applies the node transformation to the data of this chunk, for readers
      * that flatten a hierarchy. Coordinates and normals are transformed in
      * place (arrays are modified, not replaced), the bounding box is computed
@@ -759,9 +796,13 @@ public class DataChunk {
      * two indices of each triangle are swapped so that the winding keeps
      * matching the normals; triangles without indices swap their vertices in
      * every per-vertex array instead. If the transformation is degenerate,
-     * normals are set to null. Nothing is done if there is no transform.
+     * normals are set to null. The data is not changed if there is no transform.
+     *
+     * <p>The node is always cleared, also when there is no transform, because
+     * the vertices are no longer in the space of the node.
      */
     public void applyTransform() {
+        node = null;
         if (transform == null) {
             return;
         }
@@ -789,7 +830,7 @@ public class DataChunk {
      * Gets a chunk with the node transformation applied, without modifying this one. Without a transform this chunk
      * is returned. Otherwise a new chunk shares the arrays that the transformation does not change and has copies of
      * those that {@link #applyTransform()} modifies: coordinates, normals, indices and, for triangles without
-     * indices, every per-vertex array.
+     * indices, every per-vertex array. The new chunk has no node, while this chunk keeps its own.
      *
      * @return this chunk if it has no transform, or a new chunk with the transform applied.
      */

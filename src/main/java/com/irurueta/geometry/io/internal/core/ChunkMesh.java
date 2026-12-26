@@ -426,6 +426,7 @@ public final class ChunkMesh {
         result.setPrimitiveType(source.isPrimitiveTypeAvailable() ? source.getPrimitiveType() : null);
         result.setColorComponents(source.getColorComponents());
         result.setTransform(source.getTransform());
+        result.setNode(source.getNode());
         return result;
     }
 

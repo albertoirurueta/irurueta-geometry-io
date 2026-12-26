@@ -38,11 +38,15 @@ import java.util.TreeSet;
 
 /**
  * Reads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
- * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy flattened
- * (transforms are applied to the data, so the chunks that are returned have no transform), the
+ * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy, the
  * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Draco and
  * meshopt compression, animation, skinning, morph targets, cameras and lights are not read, and remote images and
  * buffers are not downloaded. Files that require an extension that is not supported are rejected with a clear error.
+ * <p>
+ * By default the node hierarchy is flattened: transforms are applied to the data, so the chunks that are returned have
+ * no transform and no node. When animated reading is enabled with {@link #setAnimationEnabled(boolean)}, the hierarchy
+ * is given by {@link #getScene()} and the chunks keep the coordinates of their mesh, as described in
+ * {@link AnimatableReader}. A file without nodes gives a scene with a root node for each mesh.
  * <p>
  * The structure of the document (not its data) is read when {@link #read()} is called: materials are converted, so
  * chunks share their material instances, and the images used by the materials are delivered to the listener (when it
@@ -65,7 +69,7 @@ import java.util.TreeSet;
  * The reader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
  * again afterwards.
  */
-public class GLTFReader extends GeometryReader {
+public class GLTFReader extends GeometryReader implements AnimatableReader {
 
     /**
      * Number of leading bytes of a file that are inspected to detect a glTF file.
@@ -122,6 +126,16 @@ public class GLTFReader extends GeometryReader {
      * File name of the image that is being delivered to the listener, or null if it has none.
      */
     private String textureFileName;
+
+    /**
+     * Whether the hierarchy of the file is kept instead of being flattened.
+     */
+    private boolean animationEnabled;
+
+    /**
+     * Scene of the last reading, or null if animated reading is not enabled or no file has been read.
+     */
+    private Scene scene;
 
     /**
      * Constructor.
@@ -257,6 +271,45 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
+     * Indicates whether animated reading is enabled. It is false by default.
+     *
+     * @return true if the hierarchy of the file is kept, false if it is flattened.
+     */
+    @Override
+    public boolean isAnimationEnabled() {
+        return animationEnabled;
+    }
+
+    /**
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading.
+     *
+     * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
+     * @throws LockedException if a reading is in progress.
+     */
+    @Override
+    public void setAnimationEnabled(final boolean animationEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.animationEnabled = animationEnabled;
+        if (!animationEnabled) {
+            scene = null;
+        }
+    }
+
+    /**
+     * Gets the scene of the file, which is available when {@link #read()} returns.
+     *
+     * @return scene of the last file that has been read, or null if animated reading is not enabled or no file has been
+     * read successfully.
+     * @see AnimatableReader#getScene()
+     */
+    @Override
+    public Scene getScene() {
+        return scene;
+    }
+
+    /**
      * Gets the temporary files that exist: the one where the primitives that exceed the limit of vertices are copied
      * and the ones where {@code data:} URIs are decoded.
      *
@@ -342,6 +395,7 @@ public class GLTFReader extends GeometryReader {
     private GLTFReaderIterator startReading() throws IOException, GeometryDataException {
         releaseResources();
         repairedFeatures.clear();
+        scene = null;
         try {
             document = GLTFDocument.open(fileAccess, file.length());
             buffers = new GLTFBuffers(document, file, this::createFileAccess);
@@ -350,7 +404,15 @@ public class GLTFReader extends GeometryReader {
             staging = new ChunkStaging();
             materials = readMaterials();
             deliverImages();
-            return new GLTFReaderIterator(flattenScene(), createRestartingIteratorListener());
+            final var nodes = sceneNodes();
+            final var meshes = sceneMeshes();
+            final var roots = sceneRoots();
+            final var instances = flattenScene(nodes, meshes, roots);
+            final var hierarchy = animationEnabled
+                    ? GLTFScene.hierarchy(nodes, meshes, roots, document.getDefaultScene()) : null;
+            final var iterator = new GLTFReaderIterator(instances, hierarchy, createRestartingIteratorListener());
+            scene = hierarchy != null ? hierarchy.scene() : null;
+            return iterator;
         } catch (final IOException | GeometryDataException | RuntimeException e) {
             releaseResources();
             throw e;
@@ -478,29 +540,61 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
+     * Converts the nodes of the document.
+     *
+     * @return nodes, as the scene expects them.
+     * @throws GeometryDataException if a node is not valid.
+     */
+    private List<GLTFScene.Node> sceneNodes() throws GeometryDataException {
+        final var result = new ArrayList<GLTFScene.Node>();
+        for (final var node : document.getNodes()) {
+            result.add(new GLTFScene.Node(node.name(), node.mesh(), node.children(), node.matrix(),
+                    node.translation(), node.rotation(), node.scale()));
+        }
+        return result;
+    }
+
+    /**
+     * Converts the meshes of the document.
+     *
+     * @return meshes, as the scene expects them.
+     */
+    private List<GLTFScene.Mesh> sceneMeshes() {
+        final var result = new ArrayList<GLTFScene.Mesh>();
+        for (final var mesh : document.getMeshes()) {
+            result.add(new GLTFScene.Mesh(mesh.name(), mesh.primitives().size()));
+        }
+        return result;
+    }
+
+    /**
+     * Gets the root nodes of the scenes of the document.
+     *
+     * @return root nodes of each scene.
+     */
+    private List<int[]> sceneRoots() {
+        final var result = new ArrayList<int[]>();
+        for (final var documentScene : document.getScenes()) {
+            result.add(documentScene.nodes());
+        }
+        return result;
+    }
+
+    /**
      * Flattens the nodes of the default scene.
      *
+     * @param nodes  nodes of the document.
+     * @param meshes meshes of the document.
+     * @param roots  root nodes of each scene.
      * @return the primitives to be returned, with their global matrices.
      * @throws GeometryDataException if the hierarchy is not valid.
      */
-    private List<GLTFScene.Instance> flattenScene() throws GeometryDataException {
-        final var nodes = new ArrayList<GLTFScene.Node>();
-        for (final var node : document.getNodes()) {
-            nodes.add(new GLTFScene.Node(node.name(), node.mesh(), node.children(), node.matrix(),
-                    node.translation(), node.rotation(), node.scale()));
-        }
-        final var meshes = new ArrayList<GLTFScene.Mesh>();
-        for (final var mesh : document.getMeshes()) {
-            meshes.add(new GLTFScene.Mesh(mesh.name(), mesh.primitives().size()));
-        }
-        final var scenes = new ArrayList<int[]>();
-        for (final var scene : document.getScenes()) {
-            scenes.add(scene.nodes());
-        }
-
+    private List<GLTFScene.Instance> flattenScene(
+            final List<GLTFScene.Node> nodes, final List<GLTFScene.Mesh> meshes, final List<int[]> roots)
+            throws GeometryDataException {
         // primitives without vertices have nothing to return
         final var result = new ArrayList<GLTFScene.Instance>();
-        for (final var instance : GLTFScene.flatten(nodes, meshes, scenes, document.getDefaultScene())) {
+        for (final var instance : GLTFScene.flatten(nodes, meshes, roots, document.getDefaultScene())) {
             final var primitive = primitiveOf(instance);
             if (primitiveReader.vertexCount(primitive) > 0) {
                 result.add(instance);
@@ -613,6 +707,11 @@ public class GLTFReader extends GeometryReader {
         private final List<GLTFScene.Instance> instances;
 
         /**
+         * Hierarchy of the scene, or null if it is flattened.
+         */
+        private final GLTFScene.Hierarchy hierarchy;
+
+        /**
          * Listener to be notified when all chunks have been read.
          */
         private final DataChunkIteratorListener iteratorListener;
@@ -643,14 +742,21 @@ public class GLTFReader extends GeometryReader {
         private long splitVertices;
 
         /**
+         * Node of the asset (or mesh, when there are no nodes) of the primitive that is being split.
+         */
+        private int splitNode;
+
+        /**
          * Constructor.
          *
          * @param instances        primitives to be returned.
+         * @param hierarchy        hierarchy of the scene, or null to flatten it.
          * @param iteratorListener listener to be notified when all chunks have been read.
          */
-        GLTFReaderIterator(final List<GLTFScene.Instance> instances,
+        GLTFReaderIterator(final List<GLTFScene.Instance> instances, final GLTFScene.Hierarchy hierarchy,
                            final DataChunkIteratorListener iteratorListener) {
             this.instances = instances;
+            this.hierarchy = hierarchy;
             this.iteratorListener = iteratorListener;
             var total = 0.0;
             for (final var instance : instances) {
@@ -735,7 +841,7 @@ public class GLTFReader extends GeometryReader {
 
             if (vertices <= max) {
                 final var chunk = primitiveReader.read(primitive, material, instance.name(), transform);
-                chunk.applyTransform();
+                place(chunk, instance.node());
                 returnedVertices += vertices;
                 notifyProgress((float) (returnedVertices / totalVertices));
                 return chunk;
@@ -744,6 +850,7 @@ public class GLTFReader extends GeometryReader {
             final var stored = primitiveReader.stage(primitive, staging, material, instance.name(), transform);
             splitter = new ChunkSplitter(staging.openFileAccess(), stored, max);
             splitVertices = vertices;
+            splitNode = instance.node();
             return nextPiece();
         }
 
@@ -756,7 +863,7 @@ public class GLTFReader extends GeometryReader {
          */
         private DataChunk nextPiece() throws GeometryDataException, IOException {
             final var piece = splitter.next();
-            piece.applyTransform();
+            place(piece, splitNode);
             notifyProgress((float) ((returnedVertices + splitVertices * splitter.getProgress()) / totalVertices));
             if (!splitter.hasNext()) {
                 splitter = null;
@@ -764,6 +871,21 @@ public class GLTFReader extends GeometryReader {
                 returnedVertices += splitVertices;
             }
             return piece;
+        }
+
+        /**
+         * Places a chunk that has been read: when the hierarchy is kept, the chunk refers to its node and keeps its
+         * transform, and otherwise the transform is applied to its data.
+         *
+         * @param chunk chunk in the space of its mesh, with the global matrix of its node as transform.
+         * @param node  node of the asset, or mesh when the file has no nodes.
+         */
+        private void place(final DataChunk chunk, final int node) {
+            if (hierarchy == null) {
+                chunk.applyTransform();
+            } else {
+                chunk.setNode(hierarchy.scene().getNode(hierarchy.sceneNodes()[node]));
+            }
         }
     }
 }

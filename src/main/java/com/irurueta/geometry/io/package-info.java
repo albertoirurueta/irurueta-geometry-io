@@ -33,6 +33,9 @@
  * The chunks of a mesh can be simplified with {@link com.irurueta.geometry.io.ChunkSimplifier}, which reduces the number
  * of triangles.
  * <p>
+ * The hierarchy of the nodes of a 3D file is represented by {@link com.irurueta.geometry.io.Scene}, and
+ * {@link com.irurueta.geometry.io.ScenePose} gives the matrices of its nodes.
+ * <p>
  * The public types of this package are the API of the library. The helpers they use are in the
  * {@code com.irurueta.geometry.io.internal} packages, one for each format and {@code internal.core} for those shared by
  * several formats, which are not part of the public API.

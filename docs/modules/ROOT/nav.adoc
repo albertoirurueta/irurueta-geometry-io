@@ -24,4 +24,5 @@
 ** xref:format-sfm.adoc[Structure from Motion (COLMAP, NVM, Bundler and Meshroom)]
 * xref:conversion.adoc[Format conversion]
 * xref:simplification.adoc[Mesh simplification]
+* xref:animations.adoc[Scene hierarchy and animation]
 * xref:reference.adoc[]

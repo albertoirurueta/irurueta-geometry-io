@@ -120,6 +120,7 @@ classDiagram
         PrimitiveType primitiveType
         String name
         ProjectiveTransformation3D transform
+        SceneNode node
     }
     class VertexAttribute {
         String name
@@ -128,7 +129,9 @@ classDiagram
     }
     class Material
     class Texture
+    class SceneNode
     DataChunk "1" --> "0..1" Material
+    DataChunk --> "0..1" SceneNode
     DataChunk "1" --> "0..*" VertexAttribute
     Material "1" --> "0..11" Texture
 ....
@@ -189,7 +192,11 @@ attribute with an existing name replaces it. See <<_extra_vertex_attributes>>.
 | `getTransform()`
 | `ProjectiveTransformation3D` (`irurueta-geometry`), the node transformation. `null` (the default) is the identity. See
 <<_node_transform>>.
-| Binary and JSON. `GLTFReader` applies the transforms of the nodes to the data, so its chunks have none; `GLTFWriter` writes them as the `matrix` of the node.
+| Binary and JSON, and `GLTFReader` with animated reading (the global matrix of the node in the rest pose). By default `GLTFReader` applies the transforms of the nodes to the data, so its chunks have none. `GLTFWriter` writes them as the `matrix` of the node.
+
+| `getNode()`
+| `SceneNode` of the chunk, `null` if not available (`isNodeAvailable()`), see xref:animations.adoc[].
+| `GLTFReader` with animated reading.
 
 | `getMinX()` ... `getMaxZ()`
 | Local bounding box of the vertices.
@@ -227,7 +234,8 @@ object you give it. A reader that flattens a hierarchy calls `applyTransform()`,
   so that the winding keeps matching the normals. Triangles without indices swap their vertices in every per-vertex
   array instead. Lines and points are not changed;
 * sets the normals to `null` if the transformation is degenerate;
-* clears the transform. It does nothing when there is no transform.
+* clears the transform. The data is not changed when there is no transform;
+* always clears the node (`getNode()`), because the vertices are no longer in its space.
 
 The bounding boxes that writers store for the whole file (the global box of binary v3, and the `minCorner` and
 `maxCorner` of JSON) use the eight transformed corners of the box of a chunk that has a transform.
@@ -450,4 +458,5 @@ N_s = \frac{2}{r^4} - 2
   read and write each supported format; xref:format-json.adoc[] — how to write and read JSON (version 2 by default); xref:format-gltf.adoc[] — how to write and read glTF (`.glb`, `.gltf`); xref:format-3mf.adoc[] — how to write and read 3MF (`.3mf`); xref:format-3ds.adoc[] — how to read 3DS (`.3ds`); xref:format-off.adoc[], xref:format-vtk.adoc[], xref:format-collada.adoc[], xref:format-dxf.adoc[], xref:format-x3d.adoc[] and xref:format-splats.adoc[] — how to read OFF, VTK, COLLADA, DXF, VRML and X3D and Gaussian splats, and write OFF, VTK, `.splat` and SPZ; xref:format-usdz.adoc[] — how to write USDZ, USDA and USDC and read USDA; xref:format-xyz.adoc[], xref:format-pcd.adoc[], xref:format-las.adoc[] and xref:format-e57.adoc[] — how to read and write point clouds.
 * xref:conversion.adoc[] — what each conversion keeps and loses, and how writers report lost data.
 * xref:simplification.adoc[] — how to reduce the number of triangles of a mesh, on its own or while converting.
+* xref:animations.adoc[] — how to keep the node hierarchy of a glTF file and animate it in a renderer.
 * xref:reference.adoc[] — links to the reports generated for this project's build.

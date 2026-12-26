@@ -15,9 +15,19 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.Quaternion;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.NodeTransform;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.ScenePose;
+import com.irurueta.statistics.UniformRandomizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 
@@ -95,6 +105,71 @@ class GLTFSceneTest {
      * Length of an array that has a wrong length.
      */
     private static final int WRONG_LENGTH = 3;
+
+    /**
+     * Tolerance of the comparisons with the operations of irurueta.
+     */
+    private static final double TIGHT_ERROR = 1e-12;
+
+    /**
+     * Seed of the random values.
+     */
+    private static final long SEED = 89L;
+
+    /**
+     * Number of random cases.
+     */
+    private static final int TIMES = 100;
+
+    /**
+     * Smallest random value.
+     */
+    private static final double MIN_VALUE = -2.0;
+
+    /**
+     * Largest random value.
+     */
+    private static final double MAX_VALUE = 2.0;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_LENGTH = 16;
+
+    /**
+     * Size of a side of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Number of nodes of the hierarchy of {@link #nodesWithTransforms()} that are reached.
+     */
+    private static final int REACHED_NODES = 4;
+
+    /**
+     * Name of the root of the hierarchy of {@link #nodesWithTransforms()}.
+     */
+    private static final String ROOT_NAME = "root";
+
+    /**
+     * Name of the node of the hierarchy of {@link #nodesWithTransforms()} that has a matrix.
+     */
+    private static final String MATRIX_NAME = "matrix";
+
+    /**
+     * Name of the node of the hierarchy of {@link #nodesWithTransforms()} that is not reached.
+     */
+    private static final String UNREACHED_NAME = "unreached";
+
+    /**
+     * Position in the scene of the last reached node of {@link #nodesWithTransforms()}.
+     */
+    private static final int LAST_REACHED_NODE = 3;
+
+    /**
+     * Zero with a negative sign.
+     */
+    private static final double NEGATIVE_ZERO = -0.0;
 
     /**
      * Checks that with no nodes every primitive of every mesh is returned once.
@@ -435,6 +510,265 @@ class GLTFSceneTest {
         for (var i = 0; i < result.length; i++) {
             assertEquals(matrix[i], result[i] / scale, ABSOLUTE_ERROR);
         }
+    }
+
+    /**
+     * Checks that the scene has the reached nodes in depth-first order, with names, parents and the mapping.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void hierarchy_whenNodes_returnsReachedNodesInDepthFirstOrder() throws GeometryDataException {
+        final var result = GLTFScene.hierarchy(nodesWithTransforms(), List.of(new GLTFScene.Mesh(MESH_NAME, 2)),
+                List.of(new int[]{1}), GLTFScene.NONE);
+
+        final var scene = result.scene();
+        assertEquals(REACHED_NODES, scene.getNodeCount());
+        assertEquals(Arrays.asList(ROOT_NAME, MATRIX_NAME, null, ""),
+                scene.getNodes().stream().map(SceneNode::getName).toList());
+        assertArrayEquals(new int[]{GLTFScene.NONE, 0, 1, 2, 3}, result.sceneNodes());
+        assertNull(scene.getNode(0).getParent());
+        assertEquals(scene.getNode(0), scene.getNode(1).getParent());
+        assertEquals(scene.getNode(1), scene.getNode(2).getParent());
+        assertEquals(scene.getNode(0), scene.getNode(LAST_REACHED_NODE).getParent());
+    }
+
+    /**
+     * Checks that a node with a matrix keeps it, and that the other ones have translation, rotation and scale with the
+     * scalar part of the quaternion first.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void hierarchy_whenNodes_returnsTransformsOfEachKind() throws GeometryDataException {
+        final var nodes = nodesWithTransforms();
+        final var scene = GLTFScene.hierarchy(nodes, List.of(new GLTFScene.Mesh(MESH_NAME, 1)),
+                List.of(new int[]{1}), GLTFScene.NONE).scene();
+
+        final var root = scene.getNode(0).getLocalTransform();
+        assertEquals(NodeTransform.Type.TRANSLATION_ROTATION_SCALE, root.getType());
+        assertArrayEquals(TRANSLATION_X, root.getTranslation(), TIGHT_ERROR);
+        assertArrayEquals(new double[]{HALF_SQRT, 0.0, 0.0, HALF_SQRT}, root.getRotation(), TIGHT_ERROR);
+        assertArrayEquals(new double[]{2.0, 3.0, 4.0}, root.getScale(), TIGHT_ERROR);
+        final var matrixTransform = scene.getNode(1).getLocalTransform();
+        assertEquals(NodeTransform.Type.MATRIX, matrixTransform.getType());
+        final var matrix = new double[MATRIX_LENGTH];
+        matrixTransform.getMatrix(matrix, 0);
+        assertArrayEquals(nodes.get(2).matrix(), matrix);
+    }
+
+    /**
+     * Checks that a quaternion that cannot be normalised gives no rotation in the scene.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void hierarchy_whenQuaternionIsZeroOrNotFinite_returnsNoRotation() throws GeometryDataException {
+        final var nodes = List.of(
+                node(null, GLTFScene.NONE, new int[0], null, null, new double[QUATERNION_LENGTH], null),
+                node(null, GLTFScene.NONE, new int[0], null, null, new double[]{Double.NaN, 0, 0, 1}, null));
+
+        final var scene = GLTFScene.hierarchy(nodes, List.of(), List.of(), GLTFScene.NONE).scene();
+
+        final var identityRotation = new double[]{1.0, 0.0, 0.0, 0.0};
+        assertArrayEquals(identityRotation, scene.getNode(0).getLocalTransform().getRotation());
+        assertArrayEquals(identityRotation, scene.getNode(1).getLocalTransform().getRotation());
+    }
+
+    /**
+     * Checks that the nodes of the instances and their order are those of the scene, and that the rest pose gives the
+     * matrices of the instances.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void hierarchy_whenRestPose_givesTheMatricesOfFlatten() throws GeometryDataException {
+        final var nodes = nodesWithTransforms();
+        final var meshes = List.of(new GLTFScene.Mesh(MESH_NAME, 1));
+        final var scenes = List.of(new int[]{1});
+
+        final var instances = GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE);
+        final var result = GLTFScene.hierarchy(nodes, meshes, scenes, GLTFScene.NONE);
+
+        final var pose = new ScenePose(result.scene());
+        final var actual = new float[MATRIX_LENGTH];
+        final var expected = new float[MATRIX_LENGTH];
+        assertEquals(REACHED_NODES, instances.size());
+        for (var i = 0; i < instances.size(); i++) {
+            final var instance = instances.get(i);
+            final var index = result.sceneNodes()[instance.node()];
+            assertEquals(i, index);
+            pose.getGlobalMatrix(index, actual, 0);
+            for (var j = 0; j < MATRIX_LENGTH; j++) {
+                expected[j] = (float) instance.matrix()[j];
+            }
+            assertArrayEquals(expected, actual);
+        }
+    }
+
+    /**
+     * Checks that without nodes the scene has a root for each mesh.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void hierarchy_whenNoNodes_returnsOneRootPerMesh() throws GeometryDataException {
+        final var result = GLTFScene.hierarchy(List.of(), List.of(new GLTFScene.Mesh(MESH_NAME, 2),
+                new GLTFScene.Mesh(null, 1)), List.of(), GLTFScene.NONE);
+
+        final var scene = result.scene();
+        assertEquals(2, scene.getRootNodes().size());
+        assertEquals(MESH_NAME, scene.getNode(0).getName());
+        assertNull(scene.getNode(1).getName());
+        assertArrayEquals(new int[]{0, 1}, result.sceneNodes());
+        final var matrix = new double[MATRIX_LENGTH];
+        scene.getNode(1).getLocalTransform().getMatrix(matrix, 0);
+        assertArrayEquals(IDENTITY, matrix);
+    }
+
+    /**
+     * Checks that the errors of the hierarchy are those of the flattened scene.
+     */
+    @Test
+    void hierarchy_whenHierarchyIsInvalid_throwsTheSameErrorAsFlatten() {
+        final var meshes = List.of(new GLTFScene.Mesh(null, 1));
+        final var scenes = List.of(new int[]{0});
+        final var cycle = List.of(node("a", 0, new int[]{1}, null, null, null, null),
+                node("b", 0, new int[]{0}, null, null, null, null));
+        final var missingChild = List.of(node("a", 0, new int[]{5}, null, null, null, null));
+        final var missingMesh = List.of(node("a", 3, new int[0], null, null, null, null));
+
+        assertSameError(cycle, meshes, scenes, GLTFScene.NONE);
+        assertSameError(cycle, meshes, List.of(), GLTFScene.NONE);
+        assertSameError(cycle, meshes, scenes, 1);
+        assertSameError(missingChild, meshes, scenes, GLTFScene.NONE);
+        assertSameError(missingMesh, meshes, scenes, GLTFScene.NONE);
+    }
+
+    /**
+     * Checks that the returned indices cannot be changed from outside.
+     */
+    @Test
+    void hierarchyConstructor_whenArrayChanges_keepsItsIndices() {
+        final var sceneNodes = new int[]{1};
+
+        final var result = new GLTFScene.Hierarchy(new Scene.Builder().build(), sceneNodes);
+        sceneNodes[0] = 0;
+
+        assertArrayEquals(new int[]{1}, result.sceneNodes());
+    }
+
+    /**
+     * Checks that the product is that of {@link Matrix}.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void multiply_whenRandomMatrices_matchesMatrixProduct() throws AlgebraException {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+
+        for (var t = 0; t < TIMES; t++) {
+            final var a = random(randomizer, MATRIX_LENGTH);
+            final var b = random(randomizer, MATRIX_LENGTH);
+            final var ma = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+            ma.fromArray(a, true);
+            final var mb = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+            mb.fromArray(b, true);
+
+            assertArrayEquals(ma.multiplyAndReturnNew(mb).toArray(true), GLTFScene.multiply(a, b), TIGHT_ERROR);
+        }
+    }
+
+    /**
+     * Checks that a product whose terms are all negative zeros is a positive zero.
+     */
+    @Test
+    void multiply_whenTermsAreNegativeZeros_returnsPositiveZeros() {
+        final var negativeZeros = new double[MATRIX_LENGTH];
+        Arrays.fill(negativeZeros, NEGATIVE_ZERO);
+        final var ones = new double[MATRIX_LENGTH];
+        Arrays.fill(ones, 1.0);
+
+        assertArrayEquals(new double[MATRIX_LENGTH], GLTFScene.multiply(negativeZeros, ones));
+    }
+
+    /**
+     * Checks that the local matrix is {@code T * R * S} with the rotation of {@link Quaternion}.
+     */
+    @Test
+    void localMatrix_whenRandomValues_matchesQuaternionRotation() {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+
+        for (var t = 0; t < TIMES; t++) {
+            final var translation = random(randomizer, TRANSLATION_X.length);
+            final var rotation = random(randomizer, QUATERNION_LENGTH);
+            final var scale = random(randomizer, TRANSLATION_X.length);
+            final var quaternion = new Quaternion(rotation[3], rotation[0], rotation[1], rotation[2]);
+            quaternion.normalize();
+            final var r = quaternion.asInhomogeneousMatrix();
+            final var expected = IDENTITY.clone();
+            for (var column = 0; column < scale.length; column++) {
+                for (var row = 0; row < scale.length; row++) {
+                    expected[column * MATRIX_SIZE + row] = r.getElementAt(row, column) * scale[column];
+                }
+                expected[scale.length * MATRIX_SIZE + column] = translation[column];
+            }
+
+            final var result = GLTFScene.localMatrix(
+                    node(null, GLTFScene.NONE, new int[0], null, translation, rotation, scale));
+
+            assertArrayEquals(expected, result, TIGHT_ERROR);
+        }
+    }
+
+    /**
+     * Checks that the hierarchy and the flattened scene fail with the same message.
+     *
+     * @param nodes        nodes.
+     * @param meshes       meshes.
+     * @param scenes       scenes.
+     * @param defaultScene default scene.
+     */
+    private static void assertSameError(
+            final List<GLTFScene.Node> nodes, final List<GLTFScene.Mesh> meshes, final List<int[]> scenes,
+            final int defaultScene) {
+        final var expected = assertThrows(GeometryDataException.class,
+                () -> GLTFScene.flatten(nodes, meshes, scenes, defaultScene));
+        final var actual = assertThrows(GeometryDataException.class,
+                () -> GLTFScene.hierarchy(nodes, meshes, scenes, defaultScene));
+
+        assertEquals(expected.getMessage(), actual.getMessage());
+    }
+
+    /**
+     * Creates a hierarchy whose root is the node 1, with a node with a matrix and a node that is not reached.
+     *
+     * @return nodes.
+     */
+    private static List<GLTFScene.Node> nodesWithTransforms() {
+        final var matrix = new double[]{1, 0, 0, 0, 0, 2, 0, 0, 0.5, 0, 3, 0, 4, 5, 6, 1};
+        return List.of(
+                node(UNREACHED_NAME, 0, new int[0], null, null, null, null),
+                node(ROOT_NAME, 0, new int[]{2, 4}, null, TRANSLATION_X, new double[]{0, 0, HALF_SQRT, HALF_SQRT},
+                        new double[]{2, 3, 4}),
+                node(MATRIX_NAME, 0, new int[]{3}, matrix, null, null, null),
+                node(null, 0, new int[0], null, TRANSLATION_Y, new double[]{1, 2, 3, 4}, null),
+                node("", 0, new int[0], null, TRANSLATION_Y, null, new double[]{-1, 1, 1}));
+    }
+
+    /**
+     * Creates random values.
+     *
+     * @param randomizer source of random values.
+     * @param length     number of values.
+     * @return values.
+     */
+    private static double[] random(final UniformRandomizer randomizer, final int length) {
+        final var result = new double[length];
+        for (var i = 0; i < length; i++) {
+            result[i] = randomizer.nextDouble(MIN_VALUE, MAX_VALUE);
+        }
+        return result;
     }
 
     /**
