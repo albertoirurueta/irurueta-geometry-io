@@ -57,6 +57,13 @@ class GLTFPointerResolverTest {
             + "\"zfar\":10}},{\"type\":\"perspective\",\"perspective\":{\"yfov\":1,\"znear\":0.5}}]";
 
     /**
+     * Orthographic cameras with a negative magnification: the first one in X and the second one in Y.
+     */
+    private static final String MIRRORED_CAMERAS = "[{\"type\":\"orthographic\",\"orthographic\":"
+            + "{\"xmag\":-1,\"ymag\":2,\"znear\":0,\"zfar\":10}},{\"type\":\"orthographic\",\"orthographic\":"
+            + "{\"xmag\":1,\"ymag\":-2,\"znear\":0,\"zfar\":10}}]";
+
+    /**
      * Position in the scene of the third node of the document, which is visited after the first one.
      */
     private static final int CHILD_POSITION = 1;
@@ -172,6 +179,25 @@ class GLTFPointerResolverTest {
                 resolver.resolve(prefix + "ymag"));
         assertTarget(AnimationChannel.Property.NEAR, ORTHOGRAPHIC_CAMERA, 1.0, resolver.resolve(prefix + "znear"));
         assertTarget(AnimationChannel.Property.FAR, ORTHOGRAPHIC_CAMERA, 1.0, resolver.resolve(prefix + "zfar"));
+    }
+
+    /**
+     * Checks that the values of a negative magnification change their sign, as the camera has its absolute value, and
+     * that those of a positive one and of the clipping planes do not.
+     *
+     * @throws Exception if the file cannot be read.
+     */
+    @Test
+    void resolve_whenMagnificationIsNegative_returnsTargetWithNegativeFactor() throws Exception {
+        final var document = open("{\"asset\":{\"version\":\"2.0\"},\"cameras\":" + MIRRORED_CAMERAS + "}");
+        final var hierarchy = GLTFScene.hierarchy(List.of(), List.of(), List.of(), GLTFScene.NONE);
+        final var resolver = new GLTFPointerResolver(document, hierarchy);
+
+        assertTarget(AnimationChannel.Property.HALF_WIDTH, 0, -1.0, resolver.resolve("/cameras/0/orthographic/xmag"));
+        assertTarget(AnimationChannel.Property.HALF_HEIGHT, 0, 1.0, resolver.resolve("/cameras/0/orthographic/ymag"));
+        assertTarget(AnimationChannel.Property.NEAR, 0, 1.0, resolver.resolve("/cameras/0/orthographic/znear"));
+        assertTarget(AnimationChannel.Property.HALF_WIDTH, 1, 1.0, resolver.resolve("/cameras/1/orthographic/xmag"));
+        assertTarget(AnimationChannel.Property.HALF_HEIGHT, 1, -1.0, resolver.resolve("/cameras/1/orthographic/ymag"));
     }
 
     /**

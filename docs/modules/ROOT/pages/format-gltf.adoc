@@ -372,7 +372,7 @@ and xref:animations.adoc#_visibility[visibility].
 
 | `orthographic`: `xmag`, `ymag`, `znear`, `zfar`
 | `ORTHOGRAPHIC`, with `xmag` and `ymag` as half width and half height; negative values, which glTF discourages, become
-their absolute value.
+their absolute value, and so do the keyframes of a pointer to them (their sign is changed).
 |===
 
 A missing or unknown `type`, a missing object of that type, a value that is missing or not valid and a camera index of a

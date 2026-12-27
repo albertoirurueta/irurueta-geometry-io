@@ -477,6 +477,21 @@ class GLTFReaderTest {
             "{\"type\":\"perspective\",\"perspective\":{\"yfov\":1.0,\"znear\":0.5}}";
 
     /**
+     * Time between the two keyframes of the animated magnification, in seconds.
+     */
+    private static final double MAGNIFICATION_MIDDLE_TIME = 1.0;
+
+    /**
+     * Time of the last keyframe of the animated magnification, in seconds.
+     */
+    private static final double MAGNIFICATION_LAST_TIME = 2.0;
+
+    /**
+     * First value of the projection for a half width of 2, 3 and 4: its inverse.
+     */
+    private static final float[] MAGNIFICATION_SCALES = {0.5f, 1.0f / 3.0f, 0.25f};
+
+    /**
      * Folder for the files that tests create.
      */
     @TempDir
@@ -1995,6 +2010,41 @@ class GLTFReaderTest {
             assertEquals(1, animations.size());
             assertEquals("nothing", animations.getFirst().getName());
             assertTrue(animations.getFirst().getChannels().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that an orthographic camera whose magnification is negative keeps its projection when a pointer animates
+     * it with negative values, as the camera has its absolute value.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenNegativeMagnificationIsAnimated_keepsProjection() throws Exception {
+        final var gltf = new Gltf();
+        final var times = gltf.add(FLOAT, SCALAR, 2, floats(0, 2), false);
+        final var widths = gltf.add(FLOAT, SCALAR, 2, floats(-2, -4), false);
+        final var members = "\"cameras\":[{\"type\":\"orthographic\",\"orthographic\":"
+                + "{\"xmag\":-2,\"ymag\":-1,\"znear\":1,\"zfar\":5}}],"
+                + "\"nodes\":[{\"camera\":0}],\"scenes\":[{\"nodes\":[0]}],"
+                + "\"animations\":[{\"samplers\":[" + sampler(times, widths, "LINEAR") + "],\"channels\":["
+                + pointerChannel(0, "/cameras/0/orthographic/xmag") + "]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("mirrored.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var projection = new float[Transform4x4.MATRIX_LENGTH];
+            final var sampleTimes = new double[]{0.0, MAGNIFICATION_MIDDLE_TIME, MAGNIFICATION_LAST_TIME};
+
+            for (var i = 0; i < sampleTimes.length; i++) {
+                sampler.sample(sampleTimes[i], pose);
+
+                assertTrue(pose.getProjectionMatrix(0, projection, 0), "time " + sampleTimes[i]);
+                assertEquals(MAGNIFICATION_SCALES[i], projection[0], NORMAL_TOLERANCE, "time " + sampleTimes[i]);
+            }
         }
     }
 

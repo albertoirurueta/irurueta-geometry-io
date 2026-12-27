@@ -26,7 +26,8 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * <p>
  * Pointers are JSON Pointers (RFC 6901) into the document. The supported ones are the translation, rotation, scale and
  * visibility of a node, the base colour and the emissive colour of a material, and the field of view or magnification
- * and the clipping planes of a camera. Any other pointer is not an error: it resolves to nothing, so that its channel
+ * and the clipping planes of a camera. The values of a magnification that is negative in the file change their sign, as
+ * the camera of the scene has its absolute value. Any other pointer is not an error: it resolves to nothing, so that its channel
  * is skipped.
  * <p>
  * Instances are not thread safe.
@@ -42,6 +43,11 @@ final class GLTFPointerResolver {
      * Factor of the values that are used as they are in the file.
      */
     private static final double NO_FACTOR = 1.0;
+
+    /**
+     * Factor of the values of a magnification that is negative in the file, whose camera has its absolute value.
+     */
+    private static final double NEGATED = -1.0;
 
     /**
      * Value that means that a token is not the index of an element.
@@ -206,7 +212,13 @@ final class GLTFPointerResolver {
             case KEY_ZFAR -> Double.isNaN(camera.zfar()) ? null : AnimationChannel.Property.FAR;
             default -> null;
         };
-        return result == null ? null : new Target(result, index, NO_FACTOR);
+        if (result == null) {
+            return null;
+        }
+        // the camera of the scene has the absolute value of a negative magnification, so its keyframes change sign too
+        final var negative = result == AnimationChannel.Property.HALF_WIDTH && camera.xmag() < 0.0
+                || result == AnimationChannel.Property.HALF_HEIGHT && camera.ymag() < 0.0;
+        return new Target(result, index, negative ? NEGATED : NO_FACTOR);
     }
 
     /**
