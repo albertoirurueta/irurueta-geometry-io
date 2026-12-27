@@ -104,8 +104,20 @@ writer.write();
 ```
 
 `GLTFReader` flattens the node hierarchy by default. With `setAnimationEnabled(true)` (see `AnimatableReader`) it keeps it:
-`getScene()` gives the nodes, each chunk refers to its node, and `ScenePose` gives the matrices that a renderer needs to
-animate the model.
+`getScene()` gives the nodes and the animations of the file (translation, rotation and scale of nodes), each chunk refers
+to its node, and `ScenePose` gives the matrices that a renderer needs. `AnimationSampler` evaluates an animation at a time in
+seconds into a pose, `PlaybackMode` plays it once, in a loop or back and forth, and `ScenePose.blend` changes from one to
+another:
+
+```java
+final var sampler = new AnimationSampler(scene, scene.getAnimations().get(0));
+final var pose = new ScenePose(scene);
+final var duration = sampler.getAnimation().getDuration();
+
+// for each frame
+sampler.sample(PlaybackMode.LOOP.toAnimationTime(elapsedSeconds, duration), pose);
+pose.getGlobalMatrices(matrices, 0);   // float[16 * scene.getNodeCount()]
+```
 
 `ThreeMFWriter` writes a `.3mf` package (core specification plus colours, base materials and textures): one object for each
 chunk, joined in a single assembly, with the unit declared by `setUnit` (millimetres by default; coordinates are never

@@ -120,6 +120,26 @@ class ScenePoseTest {
     private static final int ITERATIONS = 100_000;
 
     /**
+     * Blending factor halfway between two poses.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * Number of blending factors used when blending repeatedly: 0, 0.5 and 1.
+     */
+    private static final int BLEND_FACTORS = 3;
+
+    /**
+     * Angle in radians of the rotation of one of the blended poses.
+     */
+    private static final double ANGLE = 1.2;
+
+    /**
+     * Value of the matrix that adds shear: row 0 of column 1.
+     */
+    private static final double SHEAR = 0.7;
+
+    /**
      * Scale factors that are not uniform.
      */
     private static final double[] NON_UNIFORM_SCALE = {2.0, 3.0, 0.5};
@@ -548,6 +568,313 @@ class ScenePoseTest {
         final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
 
         assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
+     * A factor of 0 gives exactly the matrices of the first pose and a factor of 1 those of the second one.
+     */
+    @Test
+    void blend_whenFactorIsZeroOrOne_returnsExactlyThatPose() {
+        final var scene = sampleScene();
+        final var first = changedPose(scene);
+        final var second = new ScenePose(scene);
+        second.setLocalMatrix(HAND, shearMatrix(), 0);
+        final var pose = new ScenePose(scene);
+
+        pose.blend(first, second, 0.0);
+        final var zero = allGlobals(pose);
+        pose.blend(first, second, 1.0);
+        final var one = allGlobals(pose);
+
+        assertAll(
+                () -> assertArrayEquals(allGlobals(first), zero),
+                () -> assertArrayEquals(allGlobals(second), one));
+    }
+
+    /**
+     * Halfway, translation and scale are the middle ones and the rotation is half of the shortest arc, whatever the
+     * sign of the quaternion.
+     *
+     * @param sign sign of the quaternion of the second pose.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {1.0, -1.0})
+    void blend_whenFactorIsHalf_returnsMiddleTransform(final double sign) {
+        final var scene = sampleScene();
+        final var first = new ScenePose(scene);
+        first.setLocalTransform(ROOT, NodeTransform.ofTranslationRotationScale(
+                new double[]{2.0, 4.0, 6.0}, null, new double[]{1.0, 2.0, 3.0}));
+        final var second = new ScenePose(scene);
+        second.setLocalTransform(ROOT, new double[]{4.0, 8.0, 10.0}, 0, rotationZ(ANGLE, sign), 0,
+                new double[]{3.0, 4.0, 7.0}, 0);
+        final var pose = new ScenePose(scene);
+
+        pose.blend(first, second, HALF);
+
+        final var expected = NodeTransform.ofTranslationRotationScale(new double[]{3.0, 6.0, 8.0},
+                rotationZ(HALF * ANGLE, 1.0), new double[]{2.0, 3.0, 5.0});
+        assertArrayEquals(floatsOf(expected), local(pose, ROOT), TOLERANCE);
+    }
+
+    /**
+     * The result can be stored in any of the two blended poses.
+     */
+    @Test
+    void blend_whenResultIsOneOfThePoses_returnsSameAsInAnotherPose() {
+        final var scene = sampleScene();
+        final var expected = new ScenePose(scene);
+        expected.blend(changedPose(scene), new ScenePose(scene), HALF);
+        final var first = changedPose(scene);
+        final var second = new ScenePose(scene);
+
+        first.blend(first, new ScenePose(scene), HALF);
+        second.blend(changedPose(scene), second, HALF);
+
+        assertAll(
+                () -> assertArrayEquals(allGlobals(expected), allGlobals(first)),
+                () -> assertArrayEquals(allGlobals(expected), allGlobals(second)));
+    }
+
+    /**
+     * Blending changes neither of the two poses, also when a node has to be decomposed.
+     */
+    @Test
+    void blend_whenResultIsAnotherPose_doesNotChangeBlendedPoses() {
+        final var scene = sampleScene();
+        final var first = changedPose(scene);
+        first.setLocalMatrix(HAND, shearMatrix(), 0);
+        final var second = new ScenePose(scene);
+        second.setLocalMatrix(ARM, matrixValues(NodeTransform.IDENTITY), 0);
+        final var firstBefore = allGlobals(first);
+        final var secondBefore = allGlobals(second);
+
+        new ScenePose(scene).blend(first, second, HALF);
+
+        assertAll(
+                () -> assertArrayEquals(firstBefore, allGlobals(first)),
+                () -> assertArrayEquals(secondBefore, allGlobals(second)));
+    }
+
+    /**
+     * A node set with a matrix, or whose rest transform is a matrix, is decomposed and blended as its components.
+     */
+    @Test
+    void blend_whenNodeWasSetWithAMatrix_blendsItsComponents() {
+        final var transform = NodeTransform.ofTranslationRotationScale(
+                TRANSLATION, rotationZ(ANGLE, 1.0), NON_UNIFORM_SCALE);
+        final var builder = new Scene.Builder();
+        builder.addNode("matrix", Scene.NO_PARENT, NodeTransform.ofMatrix(matrixValues(transform)));
+        builder.addNode("set", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var scene = builder.build();
+        final var first = new ScenePose(scene);
+        first.setLocalMatrix(1, matrixValues(transform), 0);
+        final var second = new ScenePose(scene);
+        second.setLocalTransform(0, NodeTransform.IDENTITY);
+        final var pose = new ScenePose(scene);
+
+        pose.blend(first, second, HALF);
+
+        final var expected = NodeTransform.ofTranslationRotationScale(
+                new double[]{2.5, -1.0, 0.75}, rotationZ(HALF * ANGLE, 1.0), new double[]{1.5, 2.0, 0.75});
+        assertAll(
+                () -> assertArrayEquals(floatsOf(expected), local(pose, 0), TOLERANCE),
+                () -> assertArrayEquals(floatsOf(expected), local(pose, 1), TOLERANCE));
+    }
+
+    /**
+     * A node that cannot be decomposed, because of shear or a zero scale, has its matrices blended value by value,
+     * and this also applies when the result is blended again.
+     */
+    @Test
+    void blend_whenNodeCannotBeDecomposed_interpolatesItsMatrices() {
+        final var scene = sampleScene();
+        final var first = new ScenePose(scene);
+        first.setLocalMatrix(ARM, shearMatrix(), 0);
+        first.setLocalTransform(HAND,
+                NodeTransform.ofTranslationRotationScale(null, null, new double[]{0.0, 1.0, 1.0}));
+        first.setLocalMatrix(SIBLING, matrixValues(NodeTransform.ofTranslationRotationScale(
+                null, null, new double[]{1.0, 0.0, 1.0})), 0);
+        final var second = new ScenePose(scene);
+        second.setLocalMatrix(HAND, shearMatrix(), 0);
+        final var pose = new ScenePose(scene);
+
+        pose.blend(first, second, HALF);
+        final var arm = local(pose, ARM);
+        final var hand = local(pose, HAND);
+        final var sibling = local(pose, SIBLING);
+        pose.blend(pose, second, HALF);
+
+        assertAll(
+                () -> assertArrayEquals(average(local(first, ARM), local(second, ARM)), arm, TOLERANCE),
+                () -> assertArrayEquals(average(local(first, HAND), local(second, HAND)), hand, TOLERANCE),
+                () -> assertArrayEquals(average(local(first, SIBLING), local(second, SIBLING)), sibling,
+                        TOLERANCE),
+                () -> assertArrayEquals(average(arm, local(second, ARM)), local(pose, ARM), TOLERANCE));
+    }
+
+    /**
+     * Global matrices of the descendants of a blended node follow it, also if they had been read before.
+     *
+     * @throws AlgebraException never.
+     */
+    @Test
+    void blend_whenNodeMoves_updatesItsDescendants() throws AlgebraException {
+        final var scene = sampleScene();
+        final var first = new ScenePose(scene);
+        first.setLocalTransform(ROOT, NodeTransform.IDENTITY);
+        final var second = new ScenePose(scene);
+        second.setLocalTransform(ROOT, NodeTransform.ofTranslationRotationScale(TRANSLATION, null, null));
+        final var pose = new ScenePose(scene);
+        allGlobals(pose);
+
+        pose.blend(first, second, HALF);
+
+        final var root = matrixOf(NodeTransform.ofTranslationRotationScale(
+                new double[]{2.5, -1.0, 0.75}, null, null));
+        final var arm = root.multiplyAndReturnNew(restMatrix(scene.getNode(ARM)));
+        assertAll(
+                () -> assertArrayEquals(toFloats(root), global(pose, ROOT), TOLERANCE),
+                () -> assertArrayEquals(toFloats(arm), global(pose, ARM), TOLERANCE));
+    }
+
+    /**
+     * Invalid arguments are rejected without changing the pose.
+     */
+    @Test
+    void blend_whenArgumentsAreInvalid_leavesPoseUnchanged() {
+        final var scene = sampleScene();
+        final var pose = new ScenePose(scene);
+        final var rest = allGlobals(pose);
+        final var changed = changedPose(scene);
+        final var foreign = new ScenePose(sampleScene());
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.blend(null, changed, HALF)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.blend(changed, null, HALF)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.blend(foreign, changed, HALF)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.blend(changed, foreign, 0.0)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.blend(changed, changed, Double.NaN)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.blend(changed, changed, Math.nextDown(0.0))),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.blend(changed, changed, Math.nextUp(1.0))),
+                () -> assertArrayEquals(rest, allGlobals(pose)));
+    }
+
+    /**
+     * Blending poses repeatedly, with nodes that are decomposed and nodes that cannot be, allocates no memory.
+     */
+    @Test
+    void blend_whenPosesAreBlendedRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = sampleScene();
+        final var first = changedPose(scene);
+        first.setLocalMatrix(HAND, matrixValues(NodeTransform.ofTranslationRotationScale(
+                TRANSLATION, ROTATION, NON_UNIFORM_SCALE)), 0);
+        first.setLocalMatrix(SIBLING, shearMatrix(), 0);
+        final var second = new ScenePose(scene);
+        final var pose = new ScenePose(scene);
+        final var globals = new float[NODE_COUNT * LENGTH];
+        final var threadId = Thread.currentThread().threadId();
+        blendRepeatedly(pose, WARM_UP, first, second, globals);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        blendRepeatedly(pose, ITERATIONS, first, second, globals);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
+     * Blends two poses with factors that include both ends and reads the global matrices.
+     *
+     * @param pose       pose where the result is stored.
+     * @param iterations number of times.
+     * @param first      first pose.
+     * @param second     second pose.
+     * @param globals    result of all the global matrices.
+     */
+    private static void blendRepeatedly(
+            final ScenePose pose, final int iterations, final ScenePose first, final ScenePose second,
+            final float[] globals) {
+        for (var i = 0; i < iterations; i++) {
+            pose.blend(first, second, HALF * (i % BLEND_FACTORS));
+            pose.getGlobalMatrices(globals, 0);
+        }
+    }
+
+    /**
+     * Creates a pose where the arm has another translation, rotation and scale.
+     *
+     * @param scene scene of the pose.
+     * @return the pose.
+     */
+    private static ScenePose changedPose(final Scene scene) {
+        final var pose = new ScenePose(scene);
+        pose.setLocalTransform(ARM, TRANSLATION, 0, ROTATION, 0, NON_UNIFORM_SCALE, 0);
+        return pose;
+    }
+
+    /**
+     * Creates the quaternion (a, b, c, d) of a rotation around the Z axis.
+     *
+     * @param angle angle in radians.
+     * @param sign  1 or -1, which give the same rotation.
+     * @return the quaternion.
+     */
+    private static double[] rotationZ(final double angle, final double sign) {
+        return new double[]{sign * Math.cos(HALF * angle), 0.0, 0.0, sign * Math.sin(HALF * angle)};
+    }
+
+    /**
+     * Gets the matrix of a transform.
+     *
+     * @param transform the transform.
+     * @return the 16 values in column-major order.
+     */
+    private static double[] matrixValues(final NodeTransform transform) {
+        final var result = new double[LENGTH];
+        transform.getMatrix(result, 0);
+        return result;
+    }
+
+    /**
+     * Gets the matrix of a transform, rounded to {@code float}.
+     *
+     * @param transform the transform.
+     * @return the 16 values in column-major order.
+     */
+    private static float[] floatsOf(final NodeTransform transform) {
+        return toFloats(matrixValues(transform));
+    }
+
+    /**
+     * Creates a matrix with shear, which cannot be decomposed.
+     *
+     * @return the 16 values in column-major order.
+     */
+    private static double[] shearMatrix() {
+        final var result = matrixValues(NodeTransform.IDENTITY);
+        result[SIZE] = SHEAR;
+        return result;
+    }
+
+    /**
+     * Computes the mean of two matrices, value by value.
+     *
+     * @param first  first matrix.
+     * @param second second matrix.
+     * @return the mean.
+     */
+    private static float[] average(final float[] first, final float[] second) {
+        final var result = new float[first.length];
+        for (var i = 0; i < first.length; i++) {
+            result[i] = 0.5f * (first[i] + second[i]);
+        }
+        return result;
     }
 
     /**

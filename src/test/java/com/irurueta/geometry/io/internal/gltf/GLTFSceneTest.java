@@ -18,6 +18,8 @@ package com.irurueta.geometry.io.internal.gltf;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.Scene;
@@ -34,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -718,6 +721,34 @@ class GLTFSceneTest {
                     node(null, GLTFScene.NONE, new int[0], null, translation, rotation, scale));
 
             assertArrayEquals(expected, result, TIGHT_ERROR);
+        }
+    }
+
+    /**
+     * Checks that a hierarchy with animations keeps its nodes and positions.
+     *
+     * @throws GeometryDataException if the hierarchy is not valid.
+     */
+    @Test
+    void withAnimations_whenAnimationsAreGiven_keepsNodesAndAddsThem() throws GeometryDataException {
+        final var hierarchy = GLTFScene.hierarchy(
+                nodesWithTransforms(), List.of(new GLTFScene.Mesh(null, 1)), List.of(new int[]{1}), 0);
+        final var animation = new Animation(ROOT_NAME, List.of(AnimationChannel.step(
+                0, AnimationChannel.Property.TRANSLATION, new double[]{0.0}, TRANSLATION_X)));
+
+        final var result = hierarchy.withAnimations(List.of(animation));
+
+        assertEquals(List.of(animation), result.scene().getAnimations());
+        assertArrayEquals(hierarchy.sceneNodes(), result.sceneNodes());
+        final var expected = hierarchy.scene();
+        assertEquals(expected.getNodeCount(), result.scene().getNodeCount());
+        for (var i = 0; i < expected.getNodeCount(); i++) {
+            final var node = result.scene().getNode(i);
+            assertEquals(expected.getNode(i).getName(), node.getName());
+            assertSame(expected.getNode(i).getLocalTransform(), node.getLocalTransform());
+            final var parent = expected.getNode(i).getParent();
+            assertEquals(parent == null ? Scene.NO_PARENT : parent.getIndex(),
+                    node.getParent() == null ? Scene.NO_PARENT : node.getParent().getIndex());
         }
     }
 

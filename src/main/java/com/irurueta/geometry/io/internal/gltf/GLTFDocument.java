@@ -35,9 +35,11 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * <p>
  * The document only holds the structure (buffers, buffer views, accessors, images, samplers, textures, materials,
  * meshes, nodes and scenes) as the immutable records declared here, which are read in any order of keys and ignoring
- * the keys that are unknown. The binary data is never read nor kept: the contents of the BIN chunk are given as a
- * range of the file access ({@link #getBinaryChunkStart()}, {@link #getBinaryChunkLength()}), external files are only
- * named, and the position of a {@code data:} URI is kept ({@link Buffer#dataUriPosition()},
+ * the keys that are unknown. Animations are not parsed when the file is opened, only when {@link #readAnimations()} is
+ * called, so that a file with wrong animations can still be read as a static one. The binary data is never read nor
+ * kept: the contents of the BIN chunk are given as a range of the file access ({@link #getBinaryChunkStart()},
+ * {@link #getBinaryChunkLength()}), external files are only named, and the position of a {@code data:} URI is kept
+ * ({@link Buffer#dataUriPosition()},
  * {@link Image#dataUriPosition()}) so that it can be decoded later, by blocks, with
  * {@link #dataUriParser(long)}. The memory held is proportional to the size of the JSON structure, not to the one of
  * the data.
@@ -62,6 +64,12 @@ public final class GLTFDocument {
      * array and the element), used to resume parsing at the position of a data URI.
      */
     private static final int ELEMENT_DEPTH = 3;
+
+    /**
+     * Nesting of the object that contains a member of the root object, used to resume parsing at the position of the
+     * animations.
+     */
+    private static final int ROOT_MEMBER_DEPTH = 1;
 
     /**
      * Number of bytes of padding that can follow the JSON of a GLB (zeros are accepted besides white space).
@@ -124,6 +132,11 @@ public final class GLTFDocument {
     private static final String EXT_MESHOPT = "EXT_meshopt_compression";
 
     /**
+     * End of the message of something that is not supported.
+     */
+    private static final String NOT_SUPPORTED = " is not supported";
+
+    /**
      * Key of the fallback flag of the meshopt extension of a buffer.
      */
     private static final String KEY_FALLBACK = "fallback";
@@ -181,6 +194,12 @@ public final class GLTFDocument {
             EXT_MATERIALS_TRANSMISSION, EXT_MATERIALS_VOLUME, EXT_MATERIALS_CLEARCOAT, EXT_MATERIALS_SHEEN,
             EXT_MATERIALS_IRIDESCENCE, EXT_MATERIALS_ANISOTROPY, EXT_MATERIALS_DISPERSION,
             EXT_MATERIALS_DIFFUSE_TRANSMISSION, EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS);
+
+    /**
+     * Interpolations that an animation sampler can have.
+     */
+    private static final Set<String> INTERPOLATIONS = Set.of(INTERPOLATION_STEP, INTERPOLATION_LINEAR,
+            INTERPOLATION_CUBICSPLINE);
 
     /**
      * File access to the file.
@@ -266,6 +285,11 @@ public final class GLTFDocument {
      * Scenes.
      */
     private final List<Scene> scenes = new ArrayList<>();
+
+    /**
+     * Position of the value of the animations, or -1 if there are none.
+     */
+    private long animationsPosition = -1;
 
     /**
      * Version of the asset, or null if it is absent.
@@ -397,6 +421,28 @@ public final class GLTFDocument {
      */
     public List<Scene> getScenes() {
         return Collections.unmodifiableList(scenes);
+    }
+
+    /**
+     * Parses the animations of the file, which are not parsed when it is opened. It moves the file access, and every
+     * call parses them again.
+     * <p>
+     * The indices of inputs, outputs, samplers and nodes are checked, as well as the presence of the target of each
+     * channel and of its path, and the name of the interpolation. Paths and the contents of the accessors are not
+     * checked.
+     *
+     * @return animations in the order of the file, or an empty list if there are none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the animations are not valid.
+     */
+    public List<Animation> readAnimations() throws IOException, GeometryDataException {
+        final var animations = new ArrayList<Animation>();
+        if (animationsPosition >= 0) {
+            final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
+            parser.seek(animationsPosition, ROOT_MEMBER_DEPTH);
+            parseArray(parser, animations, this::parseAnimation);
+        }
+        return Collections.unmodifiableList(animations);
     }
 
     /**
@@ -574,6 +620,10 @@ public final class GLTFDocument {
                 case KEY_NODES -> parseArray(parser, nodes, (p, i) -> parseNode(p));
                 case KEY_SCENES -> parseArray(parser, scenes, (p, i) -> parseScene(p));
                 case KEY_EXTENSIONS_REQUIRED -> parseStrings(parser, extensionsRequired);
+                case KEY_ANIMATIONS -> {
+                    animationsPosition = parser.getPosition();
+                    parser.skipValue();
+                }
                 default -> parser.skipValue();
             }
         }
@@ -1321,6 +1371,133 @@ public final class GLTFDocument {
     }
 
     /**
+     * Parses an animation and validates its indices.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the element.
+     * @return animation.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the animation is not valid.
+     */
+    private Animation parseAnimation(final JsonParser parser, final int index)
+            throws IOException, GeometryDataException {
+        final var owner = at(KEY_ANIMATIONS, index);
+        final var animationSamplers = new ArrayList<AnimationSampler>();
+        final var channels = new ArrayList<AnimationChannel>();
+        String name = null;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            switch (parser.nextName()) {
+                case KEY_NAME -> name = parser.nextString();
+                case KEY_SAMPLERS -> parseArray(parser, animationSamplers,
+                        (p, i) -> parseAnimationSampler(p, field(owner, at(KEY_SAMPLERS, i))));
+                case KEY_CHANNELS -> parseArray(parser, channels,
+                        (p, i) -> parseAnimationChannel(p, field(owner, at(KEY_CHANNELS, i))));
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        // samplers can follow the channels, so they are checked once both have been read
+        for (var i = 0; i < channels.size(); i++) {
+            checkIndex(field(field(owner, at(KEY_CHANNELS, i)), KEY_SAMPLER), channels.get(i).sampler(),
+                    animationSamplers.size());
+        }
+        return new Animation(name, animationSamplers, channels);
+    }
+
+    /**
+     * Parses a sampler of an animation.
+     *
+     * @param parser parser positioned at the value.
+     * @param owner  description of the sampler.
+     * @return sampler.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the sampler is not valid.
+     */
+    private AnimationSampler parseAnimationSampler(final JsonParser parser, final String owner)
+            throws IOException, GeometryDataException {
+        var input = -1;
+        var output = -1;
+        var interpolation = INTERPOLATION_LINEAR;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            switch (parser.nextName()) {
+                case KEY_INPUT -> input = parser.nextInt();
+                case KEY_OUTPUT -> output = parser.nextInt();
+                case KEY_INTERPOLATION -> interpolation = parser.nextString();
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        checkIndex(field(owner, KEY_INPUT), input, accessors.size());
+        checkIndex(field(owner, KEY_OUTPUT), output, accessors.size());
+        if (!INTERPOLATIONS.contains(interpolation)) {
+            throw new GeometryDataException(field(owner, KEY_INTERPOLATION) + ' ' + interpolation
+                    + NOT_SUPPORTED);
+        }
+        return new AnimationSampler(input, output, interpolation);
+    }
+
+    /**
+     * Parses a channel of an animation. The index of its sampler is not checked here.
+     *
+     * @param parser parser positioned at the value.
+     * @param owner  description of the channel.
+     * @return channel.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the channel is not valid.
+     */
+    private AnimationChannel parseAnimationChannel(final JsonParser parser, final String owner)
+            throws IOException, GeometryDataException {
+        var sampler = -1;
+        ChannelTarget target = null;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            switch (parser.nextName()) {
+                case KEY_SAMPLER -> sampler = parser.nextInt();
+                case KEY_TARGET -> target = parseChannelTarget(parser, field(owner, KEY_TARGET));
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        if (target == null) {
+            throw new GeometryDataException(owner + " has no target");
+        }
+        return new AnimationChannel(sampler, target.node(), target.path());
+    }
+
+    /**
+     * Parses the target of a channel of an animation.
+     *
+     * @param parser parser positioned at the value.
+     * @param owner  description of the target.
+     * @return target.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed, there is no path or the node is out of range.
+     */
+    private ChannelTarget parseChannelTarget(final JsonParser parser, final String owner)
+            throws IOException, GeometryDataException {
+        var node = -1;
+        String path = null;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            switch (parser.nextName()) {
+                case KEY_NODE -> {
+                    node = parser.nextInt();
+                    checkIndex(field(owner, KEY_NODE), node, nodes.size());
+                }
+                case KEY_PATH -> path = parser.nextString();
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        if (path == null) {
+            throw new GeometryDataException(owner + " has no path");
+        }
+        return new ChannelTarget(node, path);
+    }
+
+    /**
      * Validates the version, the required extensions and every index.
      *
      * @throws GeometryDataException if the document is not valid or not supported.
@@ -1335,7 +1512,7 @@ public final class GLTFDocument {
                 throw compressionError("The file requires meshopt compressed data", EXT_MESHOPT);
             }
             if (!SUPPORTED_EXTENSIONS.contains(extension)) {
-                throw new GeometryDataException("Required extension " + extension + " is not supported");
+                throw new GeometryDataException("Required extension " + extension + NOT_SUPPORTED);
             }
         }
         validateBufferViews();
@@ -1789,6 +1966,44 @@ public final class GLTFDocument {
     }
 
     /**
+     * Animation. The indices of its samplers and channels are valid.
+     *
+     * @param name     name, or null.
+     * @param samplers samplers, which are copied.
+     * @param channels channels, which are copied.
+     */
+    public record Animation(String name, List<AnimationSampler> samplers, List<AnimationChannel> channels) {
+
+        /**
+         * Constructor. Collections are copied.
+         */
+        public Animation {
+            samplers = List.copyOf(samplers);
+            channels = List.copyOf(channels);
+        }
+    }
+
+    /**
+     * Keyframes of an animation and the way of interpolating them.
+     *
+     * @param input         index of the accessor of the times, which is valid.
+     * @param output        index of the accessor of the values, which is valid.
+     * @param interpolation {@code STEP}, {@code LINEAR} (default) or {@code CUBICSPLINE}.
+     */
+    public record AnimationSampler(int input, int output, String interpolation) {
+    }
+
+    /**
+     * Property of a node that a sampler of an animation changes.
+     *
+     * @param sampler index of the sampler in the animation, which is valid.
+     * @param node    index of the node, or -1 if absent. It is a valid index otherwise.
+     * @param path    animated property as written in the file, which is not validated.
+     */
+    public record AnimationChannel(int sampler, int node, String path) {
+    }
+
+    /**
      * Binary data of the glTF file, which is either external, a {@code data:} URI or the BIN chunk of a GLB.
      *
      * @param byteLength      length in bytes of the data.
@@ -1880,6 +2095,15 @@ public final class GLTFDocument {
          * @throws GeometryDataException if the JSON is malformed.
          */
         T read(JsonParser parser, int index) throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Target of a channel of an animation, used while it is parsed.
+     *
+     * @param node index of the node, or -1.
+     * @param path animated property.
+     */
+    private record ChannelTarget(int node, String path) {
     }
 
     /**

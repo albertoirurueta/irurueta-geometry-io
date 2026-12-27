@@ -87,11 +87,6 @@ public final class GLTFPrimitiveReader {
     private static final float MAX_BYTE = 255.0f;
 
     /**
-     * Start of the messages about an accessor.
-     */
-    private static final String ACCESSOR = "The accessor ";
-
-    /**
      * Prefix of the names of the attributes that are application specific.
      */
     private static final String EXTRA_PREFIX = "_";
@@ -102,9 +97,9 @@ public final class GLTFPrimitiveReader {
     private final GLTFDocument document;
 
     /**
-     * Source of the data of the buffers.
+     * Opener of the accessors of the document.
      */
-    private final GLTFBuffers buffers;
+    private final GLTFAccessors accessors;
 
     /**
      * Features whose data was not valid and has been repaired.
@@ -121,7 +116,7 @@ public final class GLTFPrimitiveReader {
     public GLTFPrimitiveReader(final GLTFDocument document, final GLTFBuffers buffers,
             final Set<GeometryFeature> repaired) {
         this.document = document;
-        this.buffers = buffers;
+        this.accessors = new GLTFAccessors(document, buffers);
         this.repaired = repaired;
     }
 
@@ -472,11 +467,12 @@ public final class GLTFPrimitiveReader {
         final var count = document.getAccessors().get(positionIndex).count();
         final var type = GLTFIndexExpander.typeOf(primitive.mode());
 
-        final var positions = open(positionIndex, GLTFFormat.TYPE_VEC3, count);
-        final var normals = openOptional(attributes.get(GLTFFormat.ATTRIBUTE_NORMAL), GLTFFormat.TYPE_VEC3, count);
-        final var texCoords = openOptional(attributes.get(GLTFFormat.ATTRIBUTE_TEXCOORD_0), GLTFFormat.TYPE_VEC2,
+        final var positions = accessors.open(positionIndex, GLTFFormat.TYPE_VEC3, count);
+        final var normals = accessors.openOptional(attributes.get(GLTFFormat.ATTRIBUTE_NORMAL), GLTFFormat.TYPE_VEC3,
                 count);
-        final var secondTexCoords = openOptional(attributes.get(GLTFFormat.ATTRIBUTE_TEXCOORD_1),
+        final var texCoords = accessors.openOptional(attributes.get(GLTFFormat.ATTRIBUTE_TEXCOORD_0),
+                GLTFFormat.TYPE_VEC2, count);
+        final var secondTexCoords = accessors.openOptional(attributes.get(GLTFFormat.ATTRIBUTE_TEXCOORD_1),
                 GLTFFormat.TYPE_VEC2, count);
 
         GLTFAccessorReader color = null;
@@ -493,7 +489,7 @@ public final class GLTFPrimitiveReader {
                     && accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT))) {
                 throw new GeometryDataException("COLOR_0 must be float or normalised unsigned byte or short");
             }
-            color = open(colorIndex, accessor.type(), count);
+            color = accessors.open(colorIndex, accessor.type(), count);
         }
 
         final var extras = new ArrayList<Extra>();
@@ -505,7 +501,7 @@ public final class GLTFPrimitiveReader {
         }
         for (final var entry : names.entrySet()) {
             final var accessor = document.getAccessors().get(entry.getValue());
-            extras.add(new Extra(entry.getKey(), open(entry.getValue(), accessor.type(), count)));
+            extras.add(new Extra(entry.getKey(), accessors.open(entry.getValue(), accessor.type(), count)));
         }
 
         GLTFAccessorReader indices = null;
@@ -518,96 +514,12 @@ public final class GLTFPrimitiveReader {
                     && accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT)) {
                 throw new GeometryDataException("The indices must be unsigned scalars");
             }
-            indices = open(primitive.indices(), GLTFFormat.TYPE_SCALAR, accessor.count());
+            indices = accessors.open(primitive.indices(), GLTFFormat.TYPE_SCALAR, accessor.count());
             indexCount = accessor.count();
         }
         final var expanded = GLTFIndexExpander.expandedCount(primitive.mode(), indexCount);
         return new Layout(primitive.mode(), type, count, positions, normals, texCoords, secondTexCoords, color,
                 floatColor, extras, indices, indexCount, expanded);
-    }
-
-    /**
-     * Opens an optional accessor.
-     *
-     * @param index         index of the accessor, or null.
-     * @param expectedType  type that the accessor must have.
-     * @param expectedCount number of elements that the accessor must have.
-     * @return reader, or null if there is no accessor.
-     * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the accessor is not valid.
-     */
-    private GLTFAccessorReader openOptional(final Integer index, final String expectedType,
-                                            final long expectedCount) throws IOException, GeometryDataException {
-        return index == null ? null : open(index, expectedType, expectedCount);
-    }
-
-    /**
-     * Opens an accessor, checking its type and number of elements.
-     *
-     * @param index         index of the accessor.
-     * @param expectedType  type that the accessor must have.
-     * @param expectedCount number of elements that the accessor must have.
-     * @return reader of the accessor.
-     * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the accessor is not valid.
-     */
-    private GLTFAccessorReader open(final int index, final String expectedType, final long expectedCount)
-            throws IOException, GeometryDataException {
-        final var accessor = document.getAccessors().get(index);
-        if (!expectedType.equals(accessor.type())) {
-            throw new GeometryDataException(ACCESSOR + index + " has type " + accessor.type() + " instead of "
-                    + expectedType);
-        }
-        if (accessor.count() != expectedCount) {
-            throw new GeometryDataException(ACCESSOR + index + " has " + accessor.count()
-                    + " elements instead of " + expectedCount);
-        }
-
-        GLTFAccessorReader.Sparse sparse = null;
-        GLTFBuffers.Source main = null;
-        GLTFAccessorReader.View view = null;
-        if (accessor.bufferView() >= 0) {
-            final var bufferView = document.getBufferViews().get(accessor.bufferView());
-            main = buffers.buffer(bufferView.buffer());
-            view = view(main, bufferView, accessor.byteOffset(), bufferView.byteStride());
-        }
-        var fileAccess = main == null ? null : main.fileAccess();
-        if (accessor.sparse() != null) {
-            final var source = accessor.sparse();
-            final var indicesView = document.getBufferViews().get(source.indicesBufferView());
-            final var valuesView = document.getBufferViews().get(source.valuesBufferView());
-            final var indicesSource = buffers.buffer(indicesView.buffer());
-            final var valuesSource = buffers.buffer(valuesView.buffer());
-            if (indicesSource.fileAccess() != valuesSource.fileAccess()
-                    || fileAccess != null && fileAccess != indicesSource.fileAccess()) {
-                throw new GeometryDataException("The data of a sparse accessor must be in the same file as the "
-                        + "accessor");
-            }
-            fileAccess = indicesSource.fileAccess();
-            sparse = new GLTFAccessorReader.Sparse(source.count(),
-                    view(indicesSource, indicesView, source.indicesByteOffset(), 0), source.indicesComponentType(),
-                    view(valuesSource, valuesView, source.valuesByteOffset(), 0));
-        }
-        if (fileAccess == null) {
-            fileAccess = document.getFileAccess();
-        }
-        return new GLTFAccessorReader(fileAccess, accessor.count(), accessor.componentType(), accessor.type(),
-                accessor.normalized(), view, sparse);
-    }
-
-    /**
-     * Describes the region of a buffer that holds the data of an accessor.
-     *
-     * @param source     source of the buffer.
-     * @param bufferView buffer view.
-     * @param byteOffset offset in the buffer view.
-     * @param byteStride stride of the elements, or 0.
-     * @return view for the accessor reader.
-     */
-    private static GLTFAccessorReader.View view(final GLTFBuffers.Source source, final GLTFDocument.BufferView
-            bufferView, final long byteOffset, final int byteStride) {
-        return new GLTFAccessorReader.View(source.start(), source.length(), bufferView.byteOffset(),
-                bufferView.byteLength(), byteOffset, byteStride);
     }
 
     /**

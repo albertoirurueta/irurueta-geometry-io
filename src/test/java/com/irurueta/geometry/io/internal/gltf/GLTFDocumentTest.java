@@ -151,6 +151,22 @@ class GLTFDocumentTest {
     private static final int MAGIC_SIZE = 4;
 
     /**
+     * Members of a document with one accessor of times, one of values and two nodes.
+     */
+    private static final String ANIMATED = "\"accessors\":[{\"componentType\":5126,\"count\":1,\"type\":\"SCALAR\"},"
+            + "{\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"}],\"nodes\":[{},{}]";
+
+    /**
+     * Two animations that use every member, with the channels before the samplers.
+     */
+    private static final String ANIMATIONS = "\"animations\":[{\"name\":\"walk\",\"channels\":[{\"sampler\":1,"
+            + "\"target\":{\"node\":1,\"path\":\"translation\",\"extras\":{}},\"extras\":0},"
+            + "{\"sampler\":0,\"target\":{\"path\":\"pointer\"}}],\"samplers\":["
+            + "{\"input\":0,\"output\":1,\"interpolation\":\"STEP\",\"extras\":[1]},{\"input\":0,\"output\":1}],"
+            + "\"extensions\":{}},{\"samplers\":[{\"input\":0,\"output\":1,\"interpolation\":\"CUBICSPLINE\"},"
+            + "{\"input\":0,\"output\":1,\"interpolation\":\"LINEAR\"}]}]";
+
+    /**
      * Temporary folder.
      */
     @TempDir
@@ -1067,6 +1083,111 @@ class GLTFDocumentTest {
     }
 
     /**
+     * Checks that every member of the animations is read, with its default when it is absent.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readAnimations_whenAllMembers_readsFieldsAndDefaults() throws Exception {
+        final var document = open(HEAD + "," + ANIMATED + "," + ANIMATIONS + "}");
+
+        final var animations = document.readAnimations();
+
+        assertSampleAnimations(animations);
+    }
+
+    /**
+     * Checks that animations are read when they precede the members that they refer to.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readAnimations_whenAnimationsAreFirst_readsThem() throws Exception {
+        final var document = open("{" + ANIMATIONS + "," + ANIMATED + ",\"asset\":{\"version\":\"2.0\"}}");
+
+        assertSampleAnimations(document.readAnimations());
+    }
+
+    /**
+     * Checks that the animations of a GLB are read, and that every call reads them again.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readAnimations_whenGlb_readsThemEveryTime() throws Exception {
+        final var json = HEAD + "," + ANIMATED + "," + ANIMATIONS + "}";
+        final var document = open(glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(json, (byte) ' '))));
+
+        assertSampleAnimations(document.readAnimations());
+        assertSampleAnimations(document.readAnimations());
+    }
+
+    /**
+     * Checks that a file without animations gives an empty list.
+     *
+     * @param json members of the document.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"animations\":[]"})
+    void readAnimations_whenNoAnimations_returnsEmptyList(final String json) throws Exception {
+        final var document = open(HEAD + json + "}");
+
+        assertTrue(document.readAnimations().isEmpty());
+    }
+
+    /**
+     * Checks that the lists of the animations cannot be modified.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readAnimations_whenListIsModified_throwsUnsupportedOperationException() throws Exception {
+        final var animations = open(HEAD + "," + ANIMATED + "," + ANIMATIONS + "}").readAnimations();
+        final var channels = animations.getFirst().channels();
+        final var samplers = animations.getFirst().samplers();
+
+        assertThrows(UnsupportedOperationException.class, animations::clear);
+        assertThrows(UnsupportedOperationException.class, channels::clear);
+        assertThrows(UnsupportedOperationException.class, samplers::clear);
+    }
+
+    /**
+     * Checks that wrong animations do not prevent opening the file, and are rejected when they are read.
+     *
+     * @param json     animations.
+     * @param expected text that the message must contain.
+     * @throws Exception if the document cannot be opened.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "[{\"samplers\":[{\"output\":1}]}] | animations[0].samplers[0].input -1",
+            "[{\"samplers\":[{\"input\":2,\"output\":1}]}] | animations[0].samplers[0].input 2",
+            "[{\"samplers\":[{\"input\":0}]}] | animations[0].samplers[0].output -1",
+            "[{\"samplers\":[{\"input\":0,\"output\":2}]}] | animations[0].samplers[0].output 2",
+            "[{\"samplers\":[{\"input\":0,\"output\":1,\"interpolation\":\"BEZIER\"}]}] | "
+                    + "animations[0].samplers[0].interpolation BEZIER",
+            "[{\"channels\":[{\"target\":{\"path\":\"scale\"}}]}] | animations[0].channels[0].sampler -1",
+            "[{},{\"channels\":[{\"sampler\":1,\"target\":{\"path\":\"scale\"}}],"
+                    + "\"samplers\":[{\"input\":0,\"output\":1}]}] | animations[1].channels[0].sampler 1",
+            "[{\"channels\":[{\"sampler\":0,\"target\":{\"node\":2,\"path\":\"scale\"}}]}] | "
+                    + "animations[0].channels[0].target.node 2",
+            "[{\"channels\":[{\"sampler\":0,\"target\":{\"node\":-1,\"path\":\"scale\"}}]}] | "
+                    + "animations[0].channels[0].target.node -1",
+            "[{\"channels\":[{\"sampler\":0}]}] | animations[0].channels[0] has no target",
+            "[{\"channels\":[{\"sampler\":0,\"target\":{\"node\":0}}]}] | "
+                    + "animations[0].channels[0].target has no path",
+            "{} | Expected BEGIN_ARRAY"})
+    void readAnimations_whenAnimationsAreWrong_throwsGeometryDataException(final String json, final String expected)
+            throws Exception {
+        final var document = open(HEAD + "," + ANIMATED + ",\"animations\":" + json + "}");
+
+        final var e = assertThrows(GeometryDataException.class, document::readAnimations);
+
+        assertTrue(e.getMessage().contains(expected.trim()), e.getMessage());
+    }
+
+    /**
      * Opens a document from a text.
      *
      * @param json content of the file.
@@ -1103,6 +1224,24 @@ class GLTFDocumentTest {
         final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
         fileAccesses.add(fileAccess);
         return fileAccess;
+    }
+
+    /**
+     * Checks the animations described by {@code ANIMATIONS}.
+     *
+     * @param animations animations that have been read.
+     */
+    private static void assertSampleAnimations(final List<GLTFDocument.Animation> animations) {
+        assertEquals(List.of(
+                new GLTFDocument.Animation("walk",
+                        List.of(new GLTFDocument.AnimationSampler(0, 1, "STEP"),
+                                new GLTFDocument.AnimationSampler(0, 1, "LINEAR")),
+                        List.of(new GLTFDocument.AnimationChannel(1, 1, "translation"),
+                                new GLTFDocument.AnimationChannel(0, -1, "pointer"))),
+                new GLTFDocument.Animation(null,
+                        List.of(new GLTFDocument.AnimationSampler(0, 1, "CUBICSPLINE"),
+                                new GLTFDocument.AnimationSampler(0, 1, "LINEAR")),
+                        List.of())), animations);
     }
 
     /**

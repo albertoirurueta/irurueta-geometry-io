@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.gltf.GLTFAnimationReader;
 import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
 import com.irurueta.geometry.io.internal.gltf.GLTFDocument;
 import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
@@ -39,14 +40,26 @@ import java.util.TreeSet;
 /**
  * Reads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
  * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy, the
- * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Draco and
- * meshopt compression, animation, skinning, morph targets, cameras and lights are not read, and remote images and
- * buffers are not downloaded. Files that require an extension that is not supported are rejected with a clear error.
+ * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Node animations
+ * are read when animated reading is enabled. Draco and meshopt compression, skinning, morph targets, cameras and lights
+ * are not read, and remote images and buffers are not downloaded. Files that require an extension that is not supported
+ * are rejected with a clear error.
  * <p>
  * By default the node hierarchy is flattened: transforms are applied to the data, so the chunks that are returned have
  * no transform and no node. When animated reading is enabled with {@link #setAnimationEnabled(boolean)}, the hierarchy
  * is given by {@link #getScene()} and the chunks keep the coordinates of their mesh, as described in
  * {@link AnimatableReader}. A file without nodes gives a scene with a root node for each mesh.
+ * <p>
+ * The scene of an animated reading also has the animations of the file, one {@link Animation} for each one, in order
+ * and with its name (see {@link Scene#getAnimations()}). The translation, rotation and scale of nodes are read, with
+ * the {@code STEP}, {@code LINEAR} and {@code CUBICSPLINE} interpolations. Times are in seconds, quaternions are (a, b,
+ * c, d), scalar first, and matrices are column-major. The tangents of {@code CUBICSPLINE} are derivatives per second.
+ * Signs of consecutive quaternions are aligned, which only differs from strict glTF for cubic rotations whose
+ * consecutive keyframes have a negative dot product. Channels with the path {@code weights} or {@code pointer}, without
+ * a node, or whose node is not reached by the scene, are skipped, so an animation can have no channels. Any other error
+ * of an animation makes {@link #read()} fail with a {@link GeometryDataException}. Keyframes are held in the heap,
+ * about twice their size in {@code double}, whatever the size of the chunks. When animated reading is disabled,
+ * animations are not parsed, so a file with a wrong animation is still read.
  * <p>
  * The structure of the document (not its data) is read when {@link #read()} is called: materials are converted, so
  * chunks share their material instances, and the images used by the materials are delivered to the listener (when it
@@ -408,8 +421,7 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
             final var meshes = sceneMeshes();
             final var roots = sceneRoots();
             final var instances = flattenScene(nodes, meshes, roots);
-            final var hierarchy = animationEnabled
-                    ? GLTFScene.hierarchy(nodes, meshes, roots, document.getDefaultScene()) : null;
+            final var hierarchy = animationEnabled ? animatedHierarchy(nodes, meshes, roots) : null;
             final var iterator = new GLTFReaderIterator(instances, hierarchy, createRestartingIteratorListener());
             scene = hierarchy != null ? hierarchy.scene() : null;
             return iterator;
@@ -601,6 +613,23 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
             }
         }
         return result;
+    }
+
+    /**
+     * Gets the hierarchy of the default scene, whose scene has the animations of the document.
+     *
+     * @param nodes  nodes of the document.
+     * @param meshes meshes of the document.
+     * @param roots  root nodes of each scene.
+     * @return hierarchy of the scene.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the hierarchy or an animation is not valid.
+     */
+    private GLTFScene.Hierarchy animatedHierarchy(
+            final List<GLTFScene.Node> nodes, final List<GLTFScene.Mesh> meshes, final List<int[]> roots)
+            throws IOException, GeometryDataException {
+        final var hierarchy = GLTFScene.hierarchy(nodes, meshes, roots, document.getDefaultScene());
+        return hierarchy.withAnimations(new GLTFAnimationReader(document, buffers, hierarchy).read());
     }
 
     /**

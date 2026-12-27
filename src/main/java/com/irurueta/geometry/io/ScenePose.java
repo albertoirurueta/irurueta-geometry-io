@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.GeometryInterpolator;
+import com.irurueta.geometry.Quaternion;
 import com.irurueta.geometry.Transform4x4;
 import java.util.Arrays;
 
@@ -33,7 +35,11 @@ import java.util.Arrays;
  * scene. Hence, set all the nodes first and read the matrices afterwards, because reading between changes makes a
  * pass over the scene after each one.
  * <p>
- * All arrays are created by the constructor, and no other method allocates memory, except to report an error.
+ * Two poses of the same scene can be blended into a pose with {@link #blend(ScenePose, ScenePose, double)}. For
+ * that, a pose keeps the translation, rotation and scale of each node besides its matrices.
+ * <p>
+ * All arrays are created by the constructor, and no other method allocates memory, except to report an error. A
+ * pose holds in the heap 42 {@code double} values, one {@code int} and one {@code boolean} for each node.
  * <p>
  * Instances are not safe for several threads, not even to read them: use one pose for each thread. The scene can be
  * shared by all of them.
@@ -47,6 +53,21 @@ public final class ScenePose {
      * Number of values of a quaternion.
      */
     private static final int QUATERNION_LENGTH = 4;
+
+    /**
+     * Number of values of the translation, rotation and scale of a node, stored in that order.
+     */
+    private static final int COMPONENTS_LENGTH = 10;
+
+    /**
+     * Position of the rotation in the components of a node.
+     */
+    private static final int ROTATION_OFFSET = 3;
+
+    /**
+     * Position of the scale in the components of a node.
+     */
+    private static final int SCALE_OFFSET = 7;
 
     /**
      * Scene of this pose.
@@ -68,6 +89,22 @@ public final class ScenePose {
      * is false.
      */
     private final double[] globalMatrices;
+
+    /**
+     * Translation (x, y, z), rotation quaternion (a, b, c, d), scalar first, and scale (x, y, z) of all the nodes,
+     * 10 values per node. Only valid for the nodes marked in {@link #validComponents}.
+     */
+    private final double[] components;
+
+    /**
+     * Indicates for each node whether its local matrix is the one given by its components.
+     */
+    private final boolean[] validComponents;
+
+    /**
+     * Scratch array with the components of a node in each of the two poses that are blended.
+     */
+    private final double[] blendComponents = new double[2 * COMPONENTS_LENGTH];
 
     /**
      * Scratch array where a normal matrix is computed before rounding it.
@@ -96,6 +133,8 @@ public final class ScenePose {
         parents = new int[count];
         localMatrices = new double[Math.multiplyExact(count, Transform4x4.MATRIX_LENGTH)];
         globalMatrices = new double[localMatrices.length];
+        components = new double[count * COMPONENTS_LENGTH];
+        validComponents = new boolean[count];
         for (final var node : scene.getNodes()) {
             final var parent = node.getParent();
             parents[node.getIndex()] = parent != null ? parent.getIndex() : Scene.NO_PARENT;
@@ -125,8 +164,7 @@ public final class ScenePose {
         if (transform == null) {
             throw new IllegalArgumentException("transform must not be null");
         }
-        transform.getMatrix(localMatrices, node * Transform4x4.MATRIX_LENGTH);
-        changed = true;
+        apply(node, transform);
     }
 
     /**
@@ -152,8 +190,15 @@ public final class ScenePose {
         checkRange(translation, translationOffset, Transform4x4.VECTOR_LENGTH, "translation");
         checkRange(rotation, rotationOffset, QUATERNION_LENGTH, "rotation");
         checkRange(scale, scaleOffset, Transform4x4.VECTOR_LENGTH, "scale");
-        checkQuaternion(rotation, rotationOffset);
+        final var norm = checkQuaternion(rotation, rotationOffset);
 
+        final var position = node * COMPONENTS_LENGTH;
+        System.arraycopy(translation, translationOffset, components, position, Transform4x4.VECTOR_LENGTH);
+        for (var i = 0; i < QUATERNION_LENGTH; i++) {
+            components[position + ROTATION_OFFSET + i] = rotation[rotationOffset + i] / norm;
+        }
+        System.arraycopy(scale, scaleOffset, components, position + SCALE_OFFSET, Transform4x4.VECTOR_LENGTH);
+        validComponents[node] = true;
         Transform4x4.compose(translation, translationOffset, rotation, rotationOffset, scale, scaleOffset,
                 localMatrices, node * Transform4x4.MATRIX_LENGTH);
         changed = true;
@@ -173,6 +218,7 @@ public final class ScenePose {
         checkRange(matrix, offset, Transform4x4.MATRIX_LENGTH, "matrix");
         System.arraycopy(matrix, offset, localMatrices, node * Transform4x4.MATRIX_LENGTH,
                 Transform4x4.MATRIX_LENGTH);
+        validComponents[node] = false;
         changed = true;
     }
 
@@ -183,8 +229,7 @@ public final class ScenePose {
      * @throws IllegalArgumentException if there is no node with the given index.
      */
     public void resetLocalTransform(final int node) {
-        scene.getNode(node).getLocalTransform().getMatrix(localMatrices, node * Transform4x4.MATRIX_LENGTH);
-        changed = true;
+        apply(node, scene.getNode(node).getLocalTransform());
     }
 
     /**
@@ -194,6 +239,44 @@ public final class ScenePose {
         for (var i = 0; i < parents.length; i++) {
             resetLocalTransform(i);
         }
+    }
+
+    /**
+     * Makes this pose the blend of two poses of its scene, node by node and in local space. This pose can be any of
+     * the two poses.
+     * <p>
+     * With a factor of 0 every node gets exactly the local transform that it has in {@code a}, and with a factor of
+     * 1 the one that it has in {@code b}. Otherwise translations and scales are interpolated linearly, and rotations
+     * spherically along the shortest arc. A node whose local transform was set as a matrix or as a list of
+     * operations is decomposed into a translation, a rotation and a scale. If that is not possible in any of the two
+     * poses (for example, because the matrix has shear or a scale is 0), the 16 values of the two local matrices are
+     * interpolated linearly instead.
+     * <p>
+     * The poses given are not changed, unless one of them is this one.
+     *
+     * @param a      pose obtained with a factor of 0.
+     * @param b      pose obtained with a factor of 1.
+     * @param factor blending factor, between 0 and 1, both included.
+     * @throws IllegalArgumentException if a pose is null or belongs to another scene, or the factor is not between 0
+     *                                  and 1. This pose is not changed in that case.
+     */
+    public void blend(final ScenePose a, final ScenePose b, final double factor) {
+        checkPose(a, "a");
+        checkPose(b, "b");
+        // written this way so that NaN is also rejected
+        if (!(factor >= 0.0 && factor <= 1.0)) {
+            throw new IllegalArgumentException("factor must be between 0 and 1");
+        }
+        for (var i = 0; i < parents.length; i++) {
+            if (factor == 0.0) {
+                copyNode(a, i);
+            } else if (factor == 1.0) {
+                copyNode(b, i);
+            } else {
+                blendNode(a, b, i, factor);
+            }
+        }
+        changed = true;
     }
 
     /**
@@ -280,6 +363,80 @@ public final class ScenePose {
     }
 
     /**
+     * Sets the local transform of a node, which must exist.
+     *
+     * @param node      index of the node.
+     * @param transform local transform.
+     */
+    private void apply(final int node, final NodeTransform transform) {
+        transform.getMatrix(localMatrices, node * Transform4x4.MATRIX_LENGTH);
+        validComponents[node] = transform.getComponents(components, node * COMPONENTS_LENGTH);
+        changed = true;
+    }
+
+    /**
+     * Copies the local transform that a node has in another pose of the scene.
+     *
+     * @param source pose to copy from, which can be this one.
+     * @param node   index of the node.
+     */
+    private void copyNode(final ScenePose source, final int node) {
+        final var matrix = node * Transform4x4.MATRIX_LENGTH;
+        System.arraycopy(source.localMatrices, matrix, localMatrices, matrix, Transform4x4.MATRIX_LENGTH);
+        final var position = node * COMPONENTS_LENGTH;
+        System.arraycopy(source.components, position, components, position, COMPONENTS_LENGTH);
+        validComponents[node] = source.validComponents[node];
+    }
+
+    /**
+     * Blends the local transforms that a node has in two poses of the scene.
+     *
+     * @param a      first pose, which can be this one.
+     * @param b      second pose, which can be this one.
+     * @param node   index of the node.
+     * @param factor blending factor, greater than 0 and less than 1.
+     */
+    private void blendNode(final ScenePose a, final ScenePose b, final int node, final double factor) {
+        final var matrix = node * Transform4x4.MATRIX_LENGTH;
+        if (loadComponents(a, node, 0) && loadComponents(b, node, COMPONENTS_LENGTH)) {
+            final var position = node * COMPONENTS_LENGTH;
+            GeometryInterpolator.interpolate(blendComponents, 0, blendComponents, COMPONENTS_LENGTH,
+                    Transform4x4.VECTOR_LENGTH, factor, components, position);
+            Quaternion.slerp(blendComponents, ROTATION_OFFSET, blendComponents, COMPONENTS_LENGTH + ROTATION_OFFSET,
+                    factor, components, position + ROTATION_OFFSET);
+            GeometryInterpolator.interpolate(blendComponents, SCALE_OFFSET, blendComponents,
+                    COMPONENTS_LENGTH + SCALE_OFFSET, Transform4x4.VECTOR_LENGTH, factor, components,
+                    position + SCALE_OFFSET);
+            Transform4x4.compose(components, position, components, position + ROTATION_OFFSET, components,
+                    position + SCALE_OFFSET, localMatrices, matrix);
+            validComponents[node] = true;
+        } else {
+            GeometryInterpolator.interpolate(a.localMatrices, matrix, b.localMatrices, matrix,
+                    Transform4x4.MATRIX_LENGTH, factor, localMatrices, matrix);
+            validComponents[node] = false;
+        }
+    }
+
+    /**
+     * Writes into {@link #blendComponents} the components of a node in a pose, decomposing its local matrix if the
+     * pose does not have them.
+     *
+     * @param source pose of the node.
+     * @param node   index of the node.
+     * @param offset position in {@link #blendComponents}.
+     * @return true if the node has components, false if its matrix cannot be decomposed.
+     */
+    private boolean loadComponents(final ScenePose source, final int node, final int offset) {
+        if (source.validComponents[node]) {
+            System.arraycopy(source.components, node * COMPONENTS_LENGTH, blendComponents, offset,
+                    COMPONENTS_LENGTH);
+            return true;
+        }
+        return Transform4x4.decompose(source.localMatrices, node * Transform4x4.MATRIX_LENGTH, blendComponents,
+                offset, blendComponents, offset + ROTATION_OFFSET, blendComponents, offset + SCALE_OFFSET);
+    }
+
+    /**
      * Computes all the global matrices if a local one has changed. Parents have lower indices than their children,
      * so one pass in order of index is enough.
      */
@@ -330,13 +487,27 @@ public final class ScenePose {
     }
 
     /**
+     * Checks that a pose can be blended into this one.
+     *
+     * @param pose pose, which can be null.
+     * @param name name of the argument, for the message of the exception.
+     * @throws IllegalArgumentException if the pose is null or belongs to another scene.
+     */
+    private void checkPose(final ScenePose pose, final String name) {
+        if (pose == null || pose.scene != scene) {
+            throw new IllegalArgumentException(name + " must be a pose of the same scene");
+        }
+    }
+
+    /**
      * Checks that a quaternion gives a rotation.
      *
      * @param rotation array containing the quaternion, where its range fits.
      * @param offset   position of the quaternion.
+     * @return norm of the quaternion.
      * @throws IllegalArgumentException if the norm of the quaternion is zero or not finite.
      */
-    private static void checkQuaternion(final double[] rotation, final int offset) {
+    private static double checkQuaternion(final double[] rotation, final int offset) {
         var squaredNorm = 0.0;
         for (var i = 0; i < QUATERNION_LENGTH; i++) {
             squaredNorm += rotation[offset + i] * rotation[offset + i];
@@ -345,6 +516,7 @@ public final class ScenePose {
         if (squaredNorm == 0.0 || !Double.isFinite(squaredNorm)) {
             throw new IllegalArgumentException("the norm of the rotation must be finite and not zero");
         }
+        return Math.sqrt(squaredNorm);
     }
 
     /**
