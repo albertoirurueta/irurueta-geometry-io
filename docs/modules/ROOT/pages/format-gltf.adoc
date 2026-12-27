@@ -1,6 +1,6 @@
 = glTF Format
-:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
-:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, Draco, meshopt, PBR
+:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their node animations, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
+:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, animation, CUBICSPLINE, Draco, meshopt, PBR
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -243,6 +243,60 @@ one primitive of 18 million triangles fails with `OutOfMemoryError` at `-Xmx200m
 * *Errors.* `GeometryDataException` with a clear message: version 1 or a `minVersion` over 2.0, an entry of `extensionsRequired` that
 is not supported (by name), a truncated or corrupted file, and any out-of-range index.
 
+=== Animations
+
+With `setAnimationEnabled(true)` the scene also has the animations of the file (`Scene.getAnimations()`), one `Animation`
+for each glTF animation, in order and with its name, even if all its channels are skipped. They are played with an
+`AnimationSampler`, see xref:animations.adoc[]. When animated reading is disabled (the default) animations are not parsed,
+so a file with a wrong animation is still read as a static one.
+
+[cols="2,3", options="header"]
+|===
+| glTF | What is read
+
+| Paths
+| `translation`, `rotation` and `scale` of a node.
+
+| Interpolations
+| `LINEAR` (the default, spherical for rotations), `STEP` and `CUBICSPLINE`, whose tangents are per second.
+
+| Input (times)
+| `SCALAR` of `FLOAT`, at least one element, in seconds, finite, not negative and strictly increasing.
+
+| Output (values)
+| `VEC3` of `FLOAT` for translation and scale. `VEC4` of `FLOAT`, or of normalised `BYTE`, `UNSIGNED_BYTE`, `SHORT` or
+`UNSIGNED_SHORT`, for rotation. As many elements as the input, or three times as many with `CUBICSPLINE` (in-tangent, value
+and out-tangent of each keyframe).
+
+| Accessors
+| As for meshes: sparse accessors, `byteStride` and accessors without `bufferView`, in a `.glb`, a data URI or an external
+file.
+
+| Quaternions
+| Stored as (x, y, z, w) and given as (a, b, c, d), scalar first, tangents included.
+|===
+
+*Skipped channels.* These are left out without an error, and their data is not read:
+
+* the path `weights` (morph targets are not read);
+* the path `pointer` (`KHR_animation_pointer`);
+* a channel without a node, or whose node is not reached by the scene that is read.
+
+*Errors.* Any other problem of an animation makes `read()` fail with `GeometryDataException`, which names the animation and
+the channel: an unknown path or interpolation, a wrong index, type, component type or count, wrong times or values that are
+not finite, a zero quaternion, two channels that animate the same property of a node, or a node whose rest matrix cannot be
+decomposed and does not have channels for its three properties.
+
+*Signs of cubic rotations.* The signs of consecutive quaternions are aligned. `STEP` and `LINEAR` give the same rotations
+either way, but a `CUBICSPLINE` rotation whose consecutive keyframes have a negative dot product is evaluated through the
+shortest path, which differs from a strict evaluation of the glTF formula.
+
+*Memory.* Keyframes are held in the heap, about twice their size in `double` values, whatever
+`getMaxVerticesInChunk()` is.
+
+`GLTFWriter` does not write animations: converting an animated file keeps the meshes and loses its animations and its
+hierarchy.
+
 === Detection
 
 `GeometryReader.create(File)` recognises glTF (`GeometryFormat.GLTF`, the last constant of the
@@ -325,10 +379,10 @@ coordinates other than 0 or 1, or whose texture has no image, is ignored.
 * *Compression.* Files that require `KHR_draco_mesh_compression` or `EXT_meshopt_compression` are *rejected* with a clear
 `GeometryDataException` that names the extension (for example `The file requires Draco compressed data: KHR_draco_mesh_compression
 compression is not supported`). Decompressors would need a library, which is not added.
-* *Not read and not written:* animations, skins, morph targets, cameras, lights, `TANGENT`, `JOINTS_n`, `WEIGHTS_n`,
+* *Not read and not written:* morph target and pointer animations (see <<_animations>>), skins, morph targets, cameras, lights, `TANGENT`, `JOINTS_n`, `WEIGHTS_n`,
 `TEXCOORD_2` and above, and `extras`. Any other extension in `extensionsRequired` is rejected by name.
-* *Node hierarchy when writing.* The hierarchy can be read (see xref:animations.adoc[]), but `GLTFWriter` writes one node
-for each chunk, without parents.
+* *Node hierarchy and animations when writing.* Both can be read (see xref:animations.adoc[]), but `GLTFWriter` writes one
+node for each chunk, without parents, and no animations.
 * *glTF 1.0* (and a `minVersion` over 2.0) is rejected.
 * Remote buffers and images are never downloaded.
 
@@ -386,6 +440,14 @@ page lists (a transform that cannot be stored is applied, only one set of colour
 | `Scene`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Scene.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Scene.html[Javadoc]
+
+| `Animation`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Animation.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Animation.html[Javadoc]
+
+| `AnimationSampler`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationSampler.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationSampler.html[Javadoc]
 
 | `GeometryReader`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java[Source]

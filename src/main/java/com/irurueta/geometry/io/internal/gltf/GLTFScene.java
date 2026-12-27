@@ -19,6 +19,7 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.Animation;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.Scene;
@@ -490,6 +491,26 @@ public final class GLTFScene {
          */
         public Hierarchy {
             sceneNodes = sceneNodes.clone();
+        }
+
+        /**
+         * Gets this hierarchy with animations in its scene. A scene is immutable, so it is built again with the same
+         * nodes.
+         *
+         * @param animations animations, whose channels use indices of nodes of the scene.
+         * @return hierarchy with the new scene and the same positions of the nodes.
+         * @throws IllegalArgumentException if an animation is null or uses a node that the scene does not have.
+         */
+        public Hierarchy withAnimations(final List<Animation> animations) {
+            final var builder = new Scene.Builder();
+            // a parent always comes before its children
+            for (final var node : scene.getNodes()) {
+                final var parent = node.getParent();
+                builder.addNode(node.getName(), parent == null ? Scene.NO_PARENT : parent.getIndex(),
+                        node.getLocalTransform());
+            }
+            animations.forEach(builder::addAnimation);
+            return new Hierarchy(builder.build(), sceneNodes);
         }
     }
 

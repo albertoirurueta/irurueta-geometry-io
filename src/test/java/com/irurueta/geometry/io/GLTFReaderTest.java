@@ -302,6 +302,87 @@ class GLTFReaderTest {
     private static final int MAX_BYTE = 255;
 
     /**
+     * Translation that a sparse accessor substitutes.
+     */
+    private static final float[] SPARSE_TRANSLATION = {2.0f, 4.0f, 6.0f};
+
+    /**
+     * Times of the keyframes of the rotating triangle, in seconds.
+     */
+    private static final float[] TRIANGLE_TIMES = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+
+    /**
+     * Times at which the rotating triangle is checked: out of range, at the keyframes and between them.
+     */
+    private static final double[] TRIANGLE_SAMPLES = {-1.0, 0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0,
+            2.0};
+
+    /**
+     * Degrees that the rotating triangle turns in a second.
+     */
+    private static final double DEGREES_PER_SECOND = 360.0;
+
+    /**
+     * Duration of the animation of the rotating triangle, in seconds.
+     */
+    private static final double TRIANGLE_DURATION = 1.0;
+
+    /**
+     * Times at which the interpolations are checked: out of range, at the keyframes and between them.
+     */
+    private static final double[] INTERPOLATION_SAMPLES = {-1.0, 0.0, 0.5, 1.0, 2.0, 2.5, 3.5, 4.0, 10.0};
+
+    /**
+     * Seconds between two keyframes of the interpolations.
+     */
+    private static final double INTERVAL = 2.0;
+
+    /**
+     * Interpolations of glTF.
+     */
+    private static final String[] INTERPOLATIONS = {"STEP", "LINEAR", "CUBICSPLINE"};
+
+    /**
+     * Paths of the node properties that can be animated.
+     */
+    private static final String[] PATHS = {"translation", "rotation", "scale"};
+
+    /**
+     * Keyframes of each path. Quaternions are x, y, z, w, and turn 0, 90 and 180 degrees around Z.
+     */
+    private static final float[][][] KEYFRAMES = {
+            {{0.0f, 0.0f, 0.0f}, {0.0f, 4.0f, 0.0f}, {2.0f, 0.0f, 1.0f}},
+            {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.70710677f, 0.70710677f}, {0.0f, 0.0f, 1.0f, 0.0f}},
+            {{1.0f, 1.0f, 1.0f}, {2.0f, 3.0f, 4.0f}, {1.0f, 2.0f, 1.0f}}};
+
+    /**
+     * Incoming tangent of every keyframe of each path, per second.
+     */
+    private static final float[][] IN_TANGENTS = {{1.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 0.25f, -0.125f},
+            {0.5f, -0.5f, 0.25f}};
+
+    /**
+     * Outgoing tangent of every keyframe of each path, per second.
+     */
+    private static final float[][] OUT_TANGENTS = {{0.0f, 2.0f, 0.5f}, {0.0f, 0.0f, 0.5f, 0.125f},
+            {-0.25f, 1.0f, 0.0f}};
+
+    /**
+     * Distance along X between the nodes of the interpolations.
+     */
+    private static final float NODE_SPACING = 3.0f;
+
+    /**
+     * Component type of signed shorts.
+     */
+    private static final int SHORT = 5122;
+
+    /**
+     * Largest value of a normalised short.
+     */
+    private static final int MAX_SHORT = 32767;
+
+    /**
      * Folder for the files that tests create.
      */
     @TempDir
@@ -1590,6 +1671,240 @@ class GLTFReaderTest {
     }
 
     /**
+     * Checks that a triangle that turns around Z, as the AnimatedTriangle sample, has the expected matrices at, between
+     * and out of its keyframes.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenTriangleRotates_givesExpectedMatrices() throws Exception {
+        final var gltf = new Gltf();
+        final var members = rotatingTriangle(gltf);
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("triangle.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+
+            assertEquals(1, chunks.size());
+            assertEquals(1, scene.getAnimations().size());
+            assertRotatingTriangle(scene);
+        }
+    }
+
+    /**
+     * Checks that translations, rotations and scales with each interpolation, as in the InterpolationTest sample, have
+     * the expected matrices at several times.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenEveryInterpolation_givesExpectedMatrices() throws Exception {
+        final var gltf = new Gltf();
+        final var members = interpolations(gltf);
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("interpolation.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+            final var animations = scene.getAnimations();
+
+            assertEquals(INTERPOLATIONS.length * PATHS.length, animations.size());
+            for (var path = 0; path < PATHS.length; path++) {
+                for (var mode = 0; mode < INTERPOLATIONS.length; mode++) {
+                    final var node = path * INTERPOLATIONS.length + mode;
+                    final var animation = animations.get(node);
+                    assertEquals(INTERPOLATIONS[mode] + " " + PATHS[path], animation.getName());
+                    final var sampler = new AnimationSampler(scene, animation);
+                    final var pose = new ScenePose(scene);
+                    for (final var time : INTERPOLATION_SAMPLES) {
+                        sampler.sample(time, pose);
+                        final var matrix = new float[MATRIX_LENGTH];
+                        pose.getGlobalMatrix(node, matrix, 0);
+
+                        assertArrayEquals(expectedMatrix(node, path, mode, time), matrix, DELTA,
+                                animation.getName() + " at " + time);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that an animation gives the same matrices whether its buffer is a data URI, an external file or the binary
+     * chunk of a GLB.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenEveryKindOfBuffer_givesSameAnimation() throws Exception {
+        final var gltf = new Gltf();
+        final var members = rotatingTriangle(gltf);
+        final var files = List.of(gltf.writeWithDataUri(tempDir.resolve("uri.gltf"), members),
+                gltf.writeWithExternal(tempDir.resolve("external.gltf"), "animation.bin", members),
+                gltf.writeGlb(tempDir.resolve("binary.glb"), members));
+
+        for (final var file : files) {
+            try (var reader = new GLTFReader(file)) {
+                reader.setAnimationEnabled(true);
+                readAll(reader);
+
+                assertRotatingTriangle(reader.getScene());
+                assertTrue(reader.getTemporaryPaths().isEmpty());
+            }
+        }
+    }
+
+    /**
+     * Checks that rotations stored as normalised shorts and translations stored in a sparse accessor are read.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenNormalisedAndSparseOutputs_readsValues() throws Exception {
+        final var gltf = new Gltf();
+        final var times = gltf.add(FLOAT, "SCALAR", 2, floats(0, 1), false);
+        final var rotations = gltf.add(SHORT, "VEC4", 2,
+                shorts(0, 0, 0, MAX_SHORT, 0, 0, MAX_SHORT, 0), true);
+        final var translations = gltf.add(FLOAT, "VEC3", 2, floats(0, 0, 0, 0, 0, 0), false);
+        gltf.sparse(translations, 1, gltf.view(shorts(1)), gltf.view(floats(SPARSE_TRANSLATION)));
+        final var members = "\"nodes\":[{}],\"scenes\":[{\"nodes\":[0]}],\"animations\":[{\"samplers\":["
+                + sampler(times, rotations, "LINEAR") + "," + sampler(times, translations, "LINEAR")
+                + "],\"channels\":[" + channel(0, 0, "rotation") + "," + channel(1, 0, "translation") + "]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("sparse.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+            final var pose = new ScenePose(scene);
+            new AnimationSampler(scene, scene.getAnimations().getFirst()).sample(TRIANGLE_DURATION / 2, pose);
+            final var matrix = new float[MATRIX_LENGTH];
+            pose.getGlobalMatrix(0, matrix, 0);
+
+            // half way: a quarter turn around Z and half of the translation
+            assertArrayEquals(trs(new double[]{1, 2, 3}, quaternionZ(DEGREES_PER_SECOND / 4),
+                    new double[]{1, 1, 1}), matrix, DELTA);
+        }
+    }
+
+    /**
+     * Checks that a wrong animation does not prevent a static reading, and makes an animated reading fail without
+     * leaving a scene, a lock or temporary files.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenWrongAnimation_failsOnlyWhenAnimationEnabled() throws Exception {
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
+        final var times = gltf.add(FLOAT, "SCALAR", 2, floats(1, 1), false);
+        final var values = gltf.add(FLOAT, "VEC3", 2, floats(0, 0, 0, 1, 1, 1), false);
+        final var members = triangleMembers(position) + ",\"animations\":[{\"samplers\":["
+                + sampler(times, values, "LINEAR") + "],\"channels\":[" + channel(0, 0, "translation") + "]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("wrong.gltf"), members))) {
+            assertEquals(1, readAll(reader).size());
+
+            reader.setAnimationEnabled(true);
+            final var exception = assertThrows(GeometryDataException.class, reader::read);
+
+            assertTrue(exception.getMessage().startsWith("animations[0].channels[0]"));
+            assertNull(reader.getScene());
+            assertFalse(reader.isLocked());
+            assertTrue(reader.getTemporaryPaths().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that reading animations does not change the chunks.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenFileHasAnimations_returnsSameChunksAsWithoutThem() throws Exception {
+        final var gltf = new Gltf();
+        final var still = "\"meshes\":[{\"primitives\":[" + grid(gltf, ANIMATED_SIDE) + ","
+                + grid(gltf, ANIMATED_SIDE) + "]}],\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}]";
+        final var times = gltf.add(FLOAT, "SCALAR", 2, floats(0, 1), false);
+        final var values = gltf.add(FLOAT, "VEC3", 2, floats(0, 0, 0, 1, 1, 1), false);
+        final var animated = still + ",\"animations\":[{\"samplers\":[" + sampler(times, values, "LINEAR")
+                + "],\"channels\":[" + channel(0, 0, "translation") + "]}]";
+        final var stillFile = gltf.writeGlb(tempDir.resolve("still.glb"), still);
+        final var animatedFile = gltf.writeGlb(tempDir.resolve("moving.glb"), animated);
+
+        try (var expectedReader = new GLTFReader(stillFile); var reader = new GLTFReader(animatedFile)) {
+            expectedReader.setAnimationEnabled(true);
+            reader.setAnimationEnabled(true);
+            final var expected = readAll(expectedReader);
+            final var chunks = readAll(reader);
+
+            assertEquals(1, reader.getScene().getAnimations().size());
+            assertEquals(expected.size(), chunks.size());
+            for (var i = 0; i < expected.size(); i++) {
+                assertArrayEquals(expected.get(i).getVerticesCoordinatesData(),
+                        chunks.get(i).getVerticesCoordinatesData());
+                assertArrayEquals(expected.get(i).getNormalsData(), chunks.get(i).getNormalsData());
+                assertArrayEquals(expected.get(i).getIndicesData(), chunks.get(i).getIndicesData());
+            }
+        }
+    }
+
+    /**
+     * Checks that a channel of a node that is not in the scene is skipped.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenNodeIsNotReached_skipsItsChannels() throws Exception {
+        final var gltf = new Gltf();
+        final var times = gltf.add(FLOAT, "SCALAR", 2, floats(0, 1), false);
+        final var values = gltf.add(FLOAT, "VEC3", 2, floats(0, 0, 0, 1, 1, 1), false);
+        final var members = "\"nodes\":[{\"name\":\"unused\"},{\"name\":\"used\"}],"
+                + "\"scenes\":[{\"nodes\":[1]}],\"animations\":[{\"samplers\":["
+                + sampler(times, values, "LINEAR") + "],\"channels\":[" + channel(0, 0, "translation") + ","
+                + channel(0, 1, "scale") + "]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("unused.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+            final var channels = scene.getAnimations().getFirst().getChannels();
+
+            assertEquals(1, channels.size());
+            assertEquals("used", scene.getNode(channels.getFirst().getTargetIndex()).getName());
+            assertEquals(AnimationChannel.Property.SCALE, channels.getFirst().getProperty());
+        }
+    }
+
+    /**
+     * Checks that the animations of a file without nodes have no channels, as these cannot target a node.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenNoNodesAndAnimations_hasAnimationsWithoutChannels() throws Exception {
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
+        final var times = gltf.add(FLOAT, "SCALAR", 2, floats(0, 1), false);
+        final var values = gltf.add(FLOAT, "VEC3", 2, floats(0, 0, 0, 1, 1, 1), false);
+        final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position
+                + "}}]}],\"animations\":[{\"name\":\"nothing\",\"samplers\":["
+                + sampler(times, values, "LINEAR")
+                + "],\"channels\":[{\"sampler\":0,\"target\":{\"path\":\"translation\"}}]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("nodeless.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+            final var animations = reader.getScene().getAnimations();
+
+            assertEquals(1, chunks.size());
+            assertEquals(1, animations.size());
+            assertEquals("nothing", animations.getFirst().getName());
+            assertTrue(animations.getFirst().getChannels().isEmpty());
+        }
+    }
+
+    /**
      * Writes a file as PLY and glTF, reading it with animation disabled and enabled, and checks that both
      * conversions have the same positions.
      *
@@ -1991,6 +2306,202 @@ class GLTFReaderTest {
             buffer.putInt(value);
         }
         return buffer.array();
+    }
+
+    /**
+     * Adds to a file a triangle in a node that makes a turn around Z in a second.
+     *
+     * @param gltf builder of the file.
+     * @return members of the document.
+     */
+    private static String rotatingTriangle(final Gltf gltf) {
+        final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
+        final var times = gltf.add(FLOAT, "SCALAR", TRIANGLE_TIMES.length, floats(TRIANGLE_TIMES), false);
+        final var half = (float) Math.sqrt(HALF);
+        final var rotations = gltf.add(FLOAT, "VEC4", TRIANGLE_TIMES.length, floats(0, 0, 0, 1, 0, 0, half, half,
+                0, 0, 1, 0, 0, 0, half, -half, 0, 0, 0, 1), false);
+        return triangleMembers(position) + ",\"animations\":[{\"samplers\":[" + sampler(times, rotations, "LINEAR")
+                + "],\"channels\":[" + channel(0, 0, "rotation") + "]}]";
+    }
+
+    /**
+     * Creates the members of a document with a triangle in the only node of its scene.
+     *
+     * @param position accessor of the positions.
+     * @return members of the document.
+     */
+    private static String triangleMembers(final int position) {
+        return "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position + "}}]}],"
+                + "\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}]";
+    }
+
+    /**
+     * Checks the global matrices of the rotating triangle.
+     *
+     * @param scene scene of the file.
+     */
+    private static void assertRotatingTriangle(final Scene scene) {
+        final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+        final var pose = new ScenePose(scene);
+        for (final var time : TRIANGLE_SAMPLES) {
+            sampler.sample(time, pose);
+            final var matrix = new float[MATRIX_LENGTH];
+            pose.getGlobalMatrix(0, matrix, 0);
+            final var angle = DEGREES_PER_SECOND * Math.max(0.0, Math.min(TRIANGLE_DURATION, time));
+
+            assertArrayEquals(trs(new double[]{0, 0, 0}, quaternionZ(angle), new double[]{1, 1, 1}), matrix, DELTA,
+                    "at " + time);
+        }
+    }
+
+    /**
+     * Adds to a file a node and an animation for each path and interpolation, with keyframes every two seconds.
+     *
+     * @param gltf builder of the file.
+     * @return members of the document.
+     */
+    private static String interpolations(final Gltf gltf) {
+        final var count = KEYFRAMES[0].length;
+        final var times = gltf.add(FLOAT, "SCALAR", count,
+                floats(0, (float) INTERVAL, (float) (2 * INTERVAL)), false);
+        final var nodes = new ArrayList<String>();
+        final var roots = new ArrayList<String>();
+        final var animations = new ArrayList<String>();
+        for (var path = 0; path < PATHS.length; path++) {
+            final var components = KEYFRAMES[path][0].length;
+            final var type = "VEC" + components;
+            for (var mode = 0; mode < INTERPOLATIONS.length; mode++) {
+                final var cubic = "CUBICSPLINE".equals(INTERPOLATIONS[mode]);
+                final var values = new ArrayList<float[]>();
+                for (final var keyframe : KEYFRAMES[path]) {
+                    if (cubic) {
+                        values.add(IN_TANGENTS[path]);
+                    }
+                    values.add(keyframe);
+                    if (cubic) {
+                        values.add(OUT_TANGENTS[path]);
+                    }
+                }
+                final var data = new float[values.size() * components];
+                for (var i = 0; i < values.size(); i++) {
+                    System.arraycopy(values.get(i), 0, data, i * components, components);
+                }
+                final var output = gltf.add(FLOAT, type, values.size(), floats(data), false);
+                final var node = nodes.size();
+                nodes.add("{\"translation\":[" + NODE_SPACING * node + ",0,0]}");
+                roots.add(Integer.toString(node));
+                animations.add("{\"name\":\"" + INTERPOLATIONS[mode] + " " + PATHS[path] + "\",\"samplers\":["
+                        + sampler(times, output, INTERPOLATIONS[mode]) + "],\"channels\":["
+                        + channel(0, node, PATHS[path]) + "]}");
+            }
+        }
+        return "\"nodes\":[" + String.join(",", nodes) + "],\"scenes\":[{\"nodes\":[" + String.join(",", roots)
+                + "]}],\"animations\":[" + String.join(",", animations) + "]";
+    }
+
+    /**
+     * Computes the matrix of a node of {@link #interpolations(Gltf)}.
+     *
+     * @param node index of the node.
+     * @param path index of its animated path.
+     * @param mode index of its interpolation.
+     * @param time time in seconds.
+     * @return column-major matrix.
+     */
+    private static float[] expectedMatrix(final int node, final int path, final int mode, final double time) {
+        final var translation = new double[]{NODE_SPACING * node, 0, 0};
+        final var rotation = new double[]{0, 0, 0, 1};
+        final var scale = new double[]{1, 1, 1};
+        final var animated = List.of(translation, rotation, scale).get(path);
+
+        final var keyframes = KEYFRAMES[path];
+        final var clamped = Math.max(0.0, Math.min((keyframes.length - 1) * INTERVAL, time));
+        // the last segment also holds the last keyframe
+        final var segment = (int) Math.min(keyframes.length - 2.0, Math.floor(clamped / INTERVAL));
+        final var u = clamped / INTERVAL - segment;
+        final var start = keyframes[segment];
+        final var end = keyframes[segment + 1];
+        for (var c = 0; c < animated.length; c++) {
+            animated[c] = switch (INTERPOLATIONS[mode]) {
+                case "STEP" -> u < 1.0 ? start[c] : end[c];
+                case "LINEAR" -> (1.0 - u) * start[c] + u * end[c];
+                default -> (2 * u * u * u - 3 * u * u + 1) * start[c]
+                        + (u * u * u - 2 * u * u + u) * INTERVAL * OUT_TANGENTS[path][c]
+                        + (-2 * u * u * u + 3 * u * u) * end[c]
+                        + (u * u * u - u * u) * INTERVAL * IN_TANGENTS[path][c];
+            };
+        }
+        if (animated == rotation && "LINEAR".equals(INTERPOLATIONS[mode])) {
+            // spherical interpolation turns at constant speed, a quarter turn in each segment
+            System.arraycopy(quaternionZ(DEGREES_PER_SECOND / 4 * (segment + u)), 0, rotation, 0,
+                    rotation.length);
+        }
+        return trs(translation, rotation, scale);
+    }
+
+    /**
+     * Creates the quaternion of a rotation around Z.
+     *
+     * @param degrees angle.
+     * @return quaternion as glTF stores it: x, y, z, w.
+     */
+    private static double[] quaternionZ(final double degrees) {
+        final var half = Math.toRadians(degrees) / 2;
+        return new double[]{0, 0, Math.sin(half), Math.cos(half)};
+    }
+
+    /**
+     * Computes the matrix of a translation, a rotation and a scale.
+     *
+     * @param translation translation.
+     * @param rotation    quaternion x, y, z, w, which does not need to be normalised.
+     * @param scale       scale.
+     * @return column-major matrix.
+     */
+    private static float[] trs(final double[] translation, final double[] rotation, final double[] scale) {
+        final var norm = Math.sqrt(rotation[0] * rotation[0] + rotation[1] * rotation[1]
+                + rotation[2] * rotation[2] + rotation[3] * rotation[3]);
+        final var x = rotation[0] / norm;
+        final var y = rotation[1] / norm;
+        final var z = rotation[2] / norm;
+        final var w = rotation[3] / norm;
+        final double[][] columns = {
+                {1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)},
+                {2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)},
+                {2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)}};
+        final var result = new float[MATRIX_LENGTH];
+        for (var column = 0; column < XYZ; column++) {
+            for (var row = 0; row < XYZ; row++) {
+                result[column * 4 + row] = (float) (columns[column][row] * scale[column]);
+            }
+            result[12 + column] = (float) translation[column];
+        }
+        result[MATRIX_LENGTH - 1] = 1.0f;
+        return result;
+    }
+
+    /**
+     * Creates the description of an animation sampler.
+     *
+     * @param input         accessor of the times.
+     * @param output        accessor of the values.
+     * @param interpolation interpolation.
+     * @return JSON of the sampler.
+     */
+    private static String sampler(final int input, final int output, final String interpolation) {
+        return "{\"input\":" + input + ",\"output\":" + output + ",\"interpolation\":\"" + interpolation + "\"}";
+    }
+
+    /**
+     * Creates the description of an animation channel.
+     *
+     * @param sampler index of the sampler.
+     * @param node    node.
+     * @param path    animated path.
+     * @return JSON of the channel.
+     */
+    private static String channel(final int sampler, final int node, final String path) {
+        return "{\"sampler\":" + sampler + ",\"target\":{\"node\":" + node + ",\"path\":\"" + path + "\"}}";
     }
 
     /**

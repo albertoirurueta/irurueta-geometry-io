@@ -687,6 +687,67 @@ public final class GLTFFormat {
     static final String KEY_OFFSET = "offset";
 
     /**
+     * JSON key {@code animations}.
+     */
+    static final String KEY_ANIMATIONS = "animations";
+
+    /**
+     * JSON key {@code channels}.
+     */
+    static final String KEY_CHANNELS = "channels";
+
+    /**
+     * JSON key {@code node}.
+     */
+    static final String KEY_NODE = "node";
+
+    /**
+     * JSON key {@code path}.
+     */
+    static final String KEY_PATH = "path";
+
+    /**
+     * JSON key {@code input}.
+     */
+    static final String KEY_INPUT = "input";
+
+    /**
+     * JSON key {@code output}.
+     */
+    static final String KEY_OUTPUT = "output";
+
+    /**
+     * JSON key {@code interpolation}.
+     */
+    static final String KEY_INTERPOLATION = "interpolation";
+
+    /**
+     * Animation path of the weights of morph targets. The paths of translation, rotation and scale are
+     * {@link #KEY_TRANSLATION}, {@link #KEY_ROTATION} and {@link #KEY_SCALE}.
+     */
+    static final String PATH_WEIGHTS = "weights";
+
+    /**
+     * Animation path of {@code KHR_animation_pointer}.
+     */
+    static final String PATH_POINTER = "pointer";
+
+    /**
+     * Step interpolation of an animation sampler.
+     */
+    static final String INTERPOLATION_STEP = "STEP";
+
+    /**
+     * Linear interpolation of an animation sampler, the default one.
+     */
+    static final String INTERPOLATION_LINEAR = "LINEAR";
+
+    /**
+     * Cubic spline interpolation of an animation sampler.
+     */
+    static final String INTERPOLATION_CUBICSPLINE = "CUBICSPLINE";
+
+    /**
      * Number of bytes of the magic of a GLB.
      */
     private static final int MAGIC_SIZE = 4;

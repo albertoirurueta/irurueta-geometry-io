@@ -24,6 +24,12 @@ package com.irurueta.geometry.io;
  * their mesh and refer to their node with {@link DataChunk#getNode()}, while {@link DataChunk#getTransform()} is the
  * global matrix of that node in the rest pose (null for the identity). A renderer uses the matrix of a
  * {@link ScenePose} of the scene instead of that transform, never both.
+ * <p>
+ * The scene also has the animations of the file (see {@link Scene#getAnimations()}), which an {@link AnimationSampler}
+ * plays. Times are in seconds, quaternions are (a, b, c, d), scalar first, and matrices are column-major. Which
+ * properties and interpolations are read, and which channels are skipped, depends on the format and is documented by
+ * each reader. Keyframes are held in the heap, so their memory grows with the number of keyframes of the file. When
+ * animated reading is disabled, animations are not read.
  */
 public interface AnimatableReader {
 

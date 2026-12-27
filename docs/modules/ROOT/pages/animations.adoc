@@ -1,13 +1,13 @@
 = Scene Hierarchy and Animation
-:description: How irurueta-geometry-io gives the node hierarchy of a 3D file instead of flattening it, so that a renderer can animate it: AnimatableReader, Scene, SceneNode, NodeTransform, ScenePose, matrices and a complete Java example.
-:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, model matrix, normal matrix, renderer
+:description: How irurueta-geometry-io gives the node hierarchy and the node animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, matrices and a complete Java example.
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, renderer
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
-A reader that implements `AnimatableReader` can give it. `GLTFReader` is the only one that does today, see
-xref:format-gltf.adoc[].
+A reader that implements `AnimatableReader` can give it, together with the animations of the file. `GLTFReader` is the
+only one that does today, see xref:format-gltf.adoc[].
 
 == What the library does and what the renderer does
 
@@ -15,8 +15,12 @@ xref:format-gltf.adoc[].
 |===
 | The library | The renderer
 
-| Gives the hierarchy of the nodes and the local transform of each one (`Scene`).
-| Decides which nodes move and how, frame by frame.
+| Gives the hierarchy of the nodes, the local transform of each one and the animations of the file (`Scene`).
+| Keeps the clock and decides which animation plays, when and how.
+
+| Evaluates an animation at a time into the local transforms of the nodes (`AnimationSampler`), turns the elapsed time
+into a time of the animation (`PlaybackMode`) and blends two poses (`ScenePose.blend`).
+| Calls them once for each frame, and may also move nodes by itself.
 
 | Gives each chunk in the coordinates of its mesh, with its node.
 | Uploads each chunk once to the GPU.
@@ -25,7 +29,7 @@ xref:format-gltf.adoc[].
 | Sets those matrices as uniforms and draws.
 |===
 
-The library does not evaluate any animation yet. It does not draw, and it has no camera and no time.
+The library does not draw, and it has no camera and no clock: every time is a value in *seconds* given by the application.
 
 == Enabling it
 
@@ -60,6 +64,7 @@ classDiagram
     class Scene {
         getNodeCount() int
         getNode(int) SceneNode
+        getAnimations() List
     }
     class SceneNode {
         getIndex() int
@@ -75,8 +80,29 @@ classDiagram
         getType() Type
         getName() String
     }
+    class Animation {
+        getName() String
+        getChannels() List
+        getDuration() double
+    }
+    class AnimationChannel {
+        getTargetIndex() int
+        getProperty() Property
+        getInterpolation() Interpolation
+        getTimes() double[]
+        getValues() double[]
+    }
+    class AnimationSampler {
+        sample(double, ScenePose)
+        sampleChannel(int, double, double[], int)
+    }
+    class PlaybackMode {
+        &lt;&lt;enumeration&gt;&gt;
+        toAnimationTime(double, double) double
+    }
     class ScenePose {
         setLocalTransform(int, NodeTransform)
+        blend(ScenePose, ScenePose, double)
         getGlobalMatrices(float[], int)
         getNormalMatrices(float[], int)
     }
@@ -86,8 +112,13 @@ classDiagram
     AnimatableReader <|.. GLTFReader
     AnimatableReader ..> Scene
     Scene "1" --> "0..*" SceneNode
+    Scene "1" --> "0..*" Animation
+    Animation "1" --> "0..*" AnimationChannel
     SceneNode "1" --> "1" NodeTransform
     NodeTransform "1" --> "0..*" TransformOperation
+    AnimationSampler --> Scene
+    AnimationSampler --> Animation
+    AnimationSampler ..> ScenePose : writes
     ScenePose --> Scene
     DataChunk --> "0..1" SceneNode
 ....
@@ -106,7 +137,9 @@ nodes, not with the number of vertices or faces, which are still read in chunks.
 * A file without nodes gives a scene with one root node for each mesh, so every chunk has a node.
 * The hierarchy is traversed without recursion, so its depth has no limit.
 * A scene can also be built by code with `Scene.Builder`, adding each node after its parent
-  (`addNode(name, parent, localTransform)`, with `Scene.NO_PARENT` for a root).
+  (`addNode(name, parent, localTransform)`, with `Scene.NO_PARENT` for a root), and then its animations with
+  `addAnimation`, which refuses a channel of a node that has not been added.
+* `getAnimations()` gives the animations in order of addition; for a file, in the order of the file.
 
 == Local transforms
 
@@ -155,6 +188,120 @@ With animated reading enabled, a chunk of `GLTFReader` is different from the fla
 A renderer uses the matrix of the pose *instead of* `getTransform()`. Never apply both, or the node is placed twice.
 ====
 
+== Animations and channels
+
+An `Animation` has a name (which can be `null`), a list of channels and a duration in seconds: the time of the last
+keyframe of its channels, or 0 when it has none. It goes from time 0 to its duration.
+
+An `AnimationChannel` animates *one property of one node* of the scene (`getTargetIndex()`) through its keyframes. Two
+channels of the same animation cannot animate the same property of the same node.
+
+[cols="1,3", options="header"]
+|===
+| `Property` | Values of each keyframe (`getComponentCount()`)
+
+| `TRANSLATION`
+| 3: x, y, z.
+
+| `ROTATION`
+| 4: quaternion (a, b, c, d), *scalar first*.
+
+| `SCALE`
+| 3: x, y, z.
+|===
+
+`getTargetType()` is `NODE`, the only type today. New values can be added to `TargetType` and `Property`, so give a
+`switch` on them a `default`.
+
+The keyframe times are in seconds, finite and strictly increasing, and there is at least one. The arrays of values hold
+one keyframe after another. They are copied when the channel is created, and the getters return copies of the values as
+they were given.
+
+=== Interpolations
+
+Each factory method of `AnimationChannel` gives one interpolation. Before the first keyframe a channel holds its first
+value, and after the last one its last value.
+
+[cols="1,2,3", options="header"]
+|===
+| `Interpolation` | Factory | Between two keyframes
+
+| `STEP`
+| `step(node, property, times, values)`
+| The value of the earlier keyframe is held.
+
+| `LINEAR`
+| `linear(node, property, times, values)`
+| Linear for translations and scales; spherical (slerp) through the shortest path for rotations.
+
+| `CUBICSPLINE`
+| `cubicSpline(node, property, times, values, inTangents, outTangents)`
+| Cubic Hermite spline whose tangents are derivatives *per second*, as in glTF.
+
+| `HERMITE`
+| `hermite(node, property, times, values, inTangents, outTangents)`
+| Cubic Hermite spline whose tangents are given *per segment*: derivatives with respect to the fraction, from 0 to 1, of the
+segment between the two keyframes, as in COLLADA. A per second tangent is the per segment one divided by the length of the
+segment in seconds.
+
+| `BEZIER`
+| `bezier(node, property, times, values, startControlTimes, startControlValues, endControlTimes, endControlValues)`
+| Cubic Bézier curve with two control points per segment. Control times are in seconds, either one per segment (shared by
+all components) or one per segment and component, and they are clamped to the segment. Control values are one per segment
+and component.
+|===
+
+Tangent arrays have as many values as `values`. The incoming tangent of the first keyframe and the outgoing tangent of the
+last one are not used.
+
+The signs of consecutive quaternions are aligned, so a rotation between `q` and `-q` does not turn, in every
+interpolation. For cubic rotations whose consecutive keyframes have a negative dot product this differs from a strict
+evaluation of the glTF spline.
+
+A channel can also be built by code, for example to play an animation that does not come from a file:
+
+[source,java]
+----
+final var channel = AnimationChannel.linear(0, AnimationChannel.Property.TRANSLATION,
+        new double[]{0.0, 2.0}, new double[]{0.0, 0.0, 0.0, 1.0, 0.0, 0.0});
+final var animation = new Animation("slide", List.of(channel));
+----
+
+== Sampler
+
+An `AnimationSampler` plays one animation of one scene. `sample(time, pose)` evaluates the channels at a time in seconds
+and writes the local transforms of the animated nodes into a pose of that scene.
+
+* Times can be given in any order: the result only depends on the time. Times outside the keyframes of a channel give its
+  first or its last value; infinite times are allowed and `NaN` is an `IllegalArgumentException`.
+* A node *without channels* is not touched: it keeps the local transform that it has in the pose (its global matrix still
+  follows its ancestors).
+* A node *with a channel* gets all of its translation, rotation and scale: the properties without a channel take the value
+  of the rest transform of the scene, whatever the pose had before. A rest transform given as a matrix or as a list of
+  operations is decomposed. If that is not possible (shear, or a scale of 0), all three properties need a channel, or the
+  constructor throws `IllegalArgumentException`.
+* Call `pose.reset()` before using a pose with the sampler of another animation. Otherwise the nodes that only the previous
+  animation moves stay where it left them.
+* The animation does not need to be one of `scene.getAnimations()`, but the nodes of its channels must exist.
+* `sampleChannel(channel, time, result, offset)` evaluates one channel without changing any pose.
+
+== Playback modes
+
+A sampler takes times of the animation. `PlaybackMode.toAnimationTime(elapsed, duration)` turns the time elapsed since
+the animation started into one of them, always in [0, duration]. With a duration of 2 seconds:
+
+[cols="2,1,1,1,1,1,1,1", options="header"]
+|===
+| Elapsed (s) | -0.5 | 0 | 0.5 | 2 | 2.5 | 4 | 5
+
+| `ONCE` (stays at both ends) | 0 | 0 | 0.5 | 2 | 2 | 2 | 2
+| `LOOP` (starts again) | 1.5 | 0 | 0.5 | 0 | 0.5 | 0 | 1
+| `PING_PONG` (forwards and backwards) | 0.5 | 0 | 0.5 | 2 | 1.5 | 0 | 1
+|===
+
+A duration of 0 always gives 0. A `NaN` elapsed time, an infinite one (except with `ONCE`) and a duration that is negative
+or not finite are an `IllegalArgumentException`. With `LOOP` the elapsed time `duration` gives 0, not the last keyframe.
+
 == Pose
 
 A `ScenePose` holds the local transform that each node has at a given moment. A new pose is the rest pose of its scene.
@@ -176,6 +323,9 @@ Changing a pose changes neither the scene nor other poses of the same scene.
 | `resetLocalTransform(node)`, `reset()`
 | Restores the rest pose of one node or of all of them.
 
+| `blend(a, b, factor)`
+| Makes this pose the blend of two poses of the same scene, see <<_blending_two_poses>>.
+
 | `getLocalMatrix`, `getGlobalMatrix`, `getGlobalMatrices`
 | 16 `float` values for each node.
 
@@ -187,6 +337,16 @@ The global matrix of a node goes from the space of the node to the space of the 
 multiplied by its local matrix. Changing a node therefore moves its descendants and nothing else. All the arrays are
 created by the constructor, so evaluating a pose again and again allocates no memory.
 
+The application can also move nodes by itself. For example, a turn around the y axis of a node, with the quaternion
+(a, b, c, d), scalar first:
+
+[source,java]
+----
+final var rest = node.getLocalTransform();   // of type TRANSLATION_ROTATION_SCALE
+final var rotation = new double[]{Math.cos(angle / 2.0), 0.0, Math.sin(angle / 2.0), 0.0};
+pose.setLocalTransform(node.getIndex(), rest.getTranslation(), 0, rotation, 0, rest.getScale(), 0);
+----
+
 Global matrices are computed when they are first read after a change, in one pass over all the nodes. Set all the nodes
 first and then read the matrices.
 
@@ -194,6 +354,18 @@ first and then read the matrices.
 ====
 A pose is not safe for several threads, not even to read it. Use one pose for each thread; all of them can share the scene.
 ====
+
+== Blending two poses
+
+`pose.blend(a, b, factor)` makes `pose` the blend of `a` (factor 0) and `b` (factor 1), node by node and in local space,
+typically to change from one animation to another without a jump. `pose` can be `a` or `b`; the other poses are not
+changed.
+
+* With a factor of 0 or 1 every node gets exactly the local transform of `a` or of `b`.
+* Otherwise translations and scales are interpolated linearly, and rotations spherically along the shortest arc.
+* A node set as a matrix or as a list of operations is decomposed. If that is not possible in one of the two poses, the 16
+  values of the two local matrices are interpolated linearly instead.
+* Poses of another `Scene`, and factors that are `NaN` or outside [0, 1], are an `IllegalArgumentException`.
 
 == Matrix layout
 
@@ -209,21 +381,37 @@ A pose is not safe for several threads, not even to read it. Use one pose for ea
 
 == Complete example
 
+Each frame goes through the same steps: the time, the sample, an optional blend with the previous animation, the matrices
+and the drawing.
+
+[mermaid]
+....
+flowchart TD
+    T["Time elapsed since the animation started, in seconds"] --> M["PlaybackMode.toAnimationTime"]
+    M --> S["AnimationSampler.sample into the pose of the current animation"]
+    S --> Q{"Changing from another animation?"}
+    Q -->|Yes| B["Sample the previous animation, then ScenePose.blend"]
+    Q -->|No| G["getGlobalMatrices and getNormalMatrices"]
+    B --> G
+    G --> D["Set the uniforms and draw each mesh"]
+....
+
 The graphics API is left behind the small interface `Renderer`, which the application implements. With OpenGL, `upload`
 creates a vertex array for each chunk and `draw` sets the uniforms with `glUniformMatrix4fv` and `glUniformMatrix3fv`
-(with `transpose` set to `false`).
+(with `transpose` set to `false`). The application calls `load` once, `play` when it wants to start or change an
+animation, and `frame` once for each frame, with the time of its own clock in seconds.
 
 [source,java]
 ----
+import com.irurueta.geometry.io.AnimationSampler;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GLTFReader;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.LockedException;
-import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.NotAvailableException;
 import com.irurueta.geometry.io.NotReadyException;
+import com.irurueta.geometry.io.PlaybackMode;
 import com.irurueta.geometry.io.Scene;
-import com.irurueta.geometry.io.SceneNode;
 import com.irurueta.geometry.io.ScenePose;
 import java.io.File;
 import java.io.IOException;
@@ -245,11 +433,31 @@ public final class AnimationExample {
     private record Mesh(int handle, int node) {
     }
 
+    /** An animation being played: its sampler, its own pose and when it started. */
+    private record Track(AnimationSampler sampler, ScenePose pose, double start) {
+
+        void sample(final double now) {
+            final var duration = sampler.getAnimation().getDuration();
+            sampler.sample(PlaybackMode.LOOP.toAnimationTime(now - start, duration), pose);
+        }
+    }
+
+    /** Seconds taken to change from one animation to another. */
+    private static final double FADE = 0.25;
+
     private final Renderer renderer;
 
     private final List<Mesh> meshes = new ArrayList<>();
 
-    private ScenePose pose;
+    private Scene scene;
+
+    private ScenePose restPose;
+
+    private ScenePose blended;
+
+    private Track current;
+
+    private Track previous;
 
     private float[] models;
 
@@ -259,7 +467,7 @@ public final class AnimationExample {
         this.renderer = renderer;
     }
 
-    /** Reads the file once, keeping the hierarchy, and uploads each chunk. */
+    /** Reads the file once, keeping the hierarchy and the animations, and uploads each chunk. */
     public void load(final File file)
             throws IOException, GeometryDataException, LockedException, NotReadyException, NotAvailableException {
         try (final var reader = new GLTFReader(file)) {
@@ -267,8 +475,9 @@ public final class AnimationExample {
             final var iterator = reader.read();
 
             // the scene is available before the first chunk
-            final Scene scene = reader.getScene();
-            pose = new ScenePose(scene);
+            scene = reader.getScene();
+            restPose = new ScenePose(scene);
+            blended = new ScenePose(scene);
             models = new float[16 * scene.getNodeCount()];
             normals = new float[9 * scene.getNodeCount()];
 
@@ -280,21 +489,30 @@ public final class AnimationExample {
         }
     }
 
-    /** Turns a node around its y axis, keeping the translation and the scale that it has in the file. */
-    public void rotate(final String nodeName, final double angle) {
-        for (final SceneNode node : pose.getScene().getNodes()) {
-            final var rest = node.getLocalTransform();
-            if (nodeName.equals(node.getName())
-                    && rest.getType() == NodeTransform.Type.TRANSLATION_ROTATION_SCALE) {
-                // quaternion (a, b, c, d), scalar first
-                final var rotation = new double[]{Math.cos(angle / 2.0), 0.0, Math.sin(angle / 2.0), 0.0};
-                pose.setLocalTransform(node.getIndex(), rest.getTranslation(), 0, rotation, 0, rest.getScale(), 0);
-            }
-        }
+    /** Starts an animation of the file, fading from the one that was playing. */
+    public void play(final int animation, final double now) {
+        final var sampler = new AnimationSampler(scene, scene.getAnimations().get(animation));
+        previous = current;
+        // a new pose is the rest pose, so no other animation has left anything in it
+        current = new Track(sampler, new ScenePose(scene), now);
     }
 
-    /** Draws a frame: all the nodes are changed first and then the matrices are read once. */
-    public void draw() {
+    /** Draws a frame: time, sample, optional blend, matrices and drawing. */
+    public void frame(final double now) {
+        var pose = restPose;
+        if (current != null) {
+            current.sample(now);
+            pose = current.pose();
+
+            final var factor = (now - current.start()) / FADE;
+            if (previous != null && factor < 1.0) {
+                previous.sample(now);
+                blended.blend(previous.pose(), current.pose(), Math.max(factor, 0.0));
+                pose = blended;
+            }
+        }
+
+        // all the nodes have been changed, so the matrices are computed only once
         pose.getGlobalMatrices(models, 0);
         pose.getNormalMatrices(normals, 0);
         for (final var mesh : meshes) {
@@ -312,8 +530,8 @@ public final class AnimationExample {
 }
 ----
 
-For a node with a `MATRIX` or `OPERATIONS` transform, use `setLocalMatrix` or `setLocalTransform` with a new
-`NodeTransform`.
+`load` and `play` allocate memory (each `play` creates a sampler and a pose), so call them when the animation changes, not
+in each frame. Sampling, blending and computing the matrices allocate nothing.
 
 == Things to take care of
 
@@ -322,8 +540,15 @@ A node whose global matrix has a negative determinant inverts the winding of its
 the indices to correct it, but here the indices are those of the file, so tell the graphics API (`glFrontFace(GL_CW)` for
 that draw call).
 
-Threads and memory::
-Use one pose per thread. The scene and the poses are held in the heap (a pose needs two `double[16]` for each node).
+Threads::
+A `Scene`, its animations and their channels are immutable, so several threads can share them. A sampler remembers where
+each channel was last evaluated and a pose computes its matrices lazily, so use *one sampler and one pose for each thread*.
+
+Memory::
+The scene, its animations and the poses are held in the heap. Keyframes take about twice their size in `double` values,
+whatever the size of the chunks, and a pose holds 42 `double` values, one `int` and one `boolean` for each node. The
+constructors allocate everything: evaluating samplers and poses again and again allocates nothing, and the time to sample
+depends on the number of channels, not on the number of nodes.
 
 Conversion::
 Writers still place each chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each chunk is
@@ -335,7 +560,9 @@ as separate surfaces, with a gap between them, see the limit of different transf
 
 == Not read yet
 
-Animations, skins, morph targets and cameras of a file are not read. Changing the pose is up to the application.
+Skins, morph targets and cameras of a file are not read. Animations are read from glTF only, and only those of the
+translation, rotation and scale of nodes: see xref:format-gltf.adoc#_animations[the glTF page]. No writer writes
+animations.
 
 == Related classes
 
@@ -362,6 +589,22 @@ Animations, skins, morph targets and cameras of a file are not read. Changing th
 | `TransformOperation`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/TransformOperation.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/TransformOperation.html[Javadoc]
+
+| `Animation`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Animation.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Animation.html[Javadoc]
+
+| `AnimationChannel`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationChannel.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationChannel.html[Javadoc]
+
+| `AnimationSampler`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationSampler.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationSampler.html[Javadoc]
+
+| `PlaybackMode`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PlaybackMode.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PlaybackMode.html[Javadoc]
 
 | `ScenePose`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ScenePose.java[Source]

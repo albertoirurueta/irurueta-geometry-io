@@ -26,11 +26,11 @@ import java.util.List;
  * so that all the nodes can be processed after their parents in a single pass over their indices. The depth of the
  * hierarchy has no limit.
  * <p>
- * A scene is held in the heap, so its memory grows with the number of nodes, but not with the number of vertices or
- * faces of the file, which are still read in chunks.
+ * A scene is held in the heap, so its memory grows with the number of nodes and with the number of keyframes of its
+ * animations, but not with the number of vertices or faces of the file, which are still read in chunks.
  * <p>
  * Instances are created with a {@link Builder} and are immutable, hence they can be shared by several threads.
- * Skins, cameras, materials and animations will be added as new members of this class and of its builder.
+ * Skins, cameras and materials will be added as new members of this class and of its builder.
  */
 public final class Scene {
 
@@ -50,11 +50,17 @@ public final class Scene {
     private final List<SceneNode> rootNodes;
 
     /**
+     * Unmodifiable list of animations, in order of addition.
+     */
+    private final List<Animation> animations;
+
+    /**
      * Constructor.
      *
-     * @param data data of the nodes sorted by index, where each parent precedes its children.
+     * @param data          data of the nodes sorted by index, where each parent precedes its children.
+     * @param newAnimations animations in order of addition, whose channels refer to the nodes. The list is copied.
      */
-    private Scene(final List<NodeData> data) {
+    private Scene(final List<NodeData> data, final List<Animation> newAnimations) {
         final var count = data.size();
         final var allNodes = new ArrayList<SceneNode>(count);
         final var roots = new ArrayList<SceneNode>();
@@ -75,6 +81,7 @@ public final class Scene {
         }
         nodes = Collections.unmodifiableList(allNodes);
         rootNodes = Collections.unmodifiableList(roots);
+        animations = List.copyOf(newAnimations);
     }
 
     /**
@@ -119,7 +126,17 @@ public final class Scene {
     }
 
     /**
-     * Builds a {@link Scene} by adding its nodes, each one after its parent.
+     * Gets the animations.
+     *
+     * @return unmodifiable list of animations in order of addition.
+     */
+    public List<Animation> getAnimations() {
+        return animations;
+    }
+
+    /**
+     * Builds a {@link Scene} by adding its nodes, each one after its parent, and its animations, each one after the
+     * nodes that it animates.
      * <p>
      * A builder is not safe for several threads. It can still be used after {@link #build()}, which does not change
      * the scenes already built.
@@ -130,6 +147,11 @@ public final class Scene {
          * Data of the nodes added so far, sorted by index.
          */
         private final List<NodeData> data = new ArrayList<>();
+
+        /**
+         * Animations added so far, in order of addition.
+         */
+        private final List<Animation> animations = new ArrayList<>();
 
         /**
          * Adds a node.
@@ -154,12 +176,36 @@ public final class Scene {
         }
 
         /**
-         * Builds a scene with the nodes added so far.
+         * Adds an animation.
+         *
+         * @param animation animation, whose channels must refer to nodes that have been added already.
+         * @return index of the new animation.
+         * @throws IllegalArgumentException if the animation is null or one of its channels animates a node that has
+         *                                  not been added.
+         */
+        public int addAnimation(final Animation animation) {
+            if (animation == null) {
+                throw new IllegalArgumentException("animation must not be null");
+            }
+            // nodes are the only type of target, and channels do not allow negative indices
+            for (final var channel : animation.getChannels()) {
+                if (channel.getTargetIndex() >= data.size()) {
+                    throw new IllegalArgumentException("the animation uses node " + channel.getTargetIndex()
+                            + ", which the builder does not have yet");
+                }
+            }
+            final var index = animations.size();
+            animations.add(animation);
+            return index;
+        }
+
+        /**
+         * Builds a scene with the nodes and animations added so far.
          *
          * @return a new scene.
          */
         public Scene build() {
-            return new Scene(data);
+            return new Scene(data, animations);
         }
     }
 

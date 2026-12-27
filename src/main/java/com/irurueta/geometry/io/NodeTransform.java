@@ -230,6 +230,25 @@ public final class NodeTransform {
     }
 
     /**
+     * Writes the translation (x, y, z), the normalised rotation quaternion (a, b, c, d), scalar first, and the scale
+     * (x, y, z), one after another, without allocating memory.
+     *
+     * @param result array where the 10 values are stored.
+     * @param offset position of the translation in the array, where the 10 values must fit.
+     * @return true if the values were written, false if the type is not
+     * {@link Type#TRANSLATION_ROTATION_SCALE}, in which case nothing is written.
+     */
+    boolean getComponents(final double[] result, final int offset) {
+        if (type != Type.TRANSLATION_ROTATION_SCALE) {
+            return false;
+        }
+        System.arraycopy(translation, 0, result, offset, VECTOR_LENGTH);
+        System.arraycopy(rotation, 0, result, offset + VECTOR_LENGTH, QUATERNION_LENGTH);
+        System.arraycopy(scale, 0, result, offset + VECTOR_LENGTH + QUATERNION_LENGTH, VECTOR_LENGTH);
+        return true;
+    }
+
+    /**
      * Copies an array that can be null.
      *
      * @param values array to copy, or null.

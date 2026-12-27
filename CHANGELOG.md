@@ -9,11 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Animations: new types `Animation`, `AnimationChannel` (`STEP`, `LINEAR`, `CUBICSPLINE`, `BEZIER` and `HERMITE`
+  interpolations of the translation, rotation and scale of nodes), `AnimationSampler`, which evaluates an animation at a
+  time in seconds into a `ScenePose` without allocating memory, and `PlaybackMode` (`ONCE`, `LOOP`, `PING_PONG`).
+  `Scene.getAnimations()`, `Scene.Builder.addAnimation()` and `ScenePose.blend()`. With animated reading enabled,
+  `GLTFReader` reads the node animations of glTF (`weights` and `pointer` channels are skipped), so a file with a wrong
+  animation then fails to read. `GLTFWriter` does not write animations. No new dependency.
 - `AnimatableReader`, implemented by `GLTFReader`: with `setAnimationEnabled(true)` the node hierarchy of a glTF file is
   kept instead of flattened. New types `Scene`, `Scene.Builder`, `SceneNode`, `NodeTransform`, `TransformOperation` and
   `ScenePose` (global and normal matrices of every node, without allocating memory), and `DataChunk.getNode()`,
   `setNode()` and `isNodeAvailable()`. Chunks then stay in the coordinates of their mesh, with the global matrix of their
-  node in the rest pose as transform. Disabled by default; animations are not evaluated yet. `GLTFReader` composes node
+  node in the rest pose as transform. Disabled by default. `GLTFReader` composes node
   matrices with `Transform4x4`, so for some rotations flattened values can differ in the last bits. New page
   `animations.adoc`. No new dependency.
 - `ChunkSimplifier`: reduces the number of triangles of a list of `DataChunk` (target ratio, target number of triangles,
