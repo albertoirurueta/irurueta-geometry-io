@@ -20,7 +20,9 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.mesh.TriangleMesh3D;
 import java.util.Arrays;
@@ -531,6 +533,33 @@ class ChunkMeshTest {
 
         assertArrayEquals(quad(0.0f).getVerticesCoordinatesData(), chunk.getVerticesCoordinatesData());
         assertArrayEquals(quad(0.0f).getIndicesData(), chunk.getIndicesData());
+    }
+
+    /**
+     * The node of each chunk is kept, with its transform.
+     *
+     * @throws AlgebraException    never happens.
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunksHaveNodes_keepsNodeOfEachChunk() throws AlgebraException, GeometryDataException {
+        final var builder = new Scene.Builder();
+        builder.addNode(NAME, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode(NAME, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var scene = builder.build();
+        final var transform = reflection();
+        final var first = quad(0.0f);
+        first.setNode(scene.getNode(0));
+        first.setTransform(transform);
+        final var second = quad(1.0f);
+        second.setNode(scene.getNode(1));
+        final var chunks = List.of(first, second);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        assertSame(scene.getNode(0), result.get(0).getNode());
+        assertSame(transform, result.get(0).getTransform());
+        assertSame(scene.getNode(1), result.get(1).getNode());
     }
 
     /**

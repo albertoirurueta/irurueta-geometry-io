@@ -1,0 +1,369 @@
+= Scene Hierarchy and Animation
+:description: How irurueta-geometry-io gives the node hierarchy of a 3D file instead of flattening it, so that a renderer can animate it: AnimatableReader, Scene, SceneNode, NodeTransform, ScenePose, matrices and a complete Java example.
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, model matrix, normal matrix, renderer
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
+so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
+A reader that implements `AnimatableReader` can give it. `GLTFReader` is the only one that does today, see
+xref:format-gltf.adoc[].
+
+== What the library does and what the renderer does
+
+[cols="1,1", options="header"]
+|===
+| The library | The renderer
+
+| Gives the hierarchy of the nodes and the local transform of each one (`Scene`).
+| Decides which nodes move and how, frame by frame.
+
+| Gives each chunk in the coordinates of its mesh, with its node.
+| Uploads each chunk once to the GPU.
+
+| Computes the global matrix and the normal matrix of every node (`ScenePose`).
+| Sets those matrices as uniforms and draws.
+|===
+
+The library does not evaluate any animation yet. It does not draw, and it has no camera and no time.
+
+== Enabling it
+
+Ask the reader whether it supports it with `reader instanceof AnimatableReader`, and enable it before calling `read()`.
+It is disabled by default, and then nothing changes: chunks are flattened as always.
+
+[source,java]
+----
+if (reader instanceof AnimatableReader animatable) {
+    animatable.setAnimationEnabled(true);   // throws LockedException while reading
+}
+final var iterator = reader.read();
+final var scene = reader instanceof AnimatableReader animatable ? animatable.getScene() : null;
+----
+
+* `getScene()` is `null` before `read()` returns, when animated reading is disabled and after a `read()` that failed.
+* The scene is available *before the first chunk*, because `read()` returns the iterator.
+* It is kept after the reading ends and after `close()`, until the next `read()`, which builds a new one.
+* `setAnimationEnabled(false)` also discards it.
+
+== Types
+
+[mermaid]
+....
+classDiagram
+    class AnimatableReader {
+        &lt;&lt;interface&gt;&gt;
+        isAnimationEnabled() boolean
+        setAnimationEnabled(boolean)
+        getScene() Scene
+    }
+    class Scene {
+        getNodeCount() int
+        getNode(int) SceneNode
+    }
+    class SceneNode {
+        getIndex() int
+        getName() String
+        getParent() SceneNode
+        getLocalTransform() NodeTransform
+    }
+    class NodeTransform {
+        getType() Type
+        getMatrix(double[], int)
+    }
+    class TransformOperation {
+        getType() Type
+        getName() String
+    }
+    class ScenePose {
+        setLocalTransform(int, NodeTransform)
+        getGlobalMatrices(float[], int)
+        getNormalMatrices(float[], int)
+    }
+    class DataChunk {
+        getNode() SceneNode
+    }
+    AnimatableReader <|.. GLTFReader
+    AnimatableReader ..> Scene
+    Scene "1" --> "0..*" SceneNode
+    SceneNode "1" --> "1" NodeTransform
+    NodeTransform "1" --> "0..*" TransformOperation
+    ScenePose --> Scene
+    DataChunk --> "0..1" SceneNode
+....
+
+== Scene and nodes
+
+A `Scene` is immutable and can be shared by several threads. It is held in the heap: its size grows with the number of
+nodes, not with the number of vertices or faces, which are still read in chunks.
+
+* Nodes are numbered from 0 to `getNodeCount() - 1`, and *a parent always has a lower index than its children*.
+  `getNodes()` gives them all and `getRootNodes()` those without a parent.
+* A `SceneNode` has an index, a name (which can be `null`), its parent (`null` for a root), its children and its local
+  transform.
+* The scene holds the nodes reached from the scene of the file that is read, in depth-first order. Indices are those of
+  the `Scene`, not those of the file.
+* A file without nodes gives a scene with one root node for each mesh, so every chunk has a node.
+* The hierarchy is traversed without recursion, so its depth has no limit.
+* A scene can also be built by code with `Scene.Builder`, adding each node after its parent
+  (`addNode(name, parent, localTransform)`, with `Scene.NO_PARENT` for a root).
+
+== Local transforms
+
+The local transform of a node, relative to its parent, is a `NodeTransform`, kept in the way the file defines it.
+`getType()` says which one it is:
+
+[cols="2,3", options="header"]
+|===
+| Type | Content
+
+| `TRANSLATION_ROTATION_SCALE`
+| `getTranslation()` (x, y, z), `getRotation()` (quaternion (a, b, c, d), *scalar first*, normalised) and `getScale()`
+(x, y, z). The matrix is `T * R * S`: the points are scaled first, then rotated and then translated.
+
+| `MATRIX`
+| Only a matrix, given by `getMatrix`.
+
+| `OPERATIONS`
+| `getOperations()`, a list of `TransformOperation` (`TRANSLATION`, `AXIS_ROTATION`, `QUATERNION_ROTATION`, `SCALE` or
+`MATRIX`, each with an optional name). The matrix is `op0 * op1 * ... * opN`, so *the last operation is the first one that
+acts on the points*, as in COLLADA and USD.
+|===
+
+The translation, rotation and scale getters are `null` for the other types, and the list of operations is empty. Every
+type gives its local matrix with `getMatrix(double[], int)`. New values can be added to both `Type` enums, so give a
+`switch` on them a `default`.
+
+glTF only produces `TRANSLATION_ROTATION_SCALE` and `MATRIX`; it stores a quaternion with the scalar *last*, and the
+reader reorders it.
+
+== Chunks and their node
+
+With animated reading enabled, a chunk of `GLTFReader` is different from the flattened one:
+
+* its vertices, normals and bounding box are in the *space of its mesh*, and its indices keep the winding of the file;
+* `getNode()` (and `isNodeAvailable()`) gives its node;
+* `getTransform()` is the global matrix of that node *in the rest pose* (`null` for the identity). It means "not applied
+  yet", as everywhere in the library, so writers and the simplifier still place the chunk correctly;
+* a mesh used by several nodes gives a chunk for each of them, and a primitive divided because it has more than
+  `getMaxVerticesInChunk()` vertices keeps the node in every piece.
+
+`applyTransform()` transforms the data and clears the node, because the vertices are no longer in the space of the node.
+
+[WARNING]
+====
+A renderer uses the matrix of the pose *instead of* `getTransform()`. Never apply both, or the node is placed twice.
+====
+
+== Pose
+
+A `ScenePose` holds the local transform that each node has at a given moment. A new pose is the rest pose of its scene.
+Changing a pose changes neither the scene nor other poses of the same scene.
+
+[cols="2,3", options="header"]
+|===
+| Method | Effect
+
+| `setLocalTransform(node, NodeTransform)`
+| Replaces the local transform of a node.
+
+| `setLocalTransform(node, translation, offset, rotation, offset, scale, offset)`
+| The same as `T * R * S` read from arrays, which are not kept. The quaternion does not need to be normalised.
+
+| `setLocalMatrix(node, matrix, offset)`
+| Replaces it with a matrix.
+
+| `resetLocalTransform(node)`, `reset()`
+| Restores the rest pose of one node or of all of them.
+
+| `getLocalMatrix`, `getGlobalMatrix`, `getGlobalMatrices`
+| 16 `float` values for each node.
+
+| `getNormalMatrix`, `getNormalMatrices`
+| 9 `float` values for each node.
+|===
+
+The global matrix of a node goes from the space of the node to the space of the scene: the global matrix of its parent
+multiplied by its local matrix. Changing a node therefore moves its descendants and nothing else. All the arrays are
+created by the constructor, so evaluating a pose again and again allocates no memory.
+
+Global matrices are computed when they are first read after a change, in one pass over all the nodes. Set all the nodes
+first and then read the matrices.
+
+[WARNING]
+====
+A pose is not safe for several threads, not even to read it. Use one pose for each thread; all of them can share the scene.
+====
+
+== Matrix layout
+
+* 4x4 matrices have 16 values in *column-major* order, as OpenGL expects: the element of row `r` and column `c` is at
+  `4 * c + r`, and the translation is at 12, 13 and 14.
+* Normal matrices are 3x3, 9 values in column-major order, the inverse transpose of the upper 3x3 part of the global
+  matrix. Normalise a normal after applying one.
+* `getGlobalMatrices` and `getNormalMatrices` write one matrix after another in order of node index, so the matrix of node
+  `i` starts at `offset + 16 * i` (or `offset + 9 * i`).
+* A node whose global matrix cannot be inverted (for example with a scale of 0) has no normal matrix: zeros are written
+  and `getNormalMatrix` returns `false`.
+* Matrices are composed in `double` precision and rounded to `float` only when written to your arrays.
+
+== Complete example
+
+The graphics API is left behind the small interface `Renderer`, which the application implements. With OpenGL, `upload`
+creates a vertex array for each chunk and `draw` sets the uniforms with `glUniformMatrix4fv` and `glUniformMatrix3fv`
+(with `transpose` set to `false`).
+
+[source,java]
+----
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GLTFReader;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.LockedException;
+import com.irurueta.geometry.io.NodeTransform;
+import com.irurueta.geometry.io.NotAvailableException;
+import com.irurueta.geometry.io.NotReadyException;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.ScenePose;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class AnimationExample {
+
+    /** What the application does with its graphics API. */
+    public interface Renderer {
+
+        /** Uploads the arrays of a chunk (positions, normals, indices...) and returns a handle. */
+        int upload(DataChunk chunk);
+
+        /** Sets the uniforms with the matrices found at the given offsets and draws the mesh. */
+        void draw(int mesh, float[] model, int modelOffset, float[] normal, int normalOffset, boolean mirrored);
+    }
+
+    private record Mesh(int handle, int node) {
+    }
+
+    private final Renderer renderer;
+
+    private final List<Mesh> meshes = new ArrayList<>();
+
+    private ScenePose pose;
+
+    private float[] models;
+
+    private float[] normals;
+
+    public AnimationExample(final Renderer renderer) {
+        this.renderer = renderer;
+    }
+
+    /** Reads the file once, keeping the hierarchy, and uploads each chunk. */
+    public void load(final File file)
+            throws IOException, GeometryDataException, LockedException, NotReadyException, NotAvailableException {
+        try (final var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var iterator = reader.read();
+
+            // the scene is available before the first chunk
+            final Scene scene = reader.getScene();
+            pose = new ScenePose(scene);
+            models = new float[16 * scene.getNodeCount()];
+            normals = new float[9 * scene.getNodeCount()];
+
+            while (iterator.hasNext()) {
+                final var chunk = iterator.next();
+                // chunk.getTransform() is not used: the matrix of the pose replaces it
+                meshes.add(new Mesh(renderer.upload(chunk), chunk.getNode().getIndex()));
+            }
+        }
+    }
+
+    /** Turns a node around its y axis, keeping the translation and the scale that it has in the file. */
+    public void rotate(final String nodeName, final double angle) {
+        for (final SceneNode node : pose.getScene().getNodes()) {
+            final var rest = node.getLocalTransform();
+            if (nodeName.equals(node.getName())
+                    && rest.getType() == NodeTransform.Type.TRANSLATION_ROTATION_SCALE) {
+                // quaternion (a, b, c, d), scalar first
+                final var rotation = new double[]{Math.cos(angle / 2.0), 0.0, Math.sin(angle / 2.0), 0.0};
+                pose.setLocalTransform(node.getIndex(), rest.getTranslation(), 0, rotation, 0, rest.getScale(), 0);
+            }
+        }
+    }
+
+    /** Draws a frame: all the nodes are changed first and then the matrices are read once. */
+    public void draw() {
+        pose.getGlobalMatrices(models, 0);
+        pose.getNormalMatrices(normals, 0);
+        for (final var mesh : meshes) {
+            final var model = 16 * mesh.node();
+            renderer.draw(mesh.handle(), models, model, normals, 9 * mesh.node(), isMirrored(models, model));
+        }
+    }
+
+    /** A negative determinant of the 3x3 part means that the node mirrors its mesh. */
+    private static boolean isMirrored(final float[] m, final int o) {
+        return m[o] * (m[o + 5] * m[o + 10] - m[o + 9] * m[o + 6])
+                - m[o + 4] * (m[o + 1] * m[o + 10] - m[o + 9] * m[o + 2])
+                + m[o + 8] * (m[o + 1] * m[o + 6] - m[o + 5] * m[o + 2]) < 0.0f;
+    }
+}
+----
+
+For a node with a `MATRIX` or `OPERATIONS` transform, use `setLocalMatrix` or `setLocalTransform` with a new
+`NodeTransform`.
+
+== Things to take care of
+
+Mirrored nodes::
+A node whose global matrix has a negative determinant inverts the winding of its triangles. The flattened reading swaps
+the indices to correct it, but here the indices are those of the file, so tell the graphics API (`glFrontFace(GL_CW)` for
+that draw call).
+
+Threads and memory::
+Use one pose per thread. The scene and the poses are held in the heap (a pose needs two `double[16]` for each node).
+
+Conversion::
+Writers still place each chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each chunk is
+written as before. With a `ChunkSimplifier` (xref:simplification.adoc[]) the simplified mesh can differ from the one of a
+flattened reading: the simplifier transforms the coordinates of the mesh in `double`, while a flattened reading gives it
+coordinates already rounded to `float`. Also, chunks of nodes with different transformations that touch can be simplified
+as separate surfaces, with a gap between them, see the limit of different transformations in the Javadoc of
+`ChunkSimplifier`.
+
+== Not read yet
+
+Animations, skins, morph targets and cameras of a file are not read. Changing the pose is up to the application.
+
+== Related classes
+
+[cols="1,1,1", options="header"]
+|===
+| Class | Source | Javadoc
+
+| `AnimatableReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimatableReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimatableReader.html[Javadoc]
+
+| `Scene`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Scene.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Scene.html[Javadoc]
+
+| `SceneNode`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneNode.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneNode.html[Javadoc]
+
+| `NodeTransform`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NodeTransform.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NodeTransform.html[Javadoc]
+
+| `TransformOperation`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/TransformOperation.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/TransformOperation.html[Javadoc]
+
+| `ScenePose`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ScenePose.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ScenePose.html[Javadoc]
+|===

@@ -207,14 +207,18 @@ It has the four constructors of `JsonReader` (with or without a `File` and a `Ge
 `UNLIMITED_VERTICES` by default, so the chunks are returned as stored in the file unless you set a lower
 `setMaxVerticesInChunk`. `GeometryReader.create(File)` returns a `GLTFReader` for glTF files.
 
-* *Scene.* The default scene (or the first one, or the root nodes when there is no scene) is flattened: each node that
+* *Scene.* The default scene (or the first one, or the root nodes when there is no scene) is read: each node that
 places a mesh gives one chunk for each primitive of the mesh, in depth-first order, so a mesh used by several nodes is
 returned once for each instance. The name of the chunk is that of the node, or of the mesh. Traversal is iterative, so the
 depth of the hierarchy is not limited by the stack. A node reached twice or a cycle is an error. A file without nodes returns
-every mesh once.
-* *Transforms.* The matrix of each node (or its translation, rotation and scale, computed with `Quaternion` of
-irurueta-geometry and `Matrix` of irurueta-algebra) is multiplied along the path to the root and applied to the data, so
-the chunks that are returned have no transform. The numbers of the nodes are read with the precision of `double`.
+every mesh once. By default the hierarchy is flattened. With `setAnimationEnabled(true)` it is kept instead:
+`getScene()` gives it, with one node for each node reached (or one for each mesh when the file has no nodes), and every
+chunk refers to its node, see xref:animations.adoc[].
+* *Transforms.* The matrix of each node (or its translation, rotation and scale, composed with `Transform4x4` of
+irurueta-geometry) is multiplied along the path to the root. The numbers of the nodes are read with the precision of
+`double`. By default that global matrix is applied to the data, so the chunks that are returned have no transform. With
+animated reading the data stays in the coordinates of the mesh and the matrix is the transform of the chunk
+(`null` for the identity); a renderer uses the matrices of a `ScenePose` instead.
 * *Primitives.* Points, lines and triangles are read as they are; line strips and loops, and triangle strips and fans, become
 lines and triangles. Primitives without indices use the vertices in order. Every index is checked against the vertices.
 `POSITION`, `NORMAL` (normalised; a zero or non-finite normal becomes +Z), `TEXCOORD_0`, `TEXCOORD_1`, `COLOR_0`
@@ -323,6 +327,8 @@ coordinates other than 0 or 1, or whose texture has no image, is ignored.
 compression is not supported`). Decompressors would need a library, which is not added.
 * *Not read and not written:* animations, skins, morph targets, cameras, lights, `TANGENT`, `JOINTS_n`, `WEIGHTS_n`,
 `TEXCOORD_2` and above, and `extras`. Any other extension in `extensionsRequired` is rejected by name.
+* *Node hierarchy when writing.* The hierarchy can be read (see xref:animations.adoc[]), but `GLTFWriter` writes one node
+for each chunk, without parents.
 * *glTF 1.0* (and a `minVersion` over 2.0) is rejected.
 * Remote buffers and images are never downloaded.
 
@@ -372,6 +378,14 @@ page lists (a transform that cannot be stored is applied, only one set of colour
 | `GLTFReaderListener`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFReaderListener.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFReaderListener.html[Javadoc]
+
+| `AnimatableReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimatableReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimatableReader.html[Javadoc]
+
+| `Scene`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Scene.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Scene.html[Javadoc]
 
 | `GeometryReader`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java[Source]

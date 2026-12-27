@@ -57,6 +57,11 @@ class DataChunkTest {
     private static final String CHUNK_NAME = "group1";
 
     /**
+     * Name of a node.
+     */
+    private static final String NODE_NAME = "node";
+
+    /**
      * Name of an attribute.
      */
     private static final String ATTRIBUTE_NAME = "intensity";
@@ -818,6 +823,113 @@ class DataChunkTest {
     }
 
     /**
+     * Verifies that a new chunk has no node.
+     */
+    @Test
+    void getNode_whenNew_isNotAvailable() {
+        final var chunk = new DataChunk();
+
+        assertFalse(chunk.isNodeAvailable());
+        assertNull(chunk.getNode());
+    }
+
+    /**
+     * Verifies that the node is kept by reference and becomes available.
+     */
+    @Test
+    void setNode_whenSet_keepsReferenceAndIsAvailable() {
+        final var chunk = new DataChunk();
+        final var node = sceneNode();
+
+        chunk.setNode(node);
+
+        assertTrue(chunk.isNodeAvailable());
+        assertSame(node, chunk.getNode());
+    }
+
+    /**
+     * Verifies that setting a null node removes it.
+     */
+    @Test
+    void setNode_whenCleared_isNotAvailable() {
+        final var chunk = new DataChunk();
+        chunk.setNode(sceneNode());
+
+        chunk.setNode(null);
+
+        assertFalse(chunk.isNodeAvailable());
+        assertNull(chunk.getNode());
+    }
+
+    /**
+     * Verifies that applying the transform clears the node.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenNodeAndTransform_clearsNode() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setNode(sceneNode());
+        chunk.setTransform(TestTransformations.rotationZ());
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isNodeAvailable());
+        assertFalse(chunk.isTransformAvailable());
+    }
+
+    /**
+     * Verifies that applying an identity transform also clears the node, without changing data.
+     */
+    @Test
+    void applyTransform_whenNodeWithoutTransform_clearsNodeAndKeepsData() {
+        final var chunk = triangleChunk();
+        final var coords = chunk.getVerticesCoordinatesData().clone();
+        chunk.setNode(sceneNode());
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isNodeAvailable());
+        assertArrayEquals(coords, chunk.getVerticesCoordinatesData(), 0.0f);
+    }
+
+    /**
+     * Verifies that the transformed copy has no node, and the original keeps it.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void withTransformApplied_whenNodeAndTransform_returnsCopyWithoutNodeAndKeepsOriginal() throws AlgebraException {
+        final var chunk = triangleChunk();
+        final var node = sceneNode();
+        final var transform = TestTransformations.rotationZ();
+        chunk.setNode(node);
+        chunk.setTransform(transform);
+
+        final var result = chunk.withTransformApplied();
+
+        assertNotSame(chunk, result);
+        assertNull(result.getNode());
+        assertSame(node, chunk.getNode());
+        assertSame(transform, chunk.getTransform());
+    }
+
+    /**
+     * Verifies that a chunk without transform is returned with its node.
+     */
+    @Test
+    void withTransformApplied_whenNodeWithoutTransform_returnsSameChunkWithNode() {
+        final var chunk = triangleChunk();
+        final var node = sceneNode();
+        chunk.setNode(node);
+
+        final var result = chunk.withTransformApplied();
+
+        assertSame(chunk, result);
+        assertSame(node, result.getNode());
+    }
+
+    /**
      * Gets the bounding box of a chunk.
      *
      * @param chunk chunk to be read.
@@ -858,5 +970,16 @@ class DataChunkTest {
                 0, 1, 0, 0,
                 0, 0, 1, 0,
                 0, 0, 0, 1});
+    }
+
+    /**
+     * Creates the single node of a scene.
+     *
+     * @return a new node.
+     */
+    private static SceneNode sceneNode() {
+        final var builder = new Scene.Builder();
+        builder.addNode(NODE_NAME, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        return builder.build().getNode(0);
     }
 }

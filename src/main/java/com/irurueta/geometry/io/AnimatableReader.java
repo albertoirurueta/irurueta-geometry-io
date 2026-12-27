@@ -1,0 +1,54 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * A reader that can give the node hierarchy of a file instead of flattening it, so that a renderer can animate it. A
+ * caller finds out if a reader supports it with {@code reader instanceof AnimatableReader}.
+ * <p>
+ * Animated reading is disabled by default, and then chunks have the node transformations applied to their data. When
+ * it is enabled before {@link GeometryReader#read()}, the chunks keep their vertices and bounding box in the space of
+ * their mesh and refer to their node with {@link DataChunk#getNode()}, while {@link DataChunk#getTransform()} is the
+ * global matrix of that node in the rest pose (null for the identity). A renderer uses the matrix of a
+ * {@link ScenePose} of the scene instead of that transform, never both.
+ */
+public interface AnimatableReader {
+
+    /**
+     * Indicates whether animated reading is enabled. It is false by default.
+     *
+     * @return true if the hierarchy of the file is kept, false if it is flattened.
+     */
+    boolean isAnimationEnabled();
+
+    /**
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading.
+     *
+     * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
+     * @throws LockedException if a reading is in progress.
+     */
+    void setAnimationEnabled(boolean animationEnabled) throws LockedException;
+
+    /**
+     * Gets the scene of the file. It is null until {@link GeometryReader#read()} returns, and when animated reading is
+     * not enabled. Because {@code read()} returns the iterator of the chunks, the scene is available before the first
+     * chunk. It is kept after the reading ends and after the reader is closed, until the next call to {@code read()}.
+     * A call to {@code read()} that fails leaves it null.
+     *
+     * @return scene of the last file that has been read, or null.
+     */
+    Scene getScene();
+}

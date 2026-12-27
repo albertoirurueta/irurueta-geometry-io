@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.Transform4x4;
 import com.irurueta.geometry.io.internal.core.SRGBColors;
 import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
 import java.awt.image.BufferedImage;
@@ -39,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -198,6 +200,81 @@ class GLTFReaderTest {
      * Number of vertices and of triangles of the mesh with every attribute.
      */
     private static final int TRIANGLES_COUNT = 300;
+
+    /**
+     * Number of vertices of a side of the grid of the meshes of the animated files.
+     */
+    private static final int ANIMATED_SIDE = 6;
+
+    /**
+     * Divisor of the heights of the grids of the animated files, a power of two so that they are exact.
+     */
+    private static final float HEIGHT_DIVISOR = 8.0f;
+
+    /**
+     * Rotation of the root of the animated file, as the x, y, z and w of glTF.
+     */
+    private static final String ROOT_ROTATION = "[0,0,0.6,0.8]";
+
+    /**
+     * Rotation of the child of the animated file, as the x, y, z and w of glTF.
+     */
+    private static final String CHILD_ROTATION = "[0.6,0,0,0.8]";
+
+    /**
+     * No rotation, whose matrix is exact.
+     */
+    private static final String NO_ROTATION = "[0,0,0,1]";
+
+    /**
+     * Half a turn around the x axis, whose matrix is exact.
+     */
+    private static final String HALF_TURN = "[1,0,0,0]";
+
+    /**
+     * Number of components of a point or of a normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * X component of the normals of the grids of the animated files.
+     */
+    private static final float NORMAL_X = 0.6f;
+
+    /**
+     * Z component of the normals of the grids of the animated files.
+     */
+    private static final float NORMAL_Z = 0.8f;
+
+    /**
+     * Number of chunks of the animated file: the mesh with two primitives in two nodes and another mesh.
+     */
+    private static final int ANIMATED_CHUNKS = 5;
+
+    /**
+     * Number of nodes of the animated file.
+     */
+    private static final int ANIMATED_NODES = 5;
+
+    /**
+     * Tolerance of positions, relative to the diagonal of the model.
+     */
+    private static final double RELATIVE_TOLERANCE = 1e-5;
+
+    /**
+     * Tolerance of the components of unit normals.
+     */
+    private static final float NORMAL_TOLERANCE = 1e-5f;
+
+    /**
+     * Fraction of the triangles that are kept by the simplifier.
+     */
+    private static final double SIMPLIFICATION_RATIO = 0.5;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_LENGTH = 16;
 
     /**
      * Number of vertices of the points, lines and strips used by tests.
@@ -1199,6 +1276,487 @@ class GLTFReaderTest {
                 assertEquals("quad", read.getName());
             }
         }
+    }
+
+    /**
+     * Checks that reading with animation and applying the rest pose gives the positions and normals of the flattened
+     * reading, with nested nodes, matrices, translation, rotation and scale, a mesh used by two nodes and a mesh with
+     * several primitives.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenAnimationEnabled_restPoseGivesFlattenedData() throws Exception {
+        final var file = animatedFile();
+
+        try (var flattened = new GLTFReader(file); var animated = new GLTFReader(file)) {
+            animated.setAnimationEnabled(true);
+            final var expected = readAll(flattened);
+            final var chunks = readAll(animated);
+            final var scene = animated.getScene();
+            final var pose = new ScenePose(scene);
+            final var tolerance = (float) (RELATIVE_TOLERANCE * diagonal(expected));
+
+            assertEquals(ANIMATED_CHUNKS, expected.size());
+            assertEquals(ANIMATED_CHUNKS, chunks.size());
+            for (var i = 0; i < ANIMATED_CHUNKS; i++) {
+                final var chunk = chunks.get(i);
+                final var node = chunk.getNode().getIndex();
+                final var matrix = new float[MATRIX_LENGTH];
+                pose.getGlobalMatrix(node, matrix, 0);
+                final var normalMatrix = new float[Transform4x4.NORMAL_MATRIX_LENGTH];
+                assertTrue(pose.getNormalMatrix(node, normalMatrix, 0));
+
+                assertArrayEquals(expected.get(i).getVerticesCoordinatesData(),
+                        positions(matrix, chunk.getVerticesCoordinatesData()), tolerance);
+                assertArrayEquals(expected.get(i).getNormalsData(), normals(normalMatrix, chunk.getNormalsData()),
+                        NORMAL_TOLERANCE);
+                assertArrayEquals(expected.get(i).getIndicesData(), chunk.getIndicesData());
+            }
+        }
+    }
+
+    /**
+     * Checks that each chunk has its node, keeps the coordinates and bounding box of its mesh and has the global
+     * matrix of its node as transform.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenAnimationEnabled_keepsMeshSpaceAndRefersToNodes() throws Exception {
+        try (var reader = new GLTFReader(animatedFile())) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+            final var names = new ArrayList<String>();
+            final var pose = new ScenePose(scene);
+
+            assertEquals(ANIMATED_NODES, scene.getNodeCount());
+            for (final var chunk : chunks) {
+                final var node = chunk.getNode();
+                names.add(node.getName());
+                assertSame(scene.getNode(node.getIndex()), node);
+                assertEquals(0.0f, chunk.getMinX(), DELTA);
+                assertEquals(0.0f, chunk.getMinY(), DELTA);
+                assertEquals(ANIMATED_SIDE - 1, chunk.getMaxX(), DELTA);
+                assertEquals(ANIMATED_SIDE - 1, chunk.getMaxY(), DELTA);
+                assertEquals(0.0f, chunk.getVerticesCoordinatesData()[0], DELTA);
+                final var matrix = new float[MATRIX_LENGTH];
+                pose.getGlobalMatrix(node.getIndex(), matrix, 0);
+                final var transform = new float[MATRIX_LENGTH];
+                Transform4x4.fromTransformation(chunk.getTransform(), transform, 0);
+                assertArrayEquals(matrix, transform, DELTA);
+            }
+            assertEquals(List.of("matrix", "matrix", "trs", "trs", "other"), names);
+        }
+    }
+
+    /**
+     * Checks that a node with a negative scale keeps the winding of the mesh, and that its rest pose gives the same
+     * positions as the flattened reading.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenAnimationEnabledAndMirroredNode_keepsWinding() throws Exception {
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
+        final var indices = gltf.add(USHORT, "SCALAR", TRIANGLE_VERTICES, shorts(0, 1, 2), false);
+        final var members = "\"nodes\":[{\"mesh\":0,\"scale\":[-1,1,1]}],\"scenes\":[{\"nodes\":[0]}],"
+                + "\"meshes\":[{\"primitives\":[" + primitive(position, indices, 4) + "]}]";
+        final var file = gltf.writeWithDataUri(tempDir.resolve("mirror.gltf"), members);
+
+        try (var flattened = new GLTFReader(file); var animated = new GLTFReader(file)) {
+            animated.setAnimationEnabled(true);
+            final var expected = readAll(flattened).get(0);
+            final var chunk = readAll(animated).get(0);
+            final var matrix = new float[MATRIX_LENGTH];
+            new ScenePose(animated.getScene()).getGlobalMatrix(0, matrix, 0);
+
+            assertArrayEquals(new int[]{0, 1, 2}, chunk.getIndicesData());
+            assertArrayEquals(new int[]{0, 2, 1}, expected.getIndicesData());
+            assertArrayEquals(expected.getVerticesCoordinatesData(),
+                    positions(matrix, chunk.getVerticesCoordinatesData()), DELTA);
+        }
+    }
+
+    /**
+     * Checks that every piece of a primitive with more vertices than the limit has its node.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenAnimationEnabledAndOverLimit_everyPieceHasTheNode() throws Exception {
+        final var gltf = new Gltf();
+        final var mesh = grid(gltf, GRID_SIDE);
+        final var members = "\"nodes\":[{\"name\":\"moved\",\"mesh\":0,\"translation\":[5,0,0]}],"
+                + "\"scenes\":[{\"nodes\":[0]}],\"meshes\":[{\"primitives\":[" + mesh + "]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("big.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(SMALL_LIMIT);
+            final var chunks = readAll(reader);
+
+            assertTrue(chunks.size() > 1);
+            for (final var chunk : chunks) {
+                assertSame(reader.getScene().getNode(0), chunk.getNode());
+                assertTrue(chunk.isTransformAvailable());
+                assertTrue(chunk.getMaxX() <= GRID_SIDE - 1);
+            }
+        }
+    }
+
+    /**
+     * Checks that animation is disabled and there is no scene by default.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void constructor_whenCreated_hasAnimationDisabled() throws Exception {
+        try (var reader = new GLTFReader(animatedFile())) {
+            assertFalse(reader.isAnimationEnabled());
+            assertNull(reader.getScene());
+
+            final var chunks = readAll(reader);
+
+            assertNull(reader.getScene());
+            for (final var chunk : chunks) {
+                assertNull(chunk.getNode());
+                assertFalse(chunk.isTransformAvailable());
+            }
+        }
+    }
+
+    /**
+     * Checks that the scene is available before the first chunk, is kept after the last one and after closing, and
+     * that a second reading gives a new one.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenAnimationEnabled_isAvailableFromReadUntilNextRead() throws Exception {
+        final var reader = new GLTFReader(animatedFile());
+        reader.setAnimationEnabled(true);
+        assertTrue(reader.isAnimationEnabled());
+        assertNull(reader.getScene());
+
+        final var iterator = reader.read();
+        final var scene = reader.getScene();
+        assertNotNull(scene);
+        while (iterator.hasNext()) {
+            iterator.next();
+        }
+        assertSame(scene, reader.getScene());
+
+        readAll(reader);
+        final var second = reader.getScene();
+        assertNotNull(second);
+        assertNotSame(scene, second);
+
+        reader.close();
+        assertSame(second, reader.getScene());
+    }
+
+    /**
+     * Checks that disabling animation discards the scene.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setAnimationEnabled_whenDisabledAfterReading_discardsScene() throws Exception {
+        try (var reader = new GLTFReader(animatedFile())) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+
+            reader.setAnimationEnabled(false);
+
+            assertFalse(reader.isAnimationEnabled());
+            assertNull(reader.getScene());
+        }
+    }
+
+    /**
+     * Checks that animation cannot be changed while reading.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setAnimationEnabled_whenReading_throwsLockedException() throws Exception {
+        try (var reader = new GLTFReader(animatedFile())) {
+            reader.read();
+
+            assertThrows(LockedException.class, () -> reader.setAnimationEnabled(true));
+            assertFalse(reader.isAnimationEnabled());
+        }
+    }
+
+    /**
+     * Checks that a failed reading leaves no scene, even when a previous one succeeded.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenReadFails_isNull() throws Exception {
+        final var file = animatedFile();
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            assertNotNull(reader.getScene());
+        }
+        final var invalid = Files.write(tempDir.resolve("invalid.gltf"), ("{\"asset\":{\"version\":\"2.0\"},"
+                + "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"children\":[0]}]}")
+                .getBytes(StandardCharsets.UTF_8)).toFile();
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            reader.setFile(invalid);
+
+            assertThrows(GeometryDataException.class, reader::read);
+            assertNull(reader.getScene());
+            assertFalse(reader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that a file without nodes has a root node for each mesh, referred by its chunk.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenNoNodes_hasARootPerMesh() throws Exception {
+        final var gltf = new Gltf();
+        final var mesh = grid(gltf, ANIMATED_SIDE);
+        final var members = "\"meshes\":[{\"name\":\"first\",\"primitives\":[" + mesh + "]},"
+                + "{\"name\":\"second\",\"primitives\":[" + mesh + "]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("flat.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+
+            assertEquals(2, scene.getNodeCount());
+            assertEquals(2, scene.getRootNodes().size());
+            assertEquals(2, chunks.size());
+            assertSame(scene.getNode(0), chunks.get(0).getNode());
+            assertSame(scene.getNode(1), chunks.get(1).getNode());
+            assertEquals("second", chunks.get(1).getNode().getName());
+            assertFalse(chunks.get(1).isTransformAvailable());
+        }
+    }
+
+    /**
+     * Checks that a file without meshes has an empty scene that is available although there are no chunks.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenNoMeshes_isEmptyScene() throws Exception {
+        final var file = Files.write(tempDir.resolve("empty.gltf"),
+                "{\"asset\":{\"version\":\"2.0\"}}".getBytes(StandardCharsets.UTF_8)).toFile();
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var iterator = reader.read();
+
+            assertFalse(iterator.hasNext());
+            assertEquals(0, reader.getScene().getNodeCount());
+        }
+    }
+
+    /**
+     * Checks that converting a file read with animation enabled gives the same positions as with it disabled.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenReadWithAnimationEnabled_givesSamePositions() throws Exception {
+        assertSameConversion(animatedFile(), null);
+    }
+
+    /**
+     * Checks that converting and simplifying a file read with animation enabled gives the same positions as with it
+     * disabled. The transforms are exact, so that both readings give the simplifier the same positions of the scene,
+     * and it takes the same decisions.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenReadWithAnimationEnabledAndSimplified_givesSamePositions() throws Exception {
+        final var simplifier = new ChunkSimplifier();
+        simplifier.setTargetRatio(SIMPLIFICATION_RATIO);
+
+        assertSameConversion(animatedFile(NO_ROTATION, HALF_TURN), simplifier);
+    }
+
+    /**
+     * Writes a file as PLY and glTF, reading it with animation disabled and enabled, and checks that both
+     * conversions have the same positions.
+     *
+     * @param file       file to be converted.
+     * @param simplifier simplifier of the writers, or null.
+     * @throws Exception if reading or writing fails.
+     */
+    private void assertSameConversion(final File file, final ChunkSimplifier simplifier) throws Exception {
+        for (final var extension : List.of("ply", "gltf")) {
+            final var results = new ArrayList<List<DataChunk>>();
+            for (final var enabled : new boolean[]{false, true}) {
+                final var output = tempDir.resolve(enabled + "." + extension).toFile();
+                try (var reader = new GLTFReader(file)) {
+                    reader.setAnimationEnabled(enabled);
+                    final var writer = "ply".equals(extension)
+                            ? new PLYWriter(reader, output) : new GLTFWriter(reader, output);
+                    writer.setSimplifier(simplifier);
+                    writer.write();
+                }
+                try (var reader = "ply".equals(extension) ? new PLYReader(output) : new GLTFReader(output)) {
+                    results.add(readAll(reader));
+                }
+            }
+            final var expected = results.get(0);
+            final var actual = results.get(1);
+            final var tolerance = (float) (RELATIVE_TOLERANCE * diagonal(expected));
+
+            assertEquals(expected.size(), actual.size(), extension);
+            for (var i = 0; i < expected.size(); i++) {
+                assertArrayEquals(expected.get(i).getVerticesCoordinatesData(),
+                        actual.get(i).getVerticesCoordinatesData(), tolerance, extension);
+            }
+        }
+    }
+
+    /**
+     * Creates a file with nested nodes: a root with a matrix, which has a child with translation, rotation and scale
+     * that uses the same mesh of two primitives, and another root with another mesh.
+     *
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File animatedFile() throws IOException {
+        return animatedFile(ROOT_ROTATION, CHILD_ROTATION);
+    }
+
+    /**
+     * Creates the file of {@link #animatedFile()} with other rotations.
+     *
+     * @param rootRotation  rotation of the root.
+     * @param childRotation rotation of the child.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File animatedFile(final String rootRotation, final String childRotation) throws IOException {
+        final var gltf = new Gltf();
+        final var first = grid(gltf, ANIMATED_SIDE);
+        final var second = grid(gltf, ANIMATED_SIDE);
+        final var members = "\"scene\":0,\"scenes\":[{\"nodes\":[0,3]}],"
+                + "\"nodes\":[{\"name\":\"root\",\"translation\":[0,30,0],\"rotation\":" + rootRotation + ","
+                + "\"children\":[1]},"
+                + "{\"name\":\"matrix\",\"mesh\":0,\"matrix\":[0,2,0,0,-1,0,0,0,0,0,3,0,10,1,2,1],"
+                + "\"children\":[2]},"
+                + "{\"name\":\"trs\",\"mesh\":0,\"translation\":[20,0,5],\"rotation\":" + childRotation + ","
+                + "\"scale\":[1,2,0.5]},"
+                + "{\"name\":\"group\",\"translation\":[-40,0,0],\"children\":[4]},"
+                + "{\"name\":\"other\",\"mesh\":1,\"scale\":[2,2,2]}],"
+                + "\"meshes\":[{\"primitives\":[" + first + "," + second + "]},"
+                + "{\"primitives\":[" + first + "]}]";
+        return gltf.writeWithDataUri(tempDir.resolve("animated.gltf"), members);
+    }
+
+    /**
+     * Adds to a file an indexed grid of triangles with normals.
+     *
+     * @param gltf builder of the file.
+     * @param side number of vertices of each side.
+     * @return JSON of the primitive.
+     */
+    private static String grid(final Gltf gltf, final int side) {
+        final var count = side * side;
+        final var coordinates = new float[count * 3];
+        final var normals = new float[count * 3];
+        for (var i = 0; i < count; i++) {
+            coordinates[3 * i] = i % side;
+            coordinates[3 * i + 1] = i / side;
+            coordinates[3 * i + 2] = (i % side) * (i / side) / HEIGHT_DIVISOR;
+            normals[3 * i] = NORMAL_X;
+            normals[3 * i + 2] = NORMAL_Z;
+        }
+        final var indices = new int[(side - 1) * (side - 1) * 6];
+        var next = 0;
+        for (var y = 0; y < side - 1; y++) {
+            for (var x = 0; x < side - 1; x++) {
+                final var corner = y * side + x;
+                for (final var index : new int[]{corner, corner + 1, corner + side, corner + 1, corner + side + 1,
+                    corner + side}) {
+                    indices[next++] = index;
+                }
+            }
+        }
+        final var position = gltf.add(FLOAT, "VEC3", count, floats(coordinates), false);
+        final var normal = gltf.add(FLOAT, "VEC3", count, floats(normals), false);
+        final var index = gltf.add(UINT, "SCALAR", indices.length, ints(indices), false);
+        return "{\"attributes\":{\"POSITION\":" + position + ",\"NORMAL\":" + normal + "},\"indices\":" + index
+                + "}";
+    }
+
+    /**
+     * Moves points with a matrix.
+     *
+     * @param matrix      matrix in column-major order.
+     * @param coordinates points.
+     * @return moved points.
+     */
+    private static float[] positions(final float[] matrix, final float[] coordinates) {
+        final var result = new float[coordinates.length];
+        Transform4x4.transformPoints(matrix, 0, coordinates, 0, XYZ, result, 0, XYZ, coordinates.length / XYZ);
+        return result;
+    }
+
+    /**
+     * Transforms normals with a normal matrix, and normalises them.
+     *
+     * @param matrix  3x3 matrix in column-major order.
+     * @param normals normals.
+     * @return transformed normals.
+     */
+    private static float[] normals(final float[] matrix, final float[] normals) {
+        final var result = new float[normals.length];
+        for (var i = 0; i < normals.length; i += XYZ) {
+            var norm = 0.0;
+            for (var row = 0; row < XYZ; row++) {
+                result[i + row] = matrix[row] * normals[i] + matrix[XYZ + row] * normals[i + 1]
+                        + matrix[2 * XYZ + row] * normals[i + 2];
+                norm += result[i + row] * result[i + row];
+            }
+            for (var row = 0; row < XYZ; row++) {
+                result[i + row] /= (float) Math.sqrt(norm);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the length of the diagonal of the bounding box of some chunks.
+     *
+     * @param chunks chunks.
+     * @return length of the diagonal.
+     */
+    private static double diagonal(final List<DataChunk> chunks) {
+        var minX = Double.MAX_VALUE;
+        var minY = Double.MAX_VALUE;
+        var minZ = Double.MAX_VALUE;
+        var maxX = -Double.MAX_VALUE;
+        var maxY = -Double.MAX_VALUE;
+        var maxZ = -Double.MAX_VALUE;
+        for (final var chunk : chunks) {
+            minX = Math.min(minX, chunk.getMinX());
+            minY = Math.min(minY, chunk.getMinY());
+            minZ = Math.min(minZ, chunk.getMinZ());
+            maxX = Math.max(maxX, chunk.getMaxX());
+            maxY = Math.max(maxY, chunk.getMaxY());
+            maxZ = Math.max(maxZ, chunk.getMaxZ());
+        }
+        return Math.sqrt((maxX - minX) * (maxX - minX) + (maxY - minY) * (maxY - minY)
+                + (maxZ - minZ) * (maxZ - minZ));
     }
 
     /**

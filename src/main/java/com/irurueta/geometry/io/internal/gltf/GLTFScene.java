@@ -18,30 +18,32 @@ package com.irurueta.geometry.io.internal.gltf;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.Transform4x4;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.NodeTransform;
+import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFScene;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
  * Flattens the node hierarchy of a glTF 2.0 asset into a list of mesh primitive instances, each one with its
- * global (world) matrix.
+ * global (world) matrix, or gives that hierarchy as a {@link Scene}.
  * <p>
  * This class is independent of the JSON document: it works on the small input description of its nested records
  * ({@link Node}, {@link Mesh}), which {@code GLTFDocument} adapts from the parsed JSON. Only the fields needed to
- * flatten the hierarchy are described.
+ * describe the hierarchy are present.
  * <p>
  * The traversal is iterative (an explicit stack), so the depth of the hierarchy is not limited by the call stack.
- * Instances are returned in depth-first pre-order, following the order of the root nodes and of the children of each
- * node, and, for a node, the order of the primitives of its mesh.
+ * Instances and scene nodes are returned in depth-first pre-order, following the order of the root nodes and of the
+ * children of each node, and, for the instances of a node, the order of the primitives of its mesh.
  * <p>
- * Matrices are 16 values in column-major order, as in glTF. {@link Quaternion} of irurueta-geometry converts the
- * rotation of a node (it is normalised first, because glTF requires unit quaternions but files in the wild may not
- * have them) and {@link Matrix} of irurueta-algebra multiplies the 4x4 matrices. Nothing equivalent is written
- * locally except the composition of translation, rotation and scale, which irurueta does not provide for a
- * column-major 4x4 array.
+ * Matrices are 16 values in column-major order, as in glTF. {@link Transform4x4} of irurueta-geometry composes the
+ * translation, rotation and scale of a node (the rotation is normalised, because glTF requires unit quaternions but
+ * files in the wild may not have them) and multiplies the 4x4 matrices. {@link Matrix} of irurueta-algebra is only
+ * needed to create a transformation.
  */
 public final class GLTFScene {
 
@@ -69,11 +71,6 @@ public final class GLTFScene {
      * Size of a side of a 4x4 matrix.
      */
     private static final int MATRIX_SIZE = 4;
-
-    /**
-     * Size of a side of a rotation matrix.
-     */
-    private static final int ROTATION_SIZE = 3;
 
     /**
      * Number of values of a translation or a scale.
@@ -122,56 +119,77 @@ public final class GLTFScene {
             return result;
         }
 
-        final var roots = rootsOf(nodes, scenes, defaultScene);
-        final var visited = new boolean[nodes.size()];
-        // stack of pending nodes; the parent matrix is kept next to each node
-        final var pendingNodes = new ArrayDeque<Integer>();
-        final var pendingMatrices = new ArrayDeque<double[]>();
         final var identity = identity();
-        for (var i = roots.length - 1; i >= 0; i--) {
-            reach(roots[i], nodes.size(), visited);
-            pendingNodes.push(roots[i]);
-            pendingMatrices.push(identity);
-        }
-
-        while (!pendingNodes.isEmpty()) {
-            final var index = pendingNodes.pop();
-            final var parent = pendingMatrices.pop();
-            final var node = nodes.get(index);
+        final var visits = traverse(nodes, meshes, scenes, defaultScene);
+        // global matrix of each visit; a parent is always visited before its children
+        final var globals = new ArrayList<double[]>(visits.size());
+        for (final var visit : visits) {
+            final var node = nodes.get(visit.node());
+            final var parent = visit.parent() == NONE ? identity : globals.get(visit.parent());
             final var global = multiply(parent, localMatrix(node));
+            globals.add(global);
             if (node.mesh() != NONE) {
-                if (node.mesh() < 0 || node.mesh() >= meshes.size()) {
-                    throw new GeometryDataException(NODE + index + " refers to a missing mesh " + node.mesh());
-                }
-                addInstances(result, meshes, node.mesh(), node.name(), global, index);
-            }
-            final var children = node.children();
-            for (var i = children.length - 1; i >= 0; i--) {
-                reach(children[i], nodes.size(), visited);
-                pendingNodes.push(children[i]);
-                pendingMatrices.push(global);
+                addInstances(result, meshes, node.mesh(), node.name(), global, visit.node());
             }
         }
         return result;
     }
 
     /**
+     * Gives the hierarchy of the default scene, selected as in
+     * {@link #flatten(List, List, List, int)}, without flattening it.
+     * <p>
+     * The scene has one node for each node reached from the roots, in depth-first pre-order, with the name of the glTF
+     * node (which can be null). A node with a matrix has a {@link NodeTransform.Type#MATRIX} transform, and the others
+     * a {@link NodeTransform.Type#TRANSLATION_ROTATION_SCALE} one. If there are no nodes, the scene has one root node
+     * for each mesh, with the name of the mesh and the identity transform.
+     *
+     * @param nodes        nodes of the asset.
+     * @param meshes       meshes of the asset.
+     * @param scenes       root nodes of each scene.
+     * @param defaultScene index of the default scene or {@link #NONE}.
+     * @return the scene and the position of each node in it.
+     * @throws GeometryDataException if an index is out of range, a node is reached more than once (which includes any
+     *                         cycle) or there are nodes but no root.
+     */
+    public static Hierarchy hierarchy(
+            final List<Node> nodes, final List<Mesh> meshes, final List<int[]> scenes, final int defaultScene)
+            throws GeometryDataException {
+        final var builder = new Scene.Builder();
+        if (nodes.isEmpty()) {
+            final var sceneNodes = new int[meshes.size()];
+            for (var m = 0; m < sceneNodes.length; m++) {
+                sceneNodes[m] = builder.addNode(meshes.get(m).name(), Scene.NO_PARENT, NodeTransform.IDENTITY);
+            }
+            return new Hierarchy(builder.build(), sceneNodes);
+        }
+
+        final var sceneNodes = new int[nodes.size()];
+        Arrays.fill(sceneNodes, NONE);
+        // the position of a visit is the index of its node in the scene
+        for (final var visit : traverse(nodes, meshes, scenes, defaultScene)) {
+            final var node = nodes.get(visit.node());
+            final var parent = visit.parent() == NONE ? Scene.NO_PARENT : visit.parent();
+            sceneNodes[visit.node()] = builder.addNode(node.name(), parent, localTransform(node));
+        }
+        return new Hierarchy(builder.build(), sceneNodes);
+    }
+
+    /**
      * Multiplies two 4x4 column-major matrices. It is shared with {@link ThreeMFScene}.
      *
-     * @param a left matrix.
-     * @param b right matrix.
+     * @param a left matrix, 16 values in column-major order.
+     * @param b right matrix, 16 values in column-major order.
      * @return {@code a * b} in column-major order.
      */
     public static double[] multiply(final double[] a, final double[] b) {
-        try {
-            final var ma = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
-            ma.fromArray(a, true);
-            final var mb = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
-            mb.fromArray(b, true);
-            return ma.multiplyAndReturnNew(mb).toArray(true);
-        } catch (final WrongSizeException e) {
-            throw new IllegalStateException(e);
+        final var result = new double[MATRIX_LENGTH];
+        Transform4x4.multiply(a, 0, b, 0, result, 0);
+        for (var i = 0; i < MATRIX_LENGTH; i++) {
+            // turns -0.0 into 0.0, as a sum that starts at zero does, and changes no other value
+            result[i] += 0.0;
         }
+        return result;
     }
 
     /**
@@ -209,23 +227,85 @@ public final class GLTFScene {
         if (node.matrix() != null) {
             return node.matrix().clone();
         }
-        final var t = node.translation();
-        final var s = node.scale();
-        final var q = node.rotation();
-        final var result = identity();
-        final var rotation = rotationMatrix(q);
-        for (var column = 0; column < ROTATION_SIZE; column++) {
-            final var factor = s != null ? s[column] : 1.0;
-            for (var row = 0; row < ROTATION_SIZE; row++) {
-                result[column * MATRIX_SIZE + row] = rotation.getElementAt(row, column) * factor;
-            }
+        final var translation = node.translation() != null ? node.translation() : new double[VECTOR_LENGTH];
+        final var scale = node.scale() != null ? node.scale() : new double[]{1.0, 1.0, 1.0};
+        final var rotation = rotationOf(node);
+        final var result = new double[MATRIX_LENGTH];
+        Transform4x4.compose(translation, 0, rotation != null ? rotation : new double[]{1.0, 0.0, 0.0, 0.0}, 0,
+                scale, 0, result, 0);
+        return result;
+    }
+
+    /**
+     * Walks the nodes reached from the roots of the default scene, in depth-first pre-order, checking the hierarchy.
+     *
+     * @param nodes        nodes of the asset (not empty).
+     * @param meshes       meshes of the asset.
+     * @param scenes       root nodes of each scene.
+     * @param defaultScene index of the default scene or {@link #NONE}.
+     * @return visited nodes.
+     * @throws GeometryDataException if an index is out of range, a node is reached more than once or there is no root.
+     */
+    private static List<Visit> traverse(
+            final List<Node> nodes, final List<Mesh> meshes, final List<int[]> scenes, final int defaultScene)
+            throws GeometryDataException {
+        final var roots = rootsOf(nodes, scenes, defaultScene);
+        final var visited = new boolean[nodes.size()];
+        final var pending = new ArrayDeque<Visit>();
+        for (var i = roots.length - 1; i >= 0; i--) {
+            reach(roots[i], nodes.size(), visited);
+            pending.push(new Visit(roots[i], NONE));
         }
-        if (t != null) {
-            for (var row = 0; row < VECTOR_LENGTH; row++) {
-                result[ROTATION_SIZE * MATRIX_SIZE + row] = t[row];
+
+        final var result = new ArrayList<Visit>();
+        while (!pending.isEmpty()) {
+            final var visit = pending.pop();
+            final var index = visit.node();
+            final var node = nodes.get(index);
+            if (node.mesh() != NONE && (node.mesh() < 0 || node.mesh() >= meshes.size())) {
+                throw new GeometryDataException(NODE + index + " refers to a missing mesh " + node.mesh());
+            }
+            final var position = result.size();
+            result.add(visit);
+            final var children = node.children();
+            for (var i = children.length - 1; i >= 0; i--) {
+                reach(children[i], nodes.size(), visited);
+                pending.push(new Visit(children[i], position));
             }
         }
         return result;
+    }
+
+    /**
+     * Gets the local transform of a node for a scene.
+     *
+     * @param node node to be converted.
+     * @return its matrix, or else its translation, rotation and scale.
+     */
+    private static NodeTransform localTransform(final Node node) {
+        if (node.matrix() != null) {
+            return NodeTransform.ofMatrix(node.matrix());
+        }
+        return NodeTransform.ofTranslationRotationScale(node.translation(), rotationOf(node), node.scale());
+    }
+
+    /**
+     * Gets the rotation of a node with the scalar part first and not normalised.
+     *
+     * @param node node to be converted.
+     * @return quaternion as w, x, y, z, or null for no rotation, which is also the case when the norm of the
+     * quaternion is zero or not finite.
+     */
+    private static double[] rotationOf(final Node node) {
+        final var q = node.rotation();
+        if (q == null) {
+            return null;
+        }
+        final var norm = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[W] * q[W]);
+        if (norm == 0.0 || !Double.isFinite(norm)) {
+            return null;
+        }
+        return new double[]{q[W], q[0], q[1], q[2]};
     }
 
     /**
@@ -306,39 +386,6 @@ public final class GLTFScene {
     }
 
     /**
-     * Converts a glTF quaternion to a rotation matrix.
-     *
-     * @param q quaternion as x, y, z, w, or null for no rotation.
-     * @return 3x3 rotation matrix.
-     */
-    private static Matrix rotationMatrix(final double[] q) {
-        final var result = identity3();
-        if (q == null) {
-            return result;
-        }
-        final var norm = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[W] * q[W]);
-        if (norm == 0.0 || !Double.isFinite(norm)) {
-            return result;
-        }
-        final var quaternion = new Quaternion(q[W] / norm, q[0] / norm, q[1] / norm, q[2] / norm);
-        quaternion.toMatrixRotation(result);
-        return result;
-    }
-
-    /**
-     * Creates a 3x3 matrix.
-     *
-     * @return 3x3 matrix (never fails for a valid size).
-     */
-    private static Matrix identity3() {
-        try {
-            return Matrix.identity(ROTATION_SIZE, ROTATION_SIZE);
-        } catch (final WrongSizeException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    /**
      * Gets a 4x4 identity matrix.
      *
      * @return identity in column-major order.
@@ -352,7 +399,7 @@ public final class GLTFScene {
     }
 
     /**
-     * Node of a glTF asset, with the fields needed to flatten the hierarchy.
+     * Node of a glTF asset, with the fields needed to describe the hierarchy.
      * <p>
      * At most one of {@code matrix} and the translation, rotation and scale is meaningful: when {@code matrix} is
      * not null the others are ignored. Arrays are copied.
@@ -427,5 +474,31 @@ public final class GLTFScene {
         public Instance {
             matrix = matrix.clone();
         }
+    }
+
+    /**
+     * Hierarchy of the default scene of a glTF asset.
+     *
+     * @param scene      the scene.
+     * @param sceneNodes for each node of the asset, the index of its node in the scene, or -1 if it is not reached.
+     *                   When the asset has no nodes, it is indexed by mesh, as {@link Instance#node()}.
+     */
+    public record Hierarchy(Scene scene, int[] sceneNodes) {
+
+        /**
+         * Copies the indices.
+         */
+        public Hierarchy {
+            sceneNodes = sceneNodes.clone();
+        }
+    }
+
+    /**
+     * A node reached while walking the hierarchy.
+     *
+     * @param node   index of the node in the asset.
+     * @param parent position of the visit of its parent, or {@link #NONE} for a root.
+     */
+    private record Visit(int node, int parent) {
     }
 }
