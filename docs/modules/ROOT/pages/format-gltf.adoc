@@ -1,6 +1,6 @@
 = glTF Format
-:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their node animations, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
-:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, animation, CUBICSPLINE, Draco, meshopt, PBR
+:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their animations, cameras and node visibility, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
+:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, Draco, meshopt, PBR
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -214,6 +214,8 @@ depth of the hierarchy is not limited by the stack. A node reached twice or a cy
 every mesh once. By default the hierarchy is flattened. With `setAnimationEnabled(true)` it is kept instead:
 `getScene()` gives it, with one node for each node reached (or one for each mesh when the file has no nodes), and every
 chunk refers to its node, see xref:animations.adoc[].
+* *Cameras and visibility.* Read only with animated reading, see <<_cameras_and_node_visibility>>. In a static reading
+(the default) they are ignored and not parsed: hidden nodes still give their chunks.
 * *Transforms.* The matrix of each node (or its translation, rotation and scale, composed with `Transform4x4` of
 irurueta-geometry) is multiplied along the path to the root. The numbers of the nodes are read with the precision of
 `double`. By default that global matrix is applied to the data, so the chunks that are returned have no transform. With
@@ -255,7 +257,8 @@ so a file with a wrong animation is still read as a static one.
 | glTF | What is read
 
 | Paths
-| `translation`, `rotation` and `scale` of a node.
+| `translation`, `rotation` and `scale` of a node, and `pointer` (`KHR_animation_pointer`, see
+<<_animation_pointers>>).
 
 | Interpolations
 | `LINEAR` (the default, spherical for rotations), `STEP` and `CUBICSPLINE`, whose tangents are per second.
@@ -279,13 +282,14 @@ file.
 *Skipped channels.* These are left out without an error, and their data is not read:
 
 * the path `weights` (morph targets are not read);
-* the path `pointer` (`KHR_animation_pointer`);
-* a channel without a node, or whose node is not reached by the scene that is read.
+* the path `pointer` without a pointer, or with a pointer that is not supported (see <<_animation_pointers>>);
+* a channel of a node path without a node, or whose node is not reached by the scene that is read.
 
 *Errors.* Any other problem of an animation makes `read()` fail with `GeometryDataException`, which names the animation and
 the channel: an unknown path or interpolation, a wrong index, type, component type or count, wrong times or values that are
-not finite, a zero quaternion, two channels that animate the same property of a node, or a node whose rest matrix cannot be
-decomposed and does not have channels for its three properties.
+not finite, a zero quaternion, two channels that animate the same property of a target (also when one uses a pointer and
+the other a path), a visibility that does not use `STEP`, or a node whose rest matrix cannot be decomposed and has channels
+for only some of its translation, rotation and scale. Wrong keyframes of a supported pointer are errors too.
 
 *Signs of cubic rotations.* The signs of consecutive quaternions are aligned. `STEP` and `LINEAR` give the same rotations
 either way, but a `CUBICSPLINE` rotation whose consecutive keyframes have a negative dot product is evaluated through the
@@ -294,8 +298,86 @@ shortest path, which differs from a strict evaluation of the glTF formula.
 *Memory.* Keyframes are held in the heap, about twice their size in `double` values, whatever
 `getMaxVerticesInChunk()` is.
 
-`GLTFWriter` does not write animations: converting an animated file keeps the meshes and loses its animations and its
-hierarchy.
+`GLTFWriter` does not write animations: converting an animated file keeps the meshes and loses its animations, cameras,
+visibility and hierarchy.
+
+==== Animation pointers
+
+With `KHR_animation_pointer` a channel with the path `pointer` animates the property that its JSON Pointer names (its
+`node` is ignored). These are the supported pointers:
+
+[cols="3,2", options="header"]
+|===
+| Pointer | `AnimationChannel.Property`
+
+| `/nodes/\{i}/translation`, `/nodes/\{i}/rotation`, `/nodes/\{i}/scale`
+| `TRANSLATION`, `ROTATION`, `SCALE`
+
+| `/nodes/\{i}/extensions/KHR_node_visibility/visible`
+| `VISIBILITY`
+
+| `/materials/\{i}/pbrMetallicRoughness/baseColorFactor`
+| `BASE_COLOR`
+
+| `/materials/\{i}/emissiveFactor`
+| `EMISSIVE_COLOR`, multiplied by the `KHR_materials_emissive_strength` of the material
+
+| `/cameras/\{i}/perspective/yfov`, `aspectRatio`, `znear`, `zfar`
+| `VERTICAL_FIELD_OF_VIEW`, `ASPECT_RATIO`, `NEAR`, `FAR`
+
+| `/cameras/\{i}/orthographic/xmag`, `ymag`, `znear`, `zfar`
+| `HALF_WIDTH`, `HALF_HEIGHT`, `NEAR`, `FAR`
+|===
+
+The glTF specification leaves the others undefined, so they are *skipped* and the rest of the file is read:
+
+[cols="1,2", options="header"]
+|===
+| Skipped | Example
+
+| Any other property
+| A single component (`.../baseColorFactor/3`), `metallicFactor`, texture transforms, `weights`, `extras`.
+
+| Index that is not valid
+| Out of range, with leading zeros, negative or too large.
+
+| Camera property that the camera does not have
+| A perspective property of an orthographic camera and vice versa, or an `aspectRatio` or `zfar` that the camera does not
+define.
+
+| Base colour replaced by an extension
+| A material with `KHR_materials_pbrSpecularGlossiness`.
+
+| Node that is not reached
+| A node outside the scene that is read.
+|===
+
+The values of pointers to `float` properties can be `FLOAT` or integers, normalised or not. The visibility needs
+`UNSIGNED_BYTE` with `STEP`, and any value but 0 is visible. Outputs are `SCALAR`, `VEC3` or `VEC4` according to the
+property. Base and emissive colours are linear; the values are not clamped.
+
+==== Cameras and node visibility
+
+With animated reading enabled, `Scene.getCameras()` has the cameras of the file in order, `SceneNode.getCameraIndex()` the
+camera of each node and `SceneNode.isVisible()` its own `KHR_node_visibility` (visible by default). `Scene.getMaterials()`
+has the materials of the file, which are the instances that the chunks share. See xref:animations.adoc#_cameras[cameras]
+and xref:animations.adoc#_visibility[visibility].
+
+[cols="2,3", options="header"]
+|===
+| glTF camera | `SceneCamera`
+
+| `perspective`: `yfov`, `aspectRatio`, `znear`, `zfar`
+| `PERSPECTIVE`. Without `zfar` the far plane is infinite, and without `aspectRatio` there is no aspect ratio.
+
+| `orthographic`: `xmag`, `ymag`, `znear`, `zfar`
+| `ORTHOGRAPHIC`, with `xmag` and `ymag` as half width and half height; negative values, which glTF discourages, become
+their absolute value.
+|===
+
+A missing or unknown `type`, a missing object of that type, a value that is missing or not valid and a camera index of a
+node out of range make `read()` fail with `GeometryDataException` (for example `cameras[0]: ...`). A static reading does
+not parse them, so a file with wrong cameras is still read.
 
 === Detection
 
@@ -366,6 +448,12 @@ Phong fields: diffuse colour and map, specular colour and map, and the specular 
 | `KHR_mesh_quantization`
 | Supported, because every component type is read.
 
+| `KHR_node_visibility`
+| The visibility of the nodes, with animated reading. A static reading ignores it.
+
+| `KHR_animation_pointer`
+| Animations of node, material and camera properties, with animated reading, see <<_animation_pointers>>.
+
 | `KHR_materials_specular`, `_ior`, `_transmission`, `_volume`, `_clearcoat`, `_sheen`, `_iridescence`, `_anisotropy`,
 `_dispersion`, `_diffuse_transmission`
 | Accepted and ignored, because `Material` cannot hold them.
@@ -379,10 +467,13 @@ coordinates other than 0 or 1, or whose texture has no image, is ignored.
 * *Compression.* Files that require `KHR_draco_mesh_compression` or `EXT_meshopt_compression` are *rejected* with a clear
 `GeometryDataException` that names the extension (for example `The file requires Draco compressed data: KHR_draco_mesh_compression
 compression is not supported`). Decompressors would need a library, which is not added.
-* *Not read and not written:* morph target and pointer animations (see <<_animations>>), skins, morph targets, cameras, lights, `TANGENT`, `JOINTS_n`, `WEIGHTS_n`,
-`TEXCOORD_2` and above, and `extras`. Any other extension in `extensionsRequired` is rejected by name.
+* *Not read and not written:* morph target animations, animation pointers other than the supported ones (see
+<<_animation_pointers>>), skins, morph targets, lights, `TANGENT`, `JOINTS_n`, `WEIGHTS_n`, `TEXCOORD_2` and above, and
+`extras`. Any other extension in `extensionsRequired` is rejected by name; `KHR_node_visibility` and
+`KHR_animation_pointer` are accepted also when animated reading is disabled.
+* *Not written:* cameras, node visibility and pointer animations are read but `GLTFWriter` does not write them.
 * *Node hierarchy and animations when writing.* Both can be read (see xref:animations.adoc[]), but `GLTFWriter` writes one
-node for each chunk, without parents, and no animations.
+node for each chunk, without parents, and no animations, cameras or visibility.
 * *glTF 1.0* (and a `minVersion` over 2.0) is rejected.
 * Remote buffers and images are never downloaded.
 
@@ -440,6 +531,10 @@ page lists (a transform that cannot be stored is applied, only one set of colour
 | `Scene`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Scene.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Scene.html[Javadoc]
+
+| `SceneCamera`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneCamera.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneCamera.html[Javadoc]
 
 | `Animation`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Animation.java[Source]

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.irurueta.geometry.io.AnimationChannel.Interpolation;
 import com.irurueta.geometry.io.AnimationChannel.Property;
 import com.irurueta.geometry.io.AnimationChannel.TargetType;
+import java.util.Arrays;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -157,6 +158,46 @@ class AnimationChannelTest {
     private static final double PADDING = -7.0;
 
     /**
+     * Number of values of a scalar property.
+     */
+    private static final int SCALAR_LENGTH = 1;
+
+    /**
+     * Number of values of a translation, a scale or a colour without opacity.
+     */
+    private static final int VECTOR_LENGTH = 3;
+
+    /**
+     * Number of values of a rotation or a colour with opacity.
+     */
+    private static final int FOUR_LENGTH = 4;
+
+    /**
+     * First value of each component of the keyframes of the channels of any number of values.
+     */
+    private static final double START_VALUE = 0.25;
+
+    /**
+     * Last value of each component of the keyframes of the channels of any number of values.
+     */
+    private static final double END_VALUE = 2.25;
+
+    /**
+     * Value in the middle of a linear interpolation between {@link #START_VALUE} and {@link #END_VALUE}.
+     */
+    private static final double HALF_VALUE = 1.25;
+
+    /**
+     * Values of two keyframes of a visibility.
+     */
+    private static final double[] VISIBILITIES = {1.0, 0.0};
+
+    /**
+     * A visibility that is neither 0 nor 1.
+     */
+    private static final double HALF_VISIBLE = 0.5;
+
+    /**
      * The getters return the definition of a linear channel, without tangents or control points.
      */
     @Test
@@ -181,16 +222,162 @@ class AnimationChannelTest {
     }
 
     /**
-     * Rotations have 4 values and the other properties 3.
+     * Rotations have 4 values, and translations and scales 3.
+     *
+     * @param property property.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Property.class, names = {"TRANSLATION", "ROTATION", "SCALE"})
+    void getComponentCount_whenPropertyIsAny_returnsItsNumberOfValues(final Property property) {
+        final var expected = property == Property.ROTATION ? IDENTITY.length : FIRST.length;
+
+        assertEquals(expected, property.getComponentCount());
+    }
+
+    /**
+     * Every property has its number of values and its type of target.
+     *
+     * @param property   property.
+     * @param targetType expected type of target.
+     * @param count      expected number of values.
+     */
+    @ParameterizedTest
+    @MethodSource("properties")
+    void getTargetType_whenPropertyIsAny_returnsItsTargetAndNumberOfValues(
+            final Property property, final TargetType targetType, final int count) {
+        assertEquals(targetType, property.getTargetType());
+        assertEquals(count, property.getComponentCount());
+    }
+
+    /**
+     * The cases of {@link #getTargetType_whenPropertyIsAny_returnsItsTargetAndNumberOfValues} include every property.
+     */
+    @Test
+    void getTargetType_whenCasesAreCounted_coverEveryProperty() {
+        assertEquals(Property.values().length, properties().count());
+    }
+
+    /**
+     * The type of the target of a channel is the one of its property.
      *
      * @param property property.
      */
     @ParameterizedTest
     @EnumSource(Property.class)
-    void getComponentCount_whenPropertyIsAny_returnsItsNumberOfValues(final Property property) {
-        final var expected = property == Property.ROTATION ? IDENTITY.length : FIRST.length;
+    void getTargetType_whenChannelAnimatesAProperty_returnsTheTargetOfTheProperty(final Property property) {
+        // a zero quaternion is not valid
+        final var values = property == Property.ROTATION ? IDENTITY : new double[property.getComponentCount()];
 
-        assertEquals(expected, property.getComponentCount());
+        final var channel = AnimationChannel.step(NODE, property, new double[]{0.0}, values);
+
+        assertEquals(property.getTargetType(), channel.getTargetType());
+    }
+
+    /**
+     * Channels of 1, 3 and 4 values interpolate each value on its own with every interpolation.
+     *
+     * @param property      property.
+     * @param interpolation interpolation.
+     */
+    @ParameterizedTest
+    @MethodSource("componentCountsAndInterpolations")
+    void evaluate_whenPropertyHasAnyNumberOfValues_interpolatesEveryValue(
+            final Property property, final Interpolation interpolation) {
+        final var count = property.getComponentCount();
+        final var values = twoKeyframes(count, START_VALUE, END_VALUE);
+        // tangents and control points of a straight line
+        final var perSecond = filled(2 * count, (END_VALUE - START_VALUE) / (TIMES[1] - TIMES[0]));
+        final var perSegment = filled(2 * count, END_VALUE - START_VALUE);
+        final var third = (END_VALUE - START_VALUE) / VECTOR_LENGTH;
+        final var channel = switch (interpolation) {
+            case STEP -> AnimationChannel.step(NODE, property, TIMES, values);
+            case LINEAR -> AnimationChannel.linear(NODE, property, TIMES, values);
+            case CUBICSPLINE -> AnimationChannel.cubicSpline(NODE, property, TIMES, values, perSecond, perSecond);
+            case HERMITE -> AnimationChannel.hermite(NODE, property, TIMES, values, perSegment, perSegment);
+            case BEZIER -> AnimationChannel.bezier(NODE, property, TIMES, values,
+                    new double[]{TIMES[0] + (TIMES[1] - TIMES[0]) / VECTOR_LENGTH},
+                    filled(count, START_VALUE + third),
+                    new double[]{TIMES[1] - (TIMES[1] - TIMES[0]) / VECTOR_LENGTH},
+                    filled(count, END_VALUE - third));
+        };
+        final var middle = interpolation == Interpolation.STEP ? START_VALUE : HALF_VALUE;
+
+        assertHeldEnds(channel, TIMES, filled(count, START_VALUE), filled(count, END_VALUE));
+        assertValue(filled(count, middle), channel, MIDDLE_TIME);
+    }
+
+    /**
+     * A base colour is not treated as a quaternion, so it is neither normalised nor has its sign changed.
+     */
+    @Test
+    void evaluate_whenPropertyIsABaseColor_doesNotNormalizeIt() {
+        final var first = new double[]{2.0, 2.0, 2.0, 2.0};
+        final var last = new double[]{-2.0, -2.0, -2.0, -2.0};
+        final var channel = AnimationChannel.linear(NODE, Property.BASE_COLOR, TIMES,
+                new double[]{2.0, 2.0, 2.0, 2.0, -2.0, -2.0, -2.0, -2.0});
+
+        assertValue(first, channel, TIMES[0]);
+        assertValue(new double[FOUR_LENGTH], channel, MIDDLE_TIME);
+        assertValue(last, channel, TIMES[1]);
+    }
+
+    /**
+     * A value of one component is written at the offset, leaving the rest of the array.
+     */
+    @Test
+    void evaluate_whenOffsetIsGiven_writesOnlyTheScalar() {
+        final var channel = AnimationChannel.step(NODE, Property.NEAR, new double[]{0.0},
+                new double[]{END_VALUE});
+        final var result = paddedArray();
+
+        channel.createEvaluator().evaluate(0.0, result, OFFSET);
+
+        assertArrayEquals(new double[]{PADDING, PADDING, END_VALUE, PADDING, PADDING, PADDING, PADDING}, result,
+                TOLERANCE);
+    }
+
+    /**
+     * A visibility is held until the next keyframe.
+     */
+    @Test
+    void evaluate_whenPropertyIsAVisibility_holdsEachValue() {
+        final var channel = AnimationChannel.step(NODE, Property.VISIBILITY, TIMES, VISIBILITIES);
+
+        assertHeldEnds(channel, TIMES, new double[]{1.0}, new double[]{0.0});
+        assertValue(new double[]{1.0}, channel, MIDDLE_TIME);
+    }
+
+    /**
+     * A visibility that is not 0 or 1 is rejected.
+     */
+    @Test
+    void step_whenVisibilityIsNotZeroNorOne_throwsIllegalArgumentException() {
+        final var values = new double[]{1.0, HALF_VISIBLE};
+
+        assertThrows(IllegalArgumentException.class,
+                () -> AnimationChannel.step(NODE, Property.VISIBILITY, TIMES, values));
+    }
+
+    /**
+     * A visibility cannot be interpolated.
+     *
+     * @param interpolation interpolation other than step.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Interpolation.class, mode = EnumSource.Mode.EXCLUDE, names = "STEP")
+    void factory_whenVisibilityIsNotStep_throwsIllegalArgumentException(final Interpolation interpolation) {
+        final var property = Property.VISIBILITY;
+        final var zeros = new double[VISIBILITIES.length];
+        final Executable factory = switch (interpolation) {
+            case STEP -> throw new IllegalStateException("step is valid");
+            case LINEAR -> () -> AnimationChannel.linear(NODE, property, TIMES, VISIBILITIES);
+            case CUBICSPLINE -> () -> AnimationChannel.cubicSpline(NODE, property, TIMES, VISIBILITIES, zeros, zeros);
+            case HERMITE -> () -> AnimationChannel.hermite(NODE, property, TIMES, VISIBILITIES, zeros, zeros);
+            case BEZIER -> () -> AnimationChannel.bezier(NODE, property, TIMES, VISIBILITIES, START_CONTROL_TIMES,
+                    new double[SCALAR_LENGTH], END_CONTROL_TIMES, new double[SCALAR_LENGTH]);
+        };
+
+        assertThrows(IllegalArgumentException.class, factory);
     }
 
     /**
@@ -536,6 +723,68 @@ class AnimationChannelTest {
                 () -> AnimationChannel.bezier(NODE, p, BEZIER_TIMES, BEZIER_VALUES, st, sv, none, ev),
                 () -> AnimationChannel.bezier(NODE, p, BEZIER_TIMES, BEZIER_VALUES, st, none, et, ev)
         ).map(Arguments::of);
+    }
+
+    /**
+     * Properties with their type of target and number of values.
+     *
+     * @return the cases.
+     */
+    private static Stream<Arguments> properties() {
+        return Stream.of(
+                Arguments.of(Property.TRANSLATION, TargetType.NODE, VECTOR_LENGTH),
+                Arguments.of(Property.ROTATION, TargetType.NODE, FOUR_LENGTH),
+                Arguments.of(Property.SCALE, TargetType.NODE, VECTOR_LENGTH),
+                Arguments.of(Property.VISIBILITY, TargetType.NODE, SCALAR_LENGTH),
+                Arguments.of(Property.BASE_COLOR, TargetType.MATERIAL, FOUR_LENGTH),
+                Arguments.of(Property.EMISSIVE_COLOR, TargetType.MATERIAL, VECTOR_LENGTH),
+                Arguments.of(Property.AMBIENT_COLOR, TargetType.MATERIAL, VECTOR_LENGTH),
+                Arguments.of(Property.DIFFUSE_COLOR, TargetType.MATERIAL, VECTOR_LENGTH),
+                Arguments.of(Property.SPECULAR_COLOR, TargetType.MATERIAL, VECTOR_LENGTH),
+                Arguments.of(Property.VERTICAL_FIELD_OF_VIEW, TargetType.CAMERA, SCALAR_LENGTH),
+                Arguments.of(Property.ASPECT_RATIO, TargetType.CAMERA, SCALAR_LENGTH),
+                Arguments.of(Property.HALF_WIDTH, TargetType.CAMERA, SCALAR_LENGTH),
+                Arguments.of(Property.HALF_HEIGHT, TargetType.CAMERA, SCALAR_LENGTH),
+                Arguments.of(Property.NEAR, TargetType.CAMERA, SCALAR_LENGTH),
+                Arguments.of(Property.FAR, TargetType.CAMERA, SCALAR_LENGTH));
+    }
+
+    /**
+     * A property of 1, 3 and 4 values with every interpolation.
+     *
+     * @return the cases.
+     */
+    private static Stream<Arguments> componentCountsAndInterpolations() {
+        return Stream.of(Property.FAR, Property.DIFFUSE_COLOR, Property.BASE_COLOR)
+                .flatMap(property -> Stream.of(Interpolation.values())
+                        .map(interpolation -> Arguments.of(property, interpolation)));
+    }
+
+    /**
+     * Creates the values of two keyframes, with all the values of each keyframe equal.
+     *
+     * @param count number of values of each keyframe.
+     * @param first value of the first keyframe.
+     * @param last  value of the last keyframe.
+     * @return the values.
+     */
+    private static double[] twoKeyframes(final int count, final double first, final double last) {
+        final var result = filled(2 * count, first);
+        Arrays.fill(result, count, result.length, last);
+        return result;
+    }
+
+    /**
+     * Creates an array with all its values equal.
+     *
+     * @param length length of the array.
+     * @param value  value.
+     * @return the array.
+     */
+    private static double[] filled(final int length, final double value) {
+        final var result = new double[length];
+        Arrays.fill(result, value);
+        return result;
     }
 
     /**

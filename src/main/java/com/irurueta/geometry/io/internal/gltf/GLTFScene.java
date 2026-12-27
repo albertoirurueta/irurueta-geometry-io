@@ -21,8 +21,10 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.Transform4x4;
 import com.irurueta.geometry.io.Animation;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneCamera;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFScene;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -35,7 +37,8 @@ import java.util.List;
  * <p>
  * This class is independent of the JSON document: it works on the small input description of its nested records
  * ({@link Node}, {@link Mesh}), which {@code GLTFDocument} adapts from the parsed JSON. Only the fields needed to
- * describe the hierarchy are present.
+ * describe the hierarchy are present. The cameras, materials and node attributes that {@link Hierarchy} adds to its
+ * scene are read separately.
  * <p>
  * The traversal is iterative (an explicit stack), so the depth of the hierarchy is not limited by the call stack.
  * Instances and scene nodes are returned in depth-first pre-order, following the order of the root nodes and of the
@@ -494,23 +497,70 @@ public final class GLTFScene {
         }
 
         /**
-         * Gets this hierarchy with animations in its scene. A scene is immutable, so it is built again with the same
-         * nodes.
+         * Gets this hierarchy with cameras, materials, and the camera and visibility of its nodes in its scene. A scene
+         * is immutable, so it is built again with the same nodes and animations. The scene of this hierarchy must not
+         * have cameras nor materials, so that their indices in the new scene are those of the document.
          *
-         * @param animations animations, whose channels use indices of nodes of the scene.
+         * @param cameras    cameras of the asset, in the order of the document.
+         * @param attributes attributes of the nodes of the asset, in the order of the document; empty when the asset
+         *                   has no nodes. Those of nodes that are not reached are ignored.
+         * @param materials  materials of the asset, in the order of the document.
          * @return hierarchy with the new scene and the same positions of the nodes.
-         * @throws IllegalArgumentException if an animation is null or uses a node that the scene does not have.
+         * @throws IllegalArgumentException if a camera or a material is null, a material is repeated or a reached node
+         *                                  uses a camera that does not exist.
+         */
+        public Hierarchy withContents(
+                final List<SceneCamera> cameras, final List<GLTFDocument.NodeAttributes> attributes,
+                final List<Material> materials) {
+            final var builder = copyScene();
+            cameras.forEach(builder::addCamera);
+            materials.forEach(builder::addMaterial);
+            for (var i = 0; i < attributes.size(); i++) {
+                final var index = sceneNodes[i];
+                if (index != NONE) {
+                    final var nodeAttributes = attributes.get(i);
+                    // an absent camera is -1 in both
+                    builder.setNodeCamera(index, nodeAttributes.camera());
+                    builder.setNodeVisible(index, nodeAttributes.visible());
+                }
+            }
+            scene.getAnimations().forEach(builder::addAnimation);
+            return new Hierarchy(builder.build(), sceneNodes);
+        }
+
+        /**
+         * Gets this hierarchy with animations in its scene, which replace the ones it had. A scene is immutable, so it
+         * is built again with the same nodes, cameras and materials.
+         *
+         * @param animations animations, whose channels use indices of nodes, materials or cameras of the scene.
+         * @return hierarchy with the new scene and the same positions of the nodes.
+         * @throws IllegalArgumentException if an animation is null or uses a target that the scene does not have.
          */
         public Hierarchy withAnimations(final List<Animation> animations) {
+            final var builder = copyScene();
+            animations.forEach(builder::addAnimation);
+            return new Hierarchy(builder.build(), sceneNodes);
+        }
+
+        /**
+         * Creates a builder with a copy of the nodes, cameras and materials of the scene, keeping their indices.
+         * Animations are not copied.
+         *
+         * @return builder.
+         */
+        private Scene.Builder copyScene() {
             final var builder = new Scene.Builder();
+            scene.getCameras().forEach(builder::addCamera);
+            scene.getMaterials().forEach(builder::addMaterial);
             // a parent always comes before its children
             for (final var node : scene.getNodes()) {
                 final var parent = node.getParent();
-                builder.addNode(node.getName(), parent == null ? Scene.NO_PARENT : parent.getIndex(),
-                        node.getLocalTransform());
+                final var index = builder.addNode(node.getName(),
+                        parent == null ? Scene.NO_PARENT : parent.getIndex(), node.getLocalTransform());
+                builder.setNodeCamera(index, node.getCameraIndex());
+                builder.setNodeVisible(index, node.isVisible());
             }
-            animations.forEach(builder::addAnimation);
-            return new Hierarchy(builder.build(), sceneNodes);
+            return builder;
         }
     }
 

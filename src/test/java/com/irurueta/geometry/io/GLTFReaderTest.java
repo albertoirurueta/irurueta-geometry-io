@@ -383,6 +383,100 @@ class GLTFReaderTest {
     private static final int MAX_SHORT = 32767;
 
     /**
+     * Name of the unsigned byte scalar and float scalar accessors.
+     */
+    private static final String SCALAR = "SCALAR";
+
+    /**
+     * Times at which the animated cameras are checked: before, at, between and after the keyframes.
+     */
+    private static final double[] CAMERA_TIMES = {-1.0, 0.0, 1.0, 2.0, 3.0};
+
+    /**
+     * View matrices of the perspective camera at {@link #CAMERA_TIMES}, computed by hand. The rig moves from the
+     * origin to (2, 4, 6) and turns 180 degrees around Z, and the camera is 10 units along Z from it.
+     */
+    private static final float[][] PERSPECTIVE_VIEWS = {
+            {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1},
+            {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1},
+            {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, -2, 1, -13, 1},
+            {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 2, 4, -16, 1},
+            {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 2, 4, -16, 1}};
+
+    /**
+     * View matrices of the orthographic camera at {@link #CAMERA_TIMES}, computed by hand. The camera is 1 unit
+     * along X from the rig.
+     */
+    private static final float[][] ORTHOGRAPHIC_VIEWS = {
+            {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1},
+            {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1},
+            {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, -3, 1, -3, 1},
+            {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 4, -6, 1},
+            {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 4, -6, 1}};
+
+    /**
+     * Projection matrices of the perspective camera at {@link #CAMERA_TIMES}, computed by hand: aspect ratio 2, near
+     * 1, infinite far plane and a vertical field of view of 60, 60, 90, 120 and 120 degrees.
+     */
+    private static final float[][] PERSPECTIVE_PROJECTIONS = {
+            {0.8660254f, 0, 0, 0, 0, 1.7320508f, 0, 0, 0, 0, -1, -1, 0, 0, -2, 0},
+            {0.8660254f, 0, 0, 0, 0, 1.7320508f, 0, 0, 0, 0, -1, -1, 0, 0, -2, 0},
+            {0.5f, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -2, 0},
+            {0.28867513f, 0, 0, 0, 0, 0.57735027f, 0, 0, 0, 0, -1, -1, 0, 0, -2, 0},
+            {0.28867513f, 0, 0, 0, 0, 0.57735027f, 0, 0, 0, 0, -1, -1, 0, 0, -2, 0}};
+
+    /**
+     * Projection matrix of the orthographic camera, computed by hand: half width 4, half height 2, near 1 and far 5.
+     */
+    private static final float[] ORTHOGRAPHIC_PROJECTION = {
+            0.25f, 0, 0, 0, 0, 0.5f, 0, 0, 0, 0, -0.5f, 0, 0, 0, -1.5f, 1};
+
+    /**
+     * Times at which the animated colour and visibility are checked: before, at, between and after the keyframes.
+     */
+    private static final double[] MATERIAL_TIMES = {0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0};
+
+    /**
+     * Base colour at each of the {@link #MATERIAL_TIMES}, from opaque red at 1 s to half transparent green at 3 s.
+     */
+    private static final float[][] BASE_COLORS = {
+            {1, 0, 0, 1}, {1, 0, 0, 1}, {0.75f, 0.25f, 0, 0.875f}, {0.5f, 0.5f, 0, 0.75f},
+            {0.25f, 0.75f, 0, 0.625f}, {0, 1, 0, 0.5f}, {0, 1, 0, 0.5f}};
+
+    /**
+     * Visibility at each of the {@link #MATERIAL_TIMES}, hidden at 1 s, shown at 2 s and hidden at 3 s.
+     */
+    private static final boolean[] VISIBILITIES = {false, false, false, true, true, false, false};
+
+    /**
+     * Base colour of the material of the file in the rest pose.
+     */
+    private static final float[] REST_COLOR = {0.25f, 0.5f, 0.75f, 1.0f};
+
+    /**
+     * Number of components of a base colour.
+     */
+    private static final int BASE_COLOR_COMPONENTS = 4;
+
+    /**
+     * Vertices of the two triangles of the primitive that is divided.
+     */
+    private static final int TWO_TRIANGLES_VERTICES = 6;
+
+    /**
+     * Extensions of animated materials and visibility, as required by a file.
+     */
+    private static final String REQUIRED_EXTENSIONS =
+            "\"extensionsUsed\":[\"KHR_node_visibility\",\"KHR_animation_pointer\"],"
+                    + "\"extensionsRequired\":[\"KHR_node_visibility\",\"KHR_animation_pointer\"]";
+
+    /**
+     * Valid perspective camera.
+     */
+    private static final String VALID_CAMERA =
+            "{\"type\":\"perspective\",\"perspective\":{\"yfov\":1.0,\"znear\":0.5}}";
+
+    /**
      * Folder for the files that tests create.
      */
     @TempDir
@@ -1905,6 +1999,240 @@ class GLTFReaderTest {
     }
 
     /**
+     * The view and projection matrices of a perspective camera without far plane, whose field of view is animated, and
+     * of an orthographic one, both under an animated node, match the values computed by hand at, between and outside
+     * the keyframes.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenCamerasUnderAnimatedNode_givesHandComputedViewAndProjectionMatrices() throws Exception {
+        final var gltf = new Gltf();
+        final var times = gltf.add(FLOAT, SCALAR, 2, floats(0, 2), false);
+        final var translations = gltf.add(FLOAT, "VEC3", 2, floats(0, 0, 0, 2, 4, 6), false);
+        final var rotations = gltf.add(FLOAT, "VEC4", 2, floats(0, 0, 0, 1, 0, 0, 1, 0), false);
+        final var fieldsOfView = gltf.add(FLOAT, SCALAR, 2,
+                floats((float) (Math.PI / 3), (float) (2 * Math.PI / 3)), false);
+        final var members = "\"cameras\":[{\"name\":\"eye\",\"type\":\"perspective\",\"perspective\":"
+                + "{\"yfov\":1.5,\"aspectRatio\":2,\"znear\":1}},{\"type\":\"orthographic\",\"orthographic\":"
+                + "{\"xmag\":4,\"ymag\":2,\"znear\":1,\"zfar\":5}}],"
+                + "\"nodes\":[{\"children\":[1,2]},{\"camera\":0,\"translation\":[0,0,10]},"
+                + "{\"camera\":1,\"translation\":[1,0,0]}],\"scenes\":[{\"nodes\":[0]}],"
+                + "\"animations\":[{\"samplers\":[" + sampler(times, translations, "LINEAR") + ","
+                + sampler(times, rotations, "LINEAR") + "," + sampler(times, fieldsOfView, "LINEAR")
+                + "],\"channels\":[" + channel(0, 0, "translation") + "," + channel(1, 0, "rotation") + ","
+                + pointerChannel(2, "/cameras/0/perspective/yfov") + "]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("cameras.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+            final var eye = scene.getNode(1).getCameraIndex();
+            final var plan = scene.getNode(2).getCameraIndex();
+
+            assertEquals(2, scene.getCameras().size());
+            assertEquals(SceneCamera.Type.PERSPECTIVE, scene.getCameras().get(eye).getType());
+            assertEquals(Double.POSITIVE_INFINITY, scene.getCameras().get(eye).getFar());
+            assertEquals(SceneCamera.Type.ORTHOGRAPHIC, scene.getCameras().get(plan).getType());
+
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var matrix = new float[MATRIX_LENGTH];
+            for (var i = 0; i < CAMERA_TIMES.length; i++) {
+                final var message = "at " + CAMERA_TIMES[i];
+                sampler.sample(CAMERA_TIMES[i], pose);
+
+                assertTrue(pose.getViewMatrix(1, matrix, 0));
+                assertArrayEquals(PERSPECTIVE_VIEWS[i], matrix, DELTA, message);
+                assertTrue(pose.getViewMatrix(2, matrix, 0));
+                assertArrayEquals(ORTHOGRAPHIC_VIEWS[i], matrix, DELTA, message);
+                assertTrue(pose.getProjectionMatrix(eye, matrix, 0));
+                assertArrayEquals(PERSPECTIVE_PROJECTIONS[i], matrix, DELTA, message);
+                assertTrue(pose.getProjectionMatrix(plan, matrix, 0));
+                assertArrayEquals(ORTHOGRAPHIC_PROJECTION, matrix, DELTA, message);
+            }
+        }
+    }
+
+    /**
+     * An animated base colour and node visibility give the expected values at, between and outside the keyframes, the
+     * child of a hidden node is hidden, and the material of the chunks does not change.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenAnimatedColorAndVisibility_givesExpectedValuesAndKeepsMaterial() throws Exception {
+        final var gltf = new Gltf();
+        final var file = gltf.writeWithDataUri(tempDir.resolve("colors.gltf"), coloredNodes(gltf));
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+            final var material = chunks.getFirst().getMaterial();
+            final var index = scene.getMaterialIndex(material);
+
+            assertEquals(1, index);
+            assertSame(material, chunks.get(1).getMaterial());
+            assertMaterialColor(REST_COLOR, material);
+
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var color = new float[BASE_COLOR_COMPONENTS];
+            for (var i = 0; i < MATERIAL_TIMES.length; i++) {
+                final var message = "at " + MATERIAL_TIMES[i];
+                sampler.sample(MATERIAL_TIMES[i], pose);
+
+                assertTrue(pose.getMaterialColor(index, AnimationChannel.Property.BASE_COLOR, color, 0));
+                assertArrayEquals(BASE_COLORS[i], color, DELTA, message);
+                assertEquals(VISIBILITIES[i], pose.isLocalVisible(0), message);
+                assertEquals(VISIBILITIES[i], pose.isGlobalVisible(0), message);
+                assertTrue(pose.isLocalVisible(1), message);
+                assertEquals(VISIBILITIES[i], pose.isGlobalVisible(1), message);
+                assertMaterialColor(REST_COLOR, material);
+            }
+        }
+    }
+
+    /**
+     * Every piece of a primitive that is divided into several chunks has the material of the scene.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenPrimitiveIsDivided_findsMaterialOfEveryChunk() throws Exception {
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", TWO_TRIANGLES_VERTICES,
+                floats(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1), false);
+        final var members = "\"materials\":[{},{}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":"
+                + position + "},\"material\":1}]}],\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("divided.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(TRIANGLE_VERTICES);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+
+            assertEquals(2, chunks.size());
+            for (final var chunk : chunks) {
+                assertEquals(1, scene.getMaterialIndex(chunk.getMaterial()));
+            }
+        }
+    }
+
+    /**
+     * A pointer to a property that is not supported is skipped, and the supported one next to it is read.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void getScene_whenPointerIsNotSupported_skipsItAndReadsTheRest() throws Exception {
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
+        final var times = gltf.add(FLOAT, SCALAR, 2, floats(0, 2), false);
+        final var metallic = gltf.add(FLOAT, SCALAR, 2, floats(0, 1), false);
+        final var emissive = gltf.add(FLOAT, "VEC3", 2, floats(0, 0, 0, 1, 0.5f, 0), false);
+        final var members = "\"materials\":[{}]," + triangleMembers(position) + ",\"animations\":[{\"samplers\":["
+                + sampler(times, metallic, "LINEAR") + "," + sampler(times, emissive, "LINEAR")
+                + "],\"channels\":[" + pointerChannel(0, "/materials/0/pbrMetallicRoughness/metallicFactor") + ","
+                + pointerChannel(1, "/materials/0/emissiveFactor") + "]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("unsupported.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+            final var animation = scene.getAnimations().getFirst();
+
+            assertEquals(1, chunks.size());
+            assertEquals(1, animation.getChannels().size());
+            assertEquals(AnimationChannel.Property.EMISSIVE_COLOR,
+                    animation.getChannels().getFirst().getProperty());
+
+            final var pose = new ScenePose(scene);
+            new AnimationSampler(scene, animation).sample(1.0, pose);
+            final var color = new float[XYZ];
+            assertTrue(pose.getMaterialColor(0, AnimationChannel.Property.EMISSIVE_COLOR, color, 0));
+            assertArrayEquals(new float[]{0.5f, 0.25f, 0}, color, DELTA);
+        }
+    }
+
+    /**
+     * A file that requires the extensions of visibility and pointers gives, when animated reading is disabled, the
+     * same chunks as the file without them, and when it is enabled, a scene with their contents.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenExtensionsAreRequired_readsWithAndWithoutAnimation() throws Exception {
+        final var gltf = new Gltf();
+        final var members = coloredNodes(gltf);
+        final var plain = gltf.writeWithDataUri(tempDir.resolve("plain.gltf"), members.substring(0,
+                        members.indexOf(",\"animations\""))
+                .replace(",\"extensions\":{\"KHR_node_visibility\":{}}", ""));
+        // the parent node is hidden in the rest pose, which a static reading ignores
+        final var required = gltf.writeWithDataUri(tempDir.resolve("required.gltf"), REQUIRED_EXTENSIONS + ","
+                + members.replace("\"KHR_node_visibility\":{}", "\"KHR_node_visibility\":{\"visible\":false}"));
+
+        try (var expectedReader = new GLTFReader(plain); var reader = new GLTFReader(required)) {
+            final var expected = readAll(expectedReader);
+            final var chunks = readAll(reader);
+
+            assertNull(reader.getScene());
+            assertEquals(expected.size(), chunks.size());
+            for (var i = 0; i < expected.size(); i++) {
+                assertArrayEquals(expected.get(i).getVerticesCoordinatesData(),
+                        chunks.get(i).getVerticesCoordinatesData(), DELTA);
+                assertEquals(expected.get(i).getName(), chunks.get(i).getName());
+                assertNull(chunks.get(i).getNode());
+                assertMaterialColor(REST_COLOR, chunks.get(i).getMaterial());
+            }
+        }
+
+        try (var reader = new GLTFReader(required)) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+
+            assertEquals(2, chunks.size());
+            assertEquals(2, reader.getScene().getAnimations().getFirst().getChannels().size());
+        }
+    }
+
+    /**
+     * Wrong cameras do not make a reading fail when animated reading is disabled, and make it fail leaving no scene
+     * when it is enabled.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenCamerasAreWrong_failsOnlyWithAnimationEnabled() throws Exception {
+        final var cameras = List.of(
+                "\"cameras\":[{\"type\":\"fisheye\"}],\"nodes\":[{\"mesh\":0}]",
+                "\"cameras\":[{\"type\":\"perspective\",\"perspective\":{\"yfov\":-1,\"znear\":1}}],"
+                        + "\"nodes\":[{\"mesh\":0}]",
+                "\"cameras\":[" + VALID_CAMERA + "],\"nodes\":[{\"mesh\":0,\"camera\":1}]");
+
+        for (var i = 0; i < cameras.size(); i++) {
+            final var gltf = new Gltf();
+            final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0),
+                    false);
+            final var members = REQUIRED_EXTENSIONS + ",\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":"
+                    + position + "}}]}],\"scenes\":[{\"nodes\":[0]}]," + cameras.get(i);
+            final var file = gltf.writeWithDataUri(tempDir.resolve("wrong" + i + ".gltf"), members);
+
+            try (var reader = new GLTFReader(file)) {
+                assertEquals(1, readAll(reader).size(), cameras.get(i));
+                assertNull(reader.getScene());
+
+                reader.setAnimationEnabled(true);
+                assertThrows(GeometryDataException.class, reader::read, cameras.get(i));
+                assertNull(reader.getScene());
+                assertFalse(reader.isLocked());
+                assertTrue(reader.getTemporaryPaths().isEmpty());
+            }
+        }
+    }
+
+    /**
      * Writes a file as PLY and glTF, reading it with animation disabled and enabled, and checks that both
      * conversions have the same positions.
      *
@@ -2502,6 +2830,51 @@ class GLTFReaderTest {
      */
     private static String channel(final int sampler, final int node, final String path) {
         return "{\"sampler\":" + sampler + ",\"target\":{\"node\":" + node + ",\"path\":\"" + path + "\"}}";
+    }
+
+    /**
+     * Adds to a file two triangles, one in a node and the other in its child, both with the second material, whose
+     * base colour and the visibility of the parent are animated with pointers.
+     *
+     * @param gltf builder of the file.
+     * @return members of the document, whose last one is the animations.
+     */
+    private static String coloredNodes(final Gltf gltf) {
+        final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
+        final var colorTimes = gltf.add(FLOAT, SCALAR, 2, floats(1, 3), false);
+        final var colors = gltf.add(FLOAT, "VEC4", 2, floats(1, 0, 0, 1, 0, 1, 0, 0.5f), false);
+        final var visibilityTimes = gltf.add(FLOAT, SCALAR, 3, floats(1, 2, 3), false);
+        final var visibilities = gltf.add(UBYTE, SCALAR, 3, new byte[]{0, 1, 0}, false);
+        return "\"materials\":[{},{\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.25,0.5,0.75,1]}}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position + "},\"material\":1}]}],"
+                + "\"nodes\":[{\"mesh\":0,\"children\":[1],\"extensions\":{\"KHR_node_visibility\":{}}},"
+                + "{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}],\"animations\":[{\"samplers\":["
+                + sampler(colorTimes, colors, "LINEAR") + "," + sampler(visibilityTimes, visibilities, "STEP")
+                + "],\"channels\":[" + pointerChannel(0, "/materials/1/pbrMetallicRoughness/baseColorFactor") + ","
+                + pointerChannel(1, "/nodes/0/extensions/KHR_node_visibility/visible") + "]}]";
+    }
+
+    /**
+     * Creates the description of an animation channel that uses a pointer.
+     *
+     * @param sampler index of the sampler.
+     * @param pointer pointer to the animated property.
+     * @return JSON of the channel.
+     */
+    private static String pointerChannel(final int sampler, final String pointer) {
+        return "{\"sampler\":" + sampler + ",\"target\":{\"path\":\"pointer\",\"extensions\":"
+                + "{\"KHR_animation_pointer\":{\"pointer\":\"" + pointer + "\"}}}}";
+    }
+
+    /**
+     * Checks the base colour of a material.
+     *
+     * @param expected red, green, blue and opacity.
+     * @param material material.
+     */
+    private static void assertMaterialColor(final float[] expected, final Material material) {
+        assertArrayEquals(expected, new float[]{material.getBaseColorRed(), material.getBaseColorGreen(),
+                material.getBaseColorBlue(), material.getBaseColorAlpha()}, DELTA);
     }
 
     /**

@@ -21,11 +21,11 @@ import com.irurueta.geometry.Transform4x4;
 import java.util.Arrays;
 
 /**
- * Pose of a {@link Scene}: the local transform that each node has at a given moment, and the global matrices and
- * normal matrices that result from them.
+ * Pose of a {@link Scene}: the local transform and the visibility that each node has at a given moment, the
+ * parameters of its cameras and the colours of its materials, and the matrices that result from them.
  * <p>
- * A new pose is the rest pose, that is, every node has the local transform defined in the scene. Changing a pose
- * changes neither its scene nor other poses of the same scene.
+ * A new pose is the rest pose, that is, every node, camera and material has the values defined in the scene.
+ * Changing a pose changes neither its scene, its materials nor other poses of the same scene.
  * <p>
  * The global matrix of a node transforms from the space of the node to the space of the scene: it is the product of
  * the global matrix of its parent and its local matrix, or its local matrix if it is a root. Matrices are computed
@@ -33,26 +33,38 @@ import java.util.Arrays;
  * <p>
  * Global matrices are computed when they are first read after a change, in a single pass over all the nodes of the
  * scene. Hence, set all the nodes first and read the matrices afterwards, because reading between changes makes a
- * pass over the scene after each one.
+ * pass over the scene after each one. Visibility of the nodes, which includes that of their ancestors, is computed
+ * in the same way, independently of matrices.
+ * <p>
+ * The view matrix is asked for a node, and the projection matrix for a camera. Hiding a node does not affect its
+ * camera. Projection matrices follow OpenGL conventions, with depth from -1 to 1. A view or a projection that does
+ * not exist gives {@code false} and zeros, so that a frame never fails because of the contents of a file.
  * <p>
  * Two poses of the same scene can be blended into a pose with {@link #blend(ScenePose, ScenePose, double)}. For
- * that, a pose keeps the translation, rotation and scale of each node besides its matrices.
+ * that, a pose keeps the translation, rotation and scale of each node besides its matrices. Colours and parameters
+ * of cameras are interpolated linearly, and visibility is the one of the nearest pose.
  * <p>
  * All arrays are created by the constructor, and no other method allocates memory, except to report an error. A
- * pose holds in the heap 42 {@code double} values, one {@code int} and one {@code boolean} for each node.
+ * pose holds in the heap 42 {@code double} values, one {@code int} and three {@code boolean} values for each node,
+ * 6 {@code double} values for each camera, and 16 {@code double} and 5 {@code boolean} values for each material.
  * <p>
  * Instances are not safe for several threads, not even to read them: use one pose for each thread. The scene can be
  * shared by all of them.
  * <p>
  * Matrices are 4x4 with their 16 values in column-major order, normal matrices are 3x3 with their 9 values in
- * column-major order, and quaternions are (a, b, c, d), scalar first.
+ * column-major order, and quaternions are (a, b, c, d), scalar first. Angles are in radians and times in seconds.
  */
 public final class ScenePose {
 
     /**
+     * Blending factor from which values that are not interpolated are those of the second pose.
+     */
+    static final double NEAREST_THRESHOLD = 0.5;
+
+    /**
      * Number of values of a quaternion.
      */
-    private static final int QUATERNION_LENGTH = 4;
+    static final int QUATERNION_LENGTH = 4;
 
     /**
      * Number of values of the translation, rotation and scale of a node, stored in that order.
@@ -112,6 +124,31 @@ public final class ScenePose {
     private final double[] normalMatrix = new double[Transform4x4.NORMAL_MATRIX_LENGTH];
 
     /**
+     * Visibility of each node, without that of its ancestors.
+     */
+    private final boolean[] localVisible;
+
+    /**
+     * Visibility of each node, including that of its ancestors. Only valid if {@link #visibilityChanged} is false.
+     */
+    private final boolean[] globalVisible;
+
+    /**
+     * Cameras of this pose.
+     */
+    private final ScenePoseCameras cameras;
+
+    /**
+     * Material colours of this pose.
+     */
+    private final ScenePoseColors colors;
+
+    /**
+     * Indicates that a visibility has changed since the global visibilities were computed.
+     */
+    private boolean visibilityChanged;
+
+    /**
      * Indicates that a local matrix has changed since the global matrices were computed.
      */
     private boolean changed;
@@ -135,6 +172,10 @@ public final class ScenePose {
         globalMatrices = new double[localMatrices.length];
         components = new double[count * COMPONENTS_LENGTH];
         validComponents = new boolean[count];
+        localVisible = new boolean[count];
+        globalVisible = new boolean[count];
+        cameras = new ScenePoseCameras(scene);
+        colors = new ScenePoseColors(scene);
         for (final var node : scene.getNodes()) {
             final var parent = node.getParent();
             parents[node.getIndex()] = parent != null ? parent.getIndex() : Scene.NO_PARENT;
@@ -233,24 +274,34 @@ public final class ScenePose {
     }
 
     /**
-     * Restores the rest pose: every node gets the local transform that it has in the scene.
+     * Restores the rest pose: every node gets the local transform and the visibility that it has in the scene, and
+     * cameras and materials get their rest values.
      */
     public void reset() {
         for (var i = 0; i < parents.length; i++) {
             resetLocalTransform(i);
+            localVisible[i] = scene.getNode(i).isVisible();
         }
+        visibilityChanged = true;
+        cameras.reset();
+        colors.reset();
     }
 
     /**
-     * Makes this pose the blend of two poses of its scene, node by node and in local space. This pose can be any of
-     * the two poses.
+     * Makes this pose the blend of two poses of its scene, node by node and in local space, and camera by camera and
+     * material by material. This pose can be any of the two poses.
      * <p>
-     * With a factor of 0 every node gets exactly the local transform that it has in {@code a}, and with a factor of
-     * 1 the one that it has in {@code b}. Otherwise translations and scales are interpolated linearly, and rotations
-     * spherically along the shortest arc. A node whose local transform was set as a matrix or as a list of
-     * operations is decomposed into a translation, a rotation and a scale. If that is not possible in any of the two
-     * poses (for example, because the matrix has shear or a scale is 0), the 16 values of the two local matrices are
-     * interpolated linearly instead.
+     * With a factor of 0 everything is copied exactly from {@code a}, and with a factor of 1 from {@code b}.
+     * Otherwise translations and scales are interpolated linearly, and rotations spherically along the shortest
+     * arc. A node whose local transform was set as a matrix or as a list of operations is decomposed into a
+     * translation, a rotation and a scale. If that is not possible in any of the two poses (for example, because
+     * the matrix has shear or a scale is 0), the 16 values of the two local matrices are interpolated linearly
+     * instead.
+     * <p>
+     * Colours and parameters of cameras are interpolated linearly. A colour is available if it is in any of the two
+     * poses. A parameter that is not finite in any of the two poses (for example, an infinite far plane or an aspect
+     * ratio that is not available) and the visibility of the nodes are those of the nearest pose: {@code a} for a
+     * factor below 0.5 and {@code b} from 0.5.
      * <p>
      * The poses given are not changed, unless one of them is this one.
      *
@@ -276,7 +327,12 @@ public final class ScenePose {
                 blendNode(a, b, i, factor);
             }
         }
+        final var nearest = factor < NEAREST_THRESHOLD ? a : b;
+        System.arraycopy(nearest.localVisible, 0, localVisible, 0, localVisible.length);
+        cameras.blend(a.cameras, b.cameras, factor);
+        colors.blend(a.colors, b.colors, factor);
         changed = true;
+        visibilityChanged = true;
     }
 
     /**
@@ -359,6 +415,196 @@ public final class ScenePose {
         evaluate();
         for (var i = 0; i < parents.length; i++) {
             writeNormalMatrix(i, result, offset + i * Transform4x4.NORMAL_MATRIX_LENGTH);
+        }
+    }
+
+    /**
+     * Sets the visibility of a node, without changing that of its descendants.
+     *
+     * @param node    index of the node.
+     * @param visible false to hide the node and its descendants.
+     * @throws IllegalArgumentException if there is no node with the given index.
+     */
+    public void setLocalVisible(final int node, final boolean visible) {
+        checkNode(node);
+        localVisible[node] = visible;
+        visibilityChanged = true;
+    }
+
+    /**
+     * Gets the visibility of a node, without that of its ancestors.
+     *
+     * @param node index of the node.
+     * @return true if the node itself is not hidden.
+     * @throws IllegalArgumentException if there is no node with the given index.
+     */
+    public boolean isLocalVisible(final int node) {
+        checkNode(node);
+        return localVisible[node];
+    }
+
+    /**
+     * Gets whether a node is visible, taking its ancestors into account.
+     *
+     * @param node index of the node.
+     * @return false if the node or any of its ancestors is hidden.
+     * @throws IllegalArgumentException if there is no node with the given index.
+     */
+    public boolean isGlobalVisible(final int node) {
+        checkNode(node);
+        evaluateVisibility();
+        return globalVisible[node];
+    }
+
+    /**
+     * Writes the view matrix of a camera placed at a node, which transforms from the space of the scene to the space
+     * of the camera: the inverse of the translation and rotation of the global matrix of the node. Its scale is
+     * ignored.
+     * <p>
+     * A node whose global matrix has no translation and rotation (because it has shear, a scale of 0 or a
+     * reflection) has no view matrix: zeros are written.
+     *
+     * @param node   index of the node, which can be any.
+     * @param result array where the 16 values of the matrix are stored in column-major order.
+     * @param offset position of the matrix in the array.
+     * @return true if the view matrix was computed, false if it does not exist and zeros were written.
+     * @throws IllegalArgumentException if there is no node with the given index, the array is null or the matrix
+     *                                  does not fit in it. Nothing is written in that case.
+     */
+    public boolean getViewMatrix(final int node, final float[] result, final int offset) {
+        checkNode(node);
+        checkResult(result, offset, Transform4x4.MATRIX_LENGTH);
+        evaluate();
+        return cameras.writeView(globalMatrices, node * Transform4x4.MATRIX_LENGTH, result, offset);
+    }
+
+    /**
+     * Sets a parameter of a camera. Values that do not define a projection are accepted, and then the camera has
+     * none.
+     *
+     * @param camera   index of the camera.
+     * @param property a property of the type of the camera: vertical field of view (radians) or aspect ratio of a
+     *                 perspective one, half width or half height of an orthographic one, or near or far.
+     * @param value    new value, which can be infinite.
+     * @throws IllegalArgumentException if there is no camera with the given index, the camera does not have the
+     *                                  property or the value is {@code NaN}. The pose is not changed in that case.
+     */
+    public void setCameraParameter(final int camera, final AnimationChannel.Property property, final double value) {
+        cameras.set(camera, property, value);
+    }
+
+    /**
+     * Gets a parameter of a camera.
+     *
+     * @param camera   index of the camera.
+     * @param property a property of the type of the camera.
+     * @return value of the parameter, which is {@code NaN} for an aspect ratio that is not available.
+     * @throws IllegalArgumentException if there is no camera with the given index or the camera does not have the
+     *                                  property.
+     */
+    public double getCameraParameter(final int camera, final AnimationChannel.Property property) {
+        return cameras.get(camera, property);
+    }
+
+    /**
+     * Writes the projection matrix of a camera with its own aspect ratio, or half width. Depth goes from -1 to 1.
+     * <p>
+     * There is no projection if the camera has no aspect ratio or its parameters are not valid (for example, far is
+     * not greater than near): zeros are written.
+     *
+     * @param camera index of the camera.
+     * @param result array where the 16 values of the matrix are stored in column-major order.
+     * @param offset position of the matrix in the array.
+     * @return true if the projection matrix was computed, false if it does not exist and zeros were written.
+     * @throws IllegalArgumentException if there is no camera with the given index, the array is null or the matrix
+     *                                  does not fit in it. Nothing is written in that case.
+     */
+    public boolean getProjectionMatrix(final int camera, final float[] result, final int offset) {
+        return cameras.writeProjection(camera, result, offset);
+    }
+
+    /**
+     * Writes the projection matrix of a camera for the aspect ratio of a viewport, which is used instead of that of
+     * the camera: the vertical field of view, or the half height, is kept and the horizontal extent changes. Depth
+     * goes from -1 to 1.
+     * <p>
+     * There is no projection if the parameters of the camera are not valid: zeros are written.
+     *
+     * @param camera      index of the camera.
+     * @param aspectRatio width divided by height of the viewport, positive and finite.
+     * @param result      array where the 16 values of the matrix are stored in column-major order.
+     * @param offset      position of the matrix in the array.
+     * @return true if the projection matrix was computed, false if it does not exist and zeros were written.
+     * @throws IllegalArgumentException if there is no camera with the given index, the aspect ratio is not positive
+     *                                  and finite, the array is null or the matrix does not fit in it. Nothing is
+     *                                  written in that case.
+     */
+    public boolean getProjectionMatrix(final int camera, final double aspectRatio, final float[] result,
+                                       final int offset) {
+        return cameras.writeProjection(camera, aspectRatio, result, offset);
+    }
+
+    /**
+     * Sets a colour of a material in this pose, which makes it available. The material is not changed.
+     *
+     * @param material index of the material.
+     * @param property a colour property: 4 values for the base colour and 3 for the others, in the colour space
+     *                 described by {@link AnimationChannel.Property}. They are not clamped.
+     * @param values   array containing the values, which are copied.
+     * @param offset   position of the values.
+     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour,
+     *                                  the array is null, the range does not fit in it or a value is not finite. The
+     *                                  pose is not changed in that case.
+     */
+    public void setMaterialColor(final int material, final AnimationChannel.Property property, final double[] values,
+                                 final int offset) {
+        colors.set(material, property, values, offset);
+    }
+
+    /**
+     * Writes a colour that a material has in this pose. A colour that is not available is written as zeros, except
+     * the base colour, which is opaque white.
+     *
+     * @param material index of the material.
+     * @param property a colour property: 4 values are written for the base colour and 3 for the others.
+     * @param result   array where the values are stored.
+     * @param offset   position of the values.
+     * @return true if the material or this pose has that colour.
+     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour,
+     *                                  the array is null or the values do not fit in it. Nothing is written in that
+     *                                  case.
+     */
+    public boolean getMaterialColor(final int material, final AnimationChannel.Property property,
+                                    final float[] result, final int offset) {
+        return colors.get(material, property, result, offset);
+    }
+
+    /**
+     * Checks that a range fits in an array of values given by the caller.
+     *
+     * @param values array, which can be null.
+     * @param offset position of the range.
+     * @param length number of values of the range.
+     * @param name   name of the array, for the message of the exception.
+     * @throws IllegalArgumentException if the array is null or the range does not fit in it.
+     */
+    static void checkRange(final double[] values, final int offset, final int length, final String name) {
+        if (values == null || offset < 0 || offset > values.length - length) {
+            throw new IllegalArgumentException(name + " does not have " + length + " values at offset " + offset);
+        }
+    }
+
+    /**
+     * Checks that a range fits in the array where results are written.
+     *
+     * @param result array, which can be null.
+     * @param offset position of the range.
+     * @param length number of values of the range.
+     * @throws IllegalArgumentException if the array is null or the range does not fit in it.
+     */
+    static void checkResult(final float[] result, final int offset, final int length) {
+        if (result == null || offset < 0 || offset > result.length - length) {
+            throw new IllegalArgumentException(length + " values do not fit in the result at offset " + offset);
         }
     }
 
@@ -458,6 +704,21 @@ public final class ScenePose {
     }
 
     /**
+     * Computes the visibility of all the nodes if one has changed. Parents have lower indices than their children,
+     * so one pass in order of index is enough.
+     */
+    private void evaluateVisibility() {
+        if (!visibilityChanged) {
+            return;
+        }
+        for (var i = 0; i < parents.length; i++) {
+            final var parent = parents[i];
+            globalVisible[i] = localVisible[i] && (parent == Scene.NO_PARENT || globalVisible[parent]);
+        }
+        visibilityChanged = false;
+    }
+
+    /**
      * Writes the normal matrix of a node, or zeros if it has none. Global matrices must be up to date.
      *
      * @param node   index of the node.
@@ -517,35 +778,6 @@ public final class ScenePose {
             throw new IllegalArgumentException("the norm of the rotation must be finite and not zero");
         }
         return Math.sqrt(squaredNorm);
-    }
-
-    /**
-     * Checks that a range fits in an array of values given by the caller.
-     *
-     * @param values array, which can be null.
-     * @param offset position of the range.
-     * @param length number of values of the range.
-     * @param name   name of the array, for the message of the exception.
-     * @throws IllegalArgumentException if the array is null or the range does not fit in it.
-     */
-    private static void checkRange(final double[] values, final int offset, final int length, final String name) {
-        if (values == null || offset < 0 || offset > values.length - length) {
-            throw new IllegalArgumentException(name + " does not have " + length + " values at offset " + offset);
-        }
-    }
-
-    /**
-     * Checks that a range fits in the array where results are written.
-     *
-     * @param result array, which can be null.
-     * @param offset position of the range.
-     * @param length number of values of the range.
-     * @throws IllegalArgumentException if the array is null or the range does not fit in it.
-     */
-    private static void checkResult(final float[] result, final int offset, final int length) {
-        if (result == null || offset < 0 || offset > result.length - length) {
-            throw new IllegalArgumentException(length + " values do not fit in the result at offset " + offset);
-        }
     }
 
     /**

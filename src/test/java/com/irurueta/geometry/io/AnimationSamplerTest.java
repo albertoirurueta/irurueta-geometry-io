@@ -17,6 +17,8 @@ package com.irurueta.geometry.io;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -33,6 +35,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -249,6 +252,81 @@ class AnimationSamplerTest {
     private static final int SAMPLES_PER_THREAD = 2_000;
 
     /**
+     * Index of the perspective camera in the scene with contents.
+     */
+    private static final int PERSPECTIVE_CAMERA = 0;
+
+    /**
+     * Index of the orthographic camera in the scene with contents.
+     */
+    private static final int ORTHOGRAPHIC_CAMERA = 1;
+
+    /**
+     * First values of the colour channels, of which colours without opacity use three.
+     */
+    private static final double[] FIRST_COLOR = {0.0, 0.25, 0.5, 1.0};
+
+    /**
+     * Last values of the colour channels, of which colours without opacity use three.
+     */
+    private static final double[] LAST_COLOR = {1.0, 0.75, 1.5, 0.0};
+
+    /**
+     * First value of the camera channels.
+     */
+    private static final double FIRST_PARAMETER = 0.5;
+
+    /**
+     * Last value of the camera channels.
+     */
+    private static final double LAST_PARAMETER = 1.5;
+
+    /**
+     * Fraction of the segment at {@link #QUARTER_TIME}.
+     */
+    private static final double QUARTER_FRACTION = 0.25;
+
+    /**
+     * Vertical field of view of the perspective camera.
+     */
+    private static final double FIELD_OF_VIEW = 1.0;
+
+    /**
+     * Aspect ratio of the perspective camera.
+     */
+    private static final double ASPECT_RATIO = 2.0;
+
+    /**
+     * Half width and half height of the orthographic camera.
+     */
+    private static final double HALF_SIZE = 3.0;
+
+    /**
+     * Near distance of the cameras.
+     */
+    private static final double NEAR = 1.0;
+
+    /**
+     * Far distance of the cameras.
+     */
+    private static final double FAR = 100.0;
+
+    /**
+     * Near distance beyond the far one.
+     */
+    private static final double BEYOND_FAR = 200.0;
+
+    /**
+     * Value of a colour set in a pose, exactly representable as a float.
+     */
+    private static final float POSE_COLOR = 0.125f;
+
+    /**
+     * Length of the array that receives a visibility, longer than needed.
+     */
+    private static final int VISIBILITY_ARRAY_LENGTH = 3;
+
+    /**
      * The constructor rejects null arguments.
      */
     @Test
@@ -278,7 +356,7 @@ class AnimationSamplerTest {
      * @param missing property without a channel.
      */
     @ParameterizedTest
-    @EnumSource(Property.class)
+    @EnumSource(value = Property.class, names = {"TRANSLATION", "ROTATION", "SCALE"})
     void constructor_whenNodeCannotBeDecomposedAndAPropertyIsMissing_throwsIllegalArgumentException(
             final Property missing) {
         final var scene = singleNodeScene(NodeTransform.ofMatrix(shearMatrix()));
@@ -670,6 +748,304 @@ class AnimationSamplerTest {
     }
 
     /**
+     * A visibility is held until the next keyframe.
+     */
+    @Test
+    void sample_whenChannelIsVisibility_holdsEachValue() {
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(visibilityChannel()));
+        final var pose = new ScenePose(scene);
+
+        assertAll(
+                () -> assertVisibility(sampler, pose, BEFORE, true),
+                () -> assertVisibility(sampler, pose, FIRST_TIME, true),
+                () -> assertVisibility(sampler, pose, MIDDLE_TIME, true),
+                () -> assertVisibility(sampler, pose, LAST_TIME, false),
+                () -> assertVisibility(sampler, pose, AFTER, false),
+                () -> assertVisibility(sampler, pose, QUARTER_TIME, true));
+    }
+
+    /**
+     * A colour is interpolated and holds its ends.
+     *
+     * @param property a colour property.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Property.class,
+            names = {"BASE_COLOR", "EMISSIVE_COLOR", "AMBIENT_COLOR", "DIFFUSE_COLOR", "SPECULAR_COLOR"})
+    void sample_whenChannelIsColor_interpolatesIt(final Property property) {
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(colorChannel(property)));
+        final var pose = new ScenePose(scene);
+
+        assertAll(
+                () -> assertColor(sampler, pose, property, BEFORE, 0.0),
+                () -> assertColor(sampler, pose, property, FIRST_TIME, 0.0),
+                () -> assertColor(sampler, pose, property, QUARTER_TIME, QUARTER_FRACTION),
+                () -> assertColor(sampler, pose, property, MIDDLE_TIME, MIDDLE_FRACTION),
+                () -> assertColor(sampler, pose, property, LAST_TIME, 1.0),
+                () -> assertColor(sampler, pose, property, AFTER, 1.0));
+    }
+
+    /**
+     * A camera parameter is interpolated and holds its ends.
+     *
+     * @param property a camera property.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Property.class, names = {"VERTICAL_FIELD_OF_VIEW", "ASPECT_RATIO", "HALF_WIDTH",
+            "HALF_HEIGHT", "NEAR", "FAR"})
+    void sample_whenChannelIsCameraParameter_interpolatesIt(final Property property) {
+        final var camera = property == Property.HALF_WIDTH || property == Property.HALF_HEIGHT
+                ? ORTHOGRAPHIC_CAMERA : PERSPECTIVE_CAMERA;
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(AnimationChannel.linear(camera, property, TIMES,
+                new double[]{FIRST_PARAMETER, LAST_PARAMETER})));
+        final var pose = new ScenePose(scene);
+
+        assertAll(
+                () -> assertParameter(sampler, pose, camera, property, BEFORE, 0.0),
+                () -> assertParameter(sampler, pose, camera, property, FIRST_TIME, 0.0),
+                () -> assertParameter(sampler, pose, camera, property, QUARTER_TIME, QUARTER_FRACTION),
+                () -> assertParameter(sampler, pose, camera, property, MIDDLE_TIME, MIDDLE_FRACTION),
+                () -> assertParameter(sampler, pose, camera, property, LAST_TIME, 1.0),
+                () -> assertParameter(sampler, pose, camera, property, AFTER, 1.0));
+    }
+
+    /**
+     * Colours and camera parameters without a channel keep the values of the pose.
+     */
+    @Test
+    void sample_whenOtherValuesHaveNoChannel_keepsThoseOfThePose() {
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(colorChannel(Property.EMISSIVE_COLOR)));
+        final var pose = new ScenePose(scene);
+        pose.setMaterialColor(0, Property.DIFFUSE_COLOR,
+                new double[]{POSE_COLOR, POSE_COLOR, POSE_COLOR}, 0);
+        pose.setCameraParameter(PERSPECTIVE_CAMERA, Property.NEAR, FIRST_PARAMETER);
+        pose.setLocalVisible(0, false);
+        pose.setLocalTransform(0, NodeTransform.IDENTITY);
+        final var rest = local(pose, 0);
+
+        sampler.sample(MIDDLE_TIME, pose);
+
+        final var diffuse = new float[Property.DIFFUSE_COLOR.getComponentCount()];
+        pose.getMaterialColor(0, Property.DIFFUSE_COLOR, diffuse, 0);
+        assertAll(
+                () -> assertArrayEquals(new float[]{POSE_COLOR, POSE_COLOR, POSE_COLOR}, diffuse),
+                () -> assertEquals(FIRST_PARAMETER,
+                        pose.getCameraParameter(PERSPECTIVE_CAMERA, Property.NEAR)),
+                () -> assertFalse(pose.isLocalVisible(0)),
+                () -> assertArrayEquals(rest, local(pose, 0)));
+    }
+
+    /**
+     * A node with only a visibility channel keeps the transform of the pose.
+     */
+    @Test
+    void sample_whenNodeHasOnlyVisibility_keepsTheTransformOfThePose() {
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(visibilityChannel()));
+        final var pose = new ScenePose(scene);
+        pose.setLocalTransform(0, NodeTransform.IDENTITY);
+        final var before = local(pose, 0);
+
+        sampler.sample(LAST_TIME, pose);
+
+        assertAll(
+                () -> assertFalse(pose.isLocalVisible(0)),
+                () -> assertArrayEquals(before, local(pose, 0)));
+    }
+
+    /**
+     * A node that cannot be decomposed can have only a visibility channel.
+     */
+    @Test
+    void sample_whenNodeWithOnlyVisibilityCannotBeDecomposed_keepsItsMatrix() {
+        final var scene = contentScene(NodeTransform.ofMatrix(shearMatrix()));
+        final var sampler = new AnimationSampler(scene, animationOf(visibilityChannel()));
+        final var pose = new ScenePose(scene);
+        final var rest = local(pose, 0);
+
+        sampler.sample(LAST_TIME, pose);
+
+        assertAll(
+                () -> assertFalse(pose.isLocalVisible(0)),
+                () -> assertArrayEquals(rest, local(pose, 0)));
+    }
+
+    /**
+     * The visibility and the transform of a node can be animated at the same time.
+     */
+    @Test
+    void sample_whenNodeHasVisibilityAndTransform_writesBoth() {
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene, new Animation(null,
+                List.of(visibilityChannel(), channel(0, Property.TRANSLATION, Interpolation.LINEAR))));
+        final var pose = new ScenePose(scene);
+
+        sampler.sample(LAST_TIME, pose);
+
+        assertAll(
+                () -> assertFalse(pose.isLocalVisible(0)),
+                () -> assertArrayEquals(matrix(new double[]{2.0, 4.0, 6.0}, Math.PI / 2.0, REST_SCALE),
+                        local(pose, 0), TOLERANCE));
+    }
+
+    /**
+     * A camera whose animated parameters are not valid has no projection, and nothing fails.
+     */
+    @Test
+    void sample_whenCameraParametersBecomeInvalid_givesNoProjection() {
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(AnimationChannel.linear(PERSPECTIVE_CAMERA,
+                Property.NEAR, TIMES, new double[]{NEAR, BEYOND_FAR})));
+        final var pose = new ScenePose(scene);
+        final var projection = new float[LENGTH];
+
+        sampler.sample(FIRST_TIME, pose);
+        final var valid = pose.getProjectionMatrix(PERSPECTIVE_CAMERA, projection, 0);
+        sampler.sample(LAST_TIME, pose);
+        final var invalid = pose.getProjectionMatrix(PERSPECTIVE_CAMERA, projection, 0);
+
+        assertAll(
+                () -> assertTrue(valid),
+                () -> assertFalse(invalid),
+                () -> assertArrayEquals(new float[LENGTH], projection));
+    }
+
+    /**
+     * Huge keyframes whose interpolation overflows do not make the sampler fail.
+     */
+    @Test
+    void sample_whenInterpolationOverflows_doesNotThrow() {
+        final var scene = contentScene(restTransform());
+        final var huge = Double.MAX_VALUE;
+        final var colorTimes = new double[]{FIRST_TIME, LAST_TIME};
+        final var sampler = new AnimationSampler(scene, new Animation(null, List.of(
+                AnimationChannel.cubicSpline(0, Property.EMISSIVE_COLOR, colorTimes,
+                        new double[]{huge, -huge, huge, huge, -huge, -huge},
+                        new double[]{0.0, 0.0, 0.0, -huge, huge, huge},
+                        new double[]{huge, -huge, -huge, 0.0, 0.0, 0.0}),
+                AnimationChannel.cubicSpline(PERSPECTIVE_CAMERA, Property.NEAR, colorTimes,
+                        new double[]{huge, huge}, new double[]{0.0, -huge}, new double[]{huge, 0.0}))));
+        final var pose = new ScenePose(scene);
+        final var color = new float[Property.EMISSIVE_COLOR.getComponentCount()];
+        final var projection = new float[LENGTH];
+
+        sampler.sample(MIDDLE_TIME, pose);
+
+        pose.getMaterialColor(0, Property.EMISSIVE_COLOR, color, 0);
+        assertAll(
+                () -> assertFalse(pose.getProjectionMatrix(PERSPECTIVE_CAMERA, projection, 0)),
+                () -> assertFalse(Float.isNaN(color[0]) || Float.isNaN(color[1]) || Float.isNaN(color[2])));
+    }
+
+    /**
+     * Channels of materials and cameras that do not exist are rejected.
+     *
+     * @param property a property of a material or a camera.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Property.class, names = {"BASE_COLOR", "NEAR", "VISIBILITY"})
+    void constructor_whenTargetDoesNotExist_throwsIllegalArgumentException(final Property property) {
+        final var scene = contentScene(restTransform());
+        final var values = new double[property.getComponentCount() * TIMES.length];
+        final var animation = animationOf(AnimationChannel.step(2, property, TIMES, values));
+
+        assertThrows(IllegalArgumentException.class, () -> new AnimationSampler(scene, animation));
+    }
+
+    /**
+     * A property of the other type of camera is rejected.
+     *
+     * @param property a property that only one type of camera has.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Property.class,
+            names = {"VERTICAL_FIELD_OF_VIEW", "ASPECT_RATIO", "HALF_WIDTH", "HALF_HEIGHT"})
+    void constructor_whenPropertyIsOfTheOtherTypeOfCamera_throwsIllegalArgumentException(final Property property) {
+        final var camera = property == Property.HALF_WIDTH || property == Property.HALF_HEIGHT
+                ? PERSPECTIVE_CAMERA : ORTHOGRAPHIC_CAMERA;
+        final var scene = contentScene(restTransform());
+        final var animation = animationOf(AnimationChannel.step(camera, property, TIMES,
+                new double[]{FIRST_PARAMETER, LAST_PARAMETER}));
+
+        assertThrows(IllegalArgumentException.class, () -> new AnimationSampler(scene, animation));
+    }
+
+    /**
+     * Channels of one and four values are written with as many values as they have.
+     */
+    @Test
+    void sampleChannel_whenChannelHasOneOrFourValues_writesOnlyThem() {
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene,
+                new Animation(null, List.of(visibilityChannel(), colorChannel(Property.BASE_COLOR))));
+        final var visibility = new double[VISIBILITY_ARRAY_LENGTH];
+        final var color = new double[ROTATION_ARRAY_LENGTH];
+
+        sampler.sampleChannel(0, BEFORE, visibility, 1);
+        sampler.sampleChannel(1, AFTER, color, 1);
+
+        assertAll(
+                () -> assertArrayEquals(new double[]{0.0, 1.0, 0.0}, visibility),
+                () -> assertArrayEquals(new double[]{0.0, 1.0, 0.75, 1.5, 0.0, 0.0}, color, TOLERANCE),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> sampler.sampleChannel(0, BEFORE, visibility, VISIBILITY_ARRAY_LENGTH)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> sampler.sampleChannel(1, BEFORE, color, VISIBILITY_ARRAY_LENGTH)));
+    }
+
+    /**
+     * Sampling visibility, colours and camera parameters allocates no memory.
+     */
+    @Test
+    void sample_whenEveryPropertyIsAnimatedRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = contentScene(restTransform());
+        final var sampler = new AnimationSampler(scene, contentAnimation());
+        final var pose = new ScenePose(scene);
+        final var value = new double[QUATERNION_LENGTH];
+        final var result = new float[LENGTH];
+        final var threadId = Thread.currentThread().threadId();
+        sampleContents(sampler, WARM_UP, pose, value, result);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        sampleContents(sampler, ITERATIONS, pose, value, result);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
+     * Threads that sample every property of one scene get exactly the values of a single thread.
+     *
+     * @throws InterruptedException never.
+     * @throws ExecutionException   never.
+     */
+    @Test
+    void sample_whenSeveralThreadsSampleEveryProperty_returnsSameAsOneThread()
+            throws InterruptedException, ExecutionException {
+        final var scene = contentScene(restTransform());
+        final var animation = contentAnimation();
+        final var expected = sampleManyContents(scene, animation);
+        final var tasks = new ArrayList<Callable<float[]>>();
+        for (var i = 0; i < THREADS; i++) {
+            tasks.add(() -> sampleManyContents(scene, animation));
+        }
+
+        try (final var executor = Executors.newFixedThreadPool(THREADS)) {
+            for (final var result : executor.invokeAll(tasks)) {
+                assertArrayEquals(expected, result.get());
+            }
+        }
+    }
+
+    /**
      * Samples an animation at many times and collects the global matrices.
      *
      * @param scene     the scene.
@@ -714,6 +1090,170 @@ class AnimationSamplerTest {
     }
 
     /**
+     * Samples every property repeatedly, evaluating channels and reading what they change.
+     *
+     * @param sampler    the sampler.
+     * @param iterations number of times.
+     * @param pose       the pose.
+     * @param value      result of a channel.
+     * @param result     result of the matrices and colours.
+     */
+    private static void sampleContents(final AnimationSampler sampler, final int iterations, final ScenePose pose,
+                                       final double[] value, final float[] result) {
+        final var channels = sampler.getAnimation().getChannels().size();
+        for (var i = 0; i < iterations; i++) {
+            final var time = (i % TIME_STEPS) * TIME_STEP;
+            sampler.sample(time, pose);
+            sampler.sampleChannel(i % channels, time, value, 0);
+            pose.isGlobalVisible(0);
+            pose.getMaterialColor(0, Property.BASE_COLOR, result, 0);
+            pose.getProjectionMatrix(PERSPECTIVE_CAMERA, result, 0);
+            pose.getViewMatrix(0, result, 0);
+        }
+    }
+
+    /**
+     * Samples every property at many times and collects what they change.
+     *
+     * @param scene     the scene.
+     * @param animation the animation.
+     * @return visibility, base colour and projections at all the times.
+     */
+    private static float[] sampleManyContents(final Scene scene, final Animation animation) {
+        final var sampler = new AnimationSampler(scene, animation);
+        final var pose = new ScenePose(scene);
+        // visibility, base colour and a matrix for each camera
+        final var length = 1 + QUATERNION_LENGTH + 2 * LENGTH;
+        final var result = new float[SAMPLES_PER_THREAD * length];
+        for (var i = 0; i < SAMPLES_PER_THREAD; i++) {
+            sampler.sample((i % TIME_STEPS) * TIME_STEP, pose);
+            final var position = i * length;
+            result[position] = pose.isGlobalVisible(0) ? 1.0f : 0.0f;
+            pose.getMaterialColor(0, Property.BASE_COLOR, result, position + 1);
+            pose.getProjectionMatrix(PERSPECTIVE_CAMERA, result, position + 1 + QUATERNION_LENGTH);
+            pose.getProjectionMatrix(ORTHOGRAPHIC_CAMERA, result, position + 1 + QUATERNION_LENGTH + LENGTH);
+        }
+        return result;
+    }
+
+    /**
+     * Creates a scene with one node, one material, a perspective camera and an orthographic one.
+     *
+     * @param transform rest transform of the node.
+     * @return the scene.
+     */
+    private static Scene contentScene(final NodeTransform transform) {
+        final var builder = new Scene.Builder();
+        builder.addNode("node", Scene.NO_PARENT, transform);
+        builder.addMaterial(new Material());
+        builder.addCamera(SceneCamera.perspective(null, FIELD_OF_VIEW, ASPECT_RATIO, NEAR, FAR));
+        builder.addCamera(SceneCamera.orthographic(null, HALF_SIZE, HALF_SIZE, NEAR, FAR));
+        return builder.build();
+    }
+
+    /**
+     * Creates an animation of every property of the contents of {@link #contentScene(NodeTransform)}.
+     *
+     * @return the animation.
+     */
+    private static Animation contentAnimation() {
+        final var channels = new ArrayList<>(allProperties(0, Interpolation.LINEAR));
+        channels.add(visibilityChannel());
+        for (final var property : Property.values()) {
+            switch (property.getTargetType()) {
+                case MATERIAL -> channels.add(colorChannel(property));
+                case CAMERA -> {
+                    final var camera = property == Property.HALF_WIDTH || property == Property.HALF_HEIGHT
+                            ? ORTHOGRAPHIC_CAMERA : PERSPECTIVE_CAMERA;
+                    channels.add(AnimationChannel.linear(camera, property, TIMES,
+                            new double[]{FIRST_PARAMETER, LAST_PARAMETER}));
+                }
+                case NODE -> {
+                    // node channels have been added already
+                }
+            }
+        }
+        return new Animation(null, channels);
+    }
+
+    /**
+     * Creates a channel that shows the first node and hides it at the last keyframe.
+     *
+     * @return the channel.
+     */
+    private static AnimationChannel visibilityChannel() {
+        return AnimationChannel.step(0, Property.VISIBILITY, TIMES, new double[]{1.0, 0.0});
+    }
+
+    /**
+     * Creates a linear channel of a colour of the first material.
+     *
+     * @param property a colour property.
+     * @return the channel.
+     */
+    private static AnimationChannel colorChannel(final Property property) {
+        final var count = property.getComponentCount();
+        final var values = Arrays.copyOf(FIRST_COLOR, 2 * count);
+        System.arraycopy(LAST_COLOR, 0, values, count, count);
+        return AnimationChannel.linear(0, property, TIMES, values);
+    }
+
+    /**
+     * Checks the visibility of the first node at a time.
+     *
+     * @param sampler the sampler.
+     * @param pose    the pose.
+     * @param time    time to sample.
+     * @param visible expected visibility.
+     */
+    private static void assertVisibility(final AnimationSampler sampler, final ScenePose pose, final double time,
+                                         final boolean visible) {
+        sampler.sample(time, pose);
+
+        assertEquals(visible, pose.isLocalVisible(0));
+    }
+
+    /**
+     * Checks a colour of the first material at a time.
+     *
+     * @param sampler  the sampler.
+     * @param pose     the pose.
+     * @param property a colour property.
+     * @param time     time to sample.
+     * @param fraction expected fraction of the way from the first colour to the last one.
+     */
+    private static void assertColor(final AnimationSampler sampler, final ScenePose pose, final Property property,
+                                    final double time, final double fraction) {
+        sampler.sample(time, pose);
+
+        final var expected = new float[property.getComponentCount()];
+        for (var i = 0; i < expected.length; i++) {
+            expected[i] = (float) (FIRST_COLOR[i] + fraction * (LAST_COLOR[i] - FIRST_COLOR[i]));
+        }
+        final var color = new float[expected.length];
+        assertTrue(pose.getMaterialColor(0, property, color, 0));
+        assertArrayEquals(expected, color, TOLERANCE);
+    }
+
+    /**
+     * Checks a parameter of a camera at a time.
+     *
+     * @param sampler  the sampler.
+     * @param pose     the pose.
+     * @param camera   index of the camera.
+     * @param property a camera property.
+     * @param time     time to sample.
+     * @param fraction expected fraction of the way from the first value to the last one.
+     */
+    private static void assertParameter(final AnimationSampler sampler, final ScenePose pose, final int camera,
+                                        final Property property, final double time, final double fraction) {
+        sampler.sample(time, pose);
+
+        assertEquals(FIRST_PARAMETER + fraction * (LAST_PARAMETER - FIRST_PARAMETER),
+                pose.getCameraParameter(camera, property), TOLERANCE);
+    }
+
+    /**
      * Creates a chain with one node per interpolation.
      *
      * @return the scene.
@@ -749,7 +1289,8 @@ class AnimationSamplerTest {
      * @return the channels.
      */
     private static List<AnimationChannel> allProperties(final int node, final Interpolation interpolation) {
-        return Arrays.stream(Property.values()).map(property -> channel(node, property, interpolation)).toList();
+        return Stream.of(Property.TRANSLATION, Property.ROTATION, Property.SCALE)
+                .map(property -> channel(node, property, interpolation)).toList();
     }
 
     /**
@@ -767,6 +1308,7 @@ class AnimationSamplerTest {
             case TRANSLATION -> TRANSLATIONS;
             case ROTATION -> ROTATIONS;
             case SCALE -> SCALES;
+            default -> throw new IllegalArgumentException("unsupported property: " + property);
         };
         final var in = rotation ? new double[ROTATIONS.length] : IN_TANGENTS;
         final var out = rotation ? new double[]{0.0, 0.0, 0.0, ROTATION_TANGENT, 0.0, 0.0, 0.0, 0.0} : OUT_TANGENTS;
@@ -792,6 +1334,7 @@ class AnimationSamplerTest {
             // the first control point of a rotation is its first keyframe
             case ROTATION -> Arrays.copyOfRange(ROTATIONS, 0, QUATERNION_LENGTH);
             case SCALE -> plusOne(START_CONTROL);
+            default -> throw new IllegalArgumentException("unsupported property: " + property);
         };
     }
 
@@ -807,6 +1350,7 @@ class AnimationSamplerTest {
             // the second control point of a rotation is its last keyframe
             case ROTATION -> Arrays.copyOfRange(ROTATIONS, QUATERNION_LENGTH, ROTATIONS.length);
             case SCALE -> plusOne(END_CONTROL);
+            default -> throw new IllegalArgumentException("unsupported property: " + property);
         };
     }
 

@@ -15,19 +15,24 @@
  */
 package com.irurueta.geometry.io;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -89,6 +94,51 @@ class SceneTest {
      * Component of the translation of the only keyframe of the sample channels.
      */
     private static final double TRANSLATION_COMPONENT = 2.0;
+
+    /**
+     * Vertical field of view of the sample perspective camera in radians.
+     */
+    private static final double FIELD_OF_VIEW = 1.0;
+
+    /**
+     * Half size of the sample orthographic camera.
+     */
+    private static final double HALF_SIZE = 2.0;
+
+    /**
+     * Near plane of the sample cameras.
+     */
+    private static final double NEAR = 0.1;
+
+    /**
+     * Far plane of the sample cameras.
+     */
+    private static final double FAR = 10.0;
+
+    /**
+     * Base colour of a material, as red, green, blue and opacity.
+     */
+    private static final float[] MATERIAL_BASE_COLOR = {0.125f, 0.25f, 0.5f, 0.75f};
+
+    /**
+     * Emissive colour of a material.
+     */
+    private static final float[] MATERIAL_EMISSIVE_COLOR = {2.0f, 3.0f, 4.0f};
+
+    /**
+     * Ambient colour of a material.
+     */
+    private static final short[] MATERIAL_AMBIENT_COLOR = {0, 51, 102};
+
+    /**
+     * Diffuse colour of a material.
+     */
+    private static final short[] MATERIAL_DIFFUSE_COLOR = {153, 204, 255};
+
+    /**
+     * Specular colour of a material, with a component over the maximum.
+     */
+    private static final short[] MATERIAL_SPECULAR_COLOR = {255, 0, 510};
 
     /**
      * The builder returns consecutive indices.
@@ -389,6 +439,328 @@ class SceneTest {
     }
 
     /**
+     * A scene has no cameras nor materials unless they are added.
+     */
+    @Test
+    void getCameras_whenNoneIsAdded_returnsEmptyLists() {
+        final var scene = createScene();
+
+        assertEquals(List.of(), scene.getCameras());
+        assertEquals(List.of(), scene.getMaterials());
+    }
+
+    /**
+     * Cameras are returned in order of addition, and the same instance can be added twice.
+     */
+    @Test
+    void getCameras_whenSeveralAreAdded_returnsThemInOrderOfAddition() {
+        final var builder = new Scene.Builder();
+        final var perspective = createPerspectiveCamera();
+        final var orthographic = createOrthographicCamera();
+
+        assertEquals(0, builder.addCamera(orthographic));
+        assertEquals(1, builder.addCamera(perspective));
+        assertEquals(2, builder.addCamera(orthographic));
+
+        assertEquals(List.of(orthographic, perspective, orthographic), builder.build().getCameras());
+    }
+
+    /**
+     * The list of cameras cannot be changed.
+     */
+    @Test
+    void getCameras_whenListIsChanged_throwsUnsupportedOperationException() {
+        final var builder = new Scene.Builder();
+        builder.addCamera(createPerspectiveCamera());
+        final var cameras = builder.build().getCameras();
+
+        assertThrows(UnsupportedOperationException.class, cameras::removeFirst);
+    }
+
+    /**
+     * A null camera is rejected and nothing is added.
+     */
+    @Test
+    void addCamera_whenCameraIsNull_throwsIllegalArgumentException() {
+        final var builder = new Scene.Builder();
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addCamera(null));
+        assertEquals(List.of(), builder.build().getCameras());
+    }
+
+    /**
+     * Materials are returned in order of addition and are the instances given.
+     */
+    @Test
+    void getMaterials_whenSeveralAreAdded_returnsSameInstancesInOrderOfAddition() {
+        final var builder = new Scene.Builder();
+        final var first = new Material();
+        final var second = new Material();
+
+        assertEquals(0, builder.addMaterial(first));
+        assertEquals(1, builder.addMaterial(second));
+        final var materials = builder.build().getMaterials();
+
+        assertSame(first, materials.get(0));
+        assertSame(second, materials.get(1));
+    }
+
+    /**
+     * The list of materials cannot be changed.
+     */
+    @Test
+    void getMaterials_whenListIsChanged_throwsUnsupportedOperationException() {
+        final var builder = new Scene.Builder();
+        builder.addMaterial(new Material());
+        final var materials = builder.build().getMaterials();
+
+        assertThrows(UnsupportedOperationException.class, materials::removeFirst);
+    }
+
+    /**
+     * Materials with the same contents are different materials.
+     */
+    @Test
+    void getMaterialIndex_whenMaterialsAreEqual_comparesByIdentity() {
+        final var builder = new Scene.Builder();
+        final var first = new Material();
+        final var second = new Material();
+        builder.addMaterial(first);
+        builder.addMaterial(second);
+
+        final var scene = builder.build();
+
+        assertEquals(0, scene.getMaterialIndex(first));
+        assertEquals(1, scene.getMaterialIndex(second));
+        assertEquals(-1, scene.getMaterialIndex(new Material()));
+        assertEquals(-1, scene.getMaterialIndex(null));
+    }
+
+    /**
+     * A null material and an instance added twice are rejected and nothing is added.
+     */
+    @Test
+    void addMaterial_whenNullOrAlreadyAdded_throwsIllegalArgumentException() {
+        final var builder = new Scene.Builder();
+        final var material = new Material();
+        builder.addMaterial(material);
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addMaterial(null));
+        assertThrows(IllegalArgumentException.class, () -> builder.addMaterial(material));
+        assertEquals(1, builder.build().getMaterials().size());
+    }
+
+    /**
+     * The camera of a node can be removed.
+     */
+    @Test
+    void setNodeCamera_whenNoCamera_removesCamera() {
+        final var builder = new Scene.Builder();
+        final var node = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.setNodeCamera(node, builder.addCamera(createPerspectiveCamera()));
+
+        builder.setNodeCamera(node, Scene.NO_CAMERA);
+
+        assertNull(builder.build().getNode(node).getCamera());
+    }
+
+    /**
+     * Cameras can only be set to nodes that exist, and only cameras that exist can be set.
+     *
+     * @param index index that is neither a node nor a camera.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {NEGATIVE_PARENT, 1, Integer.MIN_VALUE, Integer.MAX_VALUE})
+    void setNodeCamera_whenIndexIsInvalid_throwsIllegalArgumentException(final int index) {
+        final var builder = new Scene.Builder();
+        final var node = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var camera = builder.addCamera(createPerspectiveCamera());
+
+        assertThrows(IllegalArgumentException.class, () -> builder.setNodeCamera(index, camera));
+        assertThrows(IllegalArgumentException.class, () -> builder.setNodeCamera(node, index));
+        assertEquals(Scene.NO_CAMERA, builder.build().getNode(node).getCameraIndex());
+    }
+
+    /**
+     * Visibility can only be set to nodes that exist.
+     *
+     * @param node index of a node that does not exist.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 1, Integer.MIN_VALUE, Integer.MAX_VALUE})
+    void setNodeVisible_whenNodeIsNotAdded_throwsIllegalArgumentException(final int node) {
+        final var builder = new Scene.Builder();
+        builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+
+        assertThrows(IllegalArgumentException.class, () -> builder.setNodeVisible(node, false));
+    }
+
+    /**
+     * Cameras, materials and properties of nodes set after building do not change the scenes already built.
+     */
+    @Test
+    void build_whenCamerasAndMaterialsChangeAfterBuilding_keepsPreviousScene() {
+        final var builder = new Scene.Builder();
+        final var node = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var first = builder.build();
+
+        final var material = new Material();
+        builder.addMaterial(material);
+        builder.setNodeCamera(node, builder.addCamera(createPerspectiveCamera()));
+        builder.setNodeVisible(node, false);
+        final var second = builder.build();
+
+        assertEquals(List.of(), first.getCameras());
+        assertEquals(List.of(), first.getMaterials());
+        assertEquals(-1, first.getMaterialIndex(material));
+        assertTrue(first.getNode(node).isVisible());
+        assertNull(first.getNode(node).getCamera());
+        assertFalse(second.getNode(node).isVisible());
+        assertEquals(0, second.getNode(node).getCameraIndex());
+        assertEquals(0, second.getMaterialIndex(material));
+    }
+
+    /**
+     * Channels of nodes, materials and cameras that exist are accepted.
+     *
+     * @param property animated property.
+     */
+    @ParameterizedTest
+    @EnumSource(AnimationChannel.Property.class)
+    void addAnimation_whenTargetExists_addsAnimation(final AnimationChannel.Property property) {
+        final var builder = createBuilderWithTargets();
+        final var animation = new Animation(null, List.of(createChannel(cameraTarget(property), property)));
+
+        builder.addAnimation(animation);
+
+        assertEquals(List.of(animation), builder.build().getAnimations());
+    }
+
+    /**
+     * Channels of nodes, materials and cameras that do not exist are rejected.
+     *
+     * @param property animated property.
+     */
+    @ParameterizedTest
+    @EnumSource(AnimationChannel.Property.class)
+    void addAnimation_whenTargetDoesNotExist_throwsIllegalArgumentException(
+            final AnimationChannel.Property property) {
+        final var builder = createBuilderWithTargets();
+        final var animation = new Animation(null, List.of(createChannel(2, property)));
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addAnimation(animation));
+        assertEquals(List.of(), builder.build().getAnimations());
+    }
+
+    /**
+     * A property of the other type of camera is rejected.
+     *
+     * @param property property of one type of camera only.
+     */
+    @ParameterizedTest
+    @EnumSource(value = AnimationChannel.Property.class,
+            names = {"VERTICAL_FIELD_OF_VIEW", "ASPECT_RATIO", "HALF_WIDTH", "HALF_HEIGHT"})
+    void addAnimation_whenCameraIsOfOtherType_throwsIllegalArgumentException(
+            final AnimationChannel.Property property) {
+        final var builder = createBuilderWithTargets();
+        final var animation = new Animation(null,
+                List.of(createChannel(1 - cameraTarget(property), property)));
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addAnimation(animation));
+    }
+
+    /**
+     * Colours that are not available are zeros, except the base colour, which is opaque white.
+     */
+    @Test
+    void copyRestColors_whenColorsAreNotAvailable_returnsDefaults() {
+        final var builder = new Scene.Builder();
+        builder.addMaterial(new Material());
+        final var colors = new double[Scene.MATERIAL_COLOR_VALUES];
+        final var available = new boolean[Scene.MATERIAL_COLORS];
+
+        builder.build().copyRestColors(colors, available);
+
+        assertArrayEquals(new double[]{1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                0.0}, colors);
+        assertArrayEquals(new boolean[Scene.MATERIAL_COLORS], available);
+    }
+
+    /**
+     * Rest colours are those of each material when the scene is built, with Phong colours divided by 255, and changing
+     * a material afterwards does not change them.
+     */
+    @Test
+    void copyRestColors_whenMaterialChangesAfterBuilding_returnsColorsAtBuildTime() {
+        final var builder = new Scene.Builder();
+        builder.addMaterial(new Material());
+        final var material = new Material();
+        builder.addMaterial(material);
+        material.setBaseColor(MATERIAL_BASE_COLOR[0], MATERIAL_BASE_COLOR[1], MATERIAL_BASE_COLOR[2],
+                MATERIAL_BASE_COLOR[3]);
+        material.setEmissiveColor(MATERIAL_EMISSIVE_COLOR[0], MATERIAL_EMISSIVE_COLOR[1], MATERIAL_EMISSIVE_COLOR[2]);
+        material.setAmbientColor(MATERIAL_AMBIENT_COLOR[0], MATERIAL_AMBIENT_COLOR[1], MATERIAL_AMBIENT_COLOR[2]);
+        material.setDiffuseColor(MATERIAL_DIFFUSE_COLOR[0], MATERIAL_DIFFUSE_COLOR[1], MATERIAL_DIFFUSE_COLOR[2]);
+        material.setSpecularColor(MATERIAL_SPECULAR_COLOR[0], MATERIAL_SPECULAR_COLOR[1], MATERIAL_SPECULAR_COLOR[2]);
+        final var scene = builder.build();
+
+        material.setBaseColor(1.0f, 1.0f, 1.0f, 1.0f);
+        material.setDiffuseColor((short) 1, (short) 1, (short) 1);
+        final var colors = new double[2 * Scene.MATERIAL_COLOR_VALUES];
+        final var available = new boolean[2 * Scene.MATERIAL_COLORS];
+        scene.copyRestColors(colors, available);
+
+        assertArrayEquals(new double[]{
+                1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                0.125, 0.25, 0.5, 0.75, 2.0, 3.0, 4.0, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.0, 0.0, 2.0}, colors);
+        assertArrayEquals(new boolean[]{false, false, false, false, false, true, true, true, true, true}, available);
+    }
+
+    /**
+     * Creates a builder with one node, one material, a perspective camera (index 0) and an orthographic one
+     * (index 1). There is nothing with index 2.
+     *
+     * @return the builder.
+     */
+    private static Scene.Builder createBuilderWithTargets() {
+        final var builder = new Scene.Builder();
+        builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addMaterial(new Material());
+        builder.addCamera(createPerspectiveCamera());
+        builder.addCamera(createOrthographicCamera());
+        return builder;
+    }
+
+    /**
+     * Gets the index of the target of a property in the builder with targets.
+     *
+     * @param property the property.
+     * @return 1 for the properties of orthographic cameras only, 0 otherwise.
+     */
+    private static int cameraTarget(final AnimationChannel.Property property) {
+        return property == AnimationChannel.Property.HALF_WIDTH
+                || property == AnimationChannel.Property.HALF_HEIGHT ? 1 : 0;
+    }
+
+    /**
+     * Creates a perspective camera.
+     *
+     * @return the camera.
+     */
+    private static SceneCamera createPerspectiveCamera() {
+        return SceneCamera.perspective(null, FIELD_OF_VIEW, NEAR, FAR);
+    }
+
+    /**
+     * Creates an orthographic camera.
+     *
+     * @return the camera.
+     */
+    private static SceneCamera createOrthographicCamera() {
+        return SceneCamera.orthographic(null, HALF_SIZE, HALF_SIZE, NEAR, FAR);
+    }
+
+    /**
      * Creates a scene with two roots. Node 1 is a child of node 0, node 3 of node 2 and node 4 of node 1.
      *
      * @return the scene.
@@ -423,5 +795,18 @@ class SceneTest {
     private static AnimationChannel createChannel(final int node) {
         return AnimationChannel.step(node, AnimationChannel.Property.TRANSLATION, new double[]{KEYFRAME_TIME},
                 new double[]{TRANSLATION_COMPONENT, TRANSLATION_COMPONENT, TRANSLATION_COMPONENT});
+    }
+
+    /**
+     * Creates a channel of one keyframe whose values are all 1.
+     *
+     * @param target   index of the target.
+     * @param property animated property.
+     * @return the channel.
+     */
+    private static AnimationChannel createChannel(final int target, final AnimationChannel.Property property) {
+        final var values = new double[property.getComponentCount()];
+        Arrays.fill(values, 1.0);
+        return AnimationChannel.step(target, property, new double[]{KEYFRAME_TIME}, values);
     }
 }

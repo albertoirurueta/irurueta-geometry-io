@@ -104,8 +104,10 @@ writer.write();
 ```
 
 `GLTFReader` flattens the node hierarchy by default. With `setAnimationEnabled(true)` (see `AnimatableReader`) it keeps it:
-`getScene()` gives the nodes and the animations of the file (translation, rotation and scale of nodes), each chunk refers
-to its node, and `ScenePose` gives the matrices that a renderer needs. `AnimationSampler` evaluates an animation at a time in
+`getScene()` gives the nodes, cameras, materials, node visibility (`KHR_node_visibility`) and animations of the file
+(translation, rotation, scale and visibility of nodes, material colours and camera values, also through
+`KHR_animation_pointer`), each chunk refers to its node, and `ScenePose` gives the matrices (model, normal, view and
+projection), colours and visibility that a renderer needs. `AnimationSampler` evaluates an animation at a time in
 seconds into a pose, `PlaybackMode` plays it once, in a loop or back and forth, and `ScenePose.blend` changes from one to
 another:
 

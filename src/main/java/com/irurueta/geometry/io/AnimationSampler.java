@@ -20,16 +20,26 @@ import java.util.LinkedHashMap;
 
 /**
  * Plays an {@link Animation} of a {@link Scene}: it evaluates the channels at a time in seconds and writes the result
- * into a {@link ScenePose}.
+ * into a {@link ScenePose}: transforms and visibility of nodes, colours of materials and parameters of cameras.
  * <p>
- * Only the nodes that have a channel are written, so the other nodes keep the local transform that they have in the
- * pose, although their global matrices change if one of their ancestors moves. A node that has a channel gets all of
- * its translation, rotation and scale: the properties without a channel take the value of the rest transform of the
- * scene, whatever the pose had. A rest transform given as a matrix or as a list of operations is decomposed into
- * those three properties.
+ * Only what has a channel is written, so everything else keeps the value that it has in the pose.
+ * <ul>
+ * <li>A node that has a channel of translation, rotation or scale gets all three of them: those without a channel
+ * take the value of the rest transform of the scene, whatever the pose had. A rest transform given as a matrix or as
+ * a list of operations is decomposed into those three properties. Global matrices of the descendants of a node change
+ * when it moves.</li>
+ * <li>A channel of the visibility of a node does not touch its transform, which does not need to be decomposed.</li>
+ * <li>A material only gets the colours that have a channel, and a camera only the parameters that have one.</li>
+ * </ul>
  * <p>
- * Because nodes without channels are not written, call {@link ScenePose#reset()} before using a pose with the sampler
- * of another animation. Otherwise the nodes that only the previous animation moves stay where it left them.
+ * Values are not clamped. Cameras whose parameters stop being valid have no projection, see
+ * {@link ScenePose#getProjectionMatrix(int, float[], int)}. A sampler never fails because of the values of a colour
+ * or of a camera: if the interpolation of huge keyframes overflows, an infinite colour value is replaced by the
+ * largest finite one, and a colour value that is not a number by 0, while a camera parameter that is not a number is
+ * set to negative infinity, which gives no projection.
+ * <p>
+ * Because what has no channel is not written, call {@link ScenePose#reset()} before using a pose with the sampler of
+ * another animation. Otherwise whatever only the previous animation changes stays as it left it.
  * <p>
  * Times given to a sampler are times of the animation. To play it over and over, turn the elapsed time into one of
  * them with {@link PlaybackMode}:
@@ -40,12 +50,13 @@ import java.util.LinkedHashMap;
  * }</pre>
  * <p>
  * All memory is allocated by the constructor, and no other method allocates any, except to report an error. The time
- * taken to sample depends on the number of channels, not on the number of nodes of the scene.
+ * taken to sample depends on the number of channels, not on the size of the scene.
  * <p>
  * A sampler remembers where each channel was last evaluated, so instances are not safe for several threads: use one
  * sampler and one pose for each thread. The scene and the animation can be shared by all of them.
  * <p>
- * Matrices are 4x4 with their 16 values in column-major order, and quaternions are (a, b, c, d), scalar first.
+ * Matrices are 4x4 with their 16 values in column-major order, quaternions are (a, b, c, d), scalar first, and angles
+ * are in radians.
  */
 public final class AnimationSampler {
 
@@ -65,9 +76,16 @@ public final class AnimationSampler {
     private static final int SCALE_OFFSET = 7;
 
     /**
-     * Bits of all the animated properties of a node, one per property.
+     * Bits of the properties of the local transform of a node, one per property.
      */
-    private static final int ALL_PROPERTIES = (1 << AnimationChannel.Property.values().length) - 1;
+    private static final int ALL_PROPERTIES = 1 << AnimationChannel.Property.TRANSLATION.ordinal()
+            | 1 << AnimationChannel.Property.ROTATION.ordinal()
+            | 1 << AnimationChannel.Property.SCALE.ordinal();
+
+    /**
+     * Offset of a property that is not part of the local transform of a node.
+     */
+    private static final int NOT_TRANSFORM = -1;
 
     /**
      * Scene that is animated.
@@ -90,26 +108,33 @@ public final class AnimationSampler {
     private final int[] positions;
 
     /**
-     * Indices of the animated nodes, without repetitions.
+     * Indices of the nodes whose transform is animated, without repetitions.
      */
     private final int[] nodes;
 
     /**
-     * Translation (x, y, z), rotation quaternion (a, b, c, d), scalar first, and scale (x, y, z) of the animated
-     * nodes, 10 values per node in the order of {@link #nodes}. Properties without a channel keep the rest value.
+     * Channels that do not animate the transform of a node.
+     */
+    private final Output[] outputs;
+
+    /**
+     * Translation (x, y, z), rotation quaternion (a, b, c, d), scalar first, and scale (x, y, z) of the nodes whose
+     * transform is animated, 10 values per node in the order of {@link #nodes}, where properties without a channel keep
+     * the rest value. They are followed by the values of the channels of {@link #outputs}.
      */
     private final double[] values;
 
     /**
      * Creates a sampler of an animation of a scene. The animation does not need to be one of
-     * {@link Scene#getAnimations()}, but the nodes of its channels must exist in the scene.
+     * {@link Scene#getAnimations()}, but the targets of its channels must exist in the scene.
      *
      * @param scene     scene that is animated.
      * @param animation animation to play.
-     * @throws IllegalArgumentException if an argument is null, a channel animates a node that the scene does not have,
-     *                                  or the rest transform of an animated node cannot be decomposed into a
-     *                                  translation, a rotation and a scale (for example, because it has shear or a
-     *                                  scale is 0) and one of these three properties has no channel.
+     * @throws IllegalArgumentException if an argument is null, a channel animates a node, material or camera that the
+     *                                  scene does not have or a property of the other type of camera, or the rest
+     *                                  transform of a node cannot be decomposed into a translation, a rotation and a
+     *                                  scale (for example, because it has shear or a scale is 0), some of these three
+     *                                  properties have a channel and some do not.
      */
     public AnimationSampler(final Scene scene, final Animation animation) {
         if (scene == null || animation == null) {
@@ -123,21 +148,41 @@ public final class AnimationSampler {
         evaluators = new AnimationChannel.Evaluator[count];
         positions = new int[count];
 
-        // position of each animated node in the list of animated nodes, and properties that have a channel
+        // position of each node in the list of nodes with an animated transform, and properties that have a channel
         final var slots = new LinkedHashMap<Integer, Integer>();
         final var animated = new int[count];
+        var otherCount = 0;
         for (var i = 0; i < count; i++) {
             final var channel = channels.get(i);
-            final var node = scene.getNode(channel.getTargetIndex()).getIndex();
-            final int slot = slots.computeIfAbsent(node, key -> slots.size());
+            Scene.checkTarget(channel, scene.getNodeCount(), scene.getMaterials().size(), scene.getCameras());
             final var property = channel.getProperty();
-            animated[slot] |= 1 << property.ordinal();
-            positions[i] = slot * COMPONENTS_LENGTH + offsetOf(property);
+            final var offset = transformOffsetOf(property);
+            if (offset == NOT_TRANSFORM) {
+                otherCount++;
+            } else {
+                final int slot = slots.computeIfAbsent(channel.getTargetIndex(), key -> slots.size());
+                animated[slot] |= 1 << property.ordinal();
+                positions[i] = slot * COMPONENTS_LENGTH + offset;
+            }
             evaluators[i] = channel.createEvaluator();
         }
 
         nodes = slots.keySet().stream().mapToInt(Integer::intValue).toArray();
-        values = new double[nodes.length * COMPONENTS_LENGTH];
+        outputs = new Output[otherCount];
+        var length = nodes.length * COMPONENTS_LENGTH;
+        var output = 0;
+        for (var i = 0; i < count; i++) {
+            final var channel = channels.get(i);
+            final var property = channel.getProperty();
+            if (transformOffsetOf(property) == NOT_TRANSFORM) {
+                positions[i] = length;
+                outputs[output] = new Output(channel.getTargetIndex(), property, length);
+                output++;
+                length += property.getComponentCount();
+            }
+        }
+
+        values = new double[length];
         for (var i = 0; i < nodes.length; i++) {
             loadRestTransform(nodes[i], animated[i], i * COMPONENTS_LENGTH);
         }
@@ -162,8 +207,8 @@ public final class AnimationSampler {
     }
 
     /**
-     * Sets in a pose the local transforms that the animated nodes have at a time. Channels hold their first value
-     * before their first keyframe and their last value after their last keyframe.
+     * Sets in a pose the values that the animated nodes, materials and cameras have at a time. Channels hold their first
+     * value before their first keyframe and their last value after their last keyframe.
      * <p>
      * Times can be given in any order: the result only depends on the time.
      *
@@ -187,6 +232,9 @@ public final class AnimationSampler {
             pose.setLocalTransform(nodes[i], values, position, values, position + ROTATION_OFFSET,
                     values, position + SCALE_OFFSET);
         }
+        for (var i = 0; i < outputs.length; i++) {
+            apply(outputs[i], pose);
+        }
     }
 
     /**
@@ -194,8 +242,9 @@ public final class AnimationSampler {
      *
      * @param channel index of the channel in {@link Animation#getChannels()}.
      * @param time    time of the animation in seconds. Infinite values are allowed.
-     * @param result  array where the 3 values (x, y, z) of a translation or a scale, or the 4 values (a, b, c, d),
-     *                scalar first, of a rotation are written.
+     * @param result  array where the {@link AnimationChannel.Property#getComponentCount()} values of the property of
+     *                the channel are written: for example, (x, y, z) for a translation or a scale, or (a, b, c, d),
+     *                scalar first, for a rotation.
      * @param offset  position of the array where the first value is written.
      * @throws IllegalArgumentException if there is no channel with the given index, the time is NaN, the array is
      *                                  null or the values do not fit in it. Nothing is written in that case.
@@ -210,6 +259,33 @@ public final class AnimationSampler {
             throw new IllegalArgumentException(length + " values do not fit in the result at offset " + offset);
         }
         evaluators[channel].evaluate(time, result, offset);
+    }
+
+    /**
+     * Writes into a pose the value of a channel that does not animate the transform of a node.
+     *
+     * @param output what the channel animates and where its value is.
+     * @param pose   pose of the scene of this sampler.
+     */
+    private void apply(final Output output, final ScenePose pose) {
+        final var property = output.property();
+        final var position = output.position();
+        switch (property.getTargetType()) {
+            case NODE -> pose.setLocalVisible(output.target(), values[position] != 0.0);
+            case MATERIAL -> {
+                final var end = position + property.getComponentCount();
+                for (var i = position; i < end; i++) {
+                    values[i] = toFinite(values[i]);
+                }
+                pose.setMaterialColor(output.target(), property, values, position);
+            }
+            // a camera
+            default -> {
+                final var value = values[position];
+                pose.setCameraParameter(output.target(), property,
+                        Double.isNaN(value) ? Double.NEGATIVE_INFINITY : value);
+            }
+        }
     }
 
     /**
@@ -239,14 +315,26 @@ public final class AnimationSampler {
      * Gets the position of a property in the components of a node.
      *
      * @param property the property.
-     * @return position of its first value.
+     * @return position of its first value, or {@link #NOT_TRANSFORM} if the property is not a translation, a rotation
+     * or a scale.
      */
-    private static int offsetOf(final AnimationChannel.Property property) {
+    private static int transformOffsetOf(final AnimationChannel.Property property) {
         return switch (property) {
             case TRANSLATION -> 0;
             case ROTATION -> ROTATION_OFFSET;
             case SCALE -> SCALE_OFFSET;
+            default -> NOT_TRANSFORM;
         };
+    }
+
+    /**
+     * Replaces a value that is not finite.
+     *
+     * @param value the value.
+     * @return the value, the largest finite value with the same sign if it is infinite, or 0 if it is not a number.
+     */
+    private static double toFinite(final double value) {
+        return Double.isNaN(value) ? 0.0 : Math.clamp(value, -Double.MAX_VALUE, Double.MAX_VALUE);
     }
 
     /**
@@ -259,5 +347,15 @@ public final class AnimationSampler {
         if (Double.isNaN(time)) {
             throw new IllegalArgumentException("time must not be NaN");
         }
+    }
+
+    /**
+     * A channel that does not animate the transform of a node.
+     *
+     * @param target   index of the node, material or camera.
+     * @param property animated property.
+     * @param position position of the value of the channel in {@link #values}.
+     */
+    private record Output(int target, AnimationChannel.Property property, int position) {
     }
 }

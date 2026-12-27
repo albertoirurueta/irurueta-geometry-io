@@ -21,11 +21,17 @@ import com.irurueta.geometry.Quaternion;
 import java.util.Objects;
 
 /**
- * Keyframes of one property of a node of a scene, and the way values are interpolated between them.
+ * Keyframes of one property of a node, a material or a camera of a scene, and the way values are interpolated between
+ * them. The type of the target follows from the property: see {@link Property#getTargetType()}.
  * <p>
  * Times are in seconds and must be finite and strictly increasing. Values are packed keyframe after keyframe, with
- * {@link Property#getComponentCount()} values each: translations and scales are (x, y, z), and rotations are
- * quaternions (a, b, c, d), scalar first, whose norm must be finite and not zero.
+ * {@link Property#getComponentCount()} values each, in the units described by each {@link Property}. For example,
+ * translations and scales are (x, y, z), and rotations are quaternions (a, b, c, d), scalar first, whose norm must be
+ * finite and not zero. Angles are in radians. Only rotations are treated as quaternions.
+ * <p>
+ * The visibility of a node is 0 or 1 and can only be held until the next keyframe ({@link Interpolation#STEP}).
+ * Cubic and B&eacute;zier interpolations of colours and of camera values can go out of the range of the keyframes:
+ * values are not clamped.
  * <p>
  * Before the first keyframe the first value is held, and after the last keyframe the last value is held. A channel
  * with a single keyframe is constant. Rotations are returned normalised. Consecutive rotations whose dot product
@@ -47,7 +53,12 @@ public final class AnimationChannel {
     private static final String OUT_TANGENTS = "outTangents";
 
     /**
-     * Number of values of a translation or a scale.
+     * Number of values of a visibility or of a value of a camera.
+     */
+    private static final int SCALAR_COMPONENTS = 1;
+
+    /**
+     * Number of values of a translation, a scale or a colour without opacity.
      */
     private static final int VECTOR_COMPONENTS = 3;
 
@@ -57,7 +68,12 @@ public final class AnimationChannel {
     private static final int QUATERNION_COMPONENTS = 4;
 
     /**
-     * Index of the node in the scene.
+     * Number of values of a colour with opacity.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Index of the target in the scene.
      */
     private final int targetIndex;
 
@@ -77,7 +93,7 @@ public final class AnimationChannel {
     private final Keyframes keyframes;
 
     /**
-     * Track of a translation or a scale, or null for a rotation.
+     * Track of a property other than a rotation, or null for a rotation.
      */
     private final KeyframeTrack<double[]> vectorTrack;
 
@@ -89,16 +105,20 @@ public final class AnimationChannel {
     /**
      * Constructor.
      *
-     * @param node          index of the node in the scene.
+     * @param target        index of the target in the scene.
      * @param property      animated property.
      * @param interpolation interpolation between keyframes.
      * @param keyframes     keyframes owned by this instance.
      * @param trackData     keyframes given to the track, whose tangents are per second.
-     * @throws IllegalArgumentException if the track rejects the keyframes.
+     * @throws IllegalArgumentException if the track rejects the keyframes, or the property is a visibility and the
+     *                                  interpolation is not {@link Interpolation#STEP} or a value is not 0 or 1.
      */
-    private AnimationChannel(final int node, final Property property, final Interpolation interpolation,
+    private AnimationChannel(final int target, final Property property, final Interpolation interpolation,
                              final Keyframes keyframes, final Keyframes trackData) {
-        targetIndex = node;
+        if (property == Property.VISIBILITY) {
+            checkVisibility(interpolation, keyframes.values());
+        }
+        targetIndex = target;
         this.property = property;
         this.interpolation = interpolation;
         this.keyframes = keyframes;
@@ -106,7 +126,7 @@ public final class AnimationChannel {
             vectorTrack = null;
             rotationTrack = createTrack(KeyframeType.QUATERNION, interpolation, trackData);
         } else {
-            vectorTrack = createTrack(KeyframeType.vector(VECTOR_COMPONENTS), interpolation, trackData);
+            vectorTrack = createTrack(KeyframeType.vector(property.getComponentCount()), interpolation, trackData);
             rotationTrack = null;
         }
     }
@@ -114,74 +134,80 @@ public final class AnimationChannel {
     /**
      * Creates a channel that holds each value until the next keyframe.
      *
-     * @param node     index of the node in the scene, not negative.
+     * @param target   index of the node, material or camera in the scene, according to the property, not
+     *                 negative.
      * @param property animated property.
      * @param times    times of the keyframes in seconds. It is copied.
      * @param values   values of the keyframes. It is copied.
      * @return the channel.
-     * @throws IllegalArgumentException if the node is negative, an argument is null, there are no keyframes, the
+     * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
      *                                  times are not finite and strictly increasing, the number of values is wrong,
-     *                                  a value is not finite or a quaternion is zero.
+     *                                  a value is not finite, a quaternion is zero, or a
+     *                                  visibility is not 0 or 1 or is not held with {@link Interpolation#STEP}.
      */
-    public static AnimationChannel step(final int node, final Property property, final double[] times,
+    public static AnimationChannel step(final int target, final Property property, final double[] times,
                                         final double[] values) {
-        checkCommon(node, property, times, values);
+        checkCommon(target, property, times, values);
         final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, null, null, null, null);
-        return new AnimationChannel(node, property, Interpolation.STEP, keyframes, keyframes);
+        return new AnimationChannel(target, property, Interpolation.STEP, keyframes, keyframes);
     }
 
     /**
-     * Creates a channel that interpolates translations and scales linearly and rotations spherically (slerp)
-     * through the shortest path.
+     * Creates a channel that interpolates rotations spherically (slerp) through the shortest path, and any other
+     * property linearly, each value on its own.
      *
-     * @param node     index of the node in the scene, not negative.
+     * @param target   index of the node, material or camera in the scene, according to the property, not
+     *                 negative.
      * @param property animated property.
      * @param times    times of the keyframes in seconds. It is copied.
      * @param values   values of the keyframes. It is copied.
      * @return the channel.
-     * @throws IllegalArgumentException if the node is negative, an argument is null, there are no keyframes, the
+     * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
      *                                  times are not finite and strictly increasing, the number of values is wrong,
-     *                                  a value is not finite or a quaternion is zero.
+     *                                  a value is not finite, a quaternion is zero, or a
+     *                                  visibility is not 0 or 1 or is not held with {@link Interpolation#STEP}.
      */
-    public static AnimationChannel linear(final int node, final Property property, final double[] times,
+    public static AnimationChannel linear(final int target, final Property property, final double[] times,
                                           final double[] values) {
-        checkCommon(node, property, times, values);
+        checkCommon(target, property, times, values);
         final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, null, null, null, null);
-        return new AnimationChannel(node, property, Interpolation.LINEAR, keyframes, keyframes);
+        return new AnimationChannel(target, property, Interpolation.LINEAR, keyframes, keyframes);
     }
 
     /**
      * Creates a channel that follows a cubic Hermite spline whose tangents are derivatives per second, as the
      * {@code CUBICSPLINE} interpolation of glTF.
      *
-     * @param node        index of the node in the scene, not negative.
+     * @param target      index of the node, material or camera in the scene, according to the property, not
+     *                    negative.
      * @param property    animated property.
      * @param times       times of the keyframes in seconds. It is copied.
      * @param values      values of the keyframes. It is copied.
      * @param inTangents  incoming tangents per second, as many as values. It is copied. The first one is not used.
      * @param outTangents outgoing tangents per second, as many as values. It is copied. The last one is not used.
      * @return the channel.
-     * @throws IllegalArgumentException if the node is negative, an argument is null, there are no keyframes, the
+     * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
      *                                  times are not finite and strictly increasing, the number of values or
-     *                                  tangents is wrong, a value or a tangent is not finite or a quaternion is
-     *                                  zero.
+     *                                  tangents is wrong, a value or a tangent is not finite, a quaternion is
+     *                                  zero or the property is a visibility.
      */
-    public static AnimationChannel cubicSpline(final int node, final Property property, final double[] times,
+    public static AnimationChannel cubicSpline(final int target, final Property property, final double[] times,
                                                final double[] values, final double[] inTangents,
                                                final double[] outTangents) {
-        checkCommon(node, property, times, values);
+        checkCommon(target, property, times, values);
         checkFinite(inTangents, IN_TANGENTS);
         checkFinite(outTangents, OUT_TANGENTS);
         final var keyframes = new Keyframes(times.clone(), values.clone(), inTangents.clone(), outTangents.clone(),
                 null, null, null, null);
-        return new AnimationChannel(node, property, Interpolation.CUBICSPLINE, keyframes, keyframes);
+        return new AnimationChannel(target, property, Interpolation.CUBICSPLINE, keyframes, keyframes);
     }
 
     /**
      * Creates a channel that follows a cubic Hermite spline whose tangents are given per segment, that is, they are
      * derivatives with respect to the fraction, from 0 to 1, of the segment between two keyframes, as in COLLADA.
      *
-     * @param node        index of the node in the scene, not negative.
+     * @param target      index of the node, material or camera in the scene, according to the property, not
+     *                    negative.
      * @param property    animated property.
      * @param times       times of the keyframes in seconds. It is copied.
      * @param values      values of the keyframes. It is copied.
@@ -190,15 +216,16 @@ public final class AnimationChannel {
      * @param outTangents outgoing tangents, as many as values. The one of each keyframe refers to the segment
      *                    starting at it, hence the last one is not used. It is copied.
      * @return the channel.
-     * @throws IllegalArgumentException if the node is negative, an argument is null, there are no keyframes, the
+     * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
      *                                  times are not finite and strictly increasing, the number of values or
      *                                  tangents is wrong, a value or a tangent is not finite, a tangent divided by
-     *                                  the length of its segment is not finite or a quaternion is zero.
+     *                                  the length of its segment is not finite, a quaternion is zero or the
+     *                                  property is a visibility.
      */
-    public static AnimationChannel hermite(final int node, final Property property, final double[] times,
+    public static AnimationChannel hermite(final int target, final Property property, final double[] times,
                                            final double[] values, final double[] inTangents,
                                            final double[] outTangents) {
-        checkCommon(node, property, times, values);
+        checkCommon(target, property, times, values);
         checkFinite(inTangents, IN_TANGENTS);
         checkFinite(outTangents, OUT_TANGENTS);
         final var components = property.getComponentCount();
@@ -220,7 +247,7 @@ public final class AnimationChannel {
         final var keyframes = new Keyframes(times.clone(), values.clone(), inTangents.clone(), outTangents.clone(),
                 null, null, null, null);
         final var trackData = new Keyframes(times, values, inPerSecond, outPerSecond, null, null, null, null);
-        final var result = new AnimationChannel(node, property, Interpolation.HERMITE, keyframes, trackData);
+        final var result = new AnimationChannel(target, property, Interpolation.HERMITE, keyframes, trackData);
         // checked after the track has rejected wrong times, which also produce values that are not finite
         checkFinite(inPerSecond, "inTangents divided by the length of their segments");
         checkFinite(outPerSecond, "outTangents divided by the length of their segments");
@@ -232,7 +259,8 @@ public final class AnimationChannel {
      * keyframes. Each control point has a time and a value. Control times are either one per segment, shared by all
      * components, or one per segment and component, and they are clamped to the segment.
      *
-     * @param node               index of the node in the scene, not negative.
+     * @param target             index of the node, material or camera in the scene, according to the property, not
+     *                           negative.
      * @param property           animated property.
      * @param times              times of the keyframes in seconds. It is copied.
      * @param values             values of the keyframes. It is copied.
@@ -242,25 +270,25 @@ public final class AnimationChannel {
      *                           control times. It is copied.
      * @param endControlValues   values of the second control point of each segment, one per component. It is copied.
      * @return the channel.
-     * @throws IllegalArgumentException if the node is negative, an argument is null, there are no keyframes, the
+     * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
      *                                  times are not finite and strictly increasing, the number of values or
-     *                                  control points is wrong, a value or control point is not finite or a
-     *                                  quaternion is zero.
+     *                                  control points is wrong, a value or control point is not finite, a
+     *                                  quaternion is zero or the property is a visibility.
      */
     // eight parameters, as KeyframeTrack.bezier: a segment needs the time and the value of its two control points
     @SuppressWarnings("checkstyle:ParameterNumber")
-    public static AnimationChannel bezier(final int node, final Property property, final double[] times,
+    public static AnimationChannel bezier(final int target, final Property property, final double[] times,
                                           final double[] values, final double[] startControlTimes,
                                           final double[] startControlValues, final double[] endControlTimes,
                                           final double[] endControlValues) {
-        checkCommon(node, property, times, values);
+        checkCommon(target, property, times, values);
         checkFinite(startControlTimes, "startControlTimes");
         checkFinite(startControlValues, "startControlValues");
         checkFinite(endControlTimes, "endControlTimes");
         checkFinite(endControlValues, "endControlValues");
         final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, startControlTimes.clone(),
                 startControlValues.clone(), endControlTimes.clone(), endControlValues.clone());
-        return new AnimationChannel(node, property, Interpolation.BEZIER, keyframes, keyframes);
+        return new AnimationChannel(target, property, Interpolation.BEZIER, keyframes, keyframes);
     }
 
     /**
@@ -269,13 +297,13 @@ public final class AnimationChannel {
      * @return type of the target.
      */
     public TargetType getTargetType() {
-        return TargetType.NODE;
+        return property.getTargetType();
     }
 
     /**
      * Gets the index of the target of this channel.
      *
-     * @return index of the node in the scene.
+     * @return index of the node, material or camera in the scene, among those of its type.
      */
     public int getTargetIndex() {
         return targetIndex;
@@ -413,21 +441,39 @@ public final class AnimationChannel {
     /**
      * Checks the arguments that all interpolations need before anything else is done with them.
      *
-     * @param node     index of the node.
+     * @param target   index of the target.
      * @param property animated property.
      * @param times    times of the keyframes.
      * @param values   values of the keyframes.
-     * @throws IllegalArgumentException if the node is negative or an argument is null.
+     * @throws IllegalArgumentException if the target is negative or an argument is null.
      */
-    private static void checkCommon(final int node, final Property property, final double[] times,
+    private static void checkCommon(final int target, final Property property, final double[] times,
                                     final double[] values) {
-        if (node < 0) {
-            throw new IllegalArgumentException("node must not be negative: " + node);
+        if (target < 0) {
+            throw new IllegalArgumentException("target must not be negative: " + target);
         }
         checkNotNull(property, "property");
         checkNotNull(times, "times");
         // the track does not reject values that are not finite
         checkFinite(values, "values");
+    }
+
+    /**
+     * Checks the keyframes of a visibility.
+     *
+     * @param interpolation interpolation between keyframes.
+     * @param values        values of the keyframes.
+     * @throws IllegalArgumentException if the interpolation is not {@link Interpolation#STEP} or a value is not 0 or 1.
+     */
+    private static void checkVisibility(final Interpolation interpolation, final double[] values) {
+        if (interpolation != Interpolation.STEP) {
+            throw new IllegalArgumentException("visibility can only use STEP interpolation: " + interpolation);
+        }
+        for (final var value : values) {
+            if (value != 0.0 && value != 1.0) {
+                throw new IllegalArgumentException("visibility must be 0 or 1: " + value);
+            }
+        }
     }
 
     /**
@@ -514,7 +560,17 @@ public final class AnimationChannel {
         /**
          * A node of the scene.
          */
-        NODE
+        NODE,
+
+        /**
+         * A material of the scene.
+         */
+        MATERIAL,
+
+        /**
+         * A camera of the scene.
+         */
+        CAMERA
     }
 
     /**
@@ -524,19 +580,88 @@ public final class AnimationChannel {
      */
     public enum Property {
         /**
-         * Translation (x, y, z).
+         * Translation (x, y, z) of a node, in the units of the scene.
          */
-        TRANSLATION(VECTOR_COMPONENTS),
+        TRANSLATION(TargetType.NODE, VECTOR_COMPONENTS),
 
         /**
-         * Rotation quaternion (a, b, c, d), scalar first.
+         * Rotation quaternion (a, b, c, d), scalar first, of a node.
          */
-        ROTATION(QUATERNION_COMPONENTS),
+        ROTATION(TargetType.NODE, QUATERNION_COMPONENTS),
 
         /**
-         * Scale factors (x, y, z).
+         * Scale factors (x, y, z) of a node, without unit.
          */
-        SCALE(VECTOR_COMPONENTS);
+        SCALE(TargetType.NODE, VECTOR_COMPONENTS),
+
+        /**
+         * Visibility of a node: 1 if it is visible and 0 if it is hidden.
+         */
+        VISIBILITY(TargetType.NODE, SCALAR_COMPONENTS),
+
+        /**
+         * Base colour of a material: linear red, green and blue, and opacity, nominally from 0 to 1. Values are not
+         * clamped.
+         */
+        BASE_COLOR(TargetType.MATERIAL, RGBA_COMPONENTS),
+
+        /**
+         * Emissive colour of a material: linear red, green and blue. Values are not clamped.
+         */
+        EMISSIVE_COLOR(TargetType.MATERIAL, VECTOR_COMPONENTS),
+
+        /**
+         * Ambient colour of a material: sRGB red, green and blue, as values from 0 to 255 divided by 255. Values are
+         * not clamped.
+         */
+        AMBIENT_COLOR(TargetType.MATERIAL, VECTOR_COMPONENTS),
+
+        /**
+         * Diffuse colour of a material: sRGB red, green and blue, as values from 0 to 255 divided by 255. Values are
+         * not clamped.
+         */
+        DIFFUSE_COLOR(TargetType.MATERIAL, VECTOR_COMPONENTS),
+
+        /**
+         * Specular colour of a material: sRGB red, green and blue, as values from 0 to 255 divided by 255. Values
+         * are not clamped.
+         */
+        SPECULAR_COLOR(TargetType.MATERIAL, VECTOR_COMPONENTS),
+
+        /**
+         * Vertical field of view of a perspective camera, in radians.
+         */
+        VERTICAL_FIELD_OF_VIEW(TargetType.CAMERA, SCALAR_COMPONENTS),
+
+        /**
+         * Aspect ratio of a perspective camera: width divided by height, without unit.
+         */
+        ASPECT_RATIO(TargetType.CAMERA, SCALAR_COMPONENTS),
+
+        /**
+         * Half of the width of the view of an orthographic camera, in the units of the scene.
+         */
+        HALF_WIDTH(TargetType.CAMERA, SCALAR_COMPONENTS),
+
+        /**
+         * Half of the height of the view of an orthographic camera, in the units of the scene.
+         */
+        HALF_HEIGHT(TargetType.CAMERA, SCALAR_COMPONENTS),
+
+        /**
+         * Distance to the near clipping plane of a camera, in the units of the scene.
+         */
+        NEAR(TargetType.CAMERA, SCALAR_COMPONENTS),
+
+        /**
+         * Distance to the far clipping plane of a camera, in the units of the scene.
+         */
+        FAR(TargetType.CAMERA, SCALAR_COMPONENTS);
+
+        /**
+         * Type of the target that has the property.
+         */
+        private final TargetType targetType;
 
         /**
          * Number of values of the property.
@@ -546,16 +671,28 @@ public final class AnimationChannel {
         /**
          * Constructor.
          *
+         * @param targetType     type of the target that has the property.
          * @param componentCount number of values of the property.
          */
-        Property(final int componentCount) {
+        Property(final TargetType targetType, final int componentCount) {
+            this.targetType = targetType;
             this.componentCount = componentCount;
+        }
+
+        /**
+         * Gets the type of the target that has the property.
+         *
+         * @return type of the target.
+         */
+        public TargetType getTargetType() {
+            return targetType;
         }
 
         /**
          * Gets the number of values of the property.
          *
-         * @return number of values: 3 for translations and scales and 4 for rotations.
+         * @return number of values: 4 for rotations and base colours, 3 for translations, scales and the other
+         * colours, and 1 for visibilities and values of cameras.
          */
         public int getComponentCount() {
             return componentCount;
@@ -599,7 +736,7 @@ public final class AnimationChannel {
     static final class Evaluator {
 
         /**
-         * Evaluator of a translation or a scale, or null for a rotation.
+         * Evaluator of a property other than a rotation, or null for a rotation.
          */
         private final KeyframeTrack.Evaluator<double[]> vectorEvaluator;
 
@@ -609,7 +746,7 @@ public final class AnimationChannel {
         private final KeyframeTrack.Evaluator<Quaternion> rotationEvaluator;
 
         /**
-         * Last translation or scale, or null for a rotation.
+         * Last value of a property other than a rotation, or null for a rotation.
          */
         private final double[] vector;
 
@@ -626,7 +763,7 @@ public final class AnimationChannel {
         private Evaluator(final AnimationChannel channel) {
             if (channel.rotationTrack == null) {
                 vectorEvaluator = channel.vectorTrack.createEvaluator();
-                vector = new double[VECTOR_COMPONENTS];
+                vector = new double[channel.property.getComponentCount()];
                 rotationEvaluator = null;
                 rotation = null;
             } else {
@@ -641,8 +778,8 @@ public final class AnimationChannel {
          * Evaluates the channel.
          *
          * @param time   time in seconds. Infinite values are allowed.
-         * @param result array where the 3 values of a translation or scale, or the 4 values (a, b, c, d), scalar
-         *               first, of a rotation are written.
+         * @param result array where the {@link Property#getComponentCount()} values of the property are written, which
+         *               are (a, b, c, d), scalar first, for a rotation.
          * @param offset position of the array where the first value is written.
          * @throws IllegalArgumentException  if the time is NaN.
          * @throws IndexOutOfBoundsException if the values do not fit in the array at the offset.
@@ -650,7 +787,7 @@ public final class AnimationChannel {
         void evaluate(final double time, final double[] result, final int offset) {
             if (rotationEvaluator == null) {
                 vectorEvaluator.evaluate(time, vector);
-                System.arraycopy(vector, 0, result, offset, VECTOR_COMPONENTS);
+                System.arraycopy(vector, 0, result, offset, vector.length);
             } else {
                 Objects.checkFromIndexSize(offset, QUATERNION_COMPONENTS, result.length);
                 rotationEvaluator.evaluate(time, rotation);

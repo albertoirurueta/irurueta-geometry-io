@@ -9,11 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Cameras, material colours and node visibility: new type `SceneCamera`, cameras and materials in `Scene` and
+  `Scene.Builder`, `SceneNode.getCamera()`, `getCameraIndex()` and `isVisible()`, view and projection matrices, material
+  colours and visibility in `ScenePose`, and the new values of `AnimationChannel.Property` and `TargetType`, evaluated by
+  `AnimationSampler` without allocating memory. With animated reading enabled, `GLTFReader` reads the cameras,
+  `KHR_node_visibility` and `KHR_animation_pointer` of glTF (unsupported pointers are skipped), so a file with a wrong
+  camera then fails to read. `GLTFWriter` writes none of this. No new dependency.
 - Animations: new types `Animation`, `AnimationChannel` (`STEP`, `LINEAR`, `CUBICSPLINE`, `BEZIER` and `HERMITE`
   interpolations of the translation, rotation and scale of nodes), `AnimationSampler`, which evaluates an animation at a
   time in seconds into a `ScenePose` without allocating memory, and `PlaybackMode` (`ONCE`, `LOOP`, `PING_PONG`).
   `Scene.getAnimations()`, `Scene.Builder.addAnimation()` and `ScenePose.blend()`. With animated reading enabled,
-  `GLTFReader` reads the node animations of glTF (`weights` and `pointer` channels are skipped), so a file with a wrong
+  `GLTFReader` reads the node animations of glTF (`weights` channels are skipped), so a file with a wrong
   animation then fails to read. `GLTFWriter` does not write animations. No new dependency.
 - `AnimatableReader`, implemented by `GLTFReader`: with `setAnimationEnabled(true)` the node hierarchy of a glTF file is
   kept instead of flattened. New types `Scene`, `Scene.Builder`, `SceneNode`, `NodeTransform`, `TransformOperation` and
