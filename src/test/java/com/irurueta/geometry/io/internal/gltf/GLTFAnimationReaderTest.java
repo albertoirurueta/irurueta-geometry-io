@@ -197,6 +197,63 @@ class GLTFAnimationReaderTest {
     private static final double TOLERANCE = 1e-6;
 
     /**
+     * Component type of signed integers, which glTF does not have.
+     */
+    private static final int INT = GLTFFormat.COMPONENT_TYPE_INT;
+
+    /**
+     * A material without properties.
+     */
+    private static final String PLAIN_MATERIAL = "{}";
+
+    /**
+     * A material with an emissive strength of 2.
+     */
+    private static final String STRONG_MATERIAL = "{\"emissiveFactor\":[1,1,1],\"extensions\":"
+            + "{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":2}}}";
+
+    /**
+     * A perspective camera with all its values.
+     */
+    private static final String PERSPECTIVE_CAMERA = "{\"type\":\"perspective\",\"perspective\":"
+            + "{\"yfov\":1,\"aspectRatio\":1.5,\"znear\":0.5,\"zfar\":10}}";
+
+    /**
+     * Base colours of two keyframes.
+     */
+    private static final float[] COLORS = {0.0f, 0.25f, 0.5f, 1.0f, 1.0f, 0.5f, 0.25f, 0.0f};
+
+    /**
+     * Values of a scalar property in two keyframes.
+     */
+    private static final float[] SCALARS = {0.5f, 1.0f};
+
+    /**
+     * Pointer to the translation of the first node.
+     */
+    private static final String TRANSLATION_POINTER = "/nodes/0/translation";
+
+    /**
+     * Pointer to the visibility of the first node.
+     */
+    private static final String VISIBILITY_POINTER = "/nodes/0/extensions/KHR_node_visibility/visible";
+
+    /**
+     * Pointer to the base colour of the first material.
+     */
+    private static final String BASE_COLOR_POINTER = "/materials/0/pbrMetallicRoughness/baseColorFactor";
+
+    /**
+     * Pointer to the emissive colour of the first material.
+     */
+    private static final String EMISSIVE_POINTER = "/materials/0/emissiveFactor";
+
+    /**
+     * Pointer to the field of view of the first camera.
+     */
+    private static final String FIELD_OF_VIEW_POINTER = "/cameras/0/perspective/yfov";
+
+    /**
      * Temporary folder.
      */
     @TempDir
@@ -226,6 +283,16 @@ class GLTFAnimationReaderTest {
      * JSON of the animations.
      */
     private final List<String> animations = new ArrayList<>();
+
+    /**
+     * JSON of the materials.
+     */
+    private final List<String> materials = new ArrayList<>();
+
+    /**
+     * JSON of the cameras.
+     */
+    private final List<String> cameras = new ArrayList<>();
 
     /**
      * File accesses to be closed after each test.
@@ -856,6 +923,269 @@ class GLTFAnimationReaderTest {
     }
 
     /**
+     * Checks that a pointer with step interpolation animates the node of the pointer and ignores the one of the target.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenStepPointer_usesNodeOfPointer() throws Exception {
+        nodes.add(PLAIN_NODE);
+        nodes.add(PLAIN_NODE);
+        final var channel = "{\"sampler\":0,\"target\":{\"node\":1,\"path\":\"pointer\",\"extensions\":"
+                + "{\"KHR_animation_pointer\":{\"pointer\":\"" + TRANSLATION_POINTER + "\"}}}}";
+        animations.add("{\"samplers\":[" + sampler(floats(SCALAR, TIMES), floats(VEC3, VECTORS), "STEP")
+                + "],\"channels\":[" + channel + "]}");
+
+        final var result = readContents().get(0).getChannels().get(0);
+
+        assertEquals(AnimationChannel.Property.TRANSLATION, result.getProperty());
+        assertEquals(AnimationChannel.Interpolation.STEP, result.getInterpolation());
+        assertEquals(0, result.getTargetIndex());
+        assertArrayEquals(doubles(VECTORS), result.getValues());
+    }
+
+    /**
+     * Checks that a base colour is read from vectors of 4 components with linear interpolation.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenLinearBaseColorPointer_returnsMaterialChannel() throws Exception {
+        materials.add(PLAIN_MATERIAL);
+
+        final var channel = pointerChannel(BASE_COLOR_POINTER, "LINEAR", floats(VEC4, COLORS));
+
+        assertEquals(AnimationChannel.Property.BASE_COLOR, channel.getProperty());
+        assertEquals(AnimationChannel.TargetType.MATERIAL, channel.getTargetType());
+        assertArrayEquals(doubles(COLORS), channel.getValues());
+    }
+
+    /**
+     * Checks that values and tangents of emissive colours are multiplied by the emissive strength.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenCubicSplineEmissivePointer_multipliesByStrength() throws Exception {
+        materials.add(STRONG_MATERIAL);
+        final var output = floats(VEC3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18);
+
+        final var channel = pointerChannel(EMISSIVE_POINTER, "CUBICSPLINE", output);
+
+        assertEquals(AnimationChannel.Property.EMISSIVE_COLOR, channel.getProperty());
+        assertArrayEquals(new double[]{2, 4, 6, 20, 22, 24}, channel.getInTangents());
+        assertArrayEquals(new double[]{8, 10, 12, 26, 28, 30}, channel.getValues());
+        assertArrayEquals(new double[]{14, 16, 18, 32, 34, 36}, channel.getOutTangents());
+    }
+
+    /**
+     * Checks that a scalar property of a camera is read with cubic splines.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenCubicSplineCameraPointer_returnsCameraChannel() throws Exception {
+        cameras.add(PERSPECTIVE_CAMERA);
+
+        final var channel = pointerChannel(FIELD_OF_VIEW_POINTER, "CUBICSPLINE",
+                floats(SCALAR, 0, 0.5f, 1, 2, 1.5f, 3));
+
+        assertEquals(AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW, channel.getProperty());
+        assertEquals(AnimationChannel.TargetType.CAMERA, channel.getTargetType());
+        assertArrayEquals(new double[]{0, 2}, channel.getInTangents());
+        assertArrayEquals(new double[]{0.5, 1.5}, channel.getValues());
+        assertArrayEquals(new double[]{1, 3}, channel.getOutTangents());
+    }
+
+    /**
+     * Checks that the values of a pointer can be normalised unsigned bytes.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenPointerValuesAreNormalizedUnsignedBytes_returnsNormalizedValues() throws Exception {
+        materials.add(PLAIN_MATERIAL);
+        final var values = accessor(view(bytes(0, MAX_UBYTE, 0, MAX_UBYTE, MAX_UBYTE, 0, MAX_UBYTE, 0)), UBYTE,
+                VEC4, 2, true);
+
+        final var channel = pointerChannel(BASE_COLOR_POINTER, "LINEAR", values);
+
+        assertArrayEquals(new double[]{0, 1, 0, 1, 1, 0, 1, 0}, channel.getValues(), TOLERANCE);
+    }
+
+    /**
+     * Checks that the values of a pointer can be integers that are not normalised.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenPointerValuesAreNotNormalizedShorts_returnsIntegerValues() throws Exception {
+        final var values = accessor(view(shorts(1, -2, 3, 4, -5, 6)), SHORT, VEC3, 2, false);
+
+        final var channel = pointerChannel(TRANSLATION_POINTER, "LINEAR", values);
+
+        assertArrayEquals(new double[]{1, -2, 3, 4, -5, 6}, channel.getValues());
+    }
+
+    /**
+     * Checks that signed integers are rejected, because glTF does not have them.
+     */
+    @Test
+    void read_whenPointerValuesAreSignedIntegers_throwsGeometryDataException() {
+        cameras.add(PERSPECTIVE_CAMERA);
+        nodes.add(PLAIN_NODE);
+        final var values = accessor(view(new byte[2 * Integer.BYTES]), INT, SCALAR, 2, false);
+        animations.add(animation(floats(SCALAR, TIMES), values, pointer(0, FIELD_OF_VIEW_POINTER)));
+
+        final var e = assertThrows(GeometryDataException.class, this::readContents);
+
+        assertTrue(e.getMessage().contains("component type"), e.getMessage());
+    }
+
+    /**
+     * Checks that visibilities of 0, 1 and 255 are read, and any value but 0 is visible.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenVisibilityPointer_returnsZerosAndOnes() throws Exception {
+        nodes.add(PLAIN_NODE);
+        final var times = floats(SCALAR, 0, 1, 2);
+        final var values = accessor(view(bytes(0, 1, MAX_UBYTE)), UBYTE, SCALAR, 3, false);
+        animations.add("{\"samplers\":[" + sampler(times, values, "STEP") + "],\"channels\":["
+                + pointer(0, VISIBILITY_POINTER) + "]}");
+
+        final var channel = readContents().get(0).getChannels().get(0);
+
+        assertEquals(AnimationChannel.Property.VISIBILITY, channel.getProperty());
+        assertArrayEquals(new double[]{0, 1, 1}, channel.getValues());
+    }
+
+    /**
+     * Checks that visibilities must be unsigned bytes.
+     */
+    @Test
+    void read_whenVisibilityIsNotUnsignedByte_throwsGeometryDataException() {
+        nodes.add(PLAIN_NODE);
+        final var values = floats(SCALAR, SCALARS);
+        animations.add("{\"samplers\":[" + sampler(floats(SCALAR, TIMES), values, "STEP") + "],\"channels\":["
+                + pointer(0, VISIBILITY_POINTER) + "]}");
+
+        final var e = assertThrows(GeometryDataException.class, this::readContents);
+
+        assertEquals("animations[0].channels[0]: The accessor " + values
+                + " has a component type that is not valid for visibility", e.getMessage());
+    }
+
+    /**
+     * Checks that visibilities must use step interpolation.
+     */
+    @Test
+    void read_whenVisibilityIsLinear_throwsGeometryDataException() {
+        nodes.add(PLAIN_NODE);
+        final var values = accessor(view(bytes(0, 1)), UBYTE, SCALAR, 2, false);
+        animations.add(animation(floats(SCALAR, TIMES), values, pointer(0, VISIBILITY_POINTER)));
+
+        final var e = assertThrows(GeometryDataException.class, this::readContents);
+
+        assertTrue(e.getMessage().startsWith("animations[0].channels[0]: visibility"), e.getMessage());
+    }
+
+    /**
+     * Checks that the type of the accessor of a pointer depends on its property.
+     */
+    @Test
+    void read_whenBaseColorIsVec3_throwsGeometryDataException() {
+        nodes.add(PLAIN_NODE);
+        materials.add(PLAIN_MATERIAL);
+        final var values = floats(VEC3, VECTORS);
+        animations.add(animation(floats(SCALAR, TIMES), values, pointer(0, BASE_COLOR_POINTER)));
+
+        final var e = assertThrows(GeometryDataException.class, this::readContents);
+
+        assertEquals("animations[0].channels[0]: The accessor " + values + " has type VEC3 instead of VEC4",
+                e.getMessage());
+    }
+
+    /**
+     * Checks that a pointer cannot animate a property that a path animates.
+     */
+    @Test
+    void read_whenPointerRepeatsPropertyOfPath_throwsGeometryDataException() {
+        nodes.add(PLAIN_NODE);
+        animations.add(animation(floats(SCALAR, TIMES), floats(VEC3, VECTORS),
+                channel(0, 0, "translation") + "," + pointer(0, TRANSLATION_POINTER)));
+
+        final var e = assertThrows(GeometryDataException.class, this::readContents);
+
+        assertEquals("animations[0].channels[1]: another channel animates " + TRANSLATION_POINTER, e.getMessage());
+    }
+
+    /**
+     * Checks that a path cannot animate a property that a pointer animates.
+     */
+    @Test
+    void read_whenPathRepeatsPropertyOfPointer_throwsGeometryDataException() {
+        nodes.add(PLAIN_NODE);
+        animations.add(animation(floats(SCALAR, TIMES), floats(VEC3, VECTORS),
+                pointer(0, TRANSLATION_POINTER) + "," + channel(0, 0, "translation")));
+
+        final var e = assertThrows(GeometryDataException.class, this::readContents);
+
+        assertEquals("animations[0].channels[1]: another channel animates the translation of node 0",
+                e.getMessage());
+    }
+
+    /**
+     * Checks that skipped pointers, whose data is not read, do not prevent reading the other channels.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenPointerIsNotSupported_readsOtherChannels() throws Exception {
+        nodes.add(PLAIN_NODE);
+        final var times = floats(SCALAR, TIMES);
+        final var values = floats(VEC3, VECTORS);
+        // the accessors of the second sampler are wrong, so they must not be read
+        animations.add("{\"samplers\":[" + sampler(times, values, "LINEAR") + ","
+                + sampler(values, times, "LINEAR") + "],\"channels\":[" + pointer(1, "/nodes/0/weights") + ","
+                + channel(0, 0, "translation") + "," + pointer(1, "/materials/0/emissiveFactor") + "]}");
+
+        final var channels = readContents().get(0).getChannels();
+
+        assertEquals(1, channels.size());
+        assertEquals(AnimationChannel.Property.TRANSLATION, channels.get(0).getProperty());
+    }
+
+    /**
+     * Checks that a pointer to the transform of a node whose rest matrix cannot be decomposed needs all of it.
+     */
+    @Test
+    void read_whenPointerAnimatesShearedNode_throwsGeometryDataException() {
+        nodes.add(SHEARED_NODE);
+        animations.add(animation(floats(SCALAR, TIMES), floats(VEC3, VECTORS), pointer(0, TRANSLATION_POINTER)));
+
+        final var e = assertThrows(GeometryDataException.class, this::readContents);
+
+        assertTrue(e.getMessage().startsWith("animations[0].channels[0]: the rest matrix"), e.getMessage());
+    }
+
+    /**
+     * Checks that the visibility of a node whose rest matrix cannot be decomposed can be animated.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenVisibilityOfShearedNodeIsAnimated_returnsChannel() throws Exception {
+        nodes.add(SHEARED_NODE);
+        final var values = accessor(view(bytes(0, 1)), UBYTE, SCALAR, 2, false);
+        animations.add("{\"samplers\":[" + sampler(floats(SCALAR, TIMES), values, "STEP") + "],\"channels\":["
+                + pointer(0, VISIBILITY_POINTER) + "]}");
+
+        assertEquals(1, readContents().get(0).getChannels().size());
+    }
+
+    /**
      * Checks that a channel is skipped and its data is not read.
      *
      * @param channel JSON of the channel.
@@ -955,6 +1285,53 @@ class GLTFAnimationReaderTest {
      */
     private List<Animation> read() throws IOException, GeometryDataException {
         final var document = open();
+        return new GLTFAnimationReader(document, buffers, hierarchy(document)).read();
+    }
+
+    /**
+     * Reads the only channel of an animation of a pointer, with one node and the times of two keyframes.
+     *
+     * @param pointer       pointer of the channel.
+     * @param interpolation interpolation of its sampler.
+     * @param output        accessor of the values.
+     * @return channel.
+     * @throws Exception if the files cannot be read.
+     */
+    private AnimationChannel pointerChannel(final String pointer, final String interpolation, final int output)
+            throws Exception {
+        nodes.add(PLAIN_NODE);
+        animations.add("{\"samplers\":[" + sampler(floats(SCALAR, TIMES), output, interpolation)
+                + "],\"channels\":[" + pointer(0, pointer) + "]}");
+        return readContents().get(0).getChannels().get(0);
+    }
+
+    /**
+     * Writes the document with its materials, cameras and all its nodes as roots, and reads its animations.
+     *
+     * @return animations.
+     * @throws IOException           if the files cannot be written or read.
+     * @throws GeometryDataException if the document is not valid.
+     */
+    private List<Animation> readContents() throws IOException, GeometryDataException {
+        final var roots = new ArrayList<String>();
+        for (var i = 0; i < nodes.size(); i++) {
+            roots.add(Integer.toString(i));
+        }
+        final var bytes = data.toByteArray();
+        Files.write(tempDir.resolve("data.bin"), bytes);
+        final var json = "{\"asset\":{\"version\":\"2.0\"},"
+                + "\"buffers\":[{\"uri\":\"data.bin\",\"byteLength\":" + bytes.length + "}],"
+                + "\"bufferViews\":[" + String.join(",", views) + "],"
+                + "\"accessors\":[" + String.join(",", accessors) + "],"
+                + "\"materials\":[" + String.join(",", materials) + "],"
+                + "\"cameras\":[" + String.join(",", cameras) + "],"
+                + "\"nodes\":[" + String.join(",", nodes) + "],"
+                + "\"scenes\":[{\"nodes\":[" + String.join(",", roots) + "]}],"
+                + "\"animations\":[" + String.join(",", animations) + "]}";
+        final var file = tempDir.resolve("contents.gltf").toFile();
+        Files.writeString(file.toPath(), json);
+        final var document = GLTFDocument.open(fileAccess(file), file.length());
+        buffers = new GLTFBuffers(document, file, this::fileAccess);
         return new GLTFAnimationReader(document, buffers, hierarchy(document)).read();
     }
 
@@ -1116,6 +1493,18 @@ class GLTFAnimationReaderTest {
      */
     private static String channel(final int sampler, final int node, final String path) {
         return "{\"sampler\":" + sampler + ",\"target\":{\"node\":" + node + ",\"path\":\"" + path + "\"}}";
+    }
+
+    /**
+     * Creates the JSON of a channel of a pointer.
+     *
+     * @param sampler sampler.
+     * @param pointer pointer.
+     * @return JSON.
+     */
+    private static String pointer(final int sampler, final String pointer) {
+        return "{\"sampler\":" + sampler + ",\"target\":{\"path\":\"pointer\",\"extensions\":"
+                + "{\"KHR_animation_pointer\":{\"pointer\":\"" + pointer + "\"}}}}";
     }
 
     /**

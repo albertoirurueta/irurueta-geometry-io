@@ -32,6 +32,7 @@ import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -153,6 +154,186 @@ class ScenePoseTest {
      * Translation used to change a node.
      */
     private static final double[] TRANSLATION = {5.0, -2.0, 1.5};
+
+    /**
+     * Index of the node that moves the camera, a root of the camera scene.
+     */
+    private static final int RIG = 0;
+
+    /**
+     * Index of the node of the camera scene that has the perspective camera, a child of {@link #RIG}.
+     */
+    private static final int EYE = 1;
+
+    /**
+     * Index of the child of {@link #EYE}.
+     */
+    private static final int LEAF = 2;
+
+    /**
+     * Index of the perspective camera with a finite far plane and an aspect ratio.
+     */
+    private static final int FINITE = 0;
+
+    /**
+     * Index of the perspective camera with an infinite far plane and without aspect ratio.
+     */
+    private static final int INFINITE = 1;
+
+    /**
+     * Index of the orthographic camera.
+     */
+    private static final int ORTHO = 2;
+
+    /**
+     * Index of the material that has all the colours.
+     */
+    private static final int COLORED = 0;
+
+    /**
+     * Index of the material that has no colours.
+     */
+    private static final int PLAIN = 1;
+
+    /**
+     * Vertical field of view whose half has a tangent of 0.5.
+     */
+    private static final double FIELD_OF_VIEW = 2.0 * Math.atan(0.5);
+
+    /**
+     * Aspect ratio of the camera {@link #FINITE}.
+     */
+    private static final double ASPECT_RATIO = 2.0;
+
+    /**
+     * Aspect ratio of a viewport.
+     */
+    private static final double VIEWPORT_ASPECT_RATIO = 4.0;
+
+    /**
+     * Distance to the near plane of the cameras.
+     */
+    private static final double NEAR_PLANE = 1.0;
+
+    /**
+     * Distance to the far plane of the camera {@link #FINITE}.
+     */
+    private static final double FINITE_FAR_PLANE = 3.0;
+
+    /**
+     * Distance to the far plane of the camera {@link #ORTHO}.
+     */
+    private static final double ORTHO_FAR_PLANE = 5.0;
+
+    /**
+     * Half width of the camera {@link #ORTHO}.
+     */
+    private static final double HALF_WIDTH = 4.0;
+
+    /**
+     * Half height of the camera {@link #ORTHO}.
+     */
+    private static final double HALF_HEIGHT = 2.0;
+
+    /**
+     * Number of values of a base colour.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Number of values of the other colours.
+     */
+    private static final int RGB = 3;
+
+    /**
+     * Depth of the scene origin seen by the eye when the rig is not transformed.
+     */
+    private static final float EYE_DEPTH = -5.0f;
+
+    /**
+     * Horizontal scale of the projection of {@link #FINITE} with its aspect ratio.
+     */
+    private static final float OWN_X = 1.0f;
+
+    /**
+     * Horizontal scale of a perspective projection for the viewport.
+     */
+    private static final float VIEWPORT_X = 0.5f;
+
+    /**
+     * Depth scale of the projection with near 1 and far 3.
+     */
+    private static final float FINITE_DEPTH_SCALE = -2.0f;
+
+    /**
+     * Depth offset of the projection with near 1 and far 3.
+     */
+    private static final float FINITE_DEPTH_OFFSET = -3.0f;
+
+    /**
+     * Depth scale of the infinite projection.
+     */
+    private static final float INFINITE_DEPTH_SCALE = -1.0f;
+
+    /**
+     * Depth offset of the infinite projection with near 1.
+     */
+    private static final float INFINITE_DEPTH_OFFSET = -2.0f;
+
+    /**
+     * Horizontal scale of the orthographic projection with its half width.
+     */
+    private static final float ORTHO_X = 0.25f;
+
+    /**
+     * Horizontal scale of the orthographic projection for the viewport.
+     */
+    private static final float ORTHO_VIEWPORT_X = 0.125f;
+
+    /**
+     * Red component of the base colour of {@link #COLORED}.
+     */
+    private static final float BASE_RED = 0.25f;
+
+    /**
+     * Green component of the base colour of {@link #COLORED}.
+     */
+    private static final float BASE_GREEN = 0.5f;
+
+    /**
+     * Blue component of the base colour of {@link #COLORED}.
+     */
+    private static final float BASE_BLUE = 0.75f;
+
+    /**
+     * Opacity of the base colour of {@link #COLORED}.
+     */
+    private static final float BASE_ALPHA = 0.5f;
+
+    /**
+     * Blue component of the emissive colour of {@link #COLORED}.
+     */
+    private static final float EMISSIVE_BLUE = 3.0f;
+
+    /**
+     * Blending factor near the first pose.
+     */
+    private static final double QUARTER = 0.25;
+
+    /**
+     * Blending factor near the second pose.
+     */
+    private static final double THREE_QUARTERS = 0.75;
+
+    /**
+     * Red component of {@link #PLAIN} three quarters towards the changed pose.
+     */
+    private static final float BLENDED_RED = 0.25f;
+
+    /**
+     * Maximum value of a component of the ambient, diffuse and specular colours.
+     */
+    private static final short FULL = 255;
 
     /**
      * The constructor rejects a null scene.
@@ -789,6 +970,499 @@ class ScenePoseTest {
     }
 
     /**
+     * The view matrix is the inverse of the translation and rotation of the node, without the scale of its parent.
+     */
+    @Test
+    void getViewMatrix_whenParentIsMovedRotatedAndScaled_returnsInverseOfRigidPart() {
+        final var pose = new ScenePose(cameraScene());
+        final var result = untouched(OFFSET + LENGTH + OFFSET);
+
+        assertTrue(pose.getViewMatrix(EYE, result, OFFSET));
+
+        // the rig turns 90 degrees around Z at (1, 2, 3) and scales by (2, 3, 4): the eye is at (1, 2, 23)
+        final var expected = new float[]{
+            0.0f, -1.0f, 0.0f, 0.0f,
+            1.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 1.0f, 0.0f,
+            -2.0f, 1.0f, -23.0f, 1.0f};
+        assertAll(
+                () -> assertArrayEquals(expected, Arrays.copyOfRange(result, OFFSET, OFFSET + LENGTH), TOLERANCE),
+                () -> assertUntouchedOutside(result, LENGTH));
+    }
+
+    /**
+     * A node defined with a matrix of {@code float} values has a view matrix.
+     */
+    @Test
+    void getViewMatrix_whenMatrixHasFloatPrecision_returnsInverse() {
+        final var values = floatsOf(NodeTransform.ofTranslationRotationScale(TRANSLATION, ROTATION, null));
+        final var matrix = new double[LENGTH];
+        for (var i = 0; i < LENGTH; i++) {
+            matrix[i] = values[i];
+        }
+        final var pose = new ScenePose(cameraScene());
+        pose.setLocalMatrix(RIG, matrix, 0);
+        pose.setLocalTransform(EYE, NodeTransform.IDENTITY);
+        final var result = new float[LENGTH];
+
+        assertTrue(pose.getViewMatrix(EYE, result, 0));
+
+        final var expected = new float[LENGTH];
+        for (var column = 0; column < SIZE - 1; column++) {
+            for (var row = 0; row < SIZE - 1; row++) {
+                expected[column * SIZE + row] = values[row * SIZE + column];
+                expected[LENGTH - SIZE + row] -= values[row * SIZE + column] * values[LENGTH - SIZE + column];
+            }
+        }
+        expected[LENGTH - 1] = 1.0f;
+        assertArrayEquals(expected, result, TOLERANCE);
+    }
+
+    /**
+     * A global matrix with shear, a scale of 0 or a reflection has no view matrix.
+     */
+    @Test
+    void getViewMatrix_whenNodeHasNoRigidPart_writesZerosAndReturnsFalse() {
+        final var sheared = new ScenePose(cameraScene());
+        sheared.setLocalMatrix(RIG, shearMatrix(), 0);
+        final var flat = new ScenePose(cameraScene());
+        flat.setLocalTransform(RIG, NodeTransform.ofTranslationRotationScale(null, null, new double[]{1.0, 0.0, 1.0}));
+        final var mirrored = new ScenePose(cameraScene());
+        mirrored.setLocalTransform(RIG,
+                NodeTransform.ofTranslationRotationScale(null, null, new double[]{1.0, -1.0, 1.0}));
+
+        assertAll(
+                () -> assertNoView(sheared),
+                () -> assertNoView(flat),
+                () -> assertNoView(mirrored));
+    }
+
+    /**
+     * Hiding a node does not affect its view matrix, and moving its parent changes it.
+     */
+    @Test
+    void getViewMatrix_whenNodeIsHiddenAndParentMoves_returnsNewMatrix() {
+        final var pose = new ScenePose(cameraScene());
+        final var result = new float[LENGTH];
+        pose.getViewMatrix(EYE, result, 0);
+        pose.setLocalVisible(EYE, false);
+        pose.setLocalTransform(RIG, NodeTransform.IDENTITY);
+
+        assertTrue(pose.getViewMatrix(EYE, result, 0));
+
+        assertEquals(EYE_DEPTH, result[LENGTH - 2], TOLERANCE);
+    }
+
+    /**
+     * A perspective camera with a finite far plane has the projection of OpenGL,
+                        with its aspect ratio or that of the viewport.
+     */
+    @Test
+    void getProjectionMatrix_whenPerspectiveHasFiniteFar_returnsHandComputedMatrix() {
+        final var pose = new ScenePose(cameraScene());
+        final var own = new float[LENGTH];
+        final var viewport = new float[LENGTH];
+
+        assertTrue(pose.getProjectionMatrix(FINITE, own, 0));
+        assertTrue(pose.getProjectionMatrix(FINITE, VIEWPORT_ASPECT_RATIO, viewport, 0));
+
+        assertAll(
+                () -> assertArrayEquals(perspective(OWN_X, FINITE_DEPTH_SCALE, FINITE_DEPTH_OFFSET), own, TOLERANCE),
+                () -> assertArrayEquals(perspective(VIEWPORT_X, FINITE_DEPTH_SCALE, FINITE_DEPTH_OFFSET),
+                        viewport, TOLERANCE));
+    }
+
+    /**
+     * A perspective camera with an infinite far plane and no aspect ratio only has a projection for a viewport.
+     */
+    @Test
+    void getProjectionMatrix_whenFarIsInfiniteAndNoAspectRatio_needsViewport() {
+        final var pose = new ScenePose(cameraScene());
+        final var own = untouched(LENGTH);
+        final var viewport = new float[LENGTH];
+
+        assertFalse(pose.getProjectionMatrix(INFINITE, own, 0));
+        assertTrue(pose.getProjectionMatrix(INFINITE, VIEWPORT_ASPECT_RATIO, viewport, 0));
+
+        assertAll(
+                () -> assertArrayEquals(new float[LENGTH], own),
+                () -> assertArrayEquals(perspective(VIEWPORT_X, INFINITE_DEPTH_SCALE, INFINITE_DEPTH_OFFSET),
+                        viewport, TOLERANCE),
+                () -> assertTrue(Double.isNaN(pose.getCameraParameter(INFINITE,
+                        AnimationChannel.Property.ASPECT_RATIO))),
+                () -> assertEquals(Double.POSITIVE_INFINITY,
+                        pose.getCameraParameter(INFINITE, AnimationChannel.Property.FAR)));
+    }
+
+    /**
+     * An orthographic camera keeps its half height for the aspect ratio of a viewport.
+     */
+    @Test
+    void getProjectionMatrix_whenOrthographic_returnsHandComputedMatrix() {
+        final var pose = new ScenePose(cameraScene());
+        final var own = untouched(OFFSET + LENGTH + OFFSET);
+        final var viewport = new float[LENGTH];
+
+        assertTrue(pose.getProjectionMatrix(ORTHO, own, OFFSET));
+        assertTrue(pose.getProjectionMatrix(ORTHO, VIEWPORT_ASPECT_RATIO, viewport, 0));
+
+        assertAll(
+                () -> assertArrayEquals(orthographic(ORTHO_X),
+                        Arrays.copyOfRange(own, OFFSET, OFFSET + LENGTH), TOLERANCE),
+                () -> assertUntouchedOutside(own, LENGTH),
+                () -> assertArrayEquals(orthographic(ORTHO_VIEWPORT_X), viewport, TOLERANCE));
+    }
+
+    /**
+     * A changed parameter changes the projection, and the camera of the scene stays the same.
+     */
+    @Test
+    void setCameraParameter_whenValueChanges_changesProjectionOnly() {
+        final var scene = cameraScene();
+        final var pose = new ScenePose(scene);
+        final var result = new float[LENGTH];
+
+        pose.setCameraParameter(FINITE, AnimationChannel.Property.ASPECT_RATIO, VIEWPORT_ASPECT_RATIO);
+        assertTrue(pose.getProjectionMatrix(FINITE, result, 0));
+
+        assertAll(
+                () -> assertArrayEquals(perspective(VIEWPORT_X, FINITE_DEPTH_SCALE, FINITE_DEPTH_OFFSET),
+                        result, TOLERANCE),
+                () -> assertEquals(VIEWPORT_ASPECT_RATIO,
+                        pose.getCameraParameter(FINITE, AnimationChannel.Property.ASPECT_RATIO)),
+                () -> assertEquals(ASPECT_RATIO, scene.getCameras().get(FINITE).getAspectRatio()));
+    }
+
+    /**
+     * Values that do not define a projection give zeros without an exception.
+     *
+     * @param camera index of the camera.
+     * @param property parameter that is changed.
+     * @param value value that is not valid.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "0, VERTICAL_FIELD_OF_VIEW, 0.0",
+        "0, VERTICAL_FIELD_OF_VIEW, 3.5",
+        "0, ASPECT_RATIO, 0.0",
+        "0, ASPECT_RATIO, Infinity",
+        "0, NEAR, 0.0",
+        "0, NEAR, 3.0",
+        "0, FAR, 1.0",
+        "0, FAR, -Infinity",
+        "2, HALF_WIDTH, 0.0",
+        "2, HALF_WIDTH, Infinity",
+        "2, HALF_HEIGHT, -1.0",
+        "2, HALF_HEIGHT, Infinity",
+        "2, NEAR, -Infinity",
+        "2, FAR, Infinity",
+        "2, FAR, 1.0"})
+    void getProjectionMatrix_whenParameterIsNotValid_writesZerosAndReturnsFalse(final int camera,
+            final AnimationChannel.Property property, final double value) {
+        final var pose = new ScenePose(cameraScene());
+        pose.setCameraParameter(camera, property, value);
+        final var own = untouched(LENGTH);
+        final var viewport = untouched(LENGTH);
+
+        final var ownExists = pose.getProjectionMatrix(camera, own, 0);
+        final var viewportExists = pose.getProjectionMatrix(camera, VIEWPORT_ASPECT_RATIO, viewport, 0);
+
+        // the aspect ratio and the half width are not used with a viewport
+        final var replaced = property == AnimationChannel.Property.ASPECT_RATIO
+                || property == AnimationChannel.Property.HALF_WIDTH;
+        assertAll(
+                () -> assertFalse(ownExists),
+                () -> assertArrayEquals(new float[LENGTH], own),
+                () -> assertEquals(replaced, viewportExists));
+    }
+
+    /**
+     * A viewport so wide that the horizontal extent overflows gives no projection.
+     */
+    @Test
+    void getProjectionMatrix_whenHalfWidthOfViewportOverflows_returnsFalse() {
+        final var pose = new ScenePose(cameraScene());
+
+        assertFalse(pose.getProjectionMatrix(ORTHO, Double.MAX_VALUE, new float[LENGTH], 0));
+    }
+
+    /**
+     * Invalid arguments of the camera methods are rejected without changing the pose.
+     */
+    @Test
+    void setCameraParameter_whenArgumentsAreInvalid_leavesPoseUnchanged() {
+        final var pose = new ScenePose(cameraScene());
+        final var result = untouched(LENGTH);
+        final var fieldOfView = AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW;
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setCameraParameter(-1, fieldOfView, 1.0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setCameraParameter(ORTHO + 1, fieldOfView, 1.0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setCameraParameter(FINITE, null, 1.0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setCameraParameter(FINITE, fieldOfView, Double.NaN)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setCameraParameter(ORTHO, fieldOfView, 1.0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setCameraParameter(FINITE, AnimationChannel.Property.HALF_HEIGHT, 1.0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getCameraParameter(FINITE, AnimationChannel.Property.SCALE)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getProjectionMatrix(-1, result, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getProjectionMatrix(FINITE, result, 1)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getProjectionMatrix(FINITE, 0.0, result, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getProjectionMatrix(FINITE, Double.NaN, result, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getProjectionMatrix(FINITE, Double.POSITIVE_INFINITY, result, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getProjectionMatrix(FINITE, ASPECT_RATIO, null, 0)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.getViewMatrix(-1, result, 0)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.getViewMatrix(EYE, result, 1)),
+                () -> assertArrayEquals(untouched(LENGTH), result),
+                () -> assertEquals(FIELD_OF_VIEW, pose.getCameraParameter(FINITE, fieldOfView)));
+    }
+
+    /**
+     * A new pose has the rest colours, and the defaults for those that a material does not have.
+     */
+    @Test
+    void getMaterialColor_whenPoseIsNew_returnsRestColoursOrDefaults() {
+        final var pose = new ScenePose(cameraScene());
+
+        assertAll(
+                () -> assertColor(pose, COLORED, AnimationChannel.Property.BASE_COLOR, true, BASE_RED,
+                        BASE_GREEN, BASE_BLUE,
+                        BASE_ALPHA),
+                () -> assertColor(pose, COLORED, AnimationChannel.Property.EMISSIVE_COLOR, true, 1.0f, 2.0f,
+                        EMISSIVE_BLUE),
+                () -> assertColor(pose, COLORED, AnimationChannel.Property.AMBIENT_COLOR, true, 1.0f, 0.0f, 0.0f),
+                () -> assertColor(pose, COLORED, AnimationChannel.Property.DIFFUSE_COLOR, true, 0.0f, 1.0f, 0.0f),
+                () -> assertColor(pose, COLORED, AnimationChannel.Property.SPECULAR_COLOR, true, 0.0f, 0.0f, 1.0f),
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.BASE_COLOR, false, 1.0f, 1.0f, 1.0f, 1.0f),
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.DIFFUSE_COLOR, false, 0.0f, 0.0f, 0.0f));
+    }
+
+    /**
+     * A colour that is set is available in the pose only, and the material does not change.
+     */
+    @Test
+    void setMaterialColor_whenColourIsSet_changesPoseButNotMaterial() {
+        final var scene = cameraScene();
+        final var pose = new ScenePose(scene);
+        final var values = shifted(new double[]{2.0, 3.0, 4.0});
+
+        pose.setMaterialColor(PLAIN, AnimationChannel.Property.DIFFUSE_COLOR, values, OFFSET);
+        final var result = untouched(OFFSET + RGB + OFFSET);
+        assertTrue(pose.getMaterialColor(PLAIN, AnimationChannel.Property.DIFFUSE_COLOR, result, OFFSET));
+
+        assertAll(
+                () -> assertArrayEquals(new float[]{2.0f, 3.0f, 4.0f},
+                        Arrays.copyOfRange(result, OFFSET, OFFSET + RGB)),
+                () -> assertUntouchedOutside(result, RGB),
+                () -> assertFalse(scene.getMaterials().get(PLAIN).isDiffuseColorAvailable()),
+                () -> assertColor(new ScenePose(scene), PLAIN, AnimationChannel.Property.DIFFUSE_COLOR, false, 0.0f,
+                        0.0f, 0.0f));
+    }
+
+    /**
+     * Invalid arguments of the colour methods are rejected without changing the pose.
+     */
+    @Test
+    void setMaterialColor_whenArgumentsAreInvalid_leavesPoseUnchanged() {
+        final var pose = new ScenePose(cameraScene());
+        final var values = new double[]{0.0, 0.0, 0.0, 0.0};
+        final var notFinite = new double[]{0.0, 0.0, Double.NaN};
+        final var infinite = new double[]{Double.POSITIVE_INFINITY, 0.0, 0.0};
+        final var result = untouched(RGBA);
+        final var base = AnimationChannel.Property.BASE_COLOR;
+        final var diffuse = AnimationChannel.Property.DIFFUSE_COLOR;
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColor(-1, base, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColor(PLAIN + 1, base, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColor(COLORED, null, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColor(COLORED, AnimationChannel.Property.NEAR, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColor(COLORED, base, values, 1)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColor(COLORED, base, null, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColor(COLORED, diffuse, notFinite, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColor(COLORED, diffuse, infinite, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getMaterialColor(COLORED, AnimationChannel.Property.ROTATION, result, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getMaterialColor(COLORED, base, result, 1)),
+                () -> assertArrayEquals(untouched(RGBA), result),
+                () -> assertColor(pose, COLORED, base, true, BASE_RED, BASE_GREEN, BASE_BLUE,
+                        BASE_ALPHA),
+                () -> assertColor(pose, COLORED, diffuse, true, 0.0f, 1.0f, 0.0f));
+    }
+
+    /**
+     * Hiding a node hides its descendants until it is shown again, without changing their own visibility.
+     */
+    @Test
+    void isGlobalVisible_whenAncestorIsHiddenAndShown_followsIt() {
+        final var pose = new ScenePose(sampleScene());
+        assertTrue(pose.isGlobalVisible(FINGER));
+
+        pose.setLocalVisible(ARM, false);
+
+        assertAll(
+                () -> assertFalse(pose.isLocalVisible(ARM)),
+                () -> assertTrue(pose.isLocalVisible(HAND)),
+                () -> assertFalse(pose.isGlobalVisible(ARM)),
+                () -> assertFalse(pose.isGlobalVisible(FINGER)),
+                () -> assertTrue(pose.isGlobalVisible(ROOT)),
+                () -> assertTrue(pose.isGlobalVisible(SIBLING)));
+
+        pose.setLocalVisible(ARM, true);
+
+        assertTrue(pose.isGlobalVisible(FINGER));
+    }
+
+    /**
+     * The visibility of a new pose is that of the scene.
+     */
+    @Test
+    void isLocalVisible_whenNodeIsHiddenInScene_returnsFalse() {
+        final var pose = new ScenePose(cameraScene());
+
+        assertAll(
+                () -> assertFalse(pose.isLocalVisible(LEAF)),
+                () -> assertFalse(pose.isGlobalVisible(LEAF)),
+                () -> assertTrue(pose.isGlobalVisible(EYE)));
+    }
+
+    /**
+     * Visibility methods reject nodes that do not exist.
+     *
+     * @param node index that does not exist.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {-1, NODE_COUNT})
+    void setLocalVisible_whenNodeDoesNotExist_throwsIllegalArgumentException(final int node) {
+        final var pose = new ScenePose(sampleScene());
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.setLocalVisible(node, false)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.isLocalVisible(node)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.isGlobalVisible(node)));
+    }
+
+    /**
+     * Resetting the pose restores visibility, camera parameters and colours; resetting a node only its transform.
+     */
+    @Test
+    void reset_whenEverythingWasChanged_restoresRestValues() {
+        final var pose = new ScenePose(cameraScene());
+        change(pose);
+
+        pose.resetLocalTransform(EYE);
+        assertFalse(pose.isLocalVisible(EYE));
+        pose.reset();
+
+        assertAll(
+                () -> assertTrue(pose.isGlobalVisible(EYE)),
+                () -> assertFalse(pose.isGlobalVisible(LEAF)),
+                () -> assertEquals(FINITE_FAR_PLANE,
+                        pose.getCameraParameter(FINITE, AnimationChannel.Property.FAR)),
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.BASE_COLOR, false, 1.0f, 1.0f, 1.0f, 1.0f));
+    }
+
+    /**
+     * Blending interpolates colours and finite parameters, and takes the rest from the nearest pose.
+     *
+     * @param factor blending factor.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, QUARTER, HALF, THREE_QUARTERS, 1.0})
+    void blend_whenPosesHaveCamerasAndColours_interpolatesThem(final double factor) {
+        final var scene = cameraScene();
+        final var a = new ScenePose(scene);
+        final var b = new ScenePose(scene);
+        change(b);
+        final var pose = new ScenePose(scene);
+
+        pose.blend(a, b, factor);
+
+        final var nearestIsB = factor >= HALF;
+        assertAll(
+                () -> assertEquals(!nearestIsB, pose.isLocalVisible(EYE)),
+                () -> assertEquals(FINITE_FAR_PLANE + factor * 4.0,
+                        pose.getCameraParameter(FINITE, AnimationChannel.Property.FAR)),
+                () -> assertEquals(nearestIsB ? ORTHO_FAR_PLANE : Double.POSITIVE_INFINITY,
+                        pose.getCameraParameter(INFINITE, AnimationChannel.Property.FAR)),
+                () -> assertEquals(nearestIsB ? ASPECT_RATIO : Double.NaN,
+                        pose.getCameraParameter(INFINITE, AnimationChannel.Property.ASPECT_RATIO)),
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.BASE_COLOR, factor > 0.0,
+                        (float) (1.0 - factor), 1.0f, 1.0f, 1.0f));
+    }
+
+    /**
+     * Blending into one of the blended poses gives the same as into another one.
+     */
+    @Test
+    void blend_whenResultIsOneOfThePosesWithCameras_returnsSameValues() {
+        final var scene = cameraScene();
+        final var first = new ScenePose(scene);
+        final var second = new ScenePose(scene);
+        change(second);
+
+        first.blend(first, second, THREE_QUARTERS);
+        second.blend(new ScenePose(scene), second, QUARTER);
+
+        assertAll(
+                () -> assertFalse(first.isLocalVisible(EYE)),
+                () -> assertTrue(second.isLocalVisible(EYE)),
+                () -> assertEquals(FINITE_FAR_PLANE + 3.0,
+                        first.getCameraParameter(FINITE, AnimationChannel.Property.FAR)),
+                () -> assertEquals(FINITE_FAR_PLANE + 1.0,
+                        second.getCameraParameter(FINITE, AnimationChannel.Property.FAR)),
+                () -> assertEquals(Double.POSITIVE_INFINITY,
+                        second.getCameraParameter(INFINITE, AnimationChannel.Property.FAR)),
+                () -> assertColor(first, PLAIN, AnimationChannel.Property.BASE_COLOR, true, BLENDED_RED, 1.0f,
+                        1.0f, 1.0f));
+    }
+
+    /**
+     * Changing and reading visibility, cameras and colours, and blending them, allocates no memory.
+     */
+    @Test
+    void getProjectionMatrix_whenCamerasAndColoursAreEvaluatedRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = cameraScene();
+        final var pose = new ScenePose(scene);
+        final var other = new ScenePose(scene);
+        change(other);
+        final var values = new double[RGBA];
+        final var result = new float[LENGTH];
+        final var threadId = Thread.currentThread().threadId();
+        useCamerasRepeatedly(pose, WARM_UP, other, values, result);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        useCamerasRepeatedly(pose, ITERATIONS, other, values, result);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
      * Blends two poses with factors that include both ends and reads the global matrices.
      *
      * @param pose       pose where the result is stored.
@@ -905,6 +1579,141 @@ class ScenePoseTest {
             pose.getGlobalMatrix(FINGER, one, 0);
             pose.getNormalMatrix(FINGER, one, 0);
         }
+    }
+
+    /**
+     * Calls every method of visibility, cameras and colours.
+     *
+     * @param pose       pose to evaluate.
+     * @param iterations number of times.
+     * @param other      pose blended with it.
+     * @param values     values of a colour.
+     * @param result     result of the matrices and colours.
+     */
+    private static void useCamerasRepeatedly(
+            final ScenePose pose, final int iterations, final ScenePose other, final double[] values,
+            final float[] result) {
+        for (var i = 0; i < iterations; i++) {
+            pose.reset();
+            pose.setLocalVisible(RIG, i % 2 == 0);
+            pose.isLocalVisible(RIG);
+            pose.isGlobalVisible(LEAF);
+            pose.getViewMatrix(EYE, result, 0);
+            pose.setCameraParameter(FINITE, AnimationChannel.Property.NEAR, NEAR_PLANE);
+            pose.getCameraParameter(FINITE, AnimationChannel.Property.NEAR);
+            pose.getProjectionMatrix(FINITE, result, 0);
+            pose.getProjectionMatrix(INFINITE, result, 0);
+            pose.getProjectionMatrix(INFINITE, VIEWPORT_ASPECT_RATIO, result, 0);
+            pose.getProjectionMatrix(ORTHO, result, 0);
+            pose.setMaterialColor(COLORED, AnimationChannel.Property.BASE_COLOR, values, 0);
+            pose.getMaterialColor(COLORED, AnimationChannel.Property.BASE_COLOR, result, 0);
+            pose.blend(pose, other, HALF);
+        }
+    }
+
+    /**
+     * Hides the node of the perspective camera, moves the far planes, gives an aspect ratio to the camera that has
+     * none and sets the base colour of the material that has none.
+     *
+     * @param pose pose of the camera scene.
+     */
+    private static void change(final ScenePose pose) {
+        pose.setLocalVisible(EYE, false);
+        pose.setCameraParameter(FINITE, AnimationChannel.Property.FAR, FINITE_FAR_PLANE + 4.0);
+        pose.setCameraParameter(INFINITE, AnimationChannel.Property.FAR, ORTHO_FAR_PLANE);
+        pose.setCameraParameter(INFINITE, AnimationChannel.Property.ASPECT_RATIO, ASPECT_RATIO);
+        pose.setMaterialColor(PLAIN, AnimationChannel.Property.BASE_COLOR, new double[]{0.0, 1.0, 1.0, 1.0}, 0);
+    }
+
+    /**
+     * Creates a scene with three nodes, three cameras and two materials. The second node has the first camera and
+     * the third one is hidden.
+     *
+     * @return the scene.
+     */
+    private static Scene cameraScene() {
+        final var builder = new Scene.Builder();
+        builder.addNode("rig", Scene.NO_PARENT, NodeTransform.ofTranslationRotationScale(
+                new double[]{1.0, 2.0, 3.0}, new double[]{1.0, 0.0, 0.0, 1.0}, new double[]{2.0, 3.0, 4.0}));
+        builder.addNode("eye", RIG, NodeTransform.ofTranslationRotationScale(new double[]{0.0, 0.0, 5.0}, null, null));
+        builder.addNode("leaf", EYE, NodeTransform.IDENTITY);
+        builder.setNodeVisible(LEAF, false);
+        builder.addCamera(SceneCamera.perspective("finite", FIELD_OF_VIEW, ASPECT_RATIO, NEAR_PLANE,
+                FINITE_FAR_PLANE));
+        builder.addCamera(SceneCamera.perspective("infinite", FIELD_OF_VIEW, NEAR_PLANE, Double.POSITIVE_INFINITY));
+        builder.addCamera(SceneCamera.orthographic("ortho", HALF_WIDTH, HALF_HEIGHT, NEAR_PLANE, ORTHO_FAR_PLANE));
+        builder.setNodeCamera(EYE, FINITE);
+
+        final var colored = new Material();
+        colored.setBaseColor(BASE_RED, BASE_GREEN, BASE_BLUE, BASE_ALPHA);
+        colored.setEmissiveColor(1.0f, 2.0f, EMISSIVE_BLUE);
+        colored.setAmbientColor(FULL, (short) 0, (short) 0);
+        colored.setDiffuseColor((short) 0, FULL, (short) 0);
+        colored.setSpecularColor((short) 0, (short) 0, FULL);
+        builder.addMaterial(colored);
+        builder.addMaterial(new Material());
+        return builder.build();
+    }
+
+    /**
+     * Creates the expected matrix of a perspective camera whose field of view has a half tangent of 0.5.
+     *
+     * @param x           value of row 0 of column 0.
+     * @param depthScale  value of row 2 of column 2.
+     * @param depthOffset value of row 2 of column 3.
+     * @return the values in column-major order.
+     */
+    private static float[] perspective(final float x, final float depthScale, final float depthOffset) {
+        return new float[]{
+            x, 0.0f, 0.0f, 0.0f,
+            0.0f, 2.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, depthScale, -1.0f,
+            0.0f, 0.0f, depthOffset, 0.0f};
+    }
+
+    /**
+     * Creates the expected matrix of the orthographic camera.
+     *
+     * @param x value of row 0 of column 0.
+     * @return the values in column-major order.
+     */
+    private static float[] orthographic(final float x) {
+        return new float[]{
+            x, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.5f, 0.0f, 0.0f,
+            0.0f, 0.0f, -0.5f, 0.0f,
+            0.0f, 0.0f, -1.5f, 1.0f};
+    }
+
+    /**
+     * Checks that the eye has no view matrix and zeros are written.
+     *
+     * @param pose pose of the camera scene.
+     */
+    private static void assertNoView(final ScenePose pose) {
+        final var result = untouched(LENGTH);
+
+        assertFalse(pose.getViewMatrix(EYE, result, 0));
+
+        assertArrayEquals(new float[LENGTH], result);
+    }
+
+    /**
+     * Checks a colour of a material.
+     *
+     * @param pose      the pose.
+     * @param material  index of the material.
+     * @param property  colour.
+     * @param available whether it is expected to be available.
+     * @param expected  expected values.
+     */
+    private static void assertColor(final ScenePose pose, final int material,
+                                    final AnimationChannel.Property property, final boolean available,
+                                    final float... expected) {
+        final var result = new float[property.getComponentCount()];
+
+        assertEquals(available, pose.getMaterialColor(material, property, result, 0));
+        assertArrayEquals(expected, result, TOLERANCE);
     }
 
     /**

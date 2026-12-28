@@ -16,9 +16,11 @@
 package com.irurueta.geometry.io;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,21 @@ class SceneNodeTest {
      * Index of the second child of the root.
      */
     private static final int SECOND_CHILD = 3;
+
+    /**
+     * Vertical field of view of the sample camera in radians.
+     */
+    private static final double FIELD_OF_VIEW = 1.0;
+
+    /**
+     * Near plane of the sample camera.
+     */
+    private static final double NEAR = 0.1;
+
+    /**
+     * Far plane of the sample camera.
+     */
+    private static final double FAR = 10.0;
 
     /**
      * A node has the index it was added with.
@@ -139,6 +156,63 @@ class SceneNodeTest {
         final var node = builder.build().getNode(index);
 
         assertSame(transform, node.getLocalTransform());
+    }
+
+    /**
+     * A node has no camera unless one is set.
+     */
+    @Test
+    void getCameraIndex_whenNoCameraIsSet_returnsNoCamera() {
+        assertEquals(Scene.NO_CAMERA, createScene().getNode(ROOT).getCameraIndex());
+    }
+
+    /**
+     * A node without a camera returns null.
+     */
+    @Test
+    void getCamera_whenNoCameraIsSet_returnsNull() {
+        assertNull(createScene().getNode(ROOT).getCamera());
+    }
+
+    /**
+     * The camera of a node is the one set.
+     */
+    @Test
+    void getCamera_whenCameraIsSet_returnsItAndItsIndex() {
+        final var builder = new Scene.Builder();
+        final var index = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addCamera(SceneCamera.perspective(null, FIELD_OF_VIEW, NEAR, FAR));
+        final var camera = SceneCamera.perspective(ROOT_NAME, FIELD_OF_VIEW, NEAR, FAR);
+        builder.setNodeCamera(index, builder.addCamera(camera));
+
+        final var node = builder.build().getNode(index);
+
+        assertEquals(1, node.getCameraIndex());
+        assertSame(camera, node.getCamera());
+    }
+
+    /**
+     * Nodes are visible by default.
+     */
+    @Test
+    void isVisible_whenNotSet_returnsTrue() {
+        assertTrue(createScene().getNode(ROOT).isVisible());
+    }
+
+    /**
+     * The visibility of a node does not depend on its ancestors.
+     */
+    @Test
+    void isVisible_whenParentIsHidden_returnsOwnVisibility() {
+        final var builder = new Scene.Builder();
+        final var root = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var child = builder.addNode(null, root, NodeTransform.IDENTITY);
+        builder.setNodeVisible(root, false);
+
+        final var scene = builder.build();
+
+        assertFalse(scene.getNode(root).isVisible());
+        assertTrue(scene.getNode(child).isVisible());
     }
 
     /**

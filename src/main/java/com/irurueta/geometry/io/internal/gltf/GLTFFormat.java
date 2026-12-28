@@ -352,6 +352,16 @@ public final class GLTFFormat {
     static final String EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS = "KHR_materials_pbrSpecularGlossiness";
 
     /**
+     * Name of the node visibility extension.
+     */
+    static final String EXT_NODE_VISIBILITY = "KHR_node_visibility";
+
+    /**
+     * Name of the animation pointer extension.
+     */
+    static final String EXT_ANIMATION_POINTER = "KHR_animation_pointer";
+
+    /**
      * JSON key {@code asset}.
      */
     static final String KEY_ASSET = "asset";
@@ -722,13 +732,68 @@ public final class GLTFFormat {
     static final String KEY_INTERPOLATION = "interpolation";
 
     /**
+     * JSON key {@code cameras}.
+     */
+    static final String KEY_CAMERAS = "cameras";
+
+    /**
+     * JSON key {@code camera}.
+     */
+    static final String KEY_CAMERA = "camera";
+
+    /**
+     * JSON key {@code perspective}. It is also the type of a perspective camera.
+     */
+    static final String KEY_PERSPECTIVE = "perspective";
+
+    /**
+     * JSON key {@code orthographic}. It is also the type of an orthographic camera.
+     */
+    static final String KEY_ORTHOGRAPHIC = "orthographic";
+
+    /**
+     * JSON key {@code aspectRatio}.
+     */
+    static final String KEY_ASPECT_RATIO = "aspectRatio";
+
+    /**
+     * JSON key {@code yfov}.
+     */
+    static final String KEY_YFOV = "yfov";
+
+    /**
+     * JSON key {@code znear}.
+     */
+    static final String KEY_ZNEAR = "znear";
+
+    /**
+     * JSON key {@code zfar}.
+     */
+    static final String KEY_ZFAR = "zfar";
+
+    /**
+     * JSON key {@code xmag}.
+     */
+    static final String KEY_XMAG = "xmag";
+
+    /**
+     * JSON key {@code ymag}.
+     */
+    static final String KEY_YMAG = "ymag";
+
+    /**
+     * JSON key {@code visible}.
+     */
+    static final String KEY_VISIBLE = "visible";
+
+    /**
      * Animation path of the weights of morph targets. The paths of translation, rotation and scale are
      * {@link #KEY_TRANSLATION}, {@link #KEY_ROTATION} and {@link #KEY_SCALE}.
      */
     static final String PATH_WEIGHTS = "weights";
 
     /**
-     * Animation path of {@code KHR_animation_pointer}.
+     * Animation path of {@code KHR_animation_pointer}, which is also the JSON key of its pointer.
      */
     static final String PATH_POINTER = "pointer";
 

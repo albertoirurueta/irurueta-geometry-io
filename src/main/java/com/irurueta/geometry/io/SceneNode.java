@@ -51,21 +51,39 @@ public final class SceneNode {
     private final NodeTransform localTransform;
 
     /**
+     * Index of the camera of this node, or {@link Scene#NO_CAMERA}.
+     */
+    private final int cameraIndex;
+
+    /**
+     * Camera of this node, or null if it has none.
+     */
+    private final SceneCamera camera;
+
+    /**
+     * Visibility of this node in the rest pose.
+     */
+    private final boolean visible;
+
+    /**
      * Constructor.
      *
-     * @param index          index of the node in its scene.
-     * @param name           name of the node, or null.
-     * @param parent         parent of the node, or null for a root.
-     * @param children       unmodifiable view of the children. The scene completes it before it is published.
-     * @param localTransform local transform of the node.
+     * @param index    index of the node in its scene.
+     * @param parent   parent of the node, or null for a root.
+     * @param children unmodifiable view of the children. The scene completes it before it is published.
+     * @param data     name, local transform, camera index and visibility of the node.
+     * @param camera   camera of the node, or null.
      */
-    SceneNode(final int index, final String name, final SceneNode parent, final List<SceneNode> children,
-              final NodeTransform localTransform) {
+    SceneNode(final int index, final SceneNode parent, final List<SceneNode> children, final Scene.NodeData data,
+              final SceneCamera camera) {
         this.index = index;
-        this.name = name;
         this.parent = parent;
         this.children = children;
-        this.localTransform = localTransform;
+        name = data.name();
+        localTransform = data.localTransform();
+        cameraIndex = data.camera();
+        visible = data.visible();
+        this.camera = camera;
     }
 
     /**
@@ -111,5 +129,32 @@ public final class SceneNode {
      */
     public NodeTransform getLocalTransform() {
         return localTransform;
+    }
+
+    /**
+     * Gets the index of the camera of this node.
+     *
+     * @return index of the camera in {@link Scene#getCameras()}, or {@link Scene#NO_CAMERA} if it has none.
+     */
+    public int getCameraIndex() {
+        return cameraIndex;
+    }
+
+    /**
+     * Gets the camera of this node.
+     *
+     * @return camera of this node, or null if it has none.
+     */
+    public SceneCamera getCamera() {
+        return camera;
+    }
+
+    /**
+     * Indicates whether this node is visible in the rest pose, without taking its ancestors into account.
+     *
+     * @return false if this node is hidden, true otherwise, which is the default.
+     */
+    public boolean isVisible() {
+        return visible;
     }
 }

@@ -1,12 +1,13 @@
 = Scene Hierarchy and Animation
-:description: How irurueta-geometry-io gives the node hierarchy and the node animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, matrices and a complete Java example.
-:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, renderer
+:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices and a complete Java example.
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
-A reader that implements `AnimatableReader` can give it, together with the animations of the file. `GLTFReader` is the
+A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials
+and the animations of the file. `GLTFReader` is the
 only one that does today, see xref:format-gltf.adoc[].
 
 == What the library does and what the renderer does
@@ -15,21 +16,26 @@ only one that does today, see xref:format-gltf.adoc[].
 |===
 | The library | The renderer
 
-| Gives the hierarchy of the nodes, the local transform of each one and the animations of the file (`Scene`).
-| Keeps the clock and decides which animation plays, when and how.
+| Gives the hierarchy of the nodes, the local transform and the visibility of each one, the cameras, the materials and
+the animations of the file (`Scene`).
+| Keeps the clock and decides which animation plays, when and how, and which camera is used.
 
-| Evaluates an animation at a time into the local transforms of the nodes (`AnimationSampler`), turns the elapsed time
+| Evaluates an animation at a time into the transforms and visibility of the nodes, the colours of the materials and
+the parameters of the cameras of a pose (`AnimationSampler`), turns the elapsed time
 into a time of the animation (`PlaybackMode`) and blends two poses (`ScenePose.blend`).
 | Calls them once for each frame, and may also move nodes by itself.
 
 | Gives each chunk in the coordinates of its mesh, with its node.
 | Uploads each chunk once to the GPU.
 
-| Computes the global matrix and the normal matrix of every node (`ScenePose`).
-| Sets those matrices as uniforms and draws.
+| Computes the global matrix and the normal matrix of every node, the view and projection matrices of the cameras, and
+the current colours and visibility (`ScenePose`).
+| Sets them as uniforms, skips the hidden nodes and draws.
 |===
 
-The library does not draw, and it has no camera and no clock: every time is a value in *seconds* given by the application.
+The library does not draw and it has no clock: every time is a value in *seconds* given by the application. It gives the
+cameras of the file and their matrices, but the renderer chooses which one it uses, or uses its own. Angles are in
+radians.
 
 == Enabling it
 
@@ -65,12 +71,24 @@ classDiagram
         getNodeCount() int
         getNode(int) SceneNode
         getAnimations() List
+        getCameras() List
+        getMaterials() List
+        getMaterialIndex(Material) int
     }
     class SceneNode {
         getIndex() int
         getName() String
         getParent() SceneNode
         getLocalTransform() NodeTransform
+        getCameraIndex() int
+        getCamera() SceneCamera
+        isVisible() boolean
+    }
+    class SceneCamera {
+        getType() Type
+        getName() String
+        getNear() double
+        getFar() double
     }
     class NodeTransform {
         getType() Type
@@ -86,6 +104,7 @@ classDiagram
         getDuration() double
     }
     class AnimationChannel {
+        getTargetType() TargetType
         getTargetIndex() int
         getProperty() Property
         getInterpolation() Interpolation
@@ -105,6 +124,10 @@ classDiagram
         blend(ScenePose, ScenePose, double)
         getGlobalMatrices(float[], int)
         getNormalMatrices(float[], int)
+        getViewMatrix(int, float[], int) boolean
+        getProjectionMatrix(int, float[], int) boolean
+        getMaterialColor(int, Property, float[], int) boolean
+        isGlobalVisible(int) boolean
     }
     class DataChunk {
         getNode() SceneNode
@@ -113,6 +136,9 @@ classDiagram
     AnimatableReader ..> Scene
     Scene "1" --> "0..*" SceneNode
     Scene "1" --> "0..*" Animation
+    Scene "1" --> "0..*" SceneCamera
+    Scene "1" --> "0..*" Material
+    SceneNode "0..*" --> "0..1" SceneCamera
     Animation "1" --> "0..*" AnimationChannel
     SceneNode "1" --> "1" NodeTransform
     NodeTransform "1" --> "0..*" TransformOperation
@@ -137,8 +163,19 @@ nodes, not with the number of vertices or faces, which are still read in chunks.
 * A file without nodes gives a scene with one root node for each mesh, so every chunk has a node.
 * The hierarchy is traversed without recursion, so its depth has no limit.
 * A scene can also be built by code with `Scene.Builder`, adding each node after its parent
-  (`addNode(name, parent, localTransform)`, with `Scene.NO_PARENT` for a root), and then its animations with
-  `addAnimation`, which refuses a channel of a node that has not been added.
+  (`addNode(name, parent, localTransform)`, with `Scene.NO_PARENT` for a root), its cameras and materials
+  (`addCamera` and `addMaterial`, which return their index), the camera and visibility of its nodes (`setNodeCamera`, with
+  `Scene.NO_CAMERA` to remove it, and `setNodeVisible`) and then its animations with `addAnimation`, which refuses a
+  channel of a node, material or camera that has not been added, or of a property of the other type of camera. None of
+  these changes a scene that was already built.
+* A node has a camera (`getCameraIndex()`, -1 if none, and `getCamera()`) and its own visibility in the rest pose
+  (`isVisible()`, true by default, without its ancestors).
+* `getCameras()` and `getMaterials()` give unmodifiable lists in order of addition; for a file, in the order of the file.
+  Cameras are elements of the scene because several nodes can share one.
+* The materials are the instances that the chunks share. `getMaterialIndex(chunk.getMaterial())` compares by identity,
+  takes constant time and gives -1 for `null` or a material that is not in the scene.
+* `Material` is mutable and a scene can be shared by threads, so the scene keeps a copy of the colours of each material
+  when it is built: its *rest colours*. Nothing in the scene, the pose or the sampler ever writes to a `Material`.
 * `getAnimations()` gives the animations in order of addition; for a file, in the order of the file.
 
 == Local transforms
@@ -193,25 +230,59 @@ A renderer uses the matrix of the pose *instead of* `getTransform()`. Never appl
 An `Animation` has a name (which can be `null`), a list of channels and a duration in seconds: the time of the last
 keyframe of its channels, or 0 when it has none. It goes from time 0 to its duration.
 
-An `AnimationChannel` animates *one property of one node* of the scene (`getTargetIndex()`) through its keyframes. Two
-channels of the same animation cannot animate the same property of the same node.
+An `AnimationChannel` animates *one property of one node, material or camera* of the scene (`getTargetIndex()`) through
+its keyframes. The property says what the target is (`Property.getTargetType()`, also given by `getTargetType()` of the
+channel): `NODE`, `MATERIAL` or `CAMERA`, so the index is that of a node, of a material or of a camera. Two channels of
+the same animation cannot animate the same property of the same target.
 
-[cols="1,3", options="header"]
+[cols="1,2,4", options="header"]
 |===
-| `Property` | Values of each keyframe (`getComponentCount()`)
+| Target | `Property` | Values of each keyframe (`getComponentCount()`)
 
+| `NODE`
 | `TRANSLATION`
-| 3: x, y, z.
+| 3: x, y, z, in the units of the scene.
 
+| `NODE`
 | `ROTATION`
 | 4: quaternion (a, b, c, d), *scalar first*.
 
+| `NODE`
 | `SCALE`
 | 3: x, y, z.
+
+| `NODE`
+| `VISIBILITY`
+| 1: 1 visible, 0 hidden. Only `STEP`, and any other value or interpolation is an `IllegalArgumentException`.
+
+| `MATERIAL`
+| `BASE_COLOR`
+| 4: linear red, green, blue and opacity.
+
+| `MATERIAL`
+| `EMISSIVE_COLOR`
+| 3: linear red, green and blue.
+
+| `MATERIAL`
+| `AMBIENT_COLOR`, `DIFFUSE_COLOR`, `SPECULAR_COLOR`
+| 3: sRGB red, green and blue, as values from 0 to 255 divided by 255.
+
+| `CAMERA`
+| `VERTICAL_FIELD_OF_VIEW`, `ASPECT_RATIO`
+| 1: radians, and width divided by height. Perspective cameras only.
+
+| `CAMERA`
+| `HALF_WIDTH`, `HALF_HEIGHT`
+| 1: units of the scene. Orthographic cameras only.
+
+| `CAMERA`
+| `NEAR`, `FAR`
+| 1: distance to the clipping plane, in the units of the scene.
 |===
 
-`getTargetType()` is `NODE`, the only type today. New values can be added to `TargetType` and `Property`, so give a
-`switch` on them a `default`.
+Colours and camera values are not clamped (an emissive colour can be over 1, and cubic interpolations can leave the range
+of the keyframes). Only rotations are treated as quaternions. New values can be added to `TargetType` and `Property`, so
+give a `switch` on them a `default`.
 
 The keyframe times are in seconds, finite and strictly increasing, and there is at least one. The arrays of values hold
 one keyframe after another. They are copied when the channel is created, and the getters return copies of the values as
@@ -227,25 +298,25 @@ value, and after the last one its last value.
 | `Interpolation` | Factory | Between two keyframes
 
 | `STEP`
-| `step(node, property, times, values)`
+| `step(target, property, times, values)`
 | The value of the earlier keyframe is held.
 
 | `LINEAR`
-| `linear(node, property, times, values)`
-| Linear for translations and scales; spherical (slerp) through the shortest path for rotations.
+| `linear(target, property, times, values)`
+| Spherical (slerp) through the shortest path for rotations; linear, value by value, for any other property.
 
 | `CUBICSPLINE`
-| `cubicSpline(node, property, times, values, inTangents, outTangents)`
+| `cubicSpline(target, property, times, values, inTangents, outTangents)`
 | Cubic Hermite spline whose tangents are derivatives *per second*, as in glTF.
 
 | `HERMITE`
-| `hermite(node, property, times, values, inTangents, outTangents)`
+| `hermite(target, property, times, values, inTangents, outTangents)`
 | Cubic Hermite spline whose tangents are given *per segment*: derivatives with respect to the fraction, from 0 to 1, of the
 segment between the two keyframes, as in COLLADA. A per second tangent is the per segment one divided by the length of the
 segment in seconds.
 
 | `BEZIER`
-| `bezier(node, property, times, values, startControlTimes, startControlValues, endControlTimes, endControlValues)`
+| `bezier(target, property, times, values, startControlTimes, startControlValues, endControlTimes, endControlValues)`
 | Cubic Bézier curve with two control points per segment. Control times are in seconds, either one per segment (shared by
 all components) or one per segment and component, and they are clamped to the segment. Control values are one per segment
 and component.
@@ -270,20 +341,28 @@ final var animation = new Animation("slide", List.of(channel));
 == Sampler
 
 An `AnimationSampler` plays one animation of one scene. `sample(time, pose)` evaluates the channels at a time in seconds
-and writes the local transforms of the animated nodes into a pose of that scene.
+and writes into a pose of that scene the transforms and visibility of the animated nodes, the animated colours of the
+materials and the animated parameters of the cameras. All the channels are evaluated before the pose changes.
 
 * Times can be given in any order: the result only depends on the time. Times outside the keyframes of a channel give its
   first or its last value; infinite times are allowed and `NaN` is an `IllegalArgumentException`.
-* A node *without channels* is not touched: it keeps the local transform that it has in the pose (its global matrix still
-  follows its ancestors).
-* A node *with a channel* gets all of its translation, rotation and scale: the properties without a channel take the value
-  of the rest transform of the scene, whatever the pose had before. A rest transform given as a matrix or as a list of
-  operations is decomposed. If that is not possible (shear, or a scale of 0), all three properties need a channel, or the
-  constructor throws `IllegalArgumentException`.
-* Call `pose.reset()` before using a pose with the sampler of another animation. Otherwise the nodes that only the previous
-  animation moves stay where it left them.
-* The animation does not need to be one of `scene.getAnimations()`, but the nodes of its channels must exist.
-* `sampleChannel(channel, time, result, offset)` evaluates one channel without changing any pose.
+* *Only what has a channel is written*; everything else keeps the value that it has in the pose (global matrices still
+  follow the ancestors).
+* A node with a channel of translation, rotation or scale gets all three of them: the properties without a channel take
+  the value of the rest transform of the scene, whatever the pose had before. A rest transform given as a matrix or as a
+  list of operations is decomposed. If that is not possible (shear, or a scale of 0), all three properties need a channel,
+  or the constructor throws `IllegalArgumentException`.
+* A visibility channel does not touch the transform, which does not need to be decomposed.
+* A material only gets the colours that have a channel, and a camera only the parameters that have one.
+* A sampler never fails because of the values of a colour or a camera. If huge keyframes overflow while they are
+  interpolated, an infinite colour value becomes the largest finite one, a colour value that is not a number becomes 0,
+  and a camera parameter that is not a number becomes negative infinity, which gives no projection.
+* Call `pose.reset()` before using a pose with the sampler of another animation. Otherwise whatever only the previous
+  animation changes stays as it left it.
+* The animation does not need to be one of `scene.getAnimations()`, but its targets must exist in the scene, and a camera
+  property must be one of the type of its camera. Otherwise the constructor throws `IllegalArgumentException`.
+* `sampleChannel(channel, time, result, offset)` evaluates one channel, writing `getComponentCount()` values, without
+  changing any pose.
 
 == Playback modes
 
@@ -304,7 +383,8 @@ or not finite are an `IllegalArgumentException`. With `LOOP` the elapsed time `d
 
 == Pose
 
-A `ScenePose` holds the local transform that each node has at a given moment. A new pose is the rest pose of its scene.
+A `ScenePose` holds the local transform and the visibility of each node, the colours of each material and the parameters
+of each camera at a given moment. A new pose is the rest pose of its scene.
 Changing a pose changes neither the scene nor other poses of the same scene.
 
 [cols="2,3", options="header"]
@@ -321,7 +401,17 @@ Changing a pose changes neither the scene nor other poses of the same scene.
 | Replaces it with a matrix.
 
 | `resetLocalTransform(node)`, `reset()`
-| Restores the rest pose of one node or of all of them.
+| `resetLocalTransform` restores the rest transform of one node; `reset` restores everything: transforms, visibility,
+colours and camera parameters.
+
+| `setLocalVisible`, `isLocalVisible`, `isGlobalVisible`
+| See <<_visibility>>.
+
+| `setMaterialColor`, `getMaterialColor`
+| See <<_material_colours>>.
+
+| `setCameraParameter`, `getCameraParameter`, `getViewMatrix`, `getProjectionMatrix`
+| See <<_cameras>>.
 
 | `blend(a, b, factor)`
 | Makes this pose the blend of two poses of the same scene, see <<_blending_two_poses>>.
@@ -355,16 +445,84 @@ first and then read the matrices.
 A pose is not safe for several threads, not even to read it. Use one pose for each thread; all of them can share the scene.
 ====
 
+== Cameras
+
+A `SceneCamera` is an immutable perspective or orthographic projection with its clipping planes. As in glTF and OpenGL it
+looks towards -Z, with +Y up and +X to the right. It is created with `SceneCamera.perspective` (with or without an aspect
+ratio, and a far plane that can be infinite) or `SceneCamera.orthographic` (half width and half height of the view), which
+throw `IllegalArgumentException` for values without a projection. It is not `PinholeCamera` of irurueta-geometry, which
+has neither clipping planes nor orthographic projection, and it is not related to the reconstruction cameras of
+`SfMReader`.
+
+The *view matrix* is asked for a node and the *projection matrix* for a camera, because several nodes can share one
+camera:
+
+[source,java]
+----
+final var node = scene.getNodes().stream().filter(n -> n.getCamera() != null).findFirst().orElseThrow();
+final var view = new float[16];
+final var projection = new float[16];
+if (pose.getViewMatrix(node.getIndex(), view, 0)
+        && pose.getProjectionMatrix(node.getCameraIndex(), (double) width / height, projection, 0)) {
+    // set the uniforms
+}
+----
+
+View matrix::
+`getViewMatrix(node, result, offset)` is the inverse of the translation and rotation of the global matrix of the node; its
+scale is ignored, as glTF says. It can be asked for any node. A node without a rigid part (shear, a scale of 0 or a
+reflection) has no view matrix: zeros are written and `false` is returned. A matrix that cannot be decomposed with `double`
+precision, typically because it was given with `float` values, is decomposed with `float` precision.
+
+Projection matrix::
+`getProjectionMatrix(camera, result, offset)` uses the aspect ratio of the camera (or its half width).
+`getProjectionMatrix(camera, aspectRatio, result, offset)` uses that of the viewport instead: it keeps the vertical field
+of view, or the half height, and changes the horizontal extent. The aspect ratio must be positive and finite. Depth goes
+from -1 to 1, as in OpenGL ES.
+
+No projection::
+`false` is returned and zeros are written when there is none: the camera has no aspect ratio and the first method is used,
+or the current parameters are not valid (for example a field of view outside (0, π), near or half sizes that are not
+positive, or far not greater than near). A frame never throws because of the contents of a file.
+
+Parameters::
+`setCameraParameter(camera, property, value)` and `getCameraParameter(camera, property)` read and change them. The
+property must be one of the type of the camera, `NaN` is rejected, and values without a projection are accepted.
+
+Visibility does not affect cameras: a hidden node still has its view matrix.
+
+== Material colours
+
+`getMaterialColor(material, property, result, offset)` writes a colour of the material of an index, as `float` values in
+the colour space of `Material`: 4 values for `BASE_COLOR` (linear, with opacity), 3 for `EMISSIVE_COLOR` (linear) and 3
+for `AMBIENT_COLOR`, `DIFFUSE_COLOR` and `SPECULAR_COLOR` (sRGB divided by 255). It returns `false` when neither the
+material nor the pose has that colour, and writes zeros, or opaque white for the base colour.
+`setMaterialColor(material, property, values, offset)` changes it in the pose and makes it available; values must be
+finite and are not clamped. The `Material` of the chunks is never changed.
+
+The index of the material of a chunk is `scene.getMaterialIndex(chunk.getMaterial())`, -1 if it has none.
+
+== Visibility
+
+Each node has its own (*local*) visibility, and it is *globally* visible only if it and all its ancestors are
+(`isGlobalVisible`). `setLocalVisible` changes only that node, so showing a parent again restores its descendants as they
+were. Hidden nodes still give their chunks: the renderer skips them with `isGlobalVisible`. Hiding a node does not change
+its matrices nor its camera. Global visibility is computed for all the nodes in one pass when it is first read after a
+change, independently of the matrices.
+
 == Blending two poses
 
-`pose.blend(a, b, factor)` makes `pose` the blend of `a` (factor 0) and `b` (factor 1), node by node and in local space,
-typically to change from one animation to another without a jump. `pose` can be `a` or `b`; the other poses are not
+`pose.blend(a, b, factor)` makes `pose` the blend of `a` (factor 0) and `b` (factor 1): node by node and in local space,
+material by material and camera by camera, typically to change from one animation to another without a jump. `pose` can be `a` or `b`; the other poses are not
 changed.
 
-* With a factor of 0 or 1 every node gets exactly the local transform of `a` or of `b`.
+* With a factor of 0 or 1 everything is copied exactly from `a` or from `b`.
 * Otherwise translations and scales are interpolated linearly, and rotations spherically along the shortest arc.
 * A node set as a matrix or as a list of operations is decomposed. If that is not possible in one of the two poses, the 16
   values of the two local matrices are interpolated linearly instead.
+* Colours and camera parameters are interpolated linearly. A colour is available if it is in either of the two poses.
+* Visibility, and a camera parameter that is not finite in either pose (an infinite far plane or a missing aspect ratio),
+  come from the nearest pose: `a` for a factor below 0.5 and `b` from 0.5.
 * Poses of another `Scene`, and factors that are `NaN` or outside [0, 1], are an `IllegalArgumentException`.
 
 == Matrix layout
@@ -381,8 +539,8 @@ changed.
 
 == Complete example
 
-Each frame goes through the same steps: the time, the sample, an optional blend with the previous animation, the matrices
-and the drawing.
+Each frame goes through the same steps: the time, the sample, an optional blend with the previous animation, the matrices,
+the camera and the drawing.
 
 [mermaid]
 ....
@@ -393,16 +551,19 @@ flowchart TD
     Q -->|Yes| B["Sample the previous animation, then ScenePose.blend"]
     Q -->|No| G["getGlobalMatrices and getNormalMatrices"]
     B --> G
-    G --> D["Set the uniforms and draw each mesh"]
+    G --> C["getViewMatrix and getProjectionMatrix of the camera"]
+    C --> D["Skip hidden nodes, getMaterialColor, set the uniforms and draw each mesh"]
 ....
 
 The graphics API is left behind the small interface `Renderer`, which the application implements. With OpenGL, `upload`
-creates a vertex array for each chunk and `draw` sets the uniforms with `glUniformMatrix4fv` and `glUniformMatrix3fv`
-(with `transpose` set to `false`). The application calls `load` once, `play` when it wants to start or change an
+creates a vertex array for each chunk, `camera` and `draw` set the uniforms with `glUniformMatrix4fv`,
+`glUniformMatrix3fv` (with `transpose` set to `false`) and `glUniform4fv`. The first camera of the scene that has a node
+is used; without one, the renderer keeps its own. The application calls `load` once, `play` when it wants to start or change an
 animation, and `frame` once for each frame, with the time of its own clock in seconds.
 
 [source,java]
 ----
+import com.irurueta.geometry.io.AnimationChannel;
 import com.irurueta.geometry.io.AnimationSampler;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GLTFReader;
@@ -412,10 +573,12 @@ import com.irurueta.geometry.io.NotAvailableException;
 import com.irurueta.geometry.io.NotReadyException;
 import com.irurueta.geometry.io.PlaybackMode;
 import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneNode;
 import com.irurueta.geometry.io.ScenePose;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public final class AnimationExample {
@@ -426,11 +589,15 @@ public final class AnimationExample {
         /** Uploads the arrays of a chunk (positions, normals, indices...) and returns a handle. */
         int upload(DataChunk chunk);
 
-        /** Sets the uniforms with the matrices found at the given offsets and draws the mesh. */
-        void draw(int mesh, float[] model, int modelOffset, float[] normal, int normalOffset, boolean mirrored);
+        /** Sets the uniforms of the view and projection matrices. */
+        void camera(float[] view, float[] projection);
+
+        /** Sets the uniforms with the matrices found at the given offsets and the base colour, and draws the mesh. */
+        void draw(int mesh, float[] model, int modelOffset, float[] normal, int normalOffset, float[] baseColor,
+                  boolean mirrored);
     }
 
-    private record Mesh(int handle, int node) {
+    private record Mesh(int handle, int node, int material) {
     }
 
     /** An animation being played: its sampler, its own pose and when it started. */
@@ -463,6 +630,14 @@ public final class AnimationExample {
 
     private float[] normals;
 
+    private final float[] view = new float[16];
+
+    private final float[] projection = new float[16];
+
+    private final float[] baseColor = new float[4];
+
+    private SceneNode cameraNode;
+
     public AnimationExample(final Renderer renderer) {
         this.renderer = renderer;
     }
@@ -480,11 +655,13 @@ public final class AnimationExample {
             blended = new ScenePose(scene);
             models = new float[16 * scene.getNodeCount()];
             normals = new float[9 * scene.getNodeCount()];
+            cameraNode = scene.getNodes().stream().filter(n -> n.getCamera() != null).findFirst().orElse(null);
 
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 // chunk.getTransform() is not used: the matrix of the pose replaces it
-                meshes.add(new Mesh(renderer.upload(chunk), chunk.getNode().getIndex()));
+                meshes.add(new Mesh(renderer.upload(chunk), chunk.getNode().getIndex(),
+                        scene.getMaterialIndex(chunk.getMaterial())));
             }
         }
     }
@@ -497,8 +674,8 @@ public final class AnimationExample {
         current = new Track(sampler, new ScenePose(scene), now);
     }
 
-    /** Draws a frame: time, sample, optional blend, matrices and drawing. */
-    public void frame(final double now) {
+    /** Draws a frame for a viewport: time, sample, optional blend, matrices, camera and drawing. */
+    public void frame(final double now, final double aspectRatio) {
         var pose = restPose;
         if (current != null) {
             current.sample(now);
@@ -515,9 +692,22 @@ public final class AnimationExample {
         // all the nodes have been changed, so the matrices are computed only once
         pose.getGlobalMatrices(models, 0);
         pose.getNormalMatrices(normals, 0);
+        if (cameraNode != null && pose.getViewMatrix(cameraNode.getIndex(), view, 0)
+                && pose.getProjectionMatrix(cameraNode.getCameraIndex(), aspectRatio, projection, 0)) {
+            renderer.camera(view, projection);
+        }
         for (final var mesh : meshes) {
+            if (!pose.isGlobalVisible(mesh.node())) {
+                continue;
+            }
+            if (mesh.material() < 0) {
+                Arrays.fill(baseColor, 1.0f);
+            } else {
+                pose.getMaterialColor(mesh.material(), AnimationChannel.Property.BASE_COLOR, baseColor, 0);
+            }
             final var model = 16 * mesh.node();
-            renderer.draw(mesh.handle(), models, model, normals, 9 * mesh.node(), isMirrored(models, model));
+            renderer.draw(mesh.handle(), models, model, normals, 9 * mesh.node(), baseColor,
+                    isMirrored(models, model));
         }
     }
 
@@ -531,7 +721,7 @@ public final class AnimationExample {
 ----
 
 `load` and `play` allocate memory (each `play` creates a sampler and a pose), so call them when the animation changes, not
-in each frame. Sampling, blending and computing the matrices allocate nothing.
+in each frame. Sampling, blending, computing the matrices and reading colours and visibility allocate nothing.
 
 == Things to take care of
 
@@ -541,14 +731,16 @@ the indices to correct it, but here the indices are those of the file, so tell t
 that draw call).
 
 Threads::
-A `Scene`, its animations and their channels are immutable, so several threads can share them. A sampler remembers where
+A `Scene`, its cameras, animations and channels are immutable, so several threads can share them (do not change the
+materials of `getMaterials()` while other threads read them). A sampler remembers where
 each channel was last evaluated and a pose computes its matrices lazily, so use *one sampler and one pose for each thread*.
 
 Memory::
 The scene, its animations and the poses are held in the heap. Keyframes take about twice their size in `double` values,
-whatever the size of the chunks, and a pose holds 42 `double` values, one `int` and one `boolean` for each node. The
-constructors allocate everything: evaluating samplers and poses again and again allocates nothing, and the time to sample
-depends on the number of channels, not on the number of nodes.
+whatever the size of the chunks. A pose holds 42 `double` values, one `int` and three `boolean` for each node, 6 `double`
+values for each camera and 16 `double` values and 5 `boolean` for each material, and the scene keeps the rest colours of
+each material. The constructors allocate everything: evaluating samplers and poses again and again allocates nothing
+(except to report an error), and the time to sample depends on the number of channels, not on the size of the scene.
 
 Conversion::
 Writers still place each chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each chunk is
@@ -560,9 +752,9 @@ as separate surfaces, with a gap between them, see the limit of different transf
 
 == Not read yet
 
-Skins, morph targets and cameras of a file are not read. Animations are read from glTF only, and only those of the
-translation, rotation and scale of nodes: see xref:format-gltf.adoc#_animations[the glTF page]. No writer writes
-animations.
+Skins, morph targets and lights of a file are not read. Animations, cameras and visibility are read from glTF only, and
+animations only of the properties listed in xref:format-gltf.adoc#_animations[the glTF page]. No writer writes
+animations, cameras or visibility.
 
 == Related classes
 
@@ -581,6 +773,10 @@ animations.
 | `SceneNode`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneNode.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneNode.html[Javadoc]
+
+| `SceneCamera`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneCamera.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneCamera.html[Javadoc]
 
 | `NodeTransform`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NodeTransform.java[Source]

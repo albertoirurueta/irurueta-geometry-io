@@ -61,6 +61,11 @@ class AnimationTest {
     private static final double[] VALUE = {1.0, 2.0, 3.0};
 
     /**
+     * Value of one component, valid for a visibility.
+     */
+    private static final double[] VISIBLE = {1.0};
+
+    /**
      * The name and channels are kept and the duration is the latest time.
      */
     @Test
@@ -139,6 +144,34 @@ class AnimationTest {
     void constructor_whenTwoChannelsAnimateTheSameProperty_throwsIllegalArgumentException() {
         final var channels = List.of(channel(NODE, Property.SCALE, LAST_TIME),
                 channel(NODE, Property.SCALE, EARLIER_TIME));
+
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, channels));
+    }
+
+    /**
+     * The same index in targets of different types is not a repeated target.
+     */
+    @Test
+    void constructor_whenTargetTypesDiffer_acceptsTheSameIndex() {
+        final var time = new double[]{EARLIER_TIME};
+        final var visibility = AnimationChannel.step(NODE, Property.VISIBILITY, time, VISIBLE);
+        final var color = AnimationChannel.step(NODE, Property.DIFFUSE_COLOR, time, VALUE);
+        final var near = AnimationChannel.step(NODE, Property.NEAR, time, VISIBLE);
+        final var translation = channel(NODE, Property.TRANSLATION, EARLIER_TIME);
+
+        final var animation = new Animation(NAME, List.of(visibility, color, near, translation));
+
+        assertEquals(List.of(visibility, color, near, translation), animation.getChannels());
+    }
+
+    /**
+     * Two channels of the same property of a material are rejected.
+     */
+    @Test
+    void constructor_whenTwoChannelsAnimateTheSameMaterialProperty_throwsIllegalArgumentException() {
+        final var channels = List.of(
+                AnimationChannel.step(NODE, Property.EMISSIVE_COLOR, new double[]{LAST_TIME}, VALUE),
+                AnimationChannel.step(NODE, Property.EMISSIVE_COLOR, new double[]{EARLIER_TIME}, VALUE));
 
         assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, channels));
     }

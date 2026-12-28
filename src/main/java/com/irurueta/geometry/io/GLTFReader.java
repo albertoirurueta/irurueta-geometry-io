@@ -20,6 +20,7 @@ import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.ImageSize;
 import com.irurueta.geometry.io.internal.gltf.GLTFAnimationReader;
 import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
+import com.irurueta.geometry.io.internal.gltf.GLTFCameraDecoder;
 import com.irurueta.geometry.io.internal.gltf.GLTFDocument;
 import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
 import com.irurueta.geometry.io.internal.gltf.GLTFMaterialDecoder;
@@ -40,10 +41,11 @@ import java.util.TreeSet;
 /**
  * Reads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
  * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy, the
- * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Node animations
- * are read when animated reading is enabled. Draco and meshopt compression, skinning, morph targets, cameras and lights
- * are not read, and remote images and buffers are not downloaded. Files that require an extension that is not supported
- * are rejected with a clear error.
+ * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Animations,
+ * cameras and node visibility ({@code KHR_node_visibility}, {@code KHR_animation_pointer}) are read when animated
+ * reading is enabled. Draco and meshopt compression, skinning, morph targets and lights are not read, and remote images
+ * and buffers are not downloaded. Files that require an extension that is not supported are rejected with a clear
+ * error.
  * <p>
  * By default the node hierarchy is flattened: transforms are applied to the data, so the chunks that are returned have
  * no transform and no node. When animated reading is enabled with {@link #setAnimationEnabled(boolean)}, the hierarchy
@@ -52,14 +54,31 @@ import java.util.TreeSet;
  * <p>
  * The scene of an animated reading also has the animations of the file, one {@link Animation} for each one, in order
  * and with its name (see {@link Scene#getAnimations()}). The translation, rotation and scale of nodes are read, with
- * the {@code STEP}, {@code LINEAR} and {@code CUBICSPLINE} interpolations. Times are in seconds, quaternions are (a, b,
- * c, d), scalar first, and matrices are column-major. The tangents of {@code CUBICSPLINE} are derivatives per second.
- * Signs of consecutive quaternions are aligned, which only differs from strict glTF for cubic rotations whose
- * consecutive keyframes have a negative dot product. Channels with the path {@code weights} or {@code pointer}, without
- * a node, or whose node is not reached by the scene, are skipped, so an animation can have no channels. Any other error
- * of an animation makes {@link #read()} fail with a {@link GeometryDataException}. Keyframes are held in the heap,
- * about twice their size in {@code double}, whatever the size of the chunks. When animated reading is disabled,
- * animations are not parsed, so a file with a wrong animation is still read.
+ * the {@code STEP}, {@code LINEAR} and {@code CUBICSPLINE} interpolations. Times are in seconds, angles in radians,
+ * quaternions are (a, b, c, d), scalar first, and matrices are column-major. The tangents of {@code CUBICSPLINE} are
+ * derivatives per second. Signs of consecutive quaternions are aligned, which only differs from strict glTF for cubic
+ * rotations whose consecutive keyframes have a negative dot product.
+ * <p>
+ * Channels with the path {@code pointer} ({@code KHR_animation_pointer}) are read when they point to one of these
+ * properties: {@code /nodes/{i}/translation}, {@code rotation}, {@code scale} and
+ * {@code extensions/KHR_node_visibility/visible}; {@code /materials/{i}/pbrMetallicRoughness/baseColorFactor} (not
+ * in materials with {@code KHR_materials_pbrSpecularGlossiness}) and {@code emissiveFactor} (multiplied by the
+ * emissive strength); {@code /cameras/{i}/perspective/yfov}, {@code aspectRatio}, {@code znear} and {@code zfar};
+ * and {@code /cameras/{i}/orthographic/xmag}, {@code ymag}, {@code znear} and {@code zfar}. An {@code aspectRatio}
+ * or a {@code zfar} can only be animated when the camera defines it. Other pointers are skipped and the rest of the
+ * file is read. Channels with the path {@code weights}, a {@code pointer} path without a pointer, other paths without
+ * a node, or whose node is not reached by the scene, are also skipped, so an animation can have no channels. Any
+ * other error of an animation makes {@link #read()} fail with a {@link GeometryDataException}. Keyframes are held in
+ * the heap, about twice their size in {@code double}, whatever the size of the chunks.
+ * <p>
+ * The scene also has the cameras of the file (see {@link Scene#getCameras()}), in order, with the camera and the
+ * visibility of each node, and the materials (see {@link Scene#getMaterials()}), which are the instances that the
+ * chunks share: a renderer gets the index of the material of a chunk, to ask a {@link ScenePose} for its animated
+ * colours, with {@code scene.getMaterialIndex(chunk.getMaterial())}. Animations never change a {@link Material}.
+ * Hidden nodes still give their chunks, so a renderer must skip those whose node is hidden, as given by
+ * {@link ScenePose#isGlobalVisible(int)}. A camera that is not valid makes {@link #read()} fail with a
+ * {@link GeometryDataException}. When animated reading is disabled, animations, cameras and visibility are not
+ * parsed, so a file where they are wrong is still read.
  * <p>
  * The structure of the document (not its data) is read when {@link #read()} is called: materials are converted, so
  * chunks share their material instances, and the images used by the materials are delivered to the listener (when it
@@ -616,19 +635,22 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
     }
 
     /**
-     * Gets the hierarchy of the default scene, whose scene has the animations of the document.
+     * Gets the hierarchy of the default scene, whose scene has the cameras, the node attributes, the materials and the
+     * animations of the document. The contents are added first, so that animations can refer to them.
      *
      * @param nodes  nodes of the document.
      * @param meshes meshes of the document.
      * @param roots  root nodes of each scene.
      * @return hierarchy of the scene.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the hierarchy or an animation is not valid.
+     * @throws GeometryDataException if the hierarchy, a camera, a node or an animation is not valid.
      */
     private GLTFScene.Hierarchy animatedHierarchy(
             final List<GLTFScene.Node> nodes, final List<GLTFScene.Mesh> meshes, final List<int[]> roots)
             throws IOException, GeometryDataException {
-        final var hierarchy = GLTFScene.hierarchy(nodes, meshes, roots, document.getDefaultScene());
+        final var cameras = GLTFCameraDecoder.decode(document.readCameras());
+        final var hierarchy = GLTFScene.hierarchy(nodes, meshes, roots, document.getDefaultScene())
+                .withContents(cameras, document.readNodeAttributes(), materials);
         return hierarchy.withAnimations(new GLTFAnimationReader(document, buffers, hierarchy).read());
     }
 

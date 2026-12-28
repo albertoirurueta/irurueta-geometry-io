@@ -26,10 +26,15 @@ package com.irurueta.geometry.io;
  * {@link ScenePose} of the scene instead of that transform, never both.
  * <p>
  * The scene also has the animations of the file (see {@link Scene#getAnimations()}), which an {@link AnimationSampler}
- * plays. Times are in seconds, quaternions are (a, b, c, d), scalar first, and matrices are column-major. Which
- * properties and interpolations are read, and which channels are skipped, depends on the format and is documented by
- * each reader. Keyframes are held in the heap, so their memory grows with the number of keyframes of the file. When
- * animated reading is disabled, animations are not read.
+ * plays. Times are in seconds, angles in radians, quaternions are (a, b, c, d), scalar first, and matrices are
+ * column-major. When the format defines them, the scene also has the cameras (see {@link Scene#getCameras()}), the
+ * visibility of the nodes and the materials (see {@link Scene#getMaterials()}), which are the instances that the chunks
+ * share, so a renderer gets the index of the material of a chunk with
+ * {@code scene.getMaterialIndex(chunk.getMaterial())}. Hidden nodes still give their chunks: a renderer skips those
+ * that {@link ScenePose#isGlobalVisible(int)} reports as hidden. Which properties and interpolations are read, and
+ * which channels are skipped, depends on the format and is documented by each reader. Keyframes are held in the heap,
+ * so their memory grows with the number of keyframes of the file. When animated reading is disabled, animations,
+ * cameras and visibility are not read.
  */
 public interface AnimatableReader {
 

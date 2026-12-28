@@ -36,7 +36,9 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * The document only holds the structure (buffers, buffer views, accessors, images, samplers, textures, materials,
  * meshes, nodes and scenes) as the immutable records declared here, which are read in any order of keys and ignoring
  * the keys that are unknown. Animations are not parsed when the file is opened, only when {@link #readAnimations()} is
- * called, so that a file with wrong animations can still be read as a static one. The binary data is never read nor
+ * called, so that a file with wrong animations can still be read as a static one. The same happens with cameras
+ * ({@link #readCameras()}) and with the camera and the visibility of the nodes ({@link #readNodeAttributes()}). The
+ * binary data is never read nor
  * kept: the contents of the BIN chunk are given as a range of the file access ({@link #getBinaryChunkStart()},
  * {@link #getBinaryChunkLength()}), external files are only named, and the position of a {@code data:} URI is kept
  * ({@link Buffer#dataUriPosition()},
@@ -51,8 +53,9 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * The structure is validated when it is opened: version 1 or a {@code minVersion} over 2.0, a required extension that
  * is not supported (the compressions {@code KHR_draco_mesh_compression} and {@code EXT_meshopt_compression} say so),
  * compressed data without an uncompressed fallback, missing required values and every index that is out of range are
- * errors reported as {@link GeometryDataException}. {@code KHR_mesh_quantization} and the {@code KHR_materials_*}
- * extensions are supported (the latter ones are optional and the ones that are not modelled are ignored).
+ * errors reported as {@link GeometryDataException}. {@code KHR_mesh_quantization}, {@code KHR_node_visibility},
+ * {@code KHR_animation_pointer} and the {@code KHR_materials_*} extensions are supported (the latter ones are optional
+ * and the ones that are not modelled are ignored).
  * <p>
  * A local parser of glTF is needed because no library of this project reads it and no new runtime dependency is
  * allowed. The file access is not closed by the document, and instances are not thread safe.
@@ -67,7 +70,7 @@ public final class GLTFDocument {
 
     /**
      * Nesting of the object that contains a member of the root object, used to resume parsing at the position of the
-     * animations.
+     * animations, the cameras or the nodes.
      */
     private static final int ROOT_MEMBER_DEPTH = 1;
 
@@ -193,7 +196,8 @@ public final class GLTFDocument {
             EXT_TEXTURE_TRANSFORM, EXT_MATERIALS_UNLIT, EXT_MATERIALS_SPECULAR, EXT_MATERIALS_IOR,
             EXT_MATERIALS_TRANSMISSION, EXT_MATERIALS_VOLUME, EXT_MATERIALS_CLEARCOAT, EXT_MATERIALS_SHEEN,
             EXT_MATERIALS_IRIDESCENCE, EXT_MATERIALS_ANISOTROPY, EXT_MATERIALS_DISPERSION,
-            EXT_MATERIALS_DIFFUSE_TRANSMISSION, EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS);
+            EXT_MATERIALS_DIFFUSE_TRANSMISSION, EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS, EXT_NODE_VISIBILITY,
+            EXT_ANIMATION_POINTER);
 
     /**
      * Interpolations that an animation sampler can have.
@@ -290,6 +294,16 @@ public final class GLTFDocument {
      * Position of the value of the animations, or -1 if there are none.
      */
     private long animationsPosition = -1;
+
+    /**
+     * Position of the value of the cameras, or -1 if there are none.
+     */
+    private long camerasPosition = -1;
+
+    /**
+     * Position of the value of the nodes, or -1 if there are none.
+     */
+    private long nodesPosition = -1;
 
     /**
      * Version of the asset, or null if it is absent.
@@ -443,6 +457,55 @@ public final class GLTFDocument {
             parseArray(parser, animations, this::parseAnimation);
         }
         return Collections.unmodifiableList(animations);
+    }
+
+    /**
+     * Parses the cameras of the file, which are not parsed when it is opened. It moves the file access, and every call
+     * parses them again.
+     * <p>
+     * The type of each camera and the presence of the object of its type are checked. The object of the other type is
+     * ignored, and the values are not checked.
+     *
+     * @return cameras in the order of the file, or an empty list if there are none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the cameras are not valid.
+     */
+    public List<Camera> readCameras() throws IOException, GeometryDataException {
+        final var entries = new ArrayList<CameraEntry>();
+        if (camerasPosition >= 0) {
+            final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
+            parser.seek(camerasPosition, ROOT_MEMBER_DEPTH);
+            parseArray(parser, entries, (p, i) -> parseCameraEntry(p));
+        }
+        // the type can follow the objects, so the one of the type is parsed once the whole camera has been read
+        final var cameras = new ArrayList<Camera>(entries.size());
+        for (final var entry : entries) {
+            cameras.add(parseCamera(entry, at(KEY_CAMERAS, cameras.size())));
+        }
+        return Collections.unmodifiableList(cameras);
+    }
+
+    /**
+     * Parses the camera and the visibility of each node, which are not parsed when the file is opened. It moves the
+     * file access, and every call parses them again.
+     *
+     * @return attributes of each node in the order of the file, or an empty list if there are no nodes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the attributes are not valid, a camera is out of range or the nodes are
+     *                               repeated.
+     */
+    public List<NodeAttributes> readNodeAttributes() throws IOException, GeometryDataException {
+        final var attributes = new ArrayList<NodeAttributes>();
+        if (nodesPosition >= 0) {
+            final var cameraCount = countCameras();
+            final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
+            parser.seek(nodesPosition, ROOT_MEMBER_DEPTH);
+            parseArray(parser, attributes, (p, i) -> parseNodeAttributes(p, i, cameraCount));
+        }
+        if (attributes.size() != nodes.size()) {
+            throw new GeometryDataException("The nodes are repeated");
+        }
+        return Collections.unmodifiableList(attributes);
     }
 
     /**
@@ -617,7 +680,14 @@ public final class GLTFDocument {
                 case KEY_TEXTURES -> parseArray(parser, textures, (p, i) -> parseTexture(p));
                 case KEY_MATERIALS -> parseArray(parser, materials, this::parseMaterial);
                 case KEY_MESHES -> parseArray(parser, meshes, this::parseMesh);
-                case KEY_NODES -> parseArray(parser, nodes, (p, i) -> parseNode(p));
+                case KEY_NODES -> {
+                    nodesPosition = parser.getPosition();
+                    parseArray(parser, nodes, (p, i) -> parseNode(p));
+                }
+                case KEY_CAMERAS -> {
+                    camerasPosition = parser.getPosition();
+                    parser.skipValue();
+                }
                 case KEY_SCENES -> parseArray(parser, scenes, (p, i) -> parseScene(p));
                 case KEY_EXTENSIONS_REQUIRED -> parseStrings(parser, extensionsRequired);
                 case KEY_ANIMATIONS -> {
@@ -1348,6 +1418,183 @@ public final class GLTFDocument {
     }
 
     /**
+     * Counts the cameras, without parsing them.
+     *
+     * @return number of cameras.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private int countCameras() throws IOException, GeometryDataException {
+        var count = 0;
+        if (camerasPosition >= 0) {
+            final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
+            parser.seek(camerasPosition, ROOT_MEMBER_DEPTH);
+            parser.beginArray();
+            while (parser.hasNext()) {
+                parser.skipValue();
+                count++;
+            }
+            parser.endArray();
+        }
+        return count;
+    }
+
+    /**
+     * Parses the members of a camera, keeping the positions of the objects of both types.
+     *
+     * @param parser parser positioned at the value.
+     * @return members of the camera.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static CameraEntry parseCameraEntry(final JsonParser parser) throws IOException, GeometryDataException {
+        String name = null;
+        String type = null;
+        var perspectivePosition = -1L;
+        var orthographicPosition = -1L;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            switch (parser.nextName()) {
+                case KEY_NAME -> name = parser.nextString();
+                case KEY_TYPE -> type = parser.nextString();
+                case KEY_PERSPECTIVE -> {
+                    perspectivePosition = parser.getPosition();
+                    parser.skipValue();
+                }
+                case KEY_ORTHOGRAPHIC -> {
+                    orthographicPosition = parser.getPosition();
+                    parser.skipValue();
+                }
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        return new CameraEntry(name, type, perspectivePosition, orthographicPosition);
+    }
+
+    /**
+     * Parses the object of the type of a camera.
+     *
+     * @param entry members of the camera.
+     * @param owner description of the camera.
+     * @return camera.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the type is missing or unknown, the object of the type is missing or the JSON
+     *                               is malformed.
+     */
+    private Camera parseCamera(final CameraEntry entry, final String owner)
+            throws IOException, GeometryDataException {
+        final var type = entry.type();
+        if (type == null) {
+            throw new GeometryDataException(owner + " has no type");
+        }
+        final var perspective = KEY_PERSPECTIVE.equals(type);
+        if (!perspective && !KEY_ORTHOGRAPHIC.equals(type)) {
+            throw new GeometryDataException(field(owner, KEY_TYPE) + ' ' + type + NOT_SUPPORTED);
+        }
+        final var position = perspective ? entry.perspectivePosition() : entry.orthographicPosition();
+        if (position < 0) {
+            throw new GeometryDataException(owner + " has no " + type);
+        }
+        var aspectRatio = Double.NaN;
+        var yfov = Double.NaN;
+        var xmag = Double.NaN;
+        var ymag = Double.NaN;
+        var znear = Double.NaN;
+        var zfar = Double.NaN;
+        final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
+        parser.seek(position, ELEMENT_DEPTH);
+        parser.beginObject();
+        while (parser.hasNext()) {
+            final var key = parser.nextName();
+            switch (key) {
+                case KEY_ZNEAR -> znear = parser.nextDouble();
+                case KEY_ZFAR -> zfar = parser.nextDouble();
+                case KEY_ASPECT_RATIO, KEY_YFOV -> {
+                    if (!perspective) {
+                        parser.skipValue();
+                    } else if (KEY_YFOV.equals(key)) {
+                        yfov = parser.nextDouble();
+                    } else {
+                        aspectRatio = parser.nextDouble();
+                    }
+                }
+                case KEY_XMAG, KEY_YMAG -> {
+                    if (perspective) {
+                        parser.skipValue();
+                    } else if (KEY_XMAG.equals(key)) {
+                        xmag = parser.nextDouble();
+                    } else {
+                        ymag = parser.nextDouble();
+                    }
+                }
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        return new Camera(entry.name(), type, aspectRatio, yfov, xmag, ymag, znear, zfar);
+    }
+
+    /**
+     * Parses the camera and the visibility of a node.
+     *
+     * @param parser      parser positioned at the value.
+     * @param index       index of the node.
+     * @param cameraCount number of cameras of the file.
+     * @return attributes of the node.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the camera is out of range.
+     */
+    private static NodeAttributes parseNodeAttributes(final JsonParser parser, final int index, final int cameraCount)
+            throws IOException, GeometryDataException {
+        var camera = -1;
+        var visible = true;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            switch (parser.nextName()) {
+                case KEY_CAMERA -> {
+                    camera = parser.nextInt();
+                    checkIndex(field(at(KEY_NODES, index), KEY_CAMERA), camera, cameraCount);
+                }
+                case KEY_EXTENSIONS -> visible = parseNodeExtensions(parser);
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        return new NodeAttributes(camera, visible);
+    }
+
+    /**
+     * Parses the extensions of a node.
+     *
+     * @param parser parser positioned at the value.
+     * @return false if the node is hidden by {@code KHR_node_visibility}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static boolean parseNodeExtensions(final JsonParser parser) throws IOException, GeometryDataException {
+        var visible = true;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            if (EXT_NODE_VISIBILITY.equals(parser.nextName())) {
+                parser.beginObject();
+                while (parser.hasNext()) {
+                    if (KEY_VISIBLE.equals(parser.nextName())) {
+                        visible = parser.nextBoolean();
+                    } else {
+                        parser.skipValue();
+                    }
+                }
+                parser.endObject();
+            } else {
+                parser.skipValue();
+            }
+        }
+        parser.endObject();
+        return visible;
+    }
+
+    /**
      * Parses a scene.
      *
      * @param parser parser positioned at the value.
@@ -1463,7 +1710,7 @@ public final class GLTFDocument {
         if (target == null) {
             throw new GeometryDataException(owner + " has no target");
         }
-        return new AnimationChannel(sampler, target.node(), target.path());
+        return new AnimationChannel(sampler, target.node(), target.path(), target.pointer());
     }
 
     /**
@@ -1479,6 +1726,7 @@ public final class GLTFDocument {
             throws IOException, GeometryDataException {
         var node = -1;
         String path = null;
+        String pointer = null;
         parser.beginObject();
         while (parser.hasNext()) {
             switch (parser.nextName()) {
@@ -1487,6 +1735,7 @@ public final class GLTFDocument {
                     checkIndex(field(owner, KEY_NODE), node, nodes.size());
                 }
                 case KEY_PATH -> path = parser.nextString();
+                case KEY_EXTENSIONS -> pointer = parseTargetExtensions(parser);
                 default -> parser.skipValue();
             }
         }
@@ -1494,7 +1743,37 @@ public final class GLTFDocument {
         if (path == null) {
             throw new GeometryDataException(owner + " has no path");
         }
-        return new ChannelTarget(node, path);
+        return new ChannelTarget(node, path, pointer);
+    }
+
+    /**
+     * Parses the extensions of the target of a channel of an animation.
+     *
+     * @param parser parser positioned at the value.
+     * @return pointer of {@code KHR_animation_pointer}, or null if there is none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static String parseTargetExtensions(final JsonParser parser) throws IOException, GeometryDataException {
+        String pointer = null;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            if (EXT_ANIMATION_POINTER.equals(parser.nextName())) {
+                parser.beginObject();
+                while (parser.hasNext()) {
+                    if (PATH_POINTER.equals(parser.nextName())) {
+                        pointer = parser.nextString();
+                    } else {
+                        parser.skipValue();
+                    }
+                }
+                parser.endObject();
+            } else {
+                parser.skipValue();
+            }
+        }
+        parser.endObject();
+        return pointer;
     }
 
     /**
@@ -1999,8 +2278,46 @@ public final class GLTFDocument {
      * @param sampler index of the sampler in the animation, which is valid.
      * @param node    index of the node, or -1 if absent. It is a valid index otherwise.
      * @param path    animated property as written in the file, which is not validated.
+     * @param pointer JSON pointer of {@code KHR_animation_pointer} as written in the file, which is not validated, or
+     *                null if absent.
      */
-    public record AnimationChannel(int sampler, int node, String path) {
+    public record AnimationChannel(int sampler, int node, String path, String pointer) {
+
+        /**
+         * Constructor of a channel without pointer.
+         *
+         * @param sampler index of the sampler in the animation.
+         * @param node    index of the node, or -1.
+         * @param path    animated property.
+         */
+        public AnimationChannel(final int sampler, final int node, final String path) {
+            this(sampler, node, path, null);
+        }
+    }
+
+    /**
+     * Camera. Values that are absent, or that do not belong to the type of the camera, are {@code NaN}.
+     *
+     * @param name        name, or null.
+     * @param type        {@code perspective} or {@code orthographic}.
+     * @param aspectRatio aspect ratio of a perspective camera.
+     * @param yfov        vertical field of view in radians of a perspective camera.
+     * @param xmag        horizontal magnification of an orthographic camera.
+     * @param ymag        vertical magnification of an orthographic camera.
+     * @param znear       distance to the near clipping plane.
+     * @param zfar        distance to the far clipping plane.
+     */
+    public record Camera(String name, String type, double aspectRatio, double yfov, double xmag, double ymag,
+                         double znear, double zfar) {
+    }
+
+    /**
+     * Attributes of a node that only matter when it is animated or it holds a camera.
+     *
+     * @param camera  index of the camera, which is valid, or -1 if absent.
+     * @param visible false if {@code KHR_node_visibility} hides the node (default true).
+     */
+    public record NodeAttributes(int camera, boolean visible) {
     }
 
     /**
@@ -2100,10 +2417,22 @@ public final class GLTFDocument {
     /**
      * Target of a channel of an animation, used while it is parsed.
      *
-     * @param node index of the node, or -1.
-     * @param path animated property.
+     * @param node    index of the node, or -1.
+     * @param path    animated property.
+     * @param pointer pointer of {@code KHR_animation_pointer}, or null.
      */
-    private record ChannelTarget(int node, String path) {
+    private record ChannelTarget(int node, String path, String pointer) {
+    }
+
+    /**
+     * Members of a camera, used while it is parsed.
+     *
+     * @param name                 name, or null.
+     * @param type                 type, or null.
+     * @param perspectivePosition  position of the value of the perspective object, or -1.
+     * @param orthographicPosition position of the value of the orthographic object, or -1.
+     */
+    private record CameraEntry(String name, String type, long perspectivePosition, long orthographicPosition) {
     }
 
     /**

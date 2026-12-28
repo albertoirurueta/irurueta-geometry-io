@@ -21,8 +21,10 @@ import com.irurueta.geometry.Quaternion;
 import com.irurueta.geometry.io.Animation;
 import com.irurueta.geometry.io.AnimationChannel;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneCamera;
 import com.irurueta.geometry.io.SceneNode;
 import com.irurueta.geometry.io.ScenePose;
 import com.irurueta.statistics.UniformRandomizer;
@@ -35,9 +37,11 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for {@link GLTFScene}.
@@ -118,6 +122,18 @@ class GLTFSceneTest {
      * Seed of the random values.
      */
     private static final long SEED = 89L;
+
+    /**
+     * Cameras of the tests of the contents of a hierarchy.
+     */
+    private static final List<SceneCamera> CAMERAS = List.of(
+            SceneCamera.perspective("first", 1.0, 0.5, 10.0),
+            SceneCamera.orthographic("second", 2.0, 1.0, 0.5, 10.0));
+
+    /**
+     * Index of the second camera.
+     */
+    private static final int SECOND_CAMERA = 1;
 
     /**
      * Number of random cases.
@@ -753,6 +769,119 @@ class GLTFSceneTest {
     }
 
     /**
+     * Checks that attributes go to the node of the scene that corresponds to each node of the document when both have
+     * a different order, and that cameras and materials keep their order.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withContents_whenNodeOrderDiffersFromDocument_mapsAttributesThroughSceneNodes()
+            throws GeometryDataException {
+        final var materials = List.of(new Material(), new Material());
+
+        final var result = reversedHierarchy().withContents(CAMERAS, List.of(
+                new GLTFDocument.NodeAttributes(SECOND_CAMERA, false),
+                new GLTFDocument.NodeAttributes(Scene.NO_CAMERA, true),
+                new GLTFDocument.NodeAttributes(0, true)), materials);
+
+        final var scene = result.scene();
+        assertEquals(CAMERAS, scene.getCameras());
+        assertEquals(materials.size(), scene.getMaterials().size());
+        assertSame(materials.get(0), scene.getMaterials().get(0));
+        assertSame(materials.get(1), scene.getMaterials().get(1));
+        assertEquals(0, scene.getNode(0).getCameraIndex());
+        assertTrue(scene.getNode(0).isVisible());
+        assertEquals(SECOND_CAMERA, scene.getNode(1).getCameraIndex());
+        assertFalse(scene.getNode(1).isVisible());
+        assertArrayEquals(new int[]{1, GLTFScene.NONE, 0}, result.sceneNodes());
+    }
+
+    /**
+     * Checks that the attributes of nodes that are not reached are ignored.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withContents_whenNodeIsNotReached_ignoresItsAttributes() throws GeometryDataException {
+        final var result = reversedHierarchy().withContents(CAMERAS, List.of(
+                new GLTFDocument.NodeAttributes(Scene.NO_CAMERA, true),
+                new GLTFDocument.NodeAttributes(SECOND_CAMERA, false),
+                new GLTFDocument.NodeAttributes(Scene.NO_CAMERA, true)), List.of());
+
+        for (final var node : result.scene().getNodes()) {
+            assertEquals(Scene.NO_CAMERA, node.getCameraIndex());
+            assertTrue(node.isVisible());
+        }
+    }
+
+    /**
+     * Checks that without nodes there are no attributes, but cameras and materials are added.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withContents_whenNoNodes_addsCamerasAndMaterials() throws GeometryDataException {
+        final var hierarchy = GLTFScene.hierarchy(List.of(), List.of(new GLTFScene.Mesh(MESH_NAME, 1)), List.of(),
+                GLTFScene.NONE);
+        final var material = new Material();
+
+        final var result = hierarchy.withContents(CAMERAS, List.of(), List.of(material));
+
+        assertEquals(CAMERAS, result.scene().getCameras());
+        assertEquals(0, result.scene().getMaterialIndex(material));
+        assertEquals(1, result.scene().getNodeCount());
+        assertEquals(Scene.NO_CAMERA, result.scene().getNode(0).getCameraIndex());
+        assertTrue(result.scene().getNode(0).isVisible());
+    }
+
+    /**
+     * Checks that adding contents keeps the animations.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withContents_whenSceneHasAnimations_keepsThem() throws GeometryDataException {
+        final var animation = new Animation(ROOT_NAME, List.of(AnimationChannel.step(
+                0, AnimationChannel.Property.TRANSLATION, new double[]{0.0}, TRANSLATION_X)));
+
+        final var result = reversedHierarchy().withAnimations(List.of(animation))
+                .withContents(CAMERAS, List.of(), List.of());
+
+        assertEquals(List.of(animation), result.scene().getAnimations());
+    }
+
+    /**
+     * Checks that adding animations of cameras and materials after the contents loses nothing.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withAnimations_whenSceneHasContents_losesNothing() throws GeometryDataException {
+        final var material = new Material();
+        final var hierarchy = reversedHierarchy().withContents(CAMERAS, List.of(
+                new GLTFDocument.NodeAttributes(SECOND_CAMERA, false),
+                new GLTFDocument.NodeAttributes(Scene.NO_CAMERA, true),
+                new GLTFDocument.NodeAttributes(0, true)), List.of(material));
+        final var animation = new Animation(ROOT_NAME, List.of(
+                AnimationChannel.step(0, AnimationChannel.Property.BASE_COLOR, new double[]{0.0},
+                        new double[]{1.0, 1.0, 1.0, 1.0}),
+                AnimationChannel.step(SECOND_CAMERA, AnimationChannel.Property.HALF_WIDTH, new double[]{0.0},
+                        new double[]{1.0})));
+
+        final var result = hierarchy.withAnimations(List.of(animation));
+
+        final var scene = result.scene();
+        assertEquals(List.of(animation), scene.getAnimations());
+        assertEquals(CAMERAS, scene.getCameras());
+        assertEquals(0, scene.getMaterialIndex(material));
+        assertEquals(0, scene.getNode(0).getCameraIndex());
+        assertTrue(scene.getNode(0).isVisible());
+        assertEquals(SECOND_CAMERA, scene.getNode(1).getCameraIndex());
+        assertFalse(scene.getNode(1).isVisible());
+        assertArrayEquals(hierarchy.sceneNodes(), result.sceneNodes());
+    }
+
+    /**
      * Checks that the hierarchy and the flattened scene fail with the same message.
      *
      * @param nodes        nodes.
@@ -785,6 +914,21 @@ class GLTFSceneTest {
                 node(MATRIX_NAME, 0, new int[]{3}, matrix, null, null, null),
                 node(null, 0, new int[0], null, TRANSLATION_Y, new double[]{1, 2, 3, 4}, null),
                 node("", 0, new int[0], null, TRANSLATION_Y, null, new double[]{-1, 1, 1}));
+    }
+
+    /**
+     * Creates a hierarchy whose root is the last node of the document, whose only child is the first one, so that the
+     * node 1 is not reached.
+     *
+     * @return hierarchy.
+     * @throws GeometryDataException never happens.
+     */
+    private static GLTFScene.Hierarchy reversedHierarchy() throws GeometryDataException {
+        final var nodes = List.of(
+                node(MATRIX_NAME, GLTFScene.NONE, new int[0], null, null, null, null),
+                node(UNREACHED_NAME, GLTFScene.NONE, new int[0], null, null, null, null),
+                node(ROOT_NAME, GLTFScene.NONE, new int[]{0}, null, null, null, null));
+        return GLTFScene.hierarchy(nodes, List.of(), List.of(new int[]{2}), GLTFScene.NONE);
     }
 
     /**

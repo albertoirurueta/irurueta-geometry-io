@@ -167,6 +167,50 @@ class GLTFDocumentTest {
             + "{\"input\":0,\"output\":1,\"interpolation\":\"LINEAR\"}]}]";
 
     /**
+     * Sample aspect ratio of a camera.
+     */
+    private static final double ASPECT_RATIO = 1.5;
+
+    /**
+     * Sample vertical field of view of a camera.
+     */
+    private static final double YFOV = 0.75;
+
+    /**
+     * Sample near clipping distance of a camera.
+     */
+    private static final double ZNEAR = 0.125;
+
+    /**
+     * Sample far clipping distance of a camera.
+     */
+    private static final double ZFAR = 100.0;
+
+    /**
+     * Sample horizontal magnification of a camera.
+     */
+    private static final double XMAG = 2.0;
+
+    /**
+     * Sample vertical magnification of a camera.
+     */
+    private static final double YMAG = 3.0;
+
+    /**
+     * Sample pointer of an animation.
+     */
+    private static final String POINTER = "/materials/0/pbrMetallicRoughness/baseColorFactor";
+
+    /**
+     * Two cameras, one of each type, with the type before and after its object and an ignored object of the other one.
+     */
+    private static final String CAMERAS = "\"cameras\":[{\"name\":\"p\",\"type\":\"perspective\","
+            + "\"perspective\":{\"aspectRatio\":1.5,\"yfov\":0.75,\"znear\":0.125,\"zfar\":100,"
+            + "\"xmag\":2,\"ymag\":3,\"extras\":{}},\"orthographic\":5,\"extras\":1},"
+            + "{\"orthographic\":{\"xmag\":2,\"ymag\":3,\"znear\":0.125,\"zfar\":100,\"aspectRatio\":1.5,"
+            + "\"yfov\":0.75},\"type\":\"orthographic\"}]";
+
+    /**
      * Temporary folder.
      */
     @TempDir
@@ -1188,6 +1232,204 @@ class GLTFDocumentTest {
     }
 
     /**
+     * Checks that both types of camera are read, ignoring the values and the object of the other type.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readCameras_whenBothTypes_readsValuesOfTheirType() throws Exception {
+        final var document = open(HEAD + "," + CAMERAS + "}");
+
+        assertSampleCameras(document.readCameras());
+    }
+
+    /**
+     * Checks that cameras are read whether they precede or follow the nodes that refer to them.
+     *
+     * @param json members of the document.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            CAMERAS + ",\"nodes\":[{\"camera\":1},{\"camera\":0}]",
+            "\"nodes\":[{\"camera\":1},{\"camera\":0}]," + CAMERAS})
+    void readCameras_whenBeforeOrAfterNodes_readsBoth(final String json) throws Exception {
+        final var document = open(HEAD + "," + json + "}");
+
+        assertEquals(List.of(new GLTFDocument.NodeAttributes(1, true), new GLTFDocument.NodeAttributes(0, true)),
+                document.readNodeAttributes());
+        assertSampleCameras(document.readCameras());
+    }
+
+    /**
+     * Checks that the cameras and the attributes of the nodes of a GLB are read, and that every call reads them again.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readCameras_whenGlb_readsThemEveryTime() throws Exception {
+        final var json = HEAD + "," + CAMERAS + ",\"nodes\":[{\"camera\":1}]}";
+        final var document = open(glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(json, (byte) ' '))));
+
+        assertSampleCameras(document.readCameras());
+        assertSampleCameras(document.readCameras());
+        assertEquals(List.of(new GLTFDocument.NodeAttributes(1, true)), document.readNodeAttributes());
+        assertEquals(List.of(new GLTFDocument.NodeAttributes(1, true)), document.readNodeAttributes());
+    }
+
+    /**
+     * Checks that the values that are absent are NaN.
+     *
+     * @param type type of the camera.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"perspective", "orthographic"})
+    void readCameras_whenValuesAreAbsent_returnsNaN(final String type) throws Exception {
+        final var document = open(HEAD + ",\"cameras\":[{\"type\":\"" + type + "\",\"" + type + "\":{}}]}");
+
+        assertEquals(List.of(new GLTFDocument.Camera(null, type, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+                Double.NaN, Double.NaN)), document.readCameras());
+    }
+
+    /**
+     * Checks that a file without cameras gives an empty list that cannot be modified.
+     *
+     * @param json members of the document.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"cameras\":[]"})
+    void readCameras_whenNoCameras_returnsUnmodifiableEmptyList(final String json) throws Exception {
+        final var cameras = open(HEAD + json + "}").readCameras();
+
+        assertTrue(cameras.isEmpty());
+        assertThrows(UnsupportedOperationException.class, cameras::clear);
+    }
+
+    /**
+     * Checks that wrong cameras do not prevent opening the file, and are rejected when they are read.
+     *
+     * @param json     cameras.
+     * @param expected text that the message must contain.
+     * @throws Exception if the document cannot be opened.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '#', value = {
+            "[{}] # cameras[0] has no type",
+            "[{\"type\":\"fisheye\"}] # cameras[0].type fisheye is not supported",
+            "[{\"type\":\"perspective\",\"orthographic\":{}}] # cameras[0] has no perspective",
+            "[{\"type\":\"perspective\",\"perspective\":{}},{\"type\":\"orthographic\"}] # "
+                    + "cameras[1] has no orthographic",
+            "[{\"type\":\"perspective\",\"perspective\":1}] # Expected BEGIN_OBJECT",
+            "{} # Expected BEGIN_ARRAY"})
+    void readCameras_whenCamerasAreWrong_throwsGeometryDataException(final String json, final String expected)
+            throws Exception {
+        final var document = open(HEAD + ",\"cameras\":" + json + "}");
+
+        final var e = assertThrows(GeometryDataException.class, document::readCameras);
+
+        assertTrue(e.getMessage().contains(expected.trim()), e.getMessage());
+    }
+
+    /**
+     * Checks the visibility of nodes, which are visible by default.
+     *
+     * @param node    node.
+     * @param visible expected visibility.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '#', value = {
+            "{} # true",
+            "{\"extensions\":{}} # true",
+            "{\"extensions\":{\"other\":{\"visible\":false}}} # true",
+            "{\"extensions\":{\"KHR_node_visibility\":{}}} # true",
+            "{\"extensions\":{\"KHR_node_visibility\":{\"visible\":true}}} # true",
+            "{\"extensions\":{\"KHR_node_visibility\":{\"extras\":1,\"visible\":false}}} # false"})
+    void readNodeAttributes_whenVisibility_readsIt(final String node, final boolean visible) throws Exception {
+        final var document = open(HEAD + ",\"nodes\":[" + node + "]}");
+
+        assertEquals(List.of(new GLTFDocument.NodeAttributes(-1, visible)), document.readNodeAttributes());
+    }
+
+    /**
+     * Checks that a file without nodes gives an empty list that cannot be modified.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readNodeAttributes_whenNoNodes_returnsUnmodifiableEmptyList() throws Exception {
+        final var attributes = open(MINIMAL).readNodeAttributes();
+
+        assertTrue(attributes.isEmpty());
+        assertThrows(UnsupportedOperationException.class, attributes::clear);
+    }
+
+    /**
+     * Checks that wrong attributes of nodes do not prevent opening the file, and are rejected when they are read.
+     *
+     * @param json     members of the document.
+     * @param expected text that the message must contain.
+     * @throws Exception if the document cannot be opened.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '#', value = {
+            "\"nodes\":[{\"camera\":0}] # nodes[0].camera 0 is out of range",
+            "\"cameras\":[{}],\"nodes\":[{},{},{\"camera\":1}] # nodes[2].camera 1 is out of range",
+            "\"cameras\":[{}],\"nodes\":[{\"camera\":-1}] # nodes[0].camera -1 is out of range",
+            "\"nodes\":[{\"extensions\":1}] # Expected BEGIN_OBJECT",
+            "\"nodes\":[{}],\"nodes\":[{}] # The nodes are repeated"})
+    void readNodeAttributes_whenNodesAreWrong_throwsGeometryDataException(final String json, final String expected)
+            throws Exception {
+        final var document = open(HEAD + "," + json + "}");
+
+        final var e = assertThrows(GeometryDataException.class, document::readNodeAttributes);
+
+        assertTrue(e.getMessage().contains(expected.trim()), e.getMessage());
+    }
+
+    /**
+     * Checks that the pointer of a channel is read from its extension, and is null without it.
+     *
+     * @param target  members of the target that follow the path.
+     * @param pointer expected pointer.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '#', nullValues = "null", value = {
+            "'' # null",
+            ",\"extensions\":{} # null",
+            ",\"extensions\":{\"other\":{\"pointer\":\"/a\"}} # null",
+            ",\"extensions\":{\"KHR_animation_pointer\":{}} # null",
+            ",\"extensions\":{\"KHR_animation_pointer\":{\"extras\":1,"
+                    + "\"pointer\":\"/materials/0/pbrMetallicRoughness/baseColorFactor\"}} # "
+                    + POINTER})
+    void readAnimations_whenPointerExtension_readsPointer(final String target, final String pointer)
+            throws Exception {
+        final var document = open(HEAD + "," + ANIMATED + ",\"animations\":[{\"channels\":[{\"sampler\":0,"
+                + "\"target\":{\"path\":\"pointer\"" + target + "}}],\"samplers\":[{\"input\":0,"
+                + "\"output\":1}]}]}");
+
+        assertEquals(List.of(new GLTFDocument.AnimationChannel(0, -1, "pointer", pointer)),
+                document.readAnimations().getFirst().channels());
+    }
+
+    /**
+     * Checks that a file that requires the visibility or the pointer extensions can be opened.
+     *
+     * @param extension name of the extension.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"KHR_node_visibility", "KHR_animation_pointer"})
+    void open_whenRequiresVisibilityOrPointerExtension_opensDocument(final String extension) throws Exception {
+        final var document = open(HEAD + ",\"extensionsRequired\":[\"" + extension + "\"]}");
+
+        assertTrue(document.getNodes().isEmpty());
+    }
+
+    /**
      * Opens a document from a text.
      *
      * @param json content of the file.
@@ -1242,6 +1484,18 @@ class GLTFDocumentTest {
                         List.of(new GLTFDocument.AnimationSampler(0, 1, "CUBICSPLINE"),
                                 new GLTFDocument.AnimationSampler(0, 1, "LINEAR")),
                         List.of())), animations);
+    }
+
+    /**
+     * Checks the cameras described by {@code CAMERAS}.
+     *
+     * @param cameras cameras that have been read.
+     */
+    private static void assertSampleCameras(final List<GLTFDocument.Camera> cameras) {
+        assertEquals(List.of(
+                new GLTFDocument.Camera("p", "perspective", ASPECT_RATIO, YFOV, Double.NaN, Double.NaN, ZNEAR, ZFAR),
+                new GLTFDocument.Camera(null, "orthographic", Double.NaN, Double.NaN, XMAG, YMAG, ZNEAR, ZFAR)),
+                cameras);
     }
 
     /**
