@@ -104,7 +104,7 @@ writer.write();
 ```
 
 `GLTFReader` flattens the node hierarchy by default. With `setAnimationEnabled(true)` (see `AnimatableReader`) it keeps it:
-`getScene()` gives the nodes, cameras, materials, node visibility (`KHR_node_visibility`) and animations of the file
+`getScene()` gives the nodes, cameras, materials, node visibility (`KHR_node_visibility`), skins and animations of the file
 (translation, rotation, scale and visibility of nodes, material colours and camera values, also through
 `KHR_animation_pointer`), each chunk refers to its node, and `ScenePose` gives the matrices (model, normal, view and
 projection), colours and visibility that a renderer needs. `AnimationSampler` evaluates an animation at a time in
@@ -119,6 +119,16 @@ final var duration = sampler.getAnimation().getDuration();
 // for each frame
 sampler.sample(PlaybackMode.LOOP.toAnimationTime(elapsedSeconds, duration), pose);
 pose.getGlobalMatrices(matrices, 0);   // float[16 * scene.getNodeCount()]
+```
+
+Skinned meshes are read too: each skinned chunk has its `SceneSkin` and, for each vertex, joint indices and weights (4 by
+default), which can be uploaded to OpenGL ES with the joint matrices of `ScenePose.getJointMatrices`. `ChunkSkinner`
+applies them on the CPU:
+
+```java
+final var skinner = new ChunkSkinner();
+final var positions = new float[chunk.getVerticesCoordinatesData().length];
+skinner.skin(chunk, pose, positions, 0, null, 0);   // for a chunk with chunk.getSkin() != null
 ```
 
 `ThreeMFWriter` writes a `.3mf` package (core specification plus colours, base materials and textures): one object for each

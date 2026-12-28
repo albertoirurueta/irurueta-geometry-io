@@ -21,10 +21,12 @@ import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryFeature;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.io.internal.core.ChunkChecks;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.InfluenceSelector;
 import com.irurueta.geometry.io.internal.core.SRGBColors;
 import com.irurueta.geometry.io.internal.json.AbstractJsonGeometryParser;
 import java.io.IOException;
@@ -52,7 +54,11 @@ import java.util.TreeMap;
  * recorded as repaired. Other non-finite values (texture coordinates, float colours, extra attributes) become 0 and
  * their feature is recorded. A non-finite position is an error.</li>
  * <li>Attributes whose name starts with an underscore are extra attributes that lose it. Others that the library has no
- * use for ({@code TANGENT}, {@code JOINTS_n}, {@code WEIGHTS_n}, {@code TEXCOORD_2}...) are ignored.</li>
+ * use for ({@code TANGENT}, {@code TEXCOORD_2}...) are ignored.</li>
+ * <li>{@code JOINTS_n} and {@code WEIGHTS_n} are only read for a primitive that is given a {@link Skinning}: each
+ *     vertex keeps as many influences as it says, those with the largest weights of all the pairs, and their weights
+ *     add up to 1. A primitive without {@code JOINTS_0} and {@code WEIGHTS_0} is a rigid one. Without a
+ *     {@link Skinning} these attributes are ignored, and they are neither read nor checked.</li>
  * <li>Strips, fans and loops become triangles and lines (see {@link GLTFIndexExpander}). Every index is checked.</li>
  * </ul>
  * All the accessors of a primitive must have the same number of elements as the positions. The data of a sparse
@@ -132,19 +138,22 @@ public final class GLTFPrimitiveReader {
     }
 
     /**
-     * Reads a primitive into the heap. Its vertices must fit in arrays.
+     * Reads a primitive into the heap. Its vertices must fit in arrays. The skin is not set in the chunk.
      *
      * @param primitive primitive of the document.
      * @param material  material of the chunk, or null.
      * @param name      name of the chunk, or null.
      * @param transform transform of the chunk, which is not applied, or null.
-     * @return the chunk.
+     * @param skinning  how the influences of the joints are read, or null for a rigid chunk.
+     * @return the chunk, with joints and weights if a skinning is given and the primitive has them.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the primitive is not valid.
      */
     public DataChunk read(final GLTFDocument.Primitive primitive, final Material material, final String name,
-                   final ProjectiveTransformation3D transform) throws IOException, GeometryDataException {
+                   final ProjectiveTransformation3D transform, final Skinning skinning)
+                           throws IOException, GeometryDataException {
         final var layout = layoutOf(primitive);
+        final var influenceReader = influenceReaderOf(primitive, layout.count(), skinning);
         final var count = (int) layout.count();
         final var chunk = new DataChunk();
         chunk.setPrimitiveType(layout.type());
@@ -203,6 +212,17 @@ public final class GLTFPrimitiveReader {
                     index -> indices[position[0]++] = index);
             chunk.setIndicesData(indices);
         }
+        if (influenceReader != null) {
+            final var influences = skinning.influences();
+            final var length = checkedLength(layout.count() * influences);
+            final var joints = new short[length];
+            final var weights = new float[length];
+            streamInfluences(influenceReader, layout.count(), influences, new ShortArraySink(joints),
+                    new FloatArraySink(weights));
+            chunk.setInfluencesPerVertex(influences);
+            chunk.setJointIndicesData(joints);
+            chunk.setJointWeightsData(weights);
+        }
         ChunkChecks.check(chunk);
         return chunk;
     }
@@ -215,15 +235,18 @@ public final class GLTFPrimitiveReader {
      * @param material  material of the chunk, or null.
      * @param name      name of the chunk, or null.
      * @param transform transform of the chunk, which is not applied, or null.
-     * @return description of the staged chunk.
+     * @param skinning  how the influences of the joints are read, or null for a rigid chunk.
+     * @return description of the staged chunk, and of its joints and weights if a skinning is given and the primitive
+     * has them.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the primitive is not valid.
      */
-    public ChunkSplitter.StoredChunk stage(final GLTFDocument.Primitive primitive, final ChunkStaging staging,
-                                    final Material material, final String name,
-                                    final ProjectiveTransformation3D transform)
-                                            throws IOException, GeometryDataException {
+    public StagedPrimitive stage(final GLTFDocument.Primitive primitive, final ChunkStaging staging,
+                                 final Material material, final String name,
+                                 final ProjectiveTransformation3D transform, final Skinning skinning)
+                                         throws IOException, GeometryDataException {
         final var layout = layoutOf(primitive);
+        final var influenceReader = influenceReaderOf(primitive, layout.count(), skinning);
         staging.begin();
         final var floatSink = new StagingFloatSink(staging);
 
@@ -274,11 +297,28 @@ public final class GLTFPrimitiveReader {
                     GLTFIndexExpander.source(layout.indices(), layout.indexCount(), layout.count()),
                     staging::putInt);
         }
+        ChunkSplitter.StoredArray joints = null;
+        ChunkSplitter.StoredArray weights = null;
+        if (influenceReader != null) {
+            final var influences = skinning.influences();
+            final var length = checkedLength(layout.count() * influences);
+            // the arrays of the file are contiguous, so the accessors are read once for each of them
+            joints = new ChunkSplitter.StoredArray(staging.position(), Short.BYTES, influences, length);
+            streamInfluences(influenceReader, layout.count(), influences, (block, n) -> {
+                for (var i = 0; i < n; i++) {
+                    staging.putShort(block[i]);
+                }
+            }, (block, n) -> {
+            });
+            weights = new ChunkSplitter.StoredArray(staging.position(), Float.BYTES, influences, length);
+            streamInfluences(influenceReader, layout.count(), influences, (block, n) -> {
+            }, floatSink);
+        }
         staging.end();
 
-        return new ChunkSplitter.StoredChunk(material, null, layout.type(), layout.count(), indexCount,
-                ByteOrder.LITTLE_ENDIAN, positions, colors, indices, texCoords, normals, name, transform,
-                secondTexCoords, floatColors, extras);
+        return new StagedPrimitive(new ChunkSplitter.StoredChunk(material, null, layout.type(), layout.count(),
+                indexCount, ByteOrder.LITTLE_ENDIAN, positions, colors, indices, texCoords, normals, name, transform,
+                secondTexCoords, floatColors, extras), joints, weights);
     }
 
     /**
@@ -381,6 +421,45 @@ public final class GLTFPrimitiveReader {
             }
             sink.accept(converted, n * components);
         }
+    }
+
+    /**
+     * Reads the influences of all the vertices of a primitive by blocks.
+     *
+     * @param reader     reader of the influences.
+     * @param count      number of vertices.
+     * @param influences number of influences of each vertex, whose product by the vertices fits in an array.
+     * @param jointSink  receives the blocks of joints.
+     * @param weightSink receives the blocks of weights.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
+     */
+    private static void streamInfluences(final GLTFInfluenceReader reader, final long count, final int influences,
+            final ShortSink jointSink, final FloatSink weightSink) throws IOException, GeometryDataException {
+        final var size = (int) Math.min(BLOCK_ELEMENTS, count) * influences;
+        final var target = new InfluenceSelector.Target(new short[size], new float[size], influences);
+        for (var start = 0L; start < count; start += BLOCK_ELEMENTS) {
+            final var n = (int) Math.min(BLOCK_ELEMENTS, count - start);
+            reader.readBlock(start, n, target);
+            jointSink.accept(target.joints(), n * influences);
+            weightSink.accept(target.weights(), n * influences);
+        }
+    }
+
+    /**
+     * Opens the accessors of the joints and weights of a primitive.
+     *
+     * @param primitive primitive of the document.
+     * @param count     number of vertices.
+     * @param skinning  how the influences of the joints are read, or null for a rigid chunk.
+     * @return reader of the influences, or null if no skinning is given or the primitive has none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the attributes are not valid.
+     */
+    private GLTFInfluenceReader influenceReaderOf(final GLTFDocument.Primitive primitive, final long count,
+                                                  final Skinning skinning) throws IOException, GeometryDataException {
+        return skinning == null ? null : GLTFInfluenceReader.open(document, accessors, primitive.attributes(), count,
+                skinning.skin().getJointCount());
     }
 
     /**
@@ -523,6 +602,26 @@ public final class GLTFPrimitiveReader {
     }
 
     /**
+     * How the influences of the joints of a skinned primitive are read.
+     *
+     * @param skin       skin that deforms the primitive, whose joints the influences refer to.
+     * @param influences number of influences of each vertex, at least 1.
+     */
+    public record Skinning(SceneSkin skin, int influences) {
+    }
+
+    /**
+     * Primitive that has been copied to a staging file.
+     *
+     * @param chunk   description of the staged chunk.
+     * @param joints  location of the joint indices, which are unsigned shorts, or null if it is a rigid chunk.
+     * @param weights location of the weights, which are floats, or null if it is a rigid chunk.
+     */
+    public record StagedPrimitive(ChunkSplitter.StoredChunk chunk, ChunkSplitter.StoredArray joints,
+                                  ChunkSplitter.StoredArray weights) {
+    }
+
+    /**
      * Repairs to be made to the values of an attribute.
      */
     private enum Fix {
@@ -589,7 +688,7 @@ public final class GLTFPrimitiveReader {
     }
 
     /**
-     * Receives blocks of 8-bit colour components.
+     * Receives blocks of 16-bit values: colour components or joint indices.
      */
     @FunctionalInterface
     private interface ShortSink {
@@ -683,7 +782,7 @@ public final class GLTFPrimitiveReader {
     }
 
     /**
-     * Sink that copies colour components to an array.
+     * Sink that copies 16-bit values to an array.
      */
     private static final class ShortArraySink implements ShortSink {
 

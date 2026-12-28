@@ -1,13 +1,13 @@
 = Scene Hierarchy and Animation
-:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices and a complete Java example.
-:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer
+:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, and a complete Java example.
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
-A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials
-and the animations of the file. `GLTFReader` is the
+A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials,
+the skins and the animations of the file. `GLTFReader` is the
 only one that does today, see xref:format-gltf.adoc[].
 
 == What the library does and what the renderer does
@@ -25,8 +25,13 @@ the parameters of the cameras of a pose (`AnimationSampler`), turns the elapsed 
 into a time of the animation (`PlaybackMode`) and blends two poses (`ScenePose.blend`).
 | Calls them once for each frame, and may also move nodes by itself.
 
-| Gives each chunk in the coordinates of its mesh, with its node.
+| Gives each chunk in the coordinates of its mesh, with its node and, for a skinned mesh, its skin, joint indices and
+joint weights.
 | Uploads each chunk once to the GPU.
+
+| Computes the joint matrices of a skin in a pose (`ScenePose.getJointMatrices`), and can apply them on the CPU
+(`ChunkSkinner`).
+| Deforms the vertices, typically in a vertex shader, see <<_skinned_meshes>>.
 
 | Computes the global matrix and the normal matrix of every node, the view and projection matrices of the cameras, and
 the current colours and visibility (`ScenePose`).
@@ -66,6 +71,8 @@ classDiagram
         isAnimationEnabled() boolean
         setAnimationEnabled(boolean)
         getScene() Scene
+        getInfluencesPerVertex() int
+        setInfluencesPerVertex(int)
     }
     class Scene {
         getNodeCount() int
@@ -74,6 +81,14 @@ classDiagram
         getCameras() List
         getMaterials() List
         getMaterialIndex(Material) int
+        getSkins() List
+    }
+    class SceneSkin {
+        getName() String
+        getJointCount() int
+        getJoint(int) int
+        getInverseBindMatrix(int, double[], int)
+        getSkeletonRoot() int
     }
     class SceneNode {
         getIndex() int
@@ -128,9 +143,17 @@ classDiagram
         getProjectionMatrix(int, float[], int) boolean
         getMaterialColor(int, Property, float[], int) boolean
         isGlobalVisible(int) boolean
+        getJointMatrices(SceneSkin, float[], int)
     }
     class DataChunk {
         getNode() SceneNode
+        getSkin() SceneSkin
+        getJointIndicesData() short[]
+        getJointWeightsData() float[]
+        getInfluencesPerVertex() int
+    }
+    class ChunkSkinner {
+        skin(DataChunk, ScenePose, float[], int, float[], int)
     }
     AnimatableReader <|.. GLTFReader
     AnimatableReader ..> Scene
@@ -147,12 +170,17 @@ classDiagram
     AnimationSampler ..> ScenePose : writes
     ScenePose --> Scene
     DataChunk --> "0..1" SceneNode
+    Scene "1" --> "0..*" SceneSkin
+    SceneSkin "0..*" --> "1..*" SceneNode : joints
+    DataChunk --> "0..1" SceneSkin
+    ChunkSkinner ..> DataChunk : reads
+    ChunkSkinner ..> ScenePose : reads
 ....
 
 == Scene and nodes
 
 A `Scene` is immutable and can be shared by several threads. It is held in the heap: its size grows with the number of
-nodes, not with the number of vertices or faces, which are still read in chunks.
+nodes and joints of skins, not with the number of vertices or faces, which are still read in chunks.
 
 * Nodes are numbered from 0 to `getNodeCount() - 1`, and *a parent always has a lower index than its children*.
   `getNodes()` gives them all and `getRootNodes()` those without a parent.
@@ -166,7 +194,8 @@ nodes, not with the number of vertices or faces, which are still read in chunks.
   (`addNode(name, parent, localTransform)`, with `Scene.NO_PARENT` for a root), its cameras and materials
   (`addCamera` and `addMaterial`, which return their index), the camera and visibility of its nodes (`setNodeCamera`, with
   `Scene.NO_CAMERA` to remove it, and `setNodeVisible`) and then its animations with `addAnimation`, which refuses a
-  channel of a node, material or camera that has not been added, or of a property of the other type of camera. None of
+  channel of a node, material or camera that has not been added, or of a property of the other type of camera. Skins are
+  added with `addSkin`, which returns their index and needs the nodes of their joints and skeleton root. None of
   these changes a scene that was already built.
 * A node has a camera (`getCameraIndex()`, -1 if none, and `getCamera()`) and its own visibility in the rest pose
   (`isVisible()`, true by default, without its ancestors).
@@ -223,7 +252,198 @@ With animated reading enabled, a chunk of `GLTFReader` is different from the fla
 [WARNING]
 ====
 A renderer uses the matrix of the pose *instead of* `getTransform()`. Never apply both, or the node is placed twice.
+A skinned chunk uses neither: its joint matrices replace them, see <<_skinned_meshes>>.
 ====
+
+== Skinned meshes
+
+A skinned mesh is deformed by a skeleton: each of its vertices follows one or more *joints*, which are nodes of the scene,
+with a weight for each one. With animated reading enabled, `GLTFReader` reads the skins of the file
+(xref:format-gltf.adoc#_skins[skins of glTF]). Animating the joint nodes, with a sampler or by hand, then deforms the mesh.
+
+=== Skins and joints
+
+`Scene.getSkins()` gives the skins of the scene. A `SceneSkin` is immutable and has:
+
+* a name, which can be `null`;
+* its joints: `getJointCount()` of them, at most `SceneSkin.MAX_JOINTS` (65536). `getJoint(joint)` is the index of the
+  node of a joint in the scene. The position of a joint *inside the skin*, not the index of its node, is what the joint
+  indices of the vertices refer to;
+* an *inverse bind matrix* for each joint (`getInverseBindMatrix`), which goes from the space of the mesh to the space of
+  that joint in the bind pose, the pose in which the mesh was bound to the joints;
+* a skeleton root (`getSkeletonRoot()`, or `SceneSkin.NO_SKELETON_ROOT`), which is only information and changes no matrix.
+
+=== Joints and weights of a chunk
+
+[cols="2,3", options="header"]
+|===
+| `DataChunk` | Content
+
+| `getSkin()`
+| The `SceneSkin` that deforms the chunk, or `null` for a rigid chunk.
+
+| `getJointIndicesData()`
+| `short[]` with `getInfluencesPerVertex()` values for each vertex. They are *unsigned*
+(`Short.toUnsignedInt`) and are positions in the joints of the skin.
+
+| `getJointWeightsData()`
+| `float[]` with the weight of each of those joints. The weights of a vertex add up to 1.
+
+| `getInfluencesPerVertex()`
+| 4 by default (`DataChunk.DEFAULT_INFLUENCES_PER_VERTEX`).
+|===
+
+The number of influences is chosen with the reader, before reading:
+
+[source,java]
+----
+animatable.setInfluencesPerVertex(4);   // the default; at least 1
+----
+
+Every vertex has exactly that number. When the file has more for a vertex, those with the largest weights are kept; when
+it has fewer, the free places have joint 0 and weight 0. Weights are always divided by their sum, also when nothing is
+dropped. Negative weights and weights that are not finite count as 0, and a vertex without any positive weight gets weight
+1 for joint 0, so that it does not collapse to the origin.
+
+The vertices, normals and *bounding box* of a skinned chunk are those of its *bind shape*, in the space of the mesh. A
+deformed mesh can go far out of that box, so do not use it to cull a skinned chunk. A primitive divided because of
+`getMaxVerticesInChunk()` keeps the skin in every piece, and a vertex that two pieces share has the same joints and
+weights in both, so no gap appears between them.
+
+`applyTransform()` and `withTransformApplied()` remove the skin, the joint indices and the joint weights, because the
+vertices leave the space in which the skin works.
+
+=== Joint matrices
+
+`ScenePose.getJointMatrices(skin, result, offset)` writes a 4x4 matrix for each joint of a skin of the scene, one after
+another in the order of the joints (`16 * skin.getJointCount()` values), each one the global matrix of the joint node in the
+pose multiplied by its inverse bind matrix:
+
+`global(joint) * inverseBind(joint)`
+
+A joint matrix goes from the space of the mesh to the space of the scene. It therefore *replaces* the matrix of the node
+of the chunk: a renderer uses the *identity as model matrix* for a skinned chunk. glTF says that the transform of the node
+of a skinned mesh is ignored. The node still decides the visibility of the chunk (`isGlobalVisible`).
+
+=== In a vertex shader
+
+Upload the two arrays of a chunk as they are, next to its positions and normals:
+
+[cols="1,2,3", options="header"]
+|===
+| Attribute | Array | OpenGL ES 3.0
+
+| `joints` (`uvec4`)
+| `getJointIndicesData()`
+| `glVertexAttribIPointer(location, 4, GL_UNSIGNED_SHORT, 0, 0)`: the `I` variant, so they are read as integers.
+
+| `weights` (`vec4`)
+| `getJointWeightsData()`
+| `glVertexAttribPointer(location, 4, GL_FLOAT, false, 0, 0)`
+|===
+
+The joint matrices go in a uniform array, set for each frame with
+`glUniformMatrix4fv(location, skin.getJointCount(), false, matrices, 0)`. This shader expects the default 4 influences:
+
+[source,glsl]
+----
+#version 300 es
+
+const int MAX_JOINTS = 60;
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in uvec4 joints;
+layout(location = 3) in vec4 weights;
+
+uniform mat4 jointMatrices[MAX_JOINTS];
+uniform mat4 view;
+uniform mat4 projection;
+
+out vec3 worldNormal;
+
+void main() {
+    mat4 blended = weights.x * jointMatrices[joints.x]
+            + weights.y * jointMatrices[joints.y]
+            + weights.z * jointMatrices[joints.z]
+            + weights.w * jointMatrices[joints.w];
+
+    // inverse transpose, which is right for any scale of the joints
+    worldNormal = normalize(transpose(inverse(mat3(blended))) * normal);
+
+    // there is no model matrix: the joint matrices already give positions in the scene
+    gl_Position = projection * view * blended * vec4(position, 1.0);
+}
+----
+
+A matrix that cannot be inverted (for example with a scale of 0) has an undefined inverse in GLSL. With another number of
+influences the shader needs other attributes: an attribute with fewer than 4 components is filled with `(0, 0, 0, 1)`,
+which would add a false weight of 1.
+
+[WARNING]
+====
+Uniforms are limited. OpenGL ES 3.0 only guarantees 256 uniform vectors for a vertex shader and each matrix takes 4, so a
+skeleton with many joints may not fit (query `GL_MAX_VERTEX_UNIFORM_VECTORS`). The library does not yet divide the joints of
+a chunk into smaller palettes: that is https://github.com/albertoirurueta/irurueta-geometry-io/issues/93[issue #93]. Until
+then, use a texture or a buffer for the matrices, or skin on the CPU.
+====
+
+=== On the CPU
+
+`ChunkSkinner` applies linear blend skinning to the positions and, optionally, the normals of a chunk, as the shader above
+does. Use it when there is no shader, for picking or bounding volumes, or for a skeleton that does not fit in the uniforms:
+
+[source,java]
+----
+final var skinner = new ChunkSkinner();                          // one for each thread
+final var positions = new float[chunk.getVerticesCoordinatesData().length];
+final var normals = new float[positions.length];                 // or null, not to compute them
+
+// for each frame, after sampling the animation into the pose
+skinner.skin(chunk, pose, positions, 0, normals, 0);
+----
+
+The results are in the space of the scene, so the node matrix must not be applied to them. Normals are transformed by the
+inverse transpose of the blended matrix and normalised; if that matrix has none, the normal of the chunk is copied. The
+chunk is not changed. The only memory that `skin` allocates, except to report an error, is an array of joint matrices that
+grows when a skin has more joints than any before. Instances are not thread safe. It throws `IllegalArgumentException`,
+before writing anything, for a chunk without positions, joints, weights or skin, normals asked for a chunk without them, a
+skin of another scene, a joint that is not in the skin or an array that is too short.
+
+=== Memory and speed of skinned meshes
+
+Measured with JDK 21 on an Apple M5 (10 cores, 32 GB) reading generated `.glb` grids with normals, 4 influences and 64
+joints, each reading in its own JVM with `-Xmx200m` and `setMaxVerticesInChunk(65535)`, warm file cache, median of 3 runs.
+The time includes opening the file and iterating all the chunks:
+
+[cols="3,1,2,2", options="header"]
+|===
+| File | Static reading (s) | Animated reading (s), skinned | Peak heap, skinned
+
+| 4.2M vertices, 8.4M triangles, 302 MB, faces in order
+| 0.48
+| 0.84
+| 102 MB
+
+| The same, faces in random order
+| 7.2
+| 15.5
+| 137 to 140 MB
+
+| 30M vertices, 60M triangles, 2.18 GB, faces in order
+| 3.4
+| 6.5
+| 104 MB
+|===
+
+The heap stays bounded, and an animated reading of a skinned mesh took about 1.6 to 2 times the time that the previous
+version, which ignored the skin, took for the same file (0.51, 8.9 and 3.3 s). The maximum resident memory, which includes
+the pages of the mapped file, was higher too (462, 521 and 2258 MB). The 2.18 GB file was not measured in random order.
+Faces in random order also repeat vertices between chunks, in skinned and rigid meshes alike (for a mesh of 90 000
+vertices, 90 301 vertices in 2 chunks in order and 334 995 in 6 chunks in random order).
+
+`ChunkSkinner` took about 3.8 ms for positions and normals, and 1.8 ms for positions only, for one chunk of 65 535 vertices
+with 4 influences and a skin of 64 joints, in one thread.
 
 == Animations and channels
 
@@ -421,6 +641,9 @@ colours and camera parameters.
 
 | `getNormalMatrix`, `getNormalMatrices`
 | 9 `float` values for each node.
+
+| `getJointMatrices`
+| 16 `float` values for each joint of a skin, see <<_joint_matrices>>.
 |===
 
 The global matrix of a node goes from the space of the node to the space of the scene: the global matrix of its parent
@@ -552,11 +775,12 @@ flowchart TD
     Q -->|No| G["getGlobalMatrices and getNormalMatrices"]
     B --> G
     G --> C["getViewMatrix and getProjectionMatrix of the camera"]
-    C --> D["Skip hidden nodes, getMaterialColor, set the uniforms and draw each mesh"]
+    C --> D["Skip hidden nodes, getMaterialColor, set the uniforms and draw each mesh,<br/>with joint matrices for skinned ones"]
 ....
 
 The graphics API is left behind the small interface `Renderer`, which the application implements. With OpenGL, `upload`
-creates a vertex array for each chunk, `camera` and `draw` set the uniforms with `glUniformMatrix4fv`,
+creates a vertex array for each chunk (with the joint attributes for skinned ones), `drawSkinned` uses a shader as the one of
+<<_in_a_vertex_shader>>, and `camera`, `draw` and `drawSkinned` set the uniforms with `glUniformMatrix4fv`,
 `glUniformMatrix3fv` (with `transpose` set to `false`) and `glUniform4fv`. The first camera of the scene that has a node
 is used; without one, the renderer keeps its own. The application calls `load` once, `play` when it wants to start or change an
 animation, and `frame` once for each frame, with the time of its own clock in seconds.
@@ -575,6 +799,7 @@ import com.irurueta.geometry.io.PlaybackMode;
 import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.SceneNode;
 import com.irurueta.geometry.io.ScenePose;
+import com.irurueta.geometry.io.SceneSkin;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -586,7 +811,7 @@ public final class AnimationExample {
     /** What the application does with its graphics API. */
     public interface Renderer {
 
-        /** Uploads the arrays of a chunk (positions, normals, indices...) and returns a handle. */
+        /** Uploads the arrays of a chunk (positions, normals, indices, joints...) and returns a handle. */
         int upload(DataChunk chunk);
 
         /** Sets the uniforms of the view and projection matrices. */
@@ -595,9 +820,12 @@ public final class AnimationExample {
         /** Sets the uniforms with the matrices found at the given offsets and the base colour, and draws the mesh. */
         void draw(int mesh, float[] model, int modelOffset, float[] normal, int normalOffset, float[] baseColor,
                   boolean mirrored);
+
+        /** Draws a skinned mesh, with the identity as model matrix. */
+        void drawSkinned(int mesh, float[] jointMatrices, int jointCount, float[] baseColor);
     }
 
-    private record Mesh(int handle, int node, int material) {
+    private record Mesh(int handle, int node, int material, SceneSkin skin) {
     }
 
     /** An animation being played: its sampler, its own pose and when it started. */
@@ -630,6 +858,8 @@ public final class AnimationExample {
 
     private float[] normals;
 
+    private float[] joints;
+
     private final float[] view = new float[16];
 
     private final float[] projection = new float[16];
@@ -655,13 +885,15 @@ public final class AnimationExample {
             blended = new ScenePose(scene);
             models = new float[16 * scene.getNodeCount()];
             normals = new float[9 * scene.getNodeCount()];
+            final var maxJoints = scene.getSkins().stream().mapToInt(SceneSkin::getJointCount).max().orElse(0);
+            joints = new float[16 * maxJoints];
             cameraNode = scene.getNodes().stream().filter(n -> n.getCamera() != null).findFirst().orElse(null);
 
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 // chunk.getTransform() is not used: the matrix of the pose replaces it
                 meshes.add(new Mesh(renderer.upload(chunk), chunk.getNode().getIndex(),
-                        scene.getMaterialIndex(chunk.getMaterial())));
+                        scene.getMaterialIndex(chunk.getMaterial()), chunk.getSkin()));
             }
         }
     }
@@ -705,6 +937,11 @@ public final class AnimationExample {
             } else {
                 pose.getMaterialColor(mesh.material(), AnimationChannel.Property.BASE_COLOR, baseColor, 0);
             }
+            if (mesh.skin() != null) {
+                pose.getJointMatrices(mesh.skin(), joints, 0);
+                renderer.drawSkinned(mesh.handle(), joints, mesh.skin().getJointCount(), baseColor);
+                continue;
+            }
             final var model = 16 * mesh.node();
             renderer.draw(mesh.handle(), models, model, normals, 9 * mesh.node(), baseColor,
                     isMirrored(models, model));
@@ -721,7 +958,8 @@ public final class AnimationExample {
 ----
 
 `load` and `play` allocate memory (each `play` creates a sampler and a pose), so call them when the animation changes, not
-in each frame. Sampling, blending, computing the matrices and reading colours and visibility allocate nothing.
+in each frame. Sampling, blending, computing the matrices and joint matrices and reading colours and visibility allocate
+nothing.
 
 == Things to take care of
 
@@ -739,12 +977,15 @@ Memory::
 The scene, its animations and the poses are held in the heap. Keyframes take about twice their size in `double` values,
 whatever the size of the chunks. A pose holds 42 `double` values, one `int` and three `boolean` for each node, 6 `double`
 values for each camera and 16 `double` values and 5 `boolean` for each material, and the scene keeps the rest colours of
-each material. The constructors allocate everything: evaluating samplers and poses again and again allocates nothing
+each material, plus 32 `double` values to compute joint matrices. The scene keeps 16 `double` values for each joint of each
+skin. The constructors allocate everything: evaluating samplers and poses again and again allocates nothing
 (except to report an error), and the time to sample depends on the number of channels, not on the size of the scene.
 
 Conversion::
-Writers still place each chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each chunk is
-written as before. With a `ChunkSimplifier` (xref:simplification.adoc[]) the simplified mesh can differ from the one of a
+Writers still place each rigid chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each
+chunk is written as before. They do not write skins either, and `getLostFeatures()` does not report it: a skinned chunk
+read with animated reading is written as its bind shape placed by the transform of its node, which glTF says to ignore for
+skinned meshes. A static reading applies the transform of the node to a skinned mesh, as for any other mesh. With a `ChunkSimplifier` (xref:simplification.adoc[]) the simplified mesh can differ from the one of a
 flattened reading: the simplifier transforms the coordinates of the mesh in `double`, while a flattened reading gives it
 coordinates already rounded to `float`. Also, chunks of nodes with different transformations that touch can be simplified
 as separate surfaces, with a gap between them, see the limit of different transformations in the Javadoc of
@@ -752,9 +993,10 @@ as separate surfaces, with a gap between them, see the limit of different transf
 
 == Not read yet
 
-Skins, morph targets and lights of a file are not read. Animations, cameras and visibility are read from glTF only, and
+Morph targets and lights of a file are not read. Animations, cameras, visibility and skins are read from glTF only, and
 animations only of the properties listed in xref:format-gltf.adoc#_animations[the glTF page]. No writer writes
-animations, cameras or visibility.
+animations, cameras, visibility or skins, and the binary and JSON formats of the library do not store joints or weights.
+Joints are not yet divided into palettes per chunk (issue #93).
 
 == Related classes
 
@@ -805,4 +1047,16 @@ animations, cameras or visibility.
 | `ScenePose`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ScenePose.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ScenePose.html[Javadoc]
+
+| `SceneSkin`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneSkin.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneSkin.html[Javadoc]
+
+| `ChunkSkinner`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ChunkSkinner.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ChunkSkinner.html[Javadoc]
+
+| `DataChunk`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html[Javadoc]
 |===

@@ -25,11 +25,13 @@ import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.SceneCamera;
+import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFScene;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Flattens the node hierarchy of a glTF 2.0 asset into a list of mesh primitive instances, each one with its
@@ -37,8 +39,8 @@ import java.util.List;
  * <p>
  * This class is independent of the JSON document: it works on the small input description of its nested records
  * ({@link Node}, {@link Mesh}), which {@code GLTFDocument} adapts from the parsed JSON. Only the fields needed to
- * describe the hierarchy are present. The cameras, materials and node attributes that {@link Hierarchy} adds to its
- * scene are read separately.
+ * describe the hierarchy are present. The cameras, materials, node attributes and skins that {@link Hierarchy} adds
+ * to its scene are read separately.
  * <p>
  * The traversal is iterative (an explicit stack), so the depth of the hierarchy is not limited by the call stack.
  * Instances and scene nodes are returned in depth-first pre-order, following the order of the root nodes and of the
@@ -498,8 +500,8 @@ public final class GLTFScene {
 
         /**
          * Gets this hierarchy with cameras, materials, and the camera and visibility of its nodes in its scene. A scene
-         * is immutable, so it is built again with the same nodes and animations. The scene of this hierarchy must not
-         * have cameras nor materials, so that their indices in the new scene are those of the document.
+         * is immutable, so it is built again with the same nodes, skins and animations. The scene of this hierarchy
+         * must not have cameras nor materials, so that their indices in the new scene are those of the document.
          *
          * @param cameras    cameras of the asset, in the order of the document.
          * @param attributes attributes of the nodes of the asset, in the order of the document; empty when the asset
@@ -530,7 +532,7 @@ public final class GLTFScene {
 
         /**
          * Gets this hierarchy with animations in its scene, which replace the ones it had. A scene is immutable, so it
-         * is built again with the same nodes, cameras and materials.
+         * is built again with the same nodes, cameras, materials and skins.
          *
          * @param animations animations, whose channels use indices of nodes, materials or cameras of the scene.
          * @return hierarchy with the new scene and the same positions of the nodes.
@@ -543,12 +545,41 @@ public final class GLTFScene {
         }
 
         /**
-         * Creates a builder with a copy of the nodes, cameras and materials of the scene, keeping their indices.
-         * Animations are not copied.
+         * Gets this hierarchy with skins in its scene, which replace the ones it had. A scene is immutable, so it is
+         * built again with the same nodes, cameras, materials and animations.
+         *
+         * @param skins skins, whose joints and roots are indices of nodes of the scene. Null elements are ignored, so
+         *              that the list can have one element for each skin of the document, as
+         *              {@link GLTFSkinReader#read(List)} gives it.
+         * @return hierarchy with the new scene and the same positions of the nodes.
+         * @throws IllegalArgumentException if a skin uses a node that the scene does not have.
+         */
+        public Hierarchy withSkins(final List<SceneSkin> skins) {
+            final var builder = copyWithoutSkins();
+            skins.stream().filter(Objects::nonNull).forEach(builder::addSkin);
+            scene.getAnimations().forEach(builder::addAnimation);
+            return new Hierarchy(builder.build(), sceneNodes);
+        }
+
+        /**
+         * Creates a builder with a copy of the nodes, cameras, materials and skins of the scene, keeping their
+         * indices. Animations are not copied.
          *
          * @return builder.
          */
         private Scene.Builder copyScene() {
+            final var builder = copyWithoutSkins();
+            scene.getSkins().forEach(builder::addSkin);
+            return builder;
+        }
+
+        /**
+         * Creates a builder with a copy of the nodes, cameras and materials of the scene, keeping their indices.
+         * Skins and animations are not copied.
+         *
+         * @return builder.
+         */
+        private Scene.Builder copyWithoutSkins() {
             final var builder = new Scene.Builder();
             scene.getCameras().forEach(builder::addCamera);
             scene.getMaterials().forEach(builder::addMaterial);

@@ -35,6 +35,12 @@ import java.util.List;
  * texture coordinates, normals and {@link VertexAttribute} values are interpolated, also the ones holding discrete
  * values, such as a {@code classification}, whose results can be values that no vertex had.
  * <p>
+ * <b>Skinned chunks.</b> Chunks keep their skin, number of influences per vertex, joint indices and joint weights.
+ * The weight of each joint is interpolated like any other value, and then the largest weights of each vertex are kept
+ * and divided by their sum, so influences can come back in a different order, without repeated joints, and a vertex
+ * without positive weights gets joint 0 with weight 1. Skins are not applied: the surface is simplified, and its
+ * error is measured, in the pose in which the chunks are (the bind shape), so the error in other poses can be larger.
+ * <p>
  * <b>Stop conditions.</b> At least one of the target ratio, the target number of triangles, the maximum error or the
  * maximum relative error must be set. When both targets are set, the one resulting in the larger number of triangles
  * applies. When both maximum errors are set, the smaller distance applies. When targets and errors are set, the
@@ -48,7 +54,9 @@ import java.util.List;
  * are simplified as separate surfaces and a gap can appear between them.
  * <p>
  * <b>Memory.</b> The algorithm needs the whole surface: all the triangles to be simplified are held in the heap, along
- * with working data which takes several hundred bytes per triangle. Memory grows with the size of the mesh.
+ * with working data which takes several hundred bytes per triangle. Memory grows with the size of the mesh. Skinned
+ * chunks also hold one value per vertex and joint, so the heap grows with the number of vertices times the number of
+ * joints used by one chunk.
  * <p>
  * <b>Faces in random order.</b> When the faces of a file are in random order, chunks with a limit of vertices are each
  * spread over the whole surface and almost nothing is removed. Read such a source with

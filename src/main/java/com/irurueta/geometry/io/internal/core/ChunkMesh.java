@@ -22,6 +22,7 @@ import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.mesh.TriangleMesh3D;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 
 /**
@@ -31,6 +32,16 @@ import java.util.List;
  * whose value is the position of the chunk in the list. Colours, both sets of texture coordinates and the vertex
  * attributes are packed in the extra attributes of the mesh. Each chunk has its own layout of them, so chunks can
  * have different attributes: values are never mixed between groups, and unused components are zero.
+ * <p>
+ * <b>Skinned chunks.</b> A chunk with joint indices and weights adds one extra component for each joint that it uses
+ * with a positive weight, in ascending order of joint, which holds the weight of that joint for each vertex (weights
+ * of a joint repeated in a vertex are added). When splitting, the influences of each vertex are obtained again with
+ * {@link InfluenceSelector}: the largest weights are kept, as many as the influences per vertex of the chunk, and they
+ * are divided by their sum. So influences can come back in a different order, a joint appears only once in a vertex,
+ * and a vertex without positive weights gets joint 0 with weight 1. The skin and the number of influences per vertex
+ * are kept. Coordinates are those of the bind shape, since skins are not applied, so this is the pose in which a
+ * simplification of the mesh measures its error. The extra attributes of the mesh, and hence the heap, grow with the
+ * number of vertices times the number of joints used by one chunk.
  * <p>
  * The chunks given to {@link #join(List)} and {@link #split(TriangleMesh3D, List)} must have passed
  * {@link ChunkChecks#check(DataChunk)}, contain triangles (possibly none) and not have a degenerate transformation.
@@ -90,10 +101,13 @@ public final class ChunkMesh {
         var triangles = 0L;
         var components = 0L;
         var hasNormals = false;
+        final var usedJoints = new ArrayList<int[]>(chunks.size());
         for (final var chunk : chunks) {
+            final var joints = usedJoints(chunk);
+            usedJoints.add(joints);
             vertices += vertexCount(chunk);
             triangles += triangleCount(chunk);
-            components = Math.max(components, extraComponents(chunk));
+            components = Math.max(components, extraComponents(chunk) + joints.length);
             hasNormals |= chunk.isNormalsDataAvailable();
         }
         requireArrayLength(vertices, XYZ);
@@ -118,7 +132,7 @@ public final class ChunkMesh {
             final var chunkTriangles = triangleCount(chunk);
             joinGeometry(chunk, transformer, vertex, coords, normals);
             joinIndices(chunk, transformer, vertex, triangle, indices);
-            joinExtra(chunk, vertex, stride, extra);
+            joinExtra(chunk, usedJoints.get(group), vertex, stride, extra);
             if (groups != null) {
                 Arrays.fill(groups, triangle, triangle + chunkTriangles, group);
             }
@@ -139,10 +153,11 @@ public final class ChunkMesh {
      * group.
      * <p>
      * Each new chunk is in the local coordinates of its source, has only the attributes its source has (with the same
-     * storage type and components), and keeps its material, name, primitive type, colour components and
-     * transformation. A source with indices results in a chunk with indices, whose vertices keep the order they have
-     * in the mesh; vertices not used by any triangle are dropped. A source without indices results in a chunk without
-     * them, with three vertices per triangle. A group without triangles results in a chunk with empty arrays.
+     * storage type and components), and keeps its material, name, primitive type, colour components, transformation,
+     * skin and number of influences per vertex. A source with indices results in a chunk with indices, whose vertices
+     * keep the order they have in the mesh; vertices not used by any triangle are dropped. A source without indices
+     * results in a chunk without them, with three vertices per triangle. A group without triangles results in a chunk
+     * with empty arrays.
      *
      * @param mesh   mesh to be split. No vertex can be used by triangles of different groups.
      * @param chunks the chunks that were joined, in the same order.
@@ -247,7 +262,38 @@ public final class ChunkMesh {
     }
 
     /**
-     * Gets the number of values per vertex that a chunk stores in the extra attributes of a mesh.
+     * Gets the joints that influence a chunk with a positive finite weight.
+     *
+     * @param chunk chunk.
+     * @return unsigned joint indices in ascending order, empty if the chunk has no joint indices and weights.
+     */
+    private static int[] usedJoints(final DataChunk chunk) {
+        final var joints = chunk.getJointIndicesData();
+        final var weights = chunk.getJointWeightsData();
+        final var result = new BitSet();
+        if (joints != null && weights != null) {
+            for (var i = 0; i < joints.length; i++) {
+                if (isInfluence(weights[i])) {
+                    result.set(Short.toUnsignedInt(joints[i]));
+                }
+            }
+        }
+        return result.stream().toArray();
+    }
+
+    /**
+     * Indicates if a joint weight influences its vertex.
+     *
+     * @param weight joint weight.
+     * @return true if the weight is positive and finite.
+     */
+    private static boolean isInfluence(final float weight) {
+        return weight > 0.0f && Float.isFinite(weight);
+    }
+
+    /**
+     * Gets the number of values per vertex that the colours, texture coordinates and vertex attributes of a chunk use
+     * in the extra attributes of a mesh.
      *
      * @param chunk chunk.
      * @return number of components.
@@ -363,14 +409,17 @@ public final class ChunkMesh {
     }
 
     /**
-     * Packs the colours, texture coordinates and vertex attributes of a chunk into the extra attributes of the mesh.
+     * Packs the colours, texture coordinates, vertex attributes and joint weights of a chunk into the extra attributes
+     * of the mesh.
      *
      * @param chunk  chunk.
+     * @param joints joints used by the chunk, in ascending order.
      * @param vertex first vertex of the chunk in the mesh.
      * @param stride number of components of the extra attributes.
      * @param extra  extra attributes of the mesh, or null if no chunk has any.
      */
-    private static void joinExtra(final DataChunk chunk, final int vertex, final int stride, final float[] extra) {
+    private static void joinExtra(final DataChunk chunk, final int[] joints, final int vertex, final int stride,
+                                  final float[] extra) {
         final var count = vertexCount(chunk);
         var offset = vertex * stride;
         final var colors = chunk.getColorData();
@@ -388,6 +437,34 @@ public final class ChunkMesh {
         offset = pack(chunk.getSecondTextureCoordinatesData(), UV, count, offset, stride, extra);
         for (final var attribute : chunk.getVertexAttributes()) {
             offset = pack(attribute.getValues(), attribute.getComponents(), count, offset, stride, extra);
+        }
+        if (joints.length > 0) {
+            packInfluences(chunk, joints, count, offset, stride, extra);
+        }
+    }
+
+    /**
+     * Writes the weight of each joint used by a chunk into the extra attributes of the mesh.
+     *
+     * @param chunk  chunk with joint indices and weights.
+     * @param joints joints used by the chunk, in ascending order.
+     * @param count  number of vertices.
+     * @param offset position of the first joint weight in the extra attributes.
+     * @param stride number of components of the extra attributes.
+     * @param extra  extra attributes of the mesh, whose joint components are zero.
+     */
+    private static void packInfluences(final DataChunk chunk, final int[] joints, final int count, final int offset,
+                                       final int stride, final float[] extra) {
+        final var indices = chunk.getJointIndicesData();
+        final var weights = chunk.getJointWeightsData();
+        final var influences = chunk.getInfluencesPerVertex();
+        for (var v = 0; v < count; v++) {
+            for (var i = v * influences; i < (v + 1) * influences; i++) {
+                if (isInfluence(weights[i])) {
+                    final var column = Arrays.binarySearch(joints, Short.toUnsignedInt(indices[i]));
+                    extra[offset + v * stride + column] += weights[i];
+                }
+            }
         }
     }
 
@@ -427,6 +504,8 @@ public final class ChunkMesh {
         result.setColorComponents(source.getColorComponents());
         result.setTransform(source.getTransform());
         result.setNode(source.getNode());
+        result.setSkin(source.getSkin());
+        result.setInfluencesPerVertex(source.getInfluencesPerVertex());
         return result;
     }
 
@@ -491,8 +570,8 @@ public final class ChunkMesh {
     }
 
     /**
-     * Sets the colours, texture coordinates and vertex attributes of a new chunk, in the order used by
-     * {@link #joinExtra}.
+     * Sets the colours, texture coordinates, vertex attributes, joint indices and joint weights of a new chunk, in the
+     * order used by {@link #joinExtra}.
      *
      * @param source    source chunk.
      * @param selection mesh vertices of the new chunk.
@@ -531,6 +610,35 @@ public final class ChunkMesh {
                     unpack(extra, stride, offset, size, selection)));
             offset += size;
         }
+        if (source.isJointIndicesDataAvailable()) {
+            splitInfluences(usedJoints(source), selection, extra, stride, offset, chunk);
+        }
+    }
+
+    /**
+     * Sets the joint indices and weights of a new chunk from the joint weights in the extra attributes of the mesh.
+     *
+     * @param joints    joints used by the source chunk, in ascending order.
+     * @param selection mesh vertices of the new chunk.
+     * @param extra     extra attributes of the mesh, or null if no joint is used and there are no other attributes.
+     * @param stride    number of components of the extra attributes.
+     * @param offset    position of the first joint weight within the components of a vertex.
+     * @param chunk     new chunk, which already has the number of influences per vertex.
+     */
+    private static void splitInfluences(final int[] joints, final int[] selection, final float[] extra,
+                                        final int stride, final int offset, final DataChunk chunk) {
+        final var influences = chunk.getInfluencesPerVertex();
+        final var target = new InfluenceSelector.Target(new short[selection.length * influences],
+                new float[selection.length * influences], influences);
+        final var candidates = new float[joints.length];
+        for (var i = 0; i < selection.length; i++) {
+            if (joints.length > 0) {
+                System.arraycopy(extra, selection[i] * stride + offset, candidates, 0, joints.length);
+            }
+            InfluenceSelector.select(joints, candidates, 0, joints.length, target, i);
+        }
+        chunk.setJointIndicesData(target.joints());
+        chunk.setJointWeightsData(target.weights());
     }
 
     /**

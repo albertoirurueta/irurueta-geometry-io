@@ -34,7 +34,15 @@ package com.irurueta.geometry.io;
  * that {@link ScenePose#isGlobalVisible(int)} reports as hidden. Which properties and interpolations are read, and
  * which channels are skipped, depends on the format and is documented by each reader. Keyframes are held in the heap,
  * so their memory grows with the number of keyframes of the file. When animated reading is disabled, animations,
- * cameras and visibility are not read.
+ * cameras, visibility and skins are not read.
+ * <p>
+ * When the format defines them, the scene also has the skins of the file (see {@link Scene#getSkins()}). A skinned
+ * chunk refers to its skin with {@link DataChunk#getSkin()}, and each of its vertices has
+ * {@link #getInfluencesPerVertex()} pairs of joint and weight (see {@link DataChunk#getJointIndicesData()} and
+ * {@link DataChunk#getJointWeightsData()}). Its vertices, normals and bounding box are those of the bind shape, in the
+ * space of the mesh. The joint matrices of {@link ScenePose#getJointMatrices(SceneSkin, float[], int)} go from that
+ * space to the space of the scene, so a renderer must not apply the matrix of the node of a skinned chunk to it,
+ * although that node still decides its visibility.
  */
 public interface AnimatableReader {
 
@@ -62,4 +70,23 @@ public interface AnimatableReader {
      * @return scene of the last file that has been read, or null.
      */
     Scene getScene();
+
+    /**
+     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default, and it is only
+     * used in animated reading.
+     *
+     * @return number of influences of each vertex, at least 1.
+     */
+    int getInfluencesPerVertex();
+
+    /**
+     * Sets the number of joint influences that each vertex of a skinned chunk has. Every vertex has exactly that
+     * number: when a file has more for a vertex, those with the largest weights are kept, and when it has fewer, the
+     * free places have joint 0 and weight 0. The weights of a vertex add up to 1. It is only used in animated reading.
+     *
+     * @param influences number of influences of each vertex, at least 1.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the number is less than 1.
+     */
+    void setInfluencesPerVertex(int influences) throws LockedException;
 }

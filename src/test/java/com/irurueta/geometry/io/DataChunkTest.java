@@ -122,6 +122,21 @@ class DataChunkTest {
     private static final int BOX_MAX_X = 3;
 
     /**
+     * Number of influences per vertex other than the default one.
+     */
+    private static final int INFLUENCES = 8;
+
+    /**
+     * Invalid number of influences per vertex.
+     */
+    private static final int INVALID_INFLUENCES = 0;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int VERTEX_COORDINATES = 3;
+
+    /**
      * Verifies that a new chunk has no data and default bounds.
      */
     @Test
@@ -930,6 +945,173 @@ class DataChunkTest {
     }
 
     /**
+     * Verifies that a new chunk has no skin, joints or weights.
+     */
+    @Test
+    void constructor_whenDefault_hasNoSkinAndDefaultInfluences() {
+        final var chunk = new DataChunk();
+
+        assertNull(chunk.getSkin());
+        assertFalse(chunk.isSkinAvailable());
+        assertNull(chunk.getJointIndicesData());
+        assertFalse(chunk.isJointIndicesDataAvailable());
+        assertNull(chunk.getJointWeightsData());
+        assertFalse(chunk.isJointWeightsDataAvailable());
+        assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, chunk.getInfluencesPerVertex());
+    }
+
+    /**
+     * Verifies that the skin is kept by reference and becomes available.
+     */
+    @Test
+    void setSkin_whenSet_keepsReferenceAndIsAvailable() {
+        final var chunk = new DataChunk();
+        final var skin = sceneSkin();
+
+        chunk.setSkin(skin);
+
+        assertSame(skin, chunk.getSkin());
+        assertTrue(chunk.isSkinAvailable());
+    }
+
+    /**
+     * Verifies that joint indices are stored and become available.
+     */
+    @Test
+    void setJointIndicesData_whenData_storesDataAndMakesItAvailable() {
+        final var chunk = new DataChunk();
+        final var data = new short[DATA_LENGTH];
+
+        chunk.setJointIndicesData(data);
+
+        assertSame(data, chunk.getJointIndicesData());
+        assertTrue(chunk.isJointIndicesDataAvailable());
+    }
+
+    /**
+     * Verifies that joint weights are stored and become available.
+     */
+    @Test
+    void setJointWeightsData_whenData_storesDataAndMakesItAvailable() {
+        final var chunk = new DataChunk();
+        final var data = new float[DATA_LENGTH];
+
+        chunk.setJointWeightsData(data);
+
+        assertSame(data, chunk.getJointWeightsData());
+        assertTrue(chunk.isJointWeightsDataAvailable());
+    }
+
+    /**
+     * Verifies that the number of influences is stored.
+     */
+    @Test
+    void setInfluencesPerVertex_whenValid_storesValue() {
+        final var chunk = new DataChunk();
+
+        chunk.setInfluencesPerVertex(INFLUENCES);
+
+        assertEquals(INFLUENCES, chunk.getInfluencesPerVertex());
+    }
+
+    /**
+     * Verifies that the minimum number of influences is accepted.
+     */
+    @Test
+    void setInfluencesPerVertex_whenMinimum_storesValue() {
+        final var chunk = new DataChunk();
+
+        chunk.setInfluencesPerVertex(DataChunk.MIN_INFLUENCES_PER_VERTEX);
+
+        assertEquals(DataChunk.MIN_INFLUENCES_PER_VERTEX, chunk.getInfluencesPerVertex());
+    }
+
+    /**
+     * Verifies that a number of influences below the minimum is rejected.
+     */
+    @Test
+    void setInfluencesPerVertex_whenBelowMinimum_throwsIllegalArgumentException() {
+        final var chunk = new DataChunk();
+
+        assertThrows(IllegalArgumentException.class, () -> chunk.setInfluencesPerVertex(INVALID_INFLUENCES));
+        assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, chunk.getInfluencesPerVertex());
+    }
+
+    /**
+     * Verifies that applying the transform removes the skin.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenSkinAndTransform_removesSkin() throws AlgebraException {
+        final var chunk = skinnedChunk();
+        chunk.setTransform(TestTransformations.rotationZ());
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isSkinAvailable());
+        assertFalse(chunk.isJointIndicesDataAvailable());
+        assertFalse(chunk.isJointWeightsDataAvailable());
+        assertEquals(INFLUENCES, chunk.getInfluencesPerVertex());
+    }
+
+    /**
+     * Verifies that applying an identity transform also removes the skin.
+     */
+    @Test
+    void applyTransform_whenSkinWithoutTransform_removesSkinAndKeepsData() {
+        final var chunk = skinnedChunk();
+        final var coords = chunk.getVerticesCoordinatesData().clone();
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isSkinAvailable());
+        assertFalse(chunk.isJointIndicesDataAvailable());
+        assertFalse(chunk.isJointWeightsDataAvailable());
+        assertArrayEquals(coords, chunk.getVerticesCoordinatesData(), 0.0f);
+    }
+
+    /**
+     * Verifies that the transformed copy has no skin, and the original keeps it.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void withTransformApplied_whenSkinAndTransform_returnsCopyWithoutSkinAndKeepsOriginal() throws AlgebraException {
+        final var chunk = skinnedChunk();
+        final var skin = chunk.getSkin();
+        final var joints = chunk.getJointIndicesData();
+        final var weights = chunk.getJointWeightsData();
+        chunk.setTransform(TestTransformations.rotationZ());
+
+        final var result = chunk.withTransformApplied();
+
+        assertNotSame(chunk, result);
+        assertFalse(result.isSkinAvailable());
+        assertFalse(result.isJointIndicesDataAvailable());
+        assertFalse(result.isJointWeightsDataAvailable());
+        assertSame(skin, chunk.getSkin());
+        assertSame(joints, chunk.getJointIndicesData());
+        assertSame(weights, chunk.getJointWeightsData());
+    }
+
+    /**
+     * Verifies that a chunk without transform is returned with its skin.
+     */
+    @Test
+    void withTransformApplied_whenSkinWithoutTransform_returnsSameChunkWithSkin() {
+        final var chunk = skinnedChunk();
+        final var skin = chunk.getSkin();
+
+        final var result = chunk.withTransformApplied();
+
+        assertSame(chunk, result);
+        assertSame(skin, result.getSkin());
+        assertTrue(result.isJointIndicesDataAvailable());
+        assertTrue(result.isJointWeightsDataAvailable());
+    }
+
+    /**
      * Gets the bounding box of a chunk.
      *
      * @param chunk chunk to be read.
@@ -956,6 +1138,30 @@ class DataChunkTest {
         chunk.setMaxX(1.0f);
         chunk.setMaxY(1.0f);
         chunk.setMaxZ(0.0f);
+        return chunk;
+    }
+
+    /**
+     * Creates a skin with a single joint.
+     *
+     * @return a new skin.
+     */
+    private static SceneSkin sceneSkin() {
+        return new SceneSkin(null, new int[1], null, SceneSkin.NO_SKELETON_ROOT);
+    }
+
+    /**
+     * Creates a triangle chunk with a skin, joint indices and weights.
+     *
+     * @return a new chunk.
+     */
+    private static DataChunk skinnedChunk() {
+        final var chunk = triangleChunk();
+        final var vertices = chunk.getVerticesCoordinatesData().length / VERTEX_COORDINATES;
+        chunk.setSkin(sceneSkin());
+        chunk.setInfluencesPerVertex(INFLUENCES);
+        chunk.setJointIndicesData(new short[vertices * INFLUENCES]);
+        chunk.setJointWeightsData(new float[vertices * INFLUENCES]);
         return chunk;
     }
 

@@ -197,6 +197,33 @@ class GLTFDocumentTest {
     private static final double YMAG = 3.0;
 
     /**
+     * Index of the accessor of the inverse bind matrices of the sample skin.
+     */
+    private static final int INVERSE_BIND_MATRICES = 1;
+
+    /**
+     * Index of the node that is the skeleton of the sample skin.
+     */
+    private static final int SKELETON = 2;
+
+    /**
+     * Joints of the sample skin.
+     */
+    private static final int[] JOINTS = {2, 1};
+
+    /**
+     * Members of a document with two accessors and three nodes, the first one with a skin.
+     */
+    private static final String SKINNED = "\"accessors\":[{\"componentType\":5126,\"count\":1,\"type\":\"SCALAR\"},"
+            + "{\"componentType\":5126,\"count\":2,\"type\":\"MAT4\"}],\"nodes\":[{\"skin\":1},{},{}]";
+
+    /**
+     * Two skins, one with every member and one with only the required ones.
+     */
+    private static final String SKINS = "\"skins\":[{\"name\":\"body\",\"joints\":[2,1],"
+            + "\"inverseBindMatrices\":1,\"skeleton\":2,\"extras\":{}},{\"joints\":[0]}]";
+
+    /**
      * Sample pointer of an animation.
      */
     private static final String POINTER = "/materials/0/pbrMetallicRoughness/baseColorFactor";
@@ -1430,6 +1457,126 @@ class GLTFDocumentTest {
     }
 
     /**
+     * Checks that skins are read with all their members or without the optional ones, wherever they are written.
+     *
+     * @param json members of the document.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {SKINNED + "," + SKINS, SKINS + "," + SKINNED})
+    void readSkins_whenBeforeOrAfterNodes_readsAllMembers(final String json) throws Exception {
+        final var document = open(HEAD + "," + json + "}");
+
+        assertSampleSkins(document.readSkins());
+        assertEquals(new GLTFDocument.NodeAttributes(-1, true, 1), document.readNodeAttributes().getFirst());
+    }
+
+    /**
+     * Checks that the skins of a GLB are read every time they are asked for.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readSkins_whenGlb_readsThemEveryTime() throws Exception {
+        final var json = padJson(HEAD + "," + SKINNED + "," + SKINS + "}", (byte) ' ');
+        final var document = open(glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, json)));
+
+        assertSampleSkins(document.readSkins());
+        assertSampleSkins(document.readSkins());
+    }
+
+    /**
+     * Checks that a file without skins gives an empty list that cannot be modified.
+     *
+     * @param json members that follow the asset.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"skins\":[]"})
+    void readSkins_whenNoSkins_returnsUnmodifiableEmptyList(final String json) throws Exception {
+        final var skins = open(HEAD + json + "}").readSkins();
+
+        assertTrue(skins.isEmpty());
+        assertThrows(UnsupportedOperationException.class, skins::clear);
+    }
+
+    /**
+     * Checks that wrong skins do not prevent opening the file, and are rejected when they are read.
+     *
+     * @param json     skins.
+     * @param expected text that the message must contain.
+     * @throws Exception if the document cannot be opened.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '#', value = {
+            "[{}] # skins[0].joints is missing or empty",
+            "[{\"joints\":[]}] # skins[0].joints is missing or empty",
+            "[{\"joints\":[0]},{\"joints\":[0,3]}] # skins[1].joints 3 is out of range",
+            "[{\"joints\":[-1]}] # skins[0].joints -1 is out of range",
+            "[{\"joints\":[0],\"skeleton\":3}] # skins[0].skeleton 3 is out of range",
+            "[{\"joints\":[0],\"skeleton\":-1}] # skins[0].skeleton -1 is out of range",
+            "[{\"joints\":[0],\"inverseBindMatrices\":2}] # skins[0].inverseBindMatrices 2 is out of range",
+            "[{\"joints\":[0],\"inverseBindMatrices\":-1}] # skins[0].inverseBindMatrices -1 is out of range",
+            "[{\"joints\":1}] # Expected BEGIN_ARRAY",
+            "{} # Expected BEGIN_ARRAY"})
+    void readSkins_whenSkinsAreWrong_throwsGeometryDataException(final String json, final String expected)
+            throws Exception {
+        final var document = open(HEAD + "," + SKINNED + ",\"skins\":" + json + "}");
+
+        final var e = assertThrows(GeometryDataException.class, document::readSkins);
+
+        assertTrue(e.getMessage().contains(expected.trim()), e.getMessage());
+    }
+
+    /**
+     * Checks that a node without skin has none.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readNodeAttributes_whenNodeHasNoSkin_returnsMinusOne() throws Exception {
+        final var document = open(HEAD + "," + SKINS + ",\"nodes\":[{}]}");
+
+        assertEquals(List.of(new GLTFDocument.NodeAttributes(-1, true, -1)), document.readNodeAttributes());
+    }
+
+    /**
+     * Checks that a skin that does not exist is rejected when the attributes of nodes are read.
+     *
+     * @param json     members of the document.
+     * @param expected text that the message must contain.
+     * @throws Exception if the document cannot be opened.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '#', value = {
+            "\"nodes\":[{\"skin\":0}] # nodes[0].skin 0 is out of range",
+            "\"skins\":[{}],\"nodes\":[{},{\"skin\":1}] # nodes[1].skin 1 is out of range",
+            "\"skins\":[{}],\"nodes\":[{\"skin\":-1}] # nodes[0].skin -1 is out of range"})
+    void readNodeAttributes_whenSkinIsOutOfRange_throwsGeometryDataException(final String json,
+            final String expected) throws Exception {
+        final var document = open(HEAD + "," + json + "}");
+
+        final var e = assertThrows(GeometryDataException.class, document::readNodeAttributes);
+
+        assertTrue(e.getMessage().contains(expected.trim()), e.getMessage());
+    }
+
+    /**
+     * Checks that wrong skins of a file and of its nodes do not prevent opening it.
+     *
+     * @param json members of the document.
+     * @throws Exception if the document cannot be opened.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"\"skins\":1,\"nodes\":[{}]", "\"skins\":[{}],\"nodes\":[{\"skin\":5}]",
+            "\"nodes\":[{\"skin\":\"a\"}]"})
+    void open_whenSkinsAreWrong_opensDocument(final String json) throws Exception {
+        final var document = open(HEAD + "," + json + "}");
+
+        assertEquals(1, document.getNodes().size());
+    }
+
+    /**
      * Opens a document from a text.
      *
      * @param json content of the file.
@@ -1496,6 +1643,25 @@ class GLTFDocumentTest {
                 new GLTFDocument.Camera("p", "perspective", ASPECT_RATIO, YFOV, Double.NaN, Double.NaN, ZNEAR, ZFAR),
                 new GLTFDocument.Camera(null, "orthographic", Double.NaN, Double.NaN, XMAG, YMAG, ZNEAR, ZFAR)),
                 cameras);
+    }
+
+    /**
+     * Checks the skins described by {@code SKINS}.
+     *
+     * @param skins skins that have been read.
+     */
+    private static void assertSampleSkins(final List<GLTFDocument.Skin> skins) {
+        assertEquals(2, skins.size());
+        final var first = skins.getFirst();
+        assertEquals("body", first.name());
+        assertArrayEquals(JOINTS, first.joints());
+        assertEquals(INVERSE_BIND_MATRICES, first.inverseBindMatrices());
+        assertEquals(SKELETON, first.skeleton());
+        final var second = skins.get(1);
+        assertNull(second.name());
+        assertArrayEquals(new int[]{0}, second.joints());
+        assertEquals(-1, second.inverseBindMatrices());
+        assertEquals(-1, second.skeleton());
     }
 
     /**

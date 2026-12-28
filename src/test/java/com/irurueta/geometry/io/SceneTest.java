@@ -141,6 +141,11 @@ class SceneTest {
     private static final short[] MATERIAL_SPECULAR_COLOR = {255, 0, 510};
 
     /**
+     * Index of a node that has not been added to a builder of two nodes.
+     */
+    private static final int MISSING_NODE = 2;
+
+    /**
      * The builder returns consecutive indices.
      */
     @Test
@@ -717,6 +722,111 @@ class SceneTest {
     }
 
     /**
+     * A scene has no skins unless they are added.
+     */
+    @Test
+    void getSkins_whenNoneIsAdded_returnsEmptyList() {
+        final var scene = createScene();
+
+        assertEquals(List.of(), scene.getSkins());
+    }
+
+    /**
+     * Skins are returned in order of addition with consecutive indices, and the same instance can be added twice.
+     */
+    @Test
+    void getSkins_whenSeveralAreAdded_returnsThemInOrderOfAddition() {
+        final var builder = new Scene.Builder();
+        final var root = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var child = builder.addNode(null, root, NodeTransform.IDENTITY);
+        final var first = createSkin(SceneSkin.NO_SKELETON_ROOT, child);
+        final var second = createSkin(root, root, child);
+
+        assertEquals(0, builder.addSkin(first));
+        assertEquals(1, builder.addSkin(second));
+        assertEquals(2, builder.addSkin(first));
+
+        assertEquals(List.of(first, second, first), builder.build().getSkins());
+    }
+
+    /**
+     * The list of skins cannot be changed.
+     */
+    @Test
+    void getSkins_whenListIsChanged_throwsUnsupportedOperationException() {
+        final var builder = new Scene.Builder();
+        final var root = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addSkin(createSkin(root, root));
+        final var skins = builder.build().getSkins();
+
+        assertThrows(UnsupportedOperationException.class, skins::removeFirst);
+    }
+
+    /**
+     * A null skin is rejected and nothing is added.
+     */
+    @Test
+    void addSkin_whenSkinIsNull_throwsIllegalArgumentException() {
+        final var builder = new Scene.Builder();
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addSkin(null));
+        assertEquals(List.of(), builder.build().getSkins());
+    }
+
+    /**
+     * A skin with a joint that is a node that has not been added is rejected and nothing is added.
+     *
+     * @param node index of a node that does not exist.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {MISSING_NODE, Integer.MAX_VALUE})
+    void addSkin_whenJointIsNotAdded_throwsIllegalArgumentException(final int node) {
+        final var builder = new Scene.Builder();
+        final var root = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode(null, root, NodeTransform.IDENTITY);
+        final var skin = createSkin(root, root, node);
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addSkin(skin));
+        assertEquals(List.of(), builder.build().getSkins());
+    }
+
+    /**
+     * A skin whose skeleton root has not been added is rejected and nothing is added.
+     *
+     * @param skeletonRoot index of a node that does not exist.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {MISSING_NODE, Integer.MAX_VALUE})
+    void addSkin_whenSkeletonRootIsNotAdded_throwsIllegalArgumentException(final int skeletonRoot) {
+        final var builder = new Scene.Builder();
+        final var root = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode(null, root, NodeTransform.IDENTITY);
+        final var skin = createSkin(skeletonRoot, root);
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addSkin(skin));
+        assertEquals(List.of(), builder.build().getSkins());
+    }
+
+    /**
+     * Adding skins to a builder again does not change the scenes it has built.
+     */
+    @Test
+    void build_whenSkinsAreAddedAfterBuilding_keepsPreviousSkins() {
+        final var builder = new Scene.Builder();
+        final var root = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var firstSkin = createSkin(root, root);
+        builder.addSkin(firstSkin);
+        final var first = builder.build();
+
+        final var secondSkin = createSkin(SceneSkin.NO_SKELETON_ROOT, root);
+        builder.addSkin(secondSkin);
+        final var second = builder.build();
+
+        assertEquals(List.of(firstSkin), first.getSkins());
+        assertEquals(List.of(firstSkin, secondSkin), second.getSkins());
+    }
+
+    /**
      * Creates a builder with one node, one material, a perspective camera (index 0) and an orthographic one
      * (index 1). There is nothing with index 2.
      *
@@ -758,6 +868,17 @@ class SceneTest {
      */
     private static SceneCamera createOrthographicCamera() {
         return SceneCamera.orthographic(null, HALF_SIZE, HALF_SIZE, NEAR, FAR);
+    }
+
+    /**
+     * Creates a skin whose inverse bind matrices are the identity.
+     *
+     * @param skeletonRoot index of the skeleton root, or {@link SceneSkin#NO_SKELETON_ROOT}.
+     * @param joints       index of the node of each joint.
+     * @return the skin.
+     */
+    private static SceneSkin createSkin(final int skeletonRoot, final int... joints) {
+        return new SceneSkin(null, joints, null, skeletonRoot);
     }
 
     /**

@@ -168,6 +168,16 @@ public final class ChunkSplitter {
     private StoredArray opacities;
 
     /**
+     * Indices of the joints that influence the vertices, or null.
+     */
+    private StoredArray joints;
+
+    /**
+     * Weights of the joints that influence the vertices, or null if there are no joints.
+     */
+    private StoredArray weights;
+
+    /**
      * Stored index of each vertex of the chunk being built.
      */
     private long[] sortedVertices;
@@ -268,6 +278,18 @@ public final class ChunkSplitter {
      */
     public void setOpacities(final StoredArray newOpacities) {
         opacities = newOpacities;
+    }
+
+    /**
+     * Sets the joints that influence the vertices and their weights. The chunks have as many influences per vertex as
+     * the number of components of these arrays, which must be the same in both.
+     *
+     * @param newJoints  array of unsigned shorts with the indices of the joints.
+     * @param newWeights array of floats with the weights of the joints.
+     */
+    public void setInfluences(final StoredArray newJoints, final StoredArray newWeights) {
+        joints = newJoints;
+        weights = newWeights;
     }
 
     /**
@@ -628,8 +650,8 @@ public final class ChunkSplitter {
     }
 
     /**
-     * Reads the second texture coordinates, the float colours and the extra attributes of the chunk being built,
-     * when the stored chunk has them.
+     * Reads the second texture coordinates, the float colours, the joints and weights and the extra attributes of the
+     * chunk being built, when the stored chunk has them.
      *
      * @param chunk chunk to be updated.
      * @throws IOException           if an I/O error occurs.
@@ -645,6 +667,11 @@ public final class ChunkSplitter {
         } else if (stored.floatColors() != null) {
             chunk.setFloatColorData(readFloats(stored.floatColors()));
             chunk.setColorComponents(stored.floatColors().components());
+        }
+        if (joints != null) {
+            chunk.setInfluencesPerVertex(joints.components());
+            chunk.setJointIndicesData(readShorts(joints));
+            chunk.setJointWeightsData(readFloats(weights));
         }
         for (final var extra : stored.extras()) {
             final var array = extra.array();
@@ -750,6 +777,29 @@ public final class ChunkSplitter {
             final var target = (int) (key & LOW_MASK) * components;
             for (var c = 0; c < components; c++) {
                 result[target + c] = byteBuffer.getFloat(position + c * Float.BYTES);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Reads an array of shorts for the vertices of the chunk being built.
+     *
+     * @param array array to be read.
+     * @return values for the vertices of the chunk, keeping their bits.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
+     */
+    private short[] readShorts(final StoredArray array) throws IOException, GeometryDataException {
+        final var components = array.components();
+        final var result = new short[vertexCount * components];
+        resetWindow();
+        for (var k = 0; k < vertexCount; k++) {
+            final var key = sortedVertices[k];
+            final var position = locate(array, k);
+            final var target = (int) (key & LOW_MASK) * components;
+            for (var c = 0; c < components; c++) {
+                result[target + c] = byteBuffer.getShort(position + c * Short.BYTES);
             }
         }
         return result;

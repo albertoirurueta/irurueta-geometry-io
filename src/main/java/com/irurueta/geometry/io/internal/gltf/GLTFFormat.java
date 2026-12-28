@@ -787,6 +787,42 @@ public final class GLTFFormat {
     static final String KEY_VISIBLE = "visible";
 
     /**
+     * JSON key {@code skins}.
+     */
+    static final String KEY_SKINS = "skins";
+
+    /**
+     * JSON key {@code skin}.
+     */
+    static final String KEY_SKIN = "skin";
+
+    /**
+     * JSON key {@code joints}.
+     */
+    static final String KEY_JOINTS = "joints";
+
+    /**
+     * JSON key {@code inverseBindMatrices}.
+     */
+    static final String KEY_INVERSE_BIND_MATRICES = "inverseBindMatrices";
+
+    /**
+     * JSON key {@code skeleton}.
+     */
+    static final String KEY_SKELETON = "skeleton";
+
+    /**
+     * Prefix of the name of the attributes of the joints of a skin, which is followed by the number of the set.
+     */
+    static final String ATTRIBUTE_JOINTS_PREFIX = "JOINTS_";
+
+    /**
+     * Prefix of the name of the attributes of the weights of the joints of a skin, which is followed by the number of
+     * the set.
+     */
+    static final String ATTRIBUTE_WEIGHTS_PREFIX = "WEIGHTS_";
+
+    /**
      * Animation path of the weights of morph targets. The paths of translation, rotation and scale are
      * {@link #KEY_TRANSLATION}, {@link #KEY_ROTATION} and {@link #KEY_SCALE}.
      */

@@ -26,6 +26,7 @@ import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
 import com.irurueta.geometry.io.internal.gltf.GLTFMaterialDecoder;
 import com.irurueta.geometry.io.internal.gltf.GLTFPrimitiveReader;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.gltf.GLTFSkinReader;
 import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
 import java.io.File;
 import java.io.IOException;
@@ -42,8 +43,8 @@ import java.util.TreeSet;
  * Reads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
  * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy, the
  * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Animations,
- * cameras and node visibility ({@code KHR_node_visibility}, {@code KHR_animation_pointer}) are read when animated
- * reading is enabled. Draco and meshopt compression, skinning, morph targets and lights are not read, and remote images
+ * cameras, node visibility ({@code KHR_node_visibility}, {@code KHR_animation_pointer}) and skins are read when
+ * animated reading is enabled. Draco and meshopt compression, morph targets and lights are not read, and remote images
  * and buffers are not downloaded. Files that require an extension that is not supported are rejected with a clear
  * error.
  * <p>
@@ -77,8 +78,21 @@ import java.util.TreeSet;
  * colours, with {@code scene.getMaterialIndex(chunk.getMaterial())}. Animations never change a {@link Material}.
  * Hidden nodes still give their chunks, so a renderer must skip those whose node is hidden, as given by
  * {@link ScenePose#isGlobalVisible(int)}. A camera that is not valid makes {@link #read()} fail with a
- * {@link GeometryDataException}. When animated reading is disabled, animations, cameras and visibility are not
+ * {@link GeometryDataException}. When animated reading is disabled, animations, cameras, visibility and skins are not
  * parsed, so a file where they are wrong is still read.
+ * <p>
+ * The scene of an animated reading also has the skins that the meshes of its nodes use (see {@link Scene#getSkins()});
+ * the other skins of the file are not read, because their joints may belong to another scene. A chunk of a primitive
+ * with {@code JOINTS_n} and {@code WEIGHTS_n} placed by a node with a skin has that skin and
+ * {@link #getInfluencesPerVertex()} influences per vertex, taken from all the pairs of attributes (see
+ * {@link AnimatableReader}). The transform of the node of a skinned chunk is kept, as for the other chunks, but glTF
+ * says that it must be ignored: the joint matrices of {@link ScenePose#getJointMatrices(SceneSkin, float[], int)} go
+ * from the space of the mesh to the space of the scene. A primitive without {@code JOINTS_0} and {@code WEIGHTS_0}
+ * placed by a node with a skin gives a rigid chunk, and so does a primitive that has them placed by a node without
+ * skin. {@link #read()} fails with a {@link GeometryDataException} when a used skin is not valid or has a joint that
+ * the scene does not reach. {@link DataChunkIterator#next()} fails with it when a primitive placed with a skin has a
+ * {@code JOINTS_n} without its {@code WEIGHTS_n} (or the opposite), an accessor of them that is not valid, or a joint
+ * with a positive weight that is not in the skin.
  * <p>
  * The structure of the document (not its data) is read when {@link #read()} is called: materials are converted, so
  * chunks share their material instances, and the images used by the materials are delivered to the listener (when it
@@ -168,6 +182,17 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
      * Scene of the last reading, or null if animated reading is not enabled or no file has been read.
      */
     private Scene scene;
+
+    /**
+     * Number of influences of each vertex of a skinned chunk.
+     */
+    private int influencesPerVertex = DataChunk.DEFAULT_INFLUENCES_PER_VERTEX;
+
+    /**
+     * Skin of each node of the document, null for the nodes without one. It is empty when animated reading is not
+     * enabled, the file has no nodes or no reading is in progress.
+     */
+    private List<SceneSkin> nodeSkins = List.of();
 
     /**
      * Constructor.
@@ -339,6 +364,37 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
     @Override
     public Scene getScene() {
         return scene;
+    }
+
+    /**
+     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default.
+     *
+     * @return number of influences of each vertex, at least 1.
+     * @see AnimatableReader#getInfluencesPerVertex()
+     */
+    @Override
+    public int getInfluencesPerVertex() {
+        return influencesPerVertex;
+    }
+
+    /**
+     * Sets the number of joint influences that each vertex of a skinned chunk has, which is only used in animated
+     * reading.
+     *
+     * @param influences number of influences of each vertex, at least 1.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the number is less than 1.
+     * @see AnimatableReader#setInfluencesPerVertex(int)
+     */
+    @Override
+    public void setInfluencesPerVertex(final int influences) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (influences < DataChunk.MIN_INFLUENCES_PER_VERTEX) {
+            throw new IllegalArgumentException("A vertex needs at least one influence: " + influences);
+        }
+        influencesPerVertex = influences;
     }
 
     /**
@@ -635,22 +691,29 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
     }
 
     /**
-     * Gets the hierarchy of the default scene, whose scene has the cameras, the node attributes, the materials and the
-     * animations of the document. The contents are added first, so that animations can refer to them.
+     * Gets the hierarchy of the default scene, whose scene has the cameras, the node attributes, the materials, the
+     * skins and the animations of the document. The contents are added first, so that animations can refer to them. It
+     * also keeps the skin of each node.
      *
      * @param nodes  nodes of the document.
      * @param meshes meshes of the document.
      * @param roots  root nodes of each scene.
      * @return hierarchy of the scene.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the hierarchy, a camera, a node or an animation is not valid.
+     * @throws GeometryDataException if the hierarchy, a camera, a node, a used skin or an animation is not valid.
      */
     private GLTFScene.Hierarchy animatedHierarchy(
             final List<GLTFScene.Node> nodes, final List<GLTFScene.Mesh> meshes, final List<int[]> roots)
             throws IOException, GeometryDataException {
         final var cameras = GLTFCameraDecoder.decode(document.readCameras());
-        final var hierarchy = GLTFScene.hierarchy(nodes, meshes, roots, document.getDefaultScene())
-                .withContents(cameras, document.readNodeAttributes(), materials);
+        final var attributes = document.readNodeAttributes();
+        final var contents = GLTFScene.hierarchy(nodes, meshes, roots, document.getDefaultScene())
+                .withContents(cameras, attributes, materials);
+        final var skins = new GLTFSkinReader(document, buffers, contents).read(attributes);
+        nodeSkins = attributes.stream()
+                .map(node -> node.skin() < 0 ? null : skins.get(node.skin()))
+                .toList();
+        final var hierarchy = contents.withSkins(skins);
         return hierarchy.withAnimations(new GLTFAnimationReader(document, buffers, hierarchy).read());
     }
 
@@ -679,6 +742,7 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
         primitiveReader = null;
         document = null;
         materials = List.of();
+        nodeSkins = List.of();
         externalFiles = null;
     }
 
@@ -798,6 +862,11 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
         private int splitNode;
 
         /**
+         * Skin of the primitive that is being split, or null.
+         */
+        private SceneSkin splitSkin;
+
+        /**
          * Constructor.
          *
          * @param instances        primitives to be returned.
@@ -889,19 +958,25 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
             final var transform = GLTFScene.transformOf(instance.matrix());
             final var vertices = primitiveReader.vertexCount(primitive);
             final var max = getEffectiveMaxVerticesInChunk();
+            // without nodes, or in a static reading, there are no skins
+            final var skin = instance.node() < nodeSkins.size() ? nodeSkins.get(instance.node()) : null;
+            final var skinning = skin == null ? null : new GLTFPrimitiveReader.Skinning(skin, influencesPerVertex);
 
             if (vertices <= max) {
-                final var chunk = primitiveReader.read(primitive, material, instance.name(), transform);
-                place(chunk, instance.node());
+                final var chunk = primitiveReader.read(primitive, material, instance.name(), transform, skinning);
+                place(chunk, instance.node(), skin);
                 returnedVertices += vertices;
                 notifyProgress((float) (returnedVertices / totalVertices));
                 return chunk;
             }
 
-            final var stored = primitiveReader.stage(primitive, staging, material, instance.name(), transform);
-            splitter = new ChunkSplitter(staging.openFileAccess(), stored, max);
+            final var staged = primitiveReader.stage(primitive, staging, material, instance.name(), transform,
+                    skinning);
+            splitter = new ChunkSplitter(staging.openFileAccess(), staged.chunk(), max);
+            splitter.setInfluences(staged.joints(), staged.weights());
             splitVertices = vertices;
             splitNode = instance.node();
+            splitSkin = skin;
             return nextPiece();
         }
 
@@ -914,7 +989,7 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
          */
         private DataChunk nextPiece() throws GeometryDataException, IOException {
             final var piece = splitter.next();
-            place(piece, splitNode);
+            place(piece, splitNode, splitSkin);
             notifyProgress((float) ((returnedVertices + splitVertices * splitter.getProgress()) / totalVertices));
             if (!splitter.hasNext()) {
                 splitter = null;
@@ -926,16 +1001,20 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
 
         /**
          * Places a chunk that has been read: when the hierarchy is kept, the chunk refers to its node and keeps its
-         * transform, and otherwise the transform is applied to its data.
+         * transform, and otherwise the transform is applied to its data. A chunk with joints also refers to its skin.
          *
          * @param chunk chunk in the space of its mesh, with the global matrix of its node as transform.
          * @param node  node of the asset, or mesh when the file has no nodes.
+         * @param skin  skin of the node, or null.
          */
-        private void place(final DataChunk chunk, final int node) {
+        private void place(final DataChunk chunk, final int node, final SceneSkin skin) {
             if (hierarchy == null) {
                 chunk.applyTransform();
             } else {
                 chunk.setNode(hierarchy.scene().getNode(hierarchy.sceneNodes()[node]));
+                if (chunk.getJointIndicesData() != null) {
+                    chunk.setSkin(skin);
+                }
             }
         }
     }

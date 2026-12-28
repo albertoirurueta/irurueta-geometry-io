@@ -40,6 +40,16 @@ public class DataChunk {
     public static final int DEFAULT_COLOR_COMPONENTS = 3;
 
     /**
+     * Constant defining the default number of joints that influence each vertex of a skinned chunk.
+     */
+    public static final int DEFAULT_INFLUENCES_PER_VERTEX = 4;
+
+    /**
+     * Constant defining the minimum number of joints that influence each vertex of a skinned chunk.
+     */
+    public static final int MIN_INFLUENCES_PER_VERTEX = 1;
+
+    /**
      * Number of vertices of a triangle, and number of values of a coordinate
      * or normal.
      */
@@ -176,6 +186,27 @@ public class DataChunk {
     private SceneNode node;
 
     /**
+     * Skin that deforms the vertices of this chunk, or null.
+     */
+    private SceneSkin skin;
+
+    /**
+     * Unsigned indices of the joints of the skin that influence each vertex, with {@link #influencesPerVertex} values
+     * per vertex, or null.
+     */
+    private short[] jointIndices;
+
+    /**
+     * Weight of each joint in {@link #jointIndices}, or null.
+     */
+    private float[] jointWeights;
+
+    /**
+     * Number of joints that influence each vertex.
+     */
+    private int influencesPerVertex;
+
+    /**
      * Default Constructor.
      */
     public DataChunk() {
@@ -186,6 +217,7 @@ public class DataChunk {
         normals = null;
 
         colorComponents = DEFAULT_COLOR_COMPONENTS;
+        influencesPerVertex = DEFAULT_INFLUENCES_PER_VERTEX;
 
         minX = minY = minZ = Float.MAX_VALUE;
         maxX = maxY = maxZ = -Float.MAX_VALUE;
@@ -788,6 +820,121 @@ public class DataChunk {
     }
 
     /**
+     * Returns the skin that deforms the vertices of this chunk. It is null by default. The vertices, the normals and
+     * the bounding box of a skinned chunk are those of its bind shape, which is the mesh before the skin deforms it.
+     *
+     * @return skin of this chunk, or null.
+     */
+    public SceneSkin getSkin() {
+        return skin;
+    }
+
+    /**
+     * Sets the skin that deforms the vertices of this chunk. The joint indices of this chunk refer to the joints of
+     * this skin.
+     *
+     * @param skin skin of this chunk, or null.
+     */
+    public void setSkin(final SceneSkin skin) {
+        this.skin = skin;
+    }
+
+    /**
+     * Indicates if a skin has been set.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isSkinAvailable() {
+        return skin != null;
+    }
+
+    /**
+     * Returns the indices of the joints that influence each vertex, stored consecutively with
+     * {@link #getInfluencesPerVertex()} values per vertex. They are unsigned, so they must be read with
+     * {@link Short#toUnsignedInt(short)}, and they refer to the joints of the skin ({@link SceneSkin}), not to nodes of
+     * the scene. The array can be uploaded as it is to OpenGL ES as unsigned shorts.
+     *
+     * @return unsigned joint indices, or null.
+     */
+    public short[] getJointIndicesData() {
+        return jointIndices;
+    }
+
+    /**
+     * Sets the indices of the joints that influence each vertex, stored consecutively with
+     * {@link #getInfluencesPerVertex()} values per vertex. They are unsigned ({@link Short#toUnsignedInt(short)}) and
+     * refer to the joints of the skin ({@link SceneSkin}), not to nodes of the scene. The array is kept by reference.
+     *
+     * @param newJointIndices unsigned joint indices, or null.
+     */
+    public void setJointIndicesData(final short[] newJointIndices) {
+        jointIndices = newJointIndices;
+    }
+
+    /**
+     * Indicates if joint indices are available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isJointIndicesDataAvailable() {
+        return jointIndices != null;
+    }
+
+    /**
+     * Returns the weight of each joint of {@link #getJointIndicesData()}, stored consecutively with
+     * {@link #getInfluencesPerVertex()} values per vertex.
+     *
+     * @return joint weights, or null.
+     */
+    public float[] getJointWeightsData() {
+        return jointWeights;
+    }
+
+    /**
+     * Sets the weight of each joint of {@link #getJointIndicesData()}, stored consecutively with
+     * {@link #getInfluencesPerVertex()} values per vertex. The array is kept by reference.
+     *
+     * @param newJointWeights joint weights, or null.
+     */
+    public void setJointWeightsData(final float[] newJointWeights) {
+        jointWeights = newJointWeights;
+    }
+
+    /**
+     * Indicates if joint weights are available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isJointWeightsDataAvailable() {
+        return jointWeights != null;
+    }
+
+    /**
+     * Returns the number of joints that influence each vertex, which is the number of values per vertex of the joint
+     * indices and weights. Every vertex has exactly this number of influences.
+     *
+     * @return number of influences per vertex, {@link #DEFAULT_INFLUENCES_PER_VERTEX} by default.
+     */
+    public int getInfluencesPerVertex() {
+        return influencesPerVertex;
+    }
+
+    /**
+     * Sets the number of joints that influence each vertex, which is the number of values per vertex of the joint
+     * indices and weights.
+     *
+     * @param influencesPerVertex number of influences per vertex.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_INFLUENCES_PER_VERTEX}.
+     */
+    public void setInfluencesPerVertex(final int influencesPerVertex) {
+        if (influencesPerVertex < MIN_INFLUENCES_PER_VERTEX) {
+            throw new IllegalArgumentException();
+        }
+
+        this.influencesPerVertex = influencesPerVertex;
+    }
+
+    /**
      * Applies the node transformation to the data of this chunk, for readers
      * that flatten a hierarchy. Coordinates and normals are transformed in
      * place (arrays are modified, not replaced), the bounding box is computed
@@ -799,10 +946,16 @@ public class DataChunk {
      * normals are set to null. The data is not changed if there is no transform.
      *
      * <p>The node is always cleared, also when there is no transform, because
-     * the vertices are no longer in the space of the node.
+     * the vertices are no longer in the space of the node. For the same reason the
+     * skin, the joint indices and the joint weights are always removed: the
+     * matrices of the skin start at the space of the mesh. The number of
+     * influences per vertex is kept.
      */
     public void applyTransform() {
         node = null;
+        skin = null;
+        jointIndices = null;
+        jointWeights = null;
         if (transform == null) {
             return;
         }
@@ -830,7 +983,8 @@ public class DataChunk {
      * Gets a chunk with the node transformation applied, without modifying this one. Without a transform this chunk
      * is returned. Otherwise a new chunk shares the arrays that the transformation does not change and has copies of
      * those that {@link #applyTransform()} modifies: coordinates, normals, indices and, for triangles without
-     * indices, every per-vertex array. The new chunk has no node, while this chunk keeps its own.
+     * indices, every per-vertex array. The new chunk has no node, skin, joint indices or joint weights, while this
+     * chunk keeps its own.
      *
      * @return this chunk if it has no transform, or a new chunk with the transform applied.
      */

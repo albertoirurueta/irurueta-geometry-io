@@ -28,12 +28,18 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Random;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -180,6 +186,22 @@ class GLTFReaderTest {
      * Number of bytes of a buffer file that is shorter than declared.
      */
     private static final int SHORT_FILE_BYTES = 4;
+
+    /**
+     * Number of vertices of the skinned points, which is over {@link #SMALL_LIMIT}.
+     */
+    private static final int SKINNED_POINTS = 250;
+
+    /**
+     * Number of influences of each vertex set by tests.
+     */
+    private static final int TWO_INFLUENCES = 2;
+
+    /**
+     * Nodes of a mesh used by two nodes with different skins, followed by the two joints.
+     */
+    private static final String SKINNED_NODES = "\"nodes\":[{\"mesh\":0,\"skin\":0},{\"mesh\":0,\"skin\":1},{},{}],"
+            + "\"scenes\":[{\"nodes\":[0,1,2,3]}],\"skins\":[{\"joints\":[2,3]},{\"joints\":[3,2]}]";
 
     /**
      * Value of the second texture coordinate of the mesh with every attribute.
@@ -490,6 +512,96 @@ class GLTFReaderTest {
      * First value of the projection for a half width of 2, 3 and 4: its inverse.
      */
     private static final float[] MAGNIFICATION_SCALES = {0.5f, 1.0f / 3.0f, 0.25f};
+
+    /**
+     * Seed of the random generators.
+     */
+    private static final long SEED = 1L;
+
+    /**
+     * Number of vertices of each side of the skinned grid over the limit of unsigned shorts.
+     */
+    private static final int BIG_SKINNED_SIDE = 300;
+
+    /**
+     * Number of vertices of each side of the small skinned grid.
+     */
+    private static final int SMALL_SKINNED_SIDE = 40;
+
+    /**
+     * Times at which the skinned grid is posed.
+     */
+    private static final double[] SKINNED_TIMES = {0.0, 0.3, 1.0, 1.6, 2.0};
+
+    /**
+     * Raw weights, which add up to 255, of the eight influences of a vertex.
+     */
+    private static final int[] EIGHT_WEIGHTS = {5, 70, 10, 60, 20, 40, 15, 35};
+
+    /**
+     * Positions in {@link #EIGHT_WEIGHTS} of the four largest weights, from the largest to the smallest one.
+     */
+    private static final int[] LARGEST_WEIGHTS = {1, 3, 5, 7};
+
+    /**
+     * Sum of the four largest values of {@link #EIGHT_WEIGHTS}.
+     */
+    private static final double LARGEST_WEIGHTS_SUM = 205.0;
+
+    /**
+     * Factor from a normalised unsigned byte to the equal normalised unsigned short.
+     */
+    private static final int BYTE_TO_SHORT = 257;
+
+    /**
+     * Divisor of the weights stored as floats, so that they do not add up to 1.
+     */
+    private static final float FLOAT_WEIGHT_DIVISOR = 100.0f;
+
+    /**
+     * Tolerance of the sum of the weights of a vertex.
+     */
+    private static final double WEIGHT_TOLERANCE = 1e-6;
+
+    /**
+     * Number of vertices of the strip of the simple skin.
+     */
+    private static final int STRIP_VERTICES = 10;
+
+    /**
+     * Positions of the vertices of the simple skin in its bind shape.
+     */
+    private static final float[] STRIP_POSITIONS = {
+        -0.5f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, -0.5f, 0.5f, 0.0f, 0.5f, 0.5f, 0.0f, -0.5f, 1.0f, 0.0f,
+        0.5f, 1.0f, 0.0f, -0.5f, 1.5f, 0.0f, 0.5f, 1.5f, 0.0f, -0.5f, 2.0f, 0.0f, 0.5f, 2.0f, 0.0f};
+
+    /**
+     * Weight of the second joint of each vertex of the simple skin.
+     */
+    private static final float[] STRIP_SECOND_WEIGHTS = {
+        0.0f, 0.0f, 0.25f, 0.25f, 0.5f, 0.5f, 0.75f, 0.75f, 1.0f, 1.0f};
+
+    /**
+     * Positions of the simple skin, computed by hand, when the second joint has turned 90 degrees.
+     */
+    private static final float[] STRIP_QUARTER_TURN = {
+        -0.5f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, -0.25f, 0.5f, 0.0f, 0.5f, 0.75f, 0.0f, -0.25f, 0.75f, 0.0f,
+        0.25f, 1.25f, 0.0f, -0.5f, 0.75f, 0.0f, -0.25f, 1.5f, 0.0f, -1.0f, 0.5f, 0.0f, -1.0f, 1.5f, 0.0f};
+
+    /**
+     * Time of the simple skin at which the second joint has turned 90 degrees.
+     */
+    private static final double QUARTER_TURN_TIME = 2.0;
+
+    /**
+     * Times of the simple skin: before, at, between and after its keyframes.
+     */
+    private static final double[] STRIP_TIMES = {-1.0, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 10.0};
+
+    /**
+     * Angle in degrees of the second joint of the simple skin at each of {@link #STRIP_TIMES}.
+     */
+    private static final double[] STRIP_ANGLES = {45.0, 45.0, 67.5, 90.0, 45.0, 0.0, -45.0, -90.0, -90.0};
 
     /**
      * Folder for the files that tests create.
@@ -2283,6 +2395,415 @@ class GLTFReaderTest {
     }
 
     /**
+     * Checks that vertices have four influences by default.
+     */
+    @Test
+    void getInfluencesPerVertex_whenCreated_isFour() {
+        assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, new GLTFReader().getInfluencesPerVertex());
+    }
+
+    /**
+     * Checks that the number of influences is kept.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setInfluencesPerVertex_whenValid_keepsValue() throws Exception {
+        final var reader = new GLTFReader();
+
+        reader.setInfluencesPerVertex(TWO_INFLUENCES);
+
+        assertEquals(TWO_INFLUENCES, reader.getInfluencesPerVertex());
+    }
+
+    /**
+     * Checks that a vertex needs at least one influence.
+     */
+    @Test
+    void setInfluencesPerVertex_whenLessThanOne_throwsIllegalArgumentException() {
+        final var reader = new GLTFReader();
+
+        assertThrows(IllegalArgumentException.class, () -> reader.setInfluencesPerVertex(0));
+        assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, reader.getInfluencesPerVertex());
+    }
+
+    /**
+     * Checks that the number of influences cannot change while reading.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setInfluencesPerVertex_whenReading_throwsLockedException() throws Exception {
+        try (var reader = new GLTFReader(triangleGltf("locked.gltf"))) {
+            reader.read();
+
+            assertThrows(LockedException.class, () -> reader.setInfluencesPerVertex(TWO_INFLUENCES));
+        }
+    }
+
+    /**
+     * Checks that a mesh used by two nodes gives a chunk with the skin of each node.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenMeshUsedByNodesWithDifferentSkins_givesSkinOfEachNode() throws Exception {
+        final var gltf = new Gltf();
+        final var members = skinnedPoints(gltf, TRIANGLE_VERTICES) + "," + SKINNED_NODES;
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("skins.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            reader.setInfluencesPerVertex(TWO_INFLUENCES);
+            final var chunks = readAll(reader);
+
+            final var skins = reader.getScene().getSkins();
+            assertEquals(2, skins.size());
+            assertEquals(2, chunks.size());
+            for (var i = 0; i < chunks.size(); i++) {
+                final var chunk = chunks.get(i);
+                assertSame(skins.get(i), chunk.getSkin());
+                assertSame(reader.getScene().getNode(i), chunk.getNode());
+                assertSkinnedPoints(chunk, 0, TRIANGLE_VERTICES);
+            }
+        }
+    }
+
+    /**
+     * Checks that every piece of a divided primitive has its skin, joints and weights.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenSkinnedPrimitiveOverLimit_everyPieceHasSkinAndInfluences() throws Exception {
+        final var gltf = new Gltf();
+        final var members = skinnedPoints(gltf, SKINNED_POINTS) + "," + SKINNED_NODES;
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("divided.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            reader.setInfluencesPerVertex(TWO_INFLUENCES);
+            reader.setMaxVerticesInChunk(SMALL_LIMIT);
+            final var chunks = readAll(reader);
+
+            final var skins = reader.getScene().getSkins();
+            var vertices = 0;
+            for (final var chunk : chunks) {
+                final var node = vertices < SKINNED_POINTS ? 0 : 1;
+                final var count = chunk.getVerticesCoordinatesData().length / TRIANGLE_VERTICES;
+                assertSame(skins.get(node), chunk.getSkin());
+                assertSkinnedPoints(chunk, vertices % SKINNED_POINTS, count);
+                vertices += count;
+            }
+            assertEquals(2 * SKINNED_POINTS, vertices);
+            assertTrue(reader.getTemporaryPaths().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that a primitive without joints and weights in a node with a skin is rigid, divided or not.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenPrimitiveWithoutInfluencesInSkinnedNode_givesRigidChunk() throws Exception {
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", SKINNED_POINTS, floats(new float[SKINNED_POINTS * 3]), false);
+        final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position
+                + "},\"mode\":0}]}],\"nodes\":[{\"mesh\":0,\"skin\":0},{}],\"scenes\":[{\"nodes\":[0,1]}],"
+                + "\"skins\":[{\"joints\":[1]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("rigid.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            for (final var limit : new int[]{SKINNED_POINTS, SMALL_LIMIT}) {
+                reader.setMaxVerticesInChunk(limit);
+                for (final var chunk : readAll(reader)) {
+                    assertNull(chunk.getSkin());
+                    assertNull(chunk.getJointIndicesData());
+                    assertNull(chunk.getJointWeightsData());
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that a primitive with joints and weights in a node without skin is rigid, divided or not.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenPrimitiveWithInfluencesInNodeWithoutSkin_givesRigidChunk() throws Exception {
+        final var gltf = new Gltf();
+        final var members = skinnedPoints(gltf, SKINNED_POINTS) + ",\"nodes\":[{\"mesh\":0}],"
+                + "\"scenes\":[{\"nodes\":[0]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("noskin.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            for (final var limit : new int[]{SKINNED_POINTS, SMALL_LIMIT}) {
+                reader.setMaxVerticesInChunk(limit);
+                for (final var chunk : readAll(reader)) {
+                    assertNull(chunk.getSkin());
+                    assertNull(chunk.getJointIndicesData());
+                    assertNull(chunk.getJointWeightsData());
+                }
+                assertTrue(reader.getScene().getSkins().isEmpty());
+            }
+        }
+    }
+
+    /**
+     * Checks that a used skin with a joint that the scene does not reach only fails with animation enabled.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenWrongSkin_failsOnlyWhenAnimationEnabled() throws Exception {
+        final var gltf = new Gltf();
+        final var members = skinnedPoints(gltf, TRIANGLE_VERTICES) + ",\"nodes\":[{\"mesh\":0,\"skin\":0},{}],"
+                + "\"scenes\":[{\"nodes\":[0]}],\"skins\":[{\"joints\":[1]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("wrongskin.gltf"), members))) {
+            final var chunks = readAll(reader);
+            assertEquals(1, chunks.size());
+            assertNull(chunks.get(0).getSkin());
+            assertNull(chunks.get(0).getJointIndicesData());
+
+            reader.setAnimationEnabled(true);
+            assertThrows(GeometryDataException.class, reader::read);
+
+            assertNull(reader.getScene());
+            assertFalse(reader.isLocked());
+            assertTrue(reader.getTemporaryPaths().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that a joint that is not in the skin only fails with animation enabled, when its chunk is read.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenJointNotInSkin_failsOnlyWhenAnimationEnabled() throws Exception {
+        final var gltf = new Gltf();
+        // the last joint is 1, and the skin only has the joint 0
+        final var members = skinnedPoints(gltf, SKINNED_POINTS) + ",\"nodes\":[{\"mesh\":0,\"skin\":0},{}],"
+                + "\"scenes\":[{\"nodes\":[0,1]}],\"skins\":[{\"joints\":[1]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("wrongjoint.gltf"), members))) {
+            for (final var limit : new int[]{SKINNED_POINTS, SMALL_LIMIT}) {
+                reader.setMaxVerticesInChunk(limit);
+                reader.setAnimationEnabled(false);
+                assertFalse(readAll(reader).isEmpty());
+
+                reader.setAnimationEnabled(true);
+                final var iterator = reader.read();
+                assertThrows(GeometryDataException.class, iterator::next);
+
+                assertFalse(reader.isLocked());
+                assertTrue(reader.getTemporaryPaths().isEmpty());
+            }
+        }
+    }
+
+    /**
+     * Checks that a skinned mesh over the limit of unsigned shorts is divided, and that the vertices that were shared
+     * before dividing it have exactly the same skinned position in all the chunks at several times.
+     *
+     * @param shuffled whether triangles are in random order.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenSkinnedMeshOverUnsignedShortLimit_sharedVerticesStayTogether(final boolean shuffled)
+            throws Exception {
+        final var file = skinnedGridFile("big" + shuffled + ".gltf", BIG_SKINNED_SIDE, shuffled, true);
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(GeometryReader.DEFAULT_MAX_VERTICES_IN_CHUNK);
+            final var chunks = readAll(reader);
+
+            assertTrue(chunks.size() > 1);
+            var vertices = 0;
+            var triangles = 0;
+            for (final var chunk : chunks) {
+                final var count = chunk.getVerticesCoordinatesData().length / XYZ;
+                assertTrue(count <= GeometryReader.DEFAULT_MAX_VERTICES_IN_CHUNK);
+                vertices += count;
+                triangles += chunk.getIndicesData().length / TRIANGLE_VERTICES;
+            }
+            assertTrue(vertices > BIG_SKINNED_SIDE * BIG_SKINNED_SIDE);
+            assertEquals(2 * (BIG_SKINNED_SIDE - 1) * (BIG_SKINNED_SIDE - 1), triangles);
+
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var skinner = new ChunkSkinner();
+            var moved = false;
+            for (final var time : SKINNED_TIMES) {
+                sampler.sample(time, pose);
+                final var positions = new HashMap<String, String>();
+                var shared = 0;
+                for (final var chunk : chunks) {
+                    final var bind = chunk.getVerticesCoordinatesData();
+                    final var skinned = new float[bind.length];
+                    skinner.skin(chunk, pose, skinned, 0, null, 0);
+                    moved |= !Arrays.equals(bind, skinned);
+                    for (var i = 0; i < bind.length; i += XYZ) {
+                        final var position = Arrays.toString(Arrays.copyOfRange(skinned, i, i + XYZ));
+                        final var previous = positions.put(
+                                Arrays.toString(Arrays.copyOfRange(bind, i, i + XYZ)), position);
+                        if (previous != null) {
+                            assertEquals(previous, position, "at " + time);
+                            shared++;
+                        }
+                    }
+                }
+                assertEquals(BIG_SKINNED_SIDE * BIG_SKINNED_SIDE, positions.size());
+                assertEquals(vertices - positions.size(), shared);
+                assertTrue(shared > 0);
+            }
+            assertTrue(moved);
+        }
+    }
+
+    /**
+     * Checks that a vertex with eight influences in two sets keeps the four largest ones, with weights that add up
+     * to 1, both when the primitive is read in the heap and when it is divided.
+     *
+     * @param componentType component type of the weights.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE,
+        GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT})
+    void next_whenEightInfluencesPerVertex_keepsLargestFourAddingUpToOne(final int componentType) throws Exception {
+        final var file = eightInfluencesFile("eight.gltf", componentType, true);
+
+        for (final var limit : new int[]{GeometryReader.UNLIMITED_VERTICES, SMALL_LIMIT}) {
+            try (var reader = new GLTFReader(file)) {
+                reader.setAnimationEnabled(true);
+                reader.setMaxVerticesInChunk(limit);
+                final var chunks = readAll(reader);
+
+                assertEquals(limit == SMALL_LIMIT, chunks.size() > 1);
+                var vertex = 0;
+                for (final var chunk : chunks) {
+                    assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, chunk.getInfluencesPerVertex());
+                    final var count = chunk.getVerticesCoordinatesData().length / XYZ;
+                    final var joints = chunk.getJointIndicesData();
+                    final var weights = chunk.getJointWeightsData();
+                    assertEquals(count * LARGEST_WEIGHTS.length, joints.length);
+                    assertEquals(count * LARGEST_WEIGHTS.length, weights.length);
+                    for (var v = 0; v < count; v++, vertex++) {
+                        var sum = 0.0;
+                        for (var k = 0; k < LARGEST_WEIGHTS.length; k++) {
+                            final var i = v * LARGEST_WEIGHTS.length + k;
+                            final var raw = LARGEST_WEIGHTS[k];
+                            assertEquals(Math.floorMod(raw - vertex, EIGHT_WEIGHTS.length), joints[i]);
+                            assertEquals(EIGHT_WEIGHTS[raw] / LARGEST_WEIGHTS_SUM, weights[i], WEIGHT_TOLERANCE);
+                            sum += weights[i];
+                        }
+                        assertEquals(1.0, sum, WEIGHT_TOLERANCE);
+                    }
+                }
+                assertEquals(SKINNED_POINTS, vertex);
+            }
+        }
+    }
+
+    /**
+     * Checks that the positions computed as a vertex shader does, only from the data of a chunk and the joint matrices
+     * of a pose, match those of the CPU utility at several times.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenSkinnedMeshPosed_shaderMathsMatchesChunkSkinner() throws Exception {
+        final var file = skinnedGridFile("shader.gltf", SMALL_SKINNED_SIDE, false, true);
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(SMALL_LIMIT);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var skinner = new ChunkSkinner();
+
+            for (final var time : SKINNED_TIMES) {
+                sampler.sample(time, pose);
+                for (final var chunk : chunks) {
+                    final var expected = new float[chunk.getVerticesCoordinatesData().length];
+                    skinner.skin(chunk, pose, expected, 0, null, 0);
+
+                    assertArrayEquals(expected, shaderPositions(chunk, pose), DELTA, "at " + time);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks a file like the Khronos sample SimpleSkin against positions computed by hand, before, at, between and
+     * after its keyframes. The transform of the node of the mesh is ignored.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenSimpleSkin_givesExpectedPositionsAtSeveralTimes() throws Exception {
+        try (var reader = new GLTFReader(simpleSkinFile("simpleSkin.gltf", true))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+
+            assertEquals(1, chunks.size());
+            final var chunk = chunks.getFirst();
+            assertArrayEquals(STRIP_POSITIONS, chunk.getVerticesCoordinatesData(), 0.0f);
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var skinner = new ChunkSkinner();
+            final var positions = new float[STRIP_POSITIONS.length];
+            for (var t = 0; t < STRIP_TIMES.length; t++) {
+                sampler.sample(STRIP_TIMES[t], pose);
+                skinner.skin(chunk, pose, positions, 0, null, 0);
+
+                assertArrayEquals(stripPositions(STRIP_ANGLES[t]), positions, DELTA, "at " + STRIP_TIMES[t]);
+            }
+
+            sampler.sample(QUARTER_TURN_TIME, pose);
+            skinner.skin(chunk, pose, positions, 0, null, 0);
+
+            assertArrayEquals(STRIP_QUARTER_TURN, positions, DELTA);
+        }
+    }
+
+    /**
+     * Checks that skinned files read with animation disabled give the same chunks as equal files without skins,
+     * joints and weights.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenSkinnedFileAndAnimationDisabled_givesSameChunksAsFileWithoutSkin() throws Exception {
+        final var pairs = List.of(
+                List.of(simpleSkinFile("strip.gltf", true), simpleSkinFile("stripRigid.gltf", false)),
+                List.of(skinnedGridFile("grid.gltf", SMALL_SKINNED_SIDE, true, true),
+                        skinnedGridFile("gridRigid.gltf", SMALL_SKINNED_SIDE, true, false)),
+                List.of(eightInfluencesFile("points.gltf", FLOAT, true),
+                        eightInfluencesFile("pointsRigid.gltf", FLOAT, false)));
+
+        for (final var pair : pairs) {
+            for (final var limit : new int[]{GeometryReader.UNLIMITED_VERTICES, SMALL_LIMIT}) {
+                try (var skinned = new GLTFReader(pair.getFirst());
+                     var rigid = new GLTFReader(pair.getLast())) {
+                    skinned.setMaxVerticesInChunk(limit);
+                    rigid.setMaxVerticesInChunk(limit);
+
+                    assertSameChunks(readAll(rigid), readAll(skinned));
+                }
+            }
+        }
+    }
+
+    /**
      * Writes a file as PLY and glTF, reading it with animation disabled and enabled, and checks that both
      * conversions have the same positions.
      *
@@ -2568,6 +3089,330 @@ class GLTFReaderTest {
     private static String primitive(final int positions, final int indices, final int mode) {
         return "{\"attributes\":{\"POSITION\":" + positions + "}" + (indices < 0 ? "" : ",\"indices\":" + indices)
                 + ",\"mode\":" + mode + "}";
+    }
+
+    /**
+     * Adds a mesh of points whose vertex {@code i} has coordinate X equal to {@code i} and is fully influenced by the
+     * joint {@code i % 2}.
+     *
+     * @param gltf  builder of the file.
+     * @param count number of vertices.
+     * @return the member of the document with the meshes.
+     */
+    private static String skinnedPoints(final Gltf gltf, final int count) {
+        final var coordinates = new float[count * 3];
+        final var joints = new byte[count * RGBA_COMPONENTS];
+        final var weights = new float[count * RGBA_COMPONENTS];
+        for (var i = 0; i < count; i++) {
+            coordinates[3 * i] = i;
+            joints[RGBA_COMPONENTS * i] = (byte) (i % 2);
+            weights[RGBA_COMPONENTS * i] = 1.0f;
+        }
+        final var position = gltf.add(FLOAT, "VEC3", count, floats(coordinates), false);
+        final var jointsAccessor = gltf.add(UBYTE, "VEC4", count, joints, false);
+        final var weightsAccessor = gltf.add(FLOAT, "VEC4", count, floats(weights), false);
+        final var primitive = "{\"attributes\":{\"POSITION\":" + position + ",\"JOINTS_0\":" + jointsAccessor
+                + ",\"WEIGHTS_0\":" + weightsAccessor + "},\"mode\":0}";
+        return "\"meshes\":[{\"primitives\":[" + primitive + "]}]";
+    }
+
+    /**
+     * Checks the joints and weights, two per vertex, of a chunk of the skinned points.
+     *
+     * @param chunk chunk.
+     * @param first index in the primitive of the first vertex of the chunk.
+     * @param count number of vertices of the chunk.
+     */
+    private static void assertSkinnedPoints(final DataChunk chunk, final int first, final int count) {
+        final var joints = new short[count * TWO_INFLUENCES];
+        final var weights = new float[count * TWO_INFLUENCES];
+        for (var i = 0; i < count; i++) {
+            joints[TWO_INFLUENCES * i] = (short) ((first + i) % 2);
+            weights[TWO_INFLUENCES * i] = 1.0f;
+            assertEquals(first + i, chunk.getVerticesCoordinatesData()[3 * i], 0.0f);
+        }
+        assertEquals(TWO_INFLUENCES, chunk.getInfluencesPerVertex());
+        assertArrayEquals(joints, chunk.getJointIndicesData());
+        assertArrayEquals(weights, chunk.getJointWeightsData(), 0.0f);
+    }
+
+    /**
+     * Checks that two lists of chunks have the same data and no skin, joints or weights.
+     *
+     * @param expected chunks of the file without skin.
+     * @param actual   chunks of the skinned file.
+     */
+    private static void assertSameChunks(final List<DataChunk> expected, final List<DataChunk> actual) {
+        assertFalse(expected.isEmpty());
+        assertEquals(expected.size(), actual.size());
+        for (var i = 0; i < expected.size(); i++) {
+            final var first = expected.get(i);
+            final var second = actual.get(i);
+            assertArrayEquals(first.getVerticesCoordinatesData(), second.getVerticesCoordinatesData(), 0.0f);
+            assertArrayEquals(first.getNormalsData(), second.getNormalsData(), 0.0f);
+            assertArrayEquals(first.getTextureCoordinatesData(), second.getTextureCoordinatesData(), 0.0f);
+            assertArrayEquals(first.getSecondTextureCoordinatesData(), second.getSecondTextureCoordinatesData(),
+                    0.0f);
+            assertArrayEquals(first.getColorData(), second.getColorData());
+            assertArrayEquals(first.getFloatColorData(), second.getFloatColorData(), 0.0f);
+            assertArrayEquals(first.getIndicesData(), second.getIndicesData());
+            assertEquals(first.getVertexAttributes().size(), second.getVertexAttributes().size());
+            assertEquals(first.getPrimitiveType(), second.getPrimitiveType());
+            assertEquals(first.getName(), second.getName());
+            assertArrayEquals(new float[]{first.getMinX(), first.getMinY(), first.getMinZ(), first.getMaxX(),
+                first.getMaxY(), first.getMaxZ()}, new float[]{second.getMinX(), second.getMinY(),
+                    second.getMinZ(), second.getMaxX(), second.getMaxY(), second.getMaxZ()}, 0.0f);
+            assertNull(second.getTransform());
+            assertNull(second.getNode());
+            assertNull(second.getSkin());
+            assertNull(second.getJointIndicesData());
+            assertNull(second.getJointWeightsData());
+            assertEquals(first.getInfluencesPerVertex(), second.getInfluencesPerVertex());
+        }
+    }
+
+    /**
+     * Computes the positions of a skinned chunk as a vertex shader does, using only public data.
+     *
+     * @param chunk skinned chunk.
+     * @param pose  pose of its joints.
+     * @return positions in the space of the scene.
+     */
+    private static float[] shaderPositions(final DataChunk chunk, final ScenePose pose) {
+        final var matrices = new float[chunk.getSkin().getJointCount() * MATRIX_LENGTH];
+        pose.getJointMatrices(chunk.getSkin(), matrices, 0);
+        final var coordinates = chunk.getVerticesCoordinatesData();
+        final var joints = chunk.getJointIndicesData();
+        final var weights = chunk.getJointWeightsData();
+        final var influences = chunk.getInfluencesPerVertex();
+        final var result = new float[coordinates.length];
+        for (var v = 0; v < coordinates.length / XYZ; v++) {
+            for (var i = v * influences; i < (v + 1) * influences; i++) {
+                final var matrix = Short.toUnsignedInt(joints[i]) * MATRIX_LENGTH;
+                for (var row = 0; row < XYZ; row++) {
+                    result[v * XYZ + row] += weights[i] * (matrices[matrix + row] * coordinates[v * XYZ]
+                            + matrices[matrix + 4 + row] * coordinates[v * XYZ + 1]
+                            + matrices[matrix + 8 + row] * coordinates[v * XYZ + 2]
+                            + matrices[matrix + 12 + row]);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Computes by hand the positions of the simple skin: the first joint does not move, and the second one turns
+     * around the point (0, 1, 0).
+     *
+     * @param degrees angle of the second joint.
+     * @return positions.
+     */
+    private static float[] stripPositions(final double degrees) {
+        final var cos = Math.cos(Math.toRadians(degrees));
+        final var sin = Math.sin(Math.toRadians(degrees));
+        final var result = new float[STRIP_POSITIONS.length];
+        for (var v = 0; v < STRIP_VERTICES; v++) {
+            final double x = STRIP_POSITIONS[v * XYZ];
+            final double y = STRIP_POSITIONS[v * XYZ + 1];
+            final double weight = STRIP_SECOND_WEIGHTS[v];
+            result[v * XYZ] = (float) ((1.0 - weight) * x + weight * (cos * x - sin * (y - 1.0)));
+            result[v * XYZ + 1] = (float) ((1.0 - weight) * y + weight * (sin * x + cos * (y - 1.0) + 1.0));
+        }
+        return result;
+    }
+
+    /**
+     * Writes a file equivalent to the Khronos sample SimpleSkin, whose mesh is in a node with a transform.
+     *
+     * @param name    name of the file.
+     * @param skinned whether the file has the skin, the joints and the weights.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File simpleSkinFile(final String name, final boolean skinned) throws IOException {
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", STRIP_VERTICES, floats(STRIP_POSITIONS), false);
+        final var indices = new int[]{0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 7, 4, 7, 6, 6, 7, 9, 6, 9, 8};
+        final var index = gltf.add(USHORT, SCALAR, indices.length, shorts(indices), false);
+        var attributes = "\"POSITION\":" + position;
+        var skin = "";
+        var skins = "";
+        if (skinned) {
+            final var joints = new byte[STRIP_VERTICES * RGBA_COMPONENTS];
+            final var weights = new float[STRIP_VERTICES * RGBA_COMPONENTS];
+            for (var v = 0; v < STRIP_VERTICES; v++) {
+                joints[v * RGBA_COMPONENTS + 1] = 1;
+                weights[v * RGBA_COMPONENTS] = 1.0f - STRIP_SECOND_WEIGHTS[v];
+                weights[v * RGBA_COMPONENTS + 1] = STRIP_SECOND_WEIGHTS[v];
+            }
+            final var jointsAccessor = gltf.add(UBYTE, "VEC4", STRIP_VERTICES, joints, false);
+            final var weightsAccessor = gltf.add(FLOAT, "VEC4", STRIP_VERTICES, floats(weights), false);
+            final var inverse = gltf.add(FLOAT, "MAT4", 2, floats(
+                    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
+                    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1), false);
+            attributes += ",\"JOINTS_0\":" + jointsAccessor + ",\"WEIGHTS_0\":" + weightsAccessor;
+            skin = ",\"skin\":0";
+            skins = ",\"skins\":[{\"joints\":[1,2],\"inverseBindMatrices\":" + inverse + "}]";
+        }
+        final var times = gltf.add(FLOAT, SCALAR, 4, floats(1, 2, 3, 4), false);
+        final var rotations = new float[4 * RGBA_COMPONENTS];
+        final var angles = new double[]{45.0, 90.0, 0.0, -90.0};
+        for (var k = 0; k < angles.length; k++) {
+            final var quaternion = quaternionZ(angles[k]);
+            for (var c = 0; c < RGBA_COMPONENTS; c++) {
+                rotations[k * RGBA_COMPONENTS + c] = (float) quaternion[c];
+            }
+        }
+        final var output = gltf.add(FLOAT, "VEC4", angles.length, floats(rotations), false);
+        final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{" + attributes + "},\"indices\":" + index
+                + "}]}],\"nodes\":[{\"mesh\":0" + skin + ",\"translation\":[5,6,7],\"rotation\":[0,0.6,0,0.8],"
+                + "\"scale\":[2,3,4]},{\"children\":[2]},{\"translation\":[0,1,0]}],"
+                + "\"scenes\":[{\"nodes\":[0,1]}]" + skins + ",\"animations\":[{\"samplers\":["
+                + sampler(times, output, "LINEAR") + "],\"channels\":[" + channel(0, 2, "rotation") + "]}]";
+        return gltf.writeWithDataUri(tempDir.resolve(name), members);
+    }
+
+    /**
+     * Writes a file with an indexed grid of triangles of size 1 x 1, skinned to a chain of three joints whose
+     * animation turns and moves them.
+     *
+     * @param name     name of the file.
+     * @param side     number of vertices of each side.
+     * @param shuffled whether triangles are in random order.
+     * @param skinned  whether the file has the skin, the joints and the weights.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File skinnedGridFile(final String name, final int side, final boolean shuffled, final boolean skinned)
+            throws IOException {
+        final var count = side * side;
+        final var coordinates = new float[count * XYZ];
+        final var joints = new byte[count * RGBA_COMPONENTS];
+        final var weights = new float[count * RGBA_COMPONENTS];
+        for (var i = 0; i < count; i++) {
+            final var u = (float) (i % side) / (side - 1);
+            final var v = (float) (i / side) / (side - 1);
+            coordinates[XYZ * i] = u;
+            coordinates[XYZ * i + 1] = v;
+            coordinates[XYZ * i + 2] = u * v / HEIGHT_DIVISOR;
+            joints[RGBA_COMPONENTS * i + 1] = 1;
+            joints[RGBA_COMPONENTS * i + 2] = 2;
+            weights[RGBA_COMPONENTS * i] = 1.0f - u;
+            weights[RGBA_COMPONENTS * i + 1] = u * (1.0f - v);
+            weights[RGBA_COMPONENTS * i + 2] = u * v;
+        }
+        final var triangles = new ArrayList<int[]>();
+        for (var y = 0; y < side - 1; y++) {
+            for (var x = 0; x < side - 1; x++) {
+                final var corner = y * side + x;
+                triangles.add(new int[]{corner, corner + 1, corner + side});
+                triangles.add(new int[]{corner + 1, corner + side + 1, corner + side});
+            }
+        }
+        if (shuffled) {
+            Collections.shuffle(triangles, new Random(SEED));
+        }
+        final var indices = triangles.stream().flatMapToInt(Arrays::stream).toArray();
+
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", count, floats(coordinates), false);
+        final var index = gltf.add(UINT, SCALAR, indices.length, ints(indices), false);
+        var attributes = "\"POSITION\":" + position;
+        var skin = "";
+        var skins = "";
+        if (skinned) {
+            final var jointsAccessor = gltf.add(UBYTE, "VEC4", count, joints, false);
+            final var weightsAccessor = gltf.add(FLOAT, "VEC4", count, floats(weights), false);
+            final var inverse = gltf.add(FLOAT, "MAT4", TRIANGLE_VERTICES, floats(
+                    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
+                    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -0.5f, 0, 0, 1,
+                    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1), false);
+            attributes += ",\"JOINTS_0\":" + jointsAccessor + ",\"WEIGHTS_0\":" + weightsAccessor;
+            skin = ",\"skin\":0";
+            skins = ",\"skins\":[{\"joints\":[1,2,3],\"inverseBindMatrices\":" + inverse + "}]";
+        }
+        final var times = gltf.add(FLOAT, SCALAR, TRIANGLE_VERTICES, floats(0, 1, 2), false);
+        final var rotations = gltf.add(FLOAT, "VEC4", TRIANGLE_VERTICES,
+                floats(0, 0, 0, 1, 0, 0, 0.6f, 0.8f, 0, 0, 0, 1), false);
+        final var twists = gltf.add(FLOAT, "VEC4", TRIANGLE_VERTICES,
+                floats(0, 0, 0, 1, 0.6f, 0, 0, 0.8f, -0.6f, 0, 0, 0.8f), false);
+        final var translations = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES,
+                floats(0, 0, 0, 0.25f, 0.5f, 0.75f, 0, -0.5f, 0), false);
+        final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{" + attributes + "},\"indices\":" + index
+                + "}]}],\"nodes\":[{\"mesh\":0" + skin + "},{\"children\":[2]},{\"translation\":[0.5,0,0],"
+                + "\"children\":[3]},{\"translation\":[0.5,0,0]}],\"scenes\":[{\"nodes\":[0,1]}]" + skins
+                + ",\"animations\":[{\"samplers\":[" + sampler(times, translations, "LINEAR") + ","
+                + sampler(times, rotations, "LINEAR") + "," + sampler(times, twists, "LINEAR") + "],\"channels\":["
+                + channel(0, 1, "translation") + "," + channel(1, 2, "rotation") + "," + channel(2, 3, "rotation")
+                + "]}]";
+        return gltf.writeWithDataUri(tempDir.resolve(name), members);
+    }
+
+    /**
+     * Writes a file with points skinned with eight influences in two sets, whose weights are those of
+     * {@link #EIGHT_WEIGHTS} rotated by the index of the vertex, and whose joint is the position of each influence.
+     *
+     * @param name          name of the file.
+     * @param componentType component type of the weights.
+     * @param skinned       whether the file has the skin, the joints and the weights.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File eightInfluencesFile(final String name, final int componentType, final boolean skinned)
+            throws IOException {
+        final var coordinates = new float[SKINNED_POINTS * XYZ];
+        for (var i = 0; i < SKINNED_POINTS; i++) {
+            coordinates[XYZ * i] = i;
+        }
+        final var gltf = new Gltf();
+        final var position = gltf.add(FLOAT, "VEC3", SKINNED_POINTS, floats(coordinates), false);
+        final var attributes = new StringBuilder("\"POSITION\":").append(position);
+        if (skinned) {
+            for (var set = 0; set < 2; set++) {
+                final var joints = new byte[SKINNED_POINTS * RGBA_COMPONENTS];
+                final var values = new int[SKINNED_POINTS * RGBA_COMPONENTS];
+                for (var i = 0; i < values.length; i++) {
+                    final var slot = set * RGBA_COMPONENTS + i % RGBA_COMPONENTS;
+                    joints[i] = (byte) slot;
+                    values[i] = EIGHT_WEIGHTS[(slot + i / RGBA_COMPONENTS) % EIGHT_WEIGHTS.length];
+                }
+                attributes.append(",\"JOINTS_").append(set).append("\":")
+                        .append(gltf.add(UBYTE, "VEC4", SKINNED_POINTS, joints, false))
+                        .append(",\"WEIGHTS_").append(set).append("\":")
+                        .append(gltf.add(componentType, "VEC4", SKINNED_POINTS, weightBytes(componentType, values),
+                                componentType != FLOAT));
+            }
+        }
+        final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{" + attributes + "},\"mode\":0}]}],"
+                + "\"nodes\":[{\"mesh\":0" + (skinned ? ",\"skin\":0" : "") + "},{},{},{},{},{},{},{},{}],"
+                + "\"scenes\":[{\"nodes\":[0,1,2,3,4,5,6,7,8]}]"
+                + (skinned ? ",\"skins\":[{\"joints\":[1,2,3,4,5,6,7,8]}]" : "");
+        return gltf.writeWithDataUri(tempDir.resolve(name), members);
+    }
+
+    /**
+     * Encodes weights given as normalised unsigned bytes.
+     *
+     * @param componentType component type to encode them.
+     * @param values        weights from 0 to 255.
+     * @return bytes.
+     */
+    private static byte[] weightBytes(final int componentType, final int[] values) {
+        if (componentType == UBYTE) {
+            final var result = new byte[values.length];
+            for (var i = 0; i < values.length; i++) {
+                result[i] = (byte) values[i];
+            }
+            return result;
+        }
+        if (componentType == USHORT) {
+            return shorts(Arrays.stream(values).map(value -> value * BYTE_TO_SHORT).toArray());
+        }
+        final var result = new float[values.length];
+        for (var i = 0; i < values.length; i++) {
+            result[i] = values[i] / FLOAT_WEIGHT_DIVISOR;
+        }
+        return floats(result);
     }
 
     /**
