@@ -224,4 +224,30 @@ class ChunkStagingTest {
         staging.closeFileAccess();
         staging.close();
     }
+
+    /**
+     * Checks that shorts of 2 bytes are read back as unsigned values, also across several blocks.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void putShort_whenManyValuesWritten_returnsSameUnsignedValues() throws Exception {
+        final var staging = new ChunkStaging();
+        try {
+            staging.begin();
+            for (var i = 0; i < MANY_VALUES; i++) {
+                staging.putShort(SHORT_MAX - i);
+            }
+            assertEquals((long) MANY_VALUES * Short.BYTES, staging.position());
+            staging.end();
+            staging.openFileAccess();
+
+            final var values = staging.readInts(0, Short.BYTES, MANY_VALUES);
+            for (var i = 0; i < MANY_VALUES; i++) {
+                assertEquals(SHORT_MAX - i, values[i]);
+            }
+        } finally {
+            staging.close();
+        }
+    }
 }

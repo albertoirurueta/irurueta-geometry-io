@@ -31,6 +31,9 @@ import java.util.Arrays;
  * the global matrix of its parent and its local matrix, or its local matrix if it is a root. Matrices are computed
  * in {@code double} precision, and rounded to {@code float} only when they are written to the arrays of the caller.
  * <p>
+ * The joint matrices of a skin of the scene are those that deform a mesh in this pose: see
+ * {@link #getJointMatrices(SceneSkin, float[], int)}.
+ * <p>
  * Global matrices are computed when they are first read after a change, in a single pass over all the nodes of the
  * scene. Hence, set all the nodes first and read the matrices afterwards, because reading between changes makes a
  * pass over the scene after each one. Visibility of the nodes, which includes that of their ancestors, is computed
@@ -47,12 +50,20 @@ import java.util.Arrays;
  * All arrays are created by the constructor, and no other method allocates memory, except to report an error. A
  * pose holds in the heap 42 {@code double} values, one {@code int} and three {@code boolean} values for each node,
  * 6 {@code double} values for each camera, and 16 {@code double} and 5 {@code boolean} values for each material.
+ * It also holds 32 {@code double} values to compute joint matrices, whatever the number of skins and joints.
  * <p>
  * Instances are not safe for several threads, not even to read them: use one pose for each thread. The scene can be
  * shared by all of them.
  * <p>
  * Matrices are 4x4 with their 16 values in column-major order, normal matrices are 3x3 with their 9 values in
  * column-major order, and quaternions are (a, b, c, d), scalar first. Angles are in radians and times in seconds.
+ * <p>
+ * Matrices and quaternions are kept in primitive arrays, and computed with {@code Transform4x4},
+ * {@code Quaternion.slerp} and {@code GeometryInterpolator} of irurueta-geometry, which work on arrays, instead of
+ * with {@code Matrix} of irurueta-algebra or {@code Quaternion} instances. A pose is evaluated for every drawn frame:
+ * the matrices of all the nodes are contiguous in one array, results are written as the {@code float[]} that
+ * {@code glUniformMatrix4fv} takes, and nothing is allocated. {@code Matrix} would need an object for each node and a
+ * copy to {@code float[]} for each matrix, and its inverse and determinant create objects.
  */
 public final class ScenePose {
 
@@ -122,6 +133,16 @@ public final class ScenePose {
      * Scratch array where a normal matrix is computed before rounding it.
      */
     private final double[] normalMatrix = new double[Transform4x4.NORMAL_MATRIX_LENGTH];
+
+    /**
+     * Scratch array with the inverse bind matrix of a joint.
+     */
+    private final double[] inverseBindMatrix = new double[Transform4x4.MATRIX_LENGTH];
+
+    /**
+     * Scratch array where a joint matrix is computed before rounding it.
+     */
+    private final double[] jointMatrix = new double[Transform4x4.MATRIX_LENGTH];
 
     /**
      * Visibility of each node, without that of its ancestors.
@@ -378,6 +399,35 @@ public final class ScenePose {
         checkResult(result, offset, globalMatrices.length);
         evaluate();
         round(globalMatrices, 0, result, offset, globalMatrices.length);
+    }
+
+    /**
+     * Writes the joint matrices of a skin, one after another in the order of the joints of the skin. The matrix of a
+     * joint is {@code global(joint) * inverseBind(joint)}: the global matrix of its node in this pose multiplied by
+     * its inverse bind matrix.
+     * <p>
+     * A joint matrix goes from the space of the mesh to the space of the scene. Hence, joint matrices replace the
+     * matrix of the node of a skinned chunk, which must not be applied to it as well.
+     *
+     * @param skin   a skin of the scene of this pose, which is compared by identity.
+     * @param result array where 16 values per joint are stored, each matrix in column-major order.
+     * @param offset position of the matrix of the first joint in the array.
+     * @throws IllegalArgumentException if the skin is null or is not one of the scene, the array is null or the
+     *                                  matrices do not fit in it. Nothing is written in that case.
+     */
+    public void getJointMatrices(final SceneSkin skin, final float[] result, final int offset) {
+        if (!isSkinOfScene(skin)) {
+            throw new IllegalArgumentException("skin must be a skin of the scene");
+        }
+        final var count = skin.getJointCount();
+        checkResult(result, offset, count * Transform4x4.MATRIX_LENGTH);
+        evaluate();
+        for (var i = 0; i < count; i++) {
+            skin.getInverseBindMatrix(i, inverseBindMatrix, 0);
+            Transform4x4.multiply(globalMatrices, skin.getJoint(i) * Transform4x4.MATRIX_LENGTH, inverseBindMatrix, 0,
+                    jointMatrix, 0);
+            round(jointMatrix, 0, result, offset + i * Transform4x4.MATRIX_LENGTH, Transform4x4.MATRIX_LENGTH);
+        }
     }
 
     /**
@@ -716,6 +766,23 @@ public final class ScenePose {
             globalVisible[i] = localVisible[i] && (parent == Scene.NO_PARENT || globalVisible[parent]);
         }
         visibilityChanged = false;
+    }
+
+    /**
+     * Indicates whether a skin is one of the scene, compared by identity. The list is walked by index so that nothing
+     * is allocated.
+     *
+     * @param skin skin, which can be null.
+     * @return true if the skin is one of the scene.
+     */
+    private boolean isSkinOfScene(final SceneSkin skin) {
+        final var skins = scene.getSkins();
+        for (var i = 0; i < skins.size(); i++) {
+            if (skins.get(i) == skin) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

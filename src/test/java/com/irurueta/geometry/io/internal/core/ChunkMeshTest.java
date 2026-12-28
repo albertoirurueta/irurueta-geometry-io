@@ -23,6 +23,7 @@ import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.mesh.TriangleMesh3D;
 import java.util.Arrays;
@@ -142,6 +143,26 @@ class ChunkMeshTest {
      * Name of a vertex attribute.
      */
     private static final String ATTRIBUTE = "intensity";
+
+    /**
+     * Number of influences per vertex of a skinned chunk.
+     */
+    private static final int INFLUENCES = 2;
+
+    /**
+     * Number of joints of a small skin.
+     */
+    private static final int JOINT_COUNT = 8;
+
+    /**
+     * Number of joints of the largest skin.
+     */
+    private static final int LARGE_JOINT_COUNT = 65536;
+
+    /**
+     * Number of joints used by the chunk whose influences are inspected in the mesh.
+     */
+    private static final int USED_JOINTS = 3;
 
     /**
      * Indexed triangles with a non degenerate transformation can be simplified.
@@ -606,6 +627,201 @@ class ChunkMeshTest {
     }
 
     /**
+     * Each used joint gets one component, in ascending order, after the other attributes.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void join_whenChunkHasJoints_addsOneComponentPerUsedJointInAscendingOrder() throws GeometryDataException {
+        final var chunk = flatTriangle();
+        chunk.addVertexAttribute(new VertexAttribute(ATTRIBUTE, 1, new float[]{10, 11, 12}));
+        skin(chunk, skinOf(JOINT_COUNT), INFLUENCES, new short[]{5, 2, 7, 0, 2, 2},
+                new float[]{0.25f, 0.75f, 1.0f, 0.0f, 0.5f, 0.5f});
+
+        final var mesh = ChunkMesh.join(List.of(chunk));
+
+        assertEquals(1 + USED_JOINTS, mesh.getExtraAttributeComponents());
+        assertArrayEquals(new float[]{10, 0.75f, 0.25f, 0, 11, 0, 0, 1, 12, 1, 0, 0}, mesh.getExtraAttributes());
+    }
+
+    /**
+     * Sorted influences come back unchanged, together with the skin and the number of influences.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunkIsSkinned_returnsSameJointsAndWeights() throws GeometryDataException {
+        final var chunk = quad(0.0f);
+        skin(chunk, skinOf(JOINT_COUNT), INFLUENCES, new short[]{1, 2, 3, 0, 4, 7, 6, 0},
+                new float[]{0.25f, 0.75f, 1.0f, 0.0f, 0.5f, 0.5f, 1.0f, 0.0f});
+        final var chunks = List.of(chunk);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        assertChunkEquals(chunk, result.getFirst(), 0.0f);
+        assertInfluencesEqual(chunk, result.getFirst());
+    }
+
+    /**
+     * Influences are returned once per joint, in ascending order of joint when all of them fit.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenJointsAreUnsortedOrRepeated_returnsOneInfluencePerJoint() throws GeometryDataException {
+        final var chunk = flatTriangle();
+        skin(chunk, skinOf(JOINT_COUNT), INFLUENCES, new short[]{5, 2, 3, 3, 0, 6},
+                new float[]{0.25f, 0.75f, 0.5f, 0.5f, 0.0f, 1.0f});
+        final var chunks = List.of(chunk);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks).getFirst();
+
+        assertArrayEquals(new short[]{2, 5, 3, 0, 6, 0}, result.getJointIndicesData());
+        assertArrayEquals(new float[]{0.75f, 0.25f, 1.0f, 0.0f, 1.0f, 0.0f}, result.getJointWeightsData());
+    }
+
+    /**
+     * Every chunk keeps its own skin, number of influences and influences.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunksHaveDifferentSkins_keepsInfluencesOfEachChunk() throws GeometryDataException {
+        final var first = quad(0.0f);
+        skin(first, skinOf(JOINT_COUNT), 1, new short[]{0, 1, 2, 3}, new float[]{1, 1, 1, 1});
+        final var second = quad(1.0f);
+        second.addVertexAttribute(new VertexAttribute(ATTRIBUTE, 1, floatSequence(4, 3.0f)));
+        skin(second, skinOf(INFLUENCES), INFLUENCES, new short[]{0, 1, 0, 1, 0, 1, 0, 1},
+                new float[]{0.25f, 0.75f, 0.5f, 0.5f, 0.75f, 0.25f, 0.125f, 0.875f});
+        final var chunks = List.of(first, second);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        for (var i = 0; i < chunks.size(); i++) {
+            assertChunkEquals(chunks.get(i), result.get(i), 0.0f);
+            assertInfluencesEqual(chunks.get(i), result.get(i));
+        }
+    }
+
+    /**
+     * A rigid chunk joined with a skinned one does not get influences.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenSkinnedAndRigidChunks_keepsTheRigidOneWithoutInfluences() throws GeometryDataException {
+        final var skinned = quad(0.0f);
+        skin(skinned, skinOf(JOINT_COUNT), 1, new short[]{3, 2, 1, 0}, new float[]{1, 1, 1, 1});
+        final var rigid = quad(1.0f);
+        rigid.setColorData(sequence(QUAD_RGB_VALUES));
+        final var chunks = List.of(skinned, rigid);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        assertInfluencesEqual(skinned, result.getFirst());
+        assertChunkEquals(rigid, result.getLast(), 0.0f);
+        assertInfluencesEqual(rigid, result.getLast());
+    }
+
+    /**
+     * Joint indices are unsigned.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenJointsAreOverShortRange_keepsThem() throws GeometryDataException {
+        final var chunk = flatTriangle();
+        skin(chunk, skinOf(LARGE_JOINT_COUNT), INFLUENCES,
+                new short[]{1, (short) 40000, (short) 32768, (short) 65535, (short) 65535, 0},
+                new float[]{0.25f, 0.75f, 0.5f, 0.5f, 1.0f, 0.0f});
+        final var chunks = List.of(chunk);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        assertInfluencesEqual(chunk, result.getFirst());
+    }
+
+    /**
+     * Influences of a chunk without indices follow its vertices, also when the winding is reversed twice.
+     *
+     * @throws AlgebraException      never happens.
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenSkinnedChunkHasNoIndices_keepsInfluencesByVertex()
+            throws AlgebraException, GeometryDataException {
+        final var chunk = flatTriangle();
+        chunk.setTransform(reflection());
+        skin(chunk, skinOf(JOINT_COUNT), 1, new short[]{4, 5, 6}, new float[]{1, 1, 1});
+        final var chunks = List.of(chunk);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        assertChunkEquals(chunk, result.getFirst(), TOLERANCE);
+        assertInfluencesEqual(chunk, result.getFirst());
+    }
+
+    /**
+     * When interpolation gives a vertex more joints than influences, the largest weights are kept and normalised, and
+     * the lowest joint wins a tie.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenVertexHasMoreJointsThanInfluences_keepsTheLargestOnes() throws GeometryDataException {
+        final var chunk = flatTriangle();
+        skin(chunk, skinOf(JOINT_COUNT), INFLUENCES, new short[]{5, 0, 2, 0, 7, 0},
+                new float[]{1, 0, 1, 0, 1, 0});
+        final var chunks = List.of(chunk);
+        final var mesh = ChunkMesh.join(chunks);
+        mesh.setExtraAttributes(new float[]{0.2f, 0.6f, 0.2f, 0.125f, 0.125f, 0.375f, 0, 0, 1}, USED_JOINTS);
+
+        final var result = ChunkMesh.split(mesh, chunks).getFirst();
+
+        assertArrayEquals(new short[]{5, 2, 7, 2, 7, 0}, result.getJointIndicesData());
+        assertArrayEquals(new float[]{0.75f, 0.25f, 0.75f, 0.25f, 1, 0}, result.getJointWeightsData(), TOLERANCE);
+    }
+
+    /**
+     * Without any positive finite weight no component is added and vertices get the first joint.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenNoWeightIsPositive_givesJointZeroToEveryVertex() throws GeometryDataException {
+        final var chunk = flatTriangle();
+        skin(chunk, skinOf(JOINT_COUNT), 1, new short[]{1, 2, 3},
+                new float[]{0.0f, -1.0f, Float.POSITIVE_INFINITY});
+        final var chunks = List.of(chunk);
+
+        final var mesh = ChunkMesh.join(chunks);
+        final var result = ChunkMesh.split(mesh, chunks).getFirst();
+
+        assertNull(mesh.getExtraAttributes());
+        assertArrayEquals(new short[]{0, 0, 0}, result.getJointIndicesData());
+        assertArrayEquals(new float[]{1, 1, 1}, result.getJointWeightsData());
+    }
+
+    /**
+     * Joining and splitting does not modify the influences of the input chunks.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunkIsSkinned_doesNotModifyInput() throws GeometryDataException {
+        final var joints = new short[]{5, 2, 3, 3, 0, 6};
+        final var weights = new float[]{1, 3, 2, 2, 0, 4};
+        final var chunk = flatTriangle();
+        skin(chunk, skinOf(JOINT_COUNT), INFLUENCES, joints.clone(), weights.clone());
+        final var chunks = List.of(chunk);
+
+        ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        assertArrayEquals(joints, chunk.getJointIndicesData());
+        assertArrayEquals(weights, chunk.getJointWeightsData());
+    }
+
+    /**
      * Creates an indexed square of side 1 made of two triangles.
      *
      * @param x minimum x coordinate.
@@ -729,5 +945,49 @@ class ChunkMeshTest {
         assertEquals(expected.getMaxX(), actual.getMaxX(), tolerance);
         assertEquals(expected.getMaxY(), actual.getMaxY(), tolerance);
         assertEquals(expected.getMaxZ(), actual.getMaxZ(), tolerance);
+    }
+
+    /**
+     * Creates a skin whose joints are the first nodes.
+     *
+     * @param jointCount number of joints.
+     * @return a new skin.
+     */
+    private static SceneSkin skinOf(final int jointCount) {
+        final var joints = new int[jointCount];
+        for (var i = 0; i < jointCount; i++) {
+            joints[i] = i;
+        }
+        return new SceneSkin(NAME, joints, null, SceneSkin.NO_SKELETON_ROOT);
+    }
+
+    /**
+     * Sets the skin and influences of a chunk.
+     *
+     * @param chunk      chunk.
+     * @param skin       skin.
+     * @param influences influences per vertex.
+     * @param joints     unsigned joint indices.
+     * @param weights    joint weights.
+     */
+    private static void skin(final DataChunk chunk, final SceneSkin skin, final int influences,
+                             final short[] joints, final float[] weights) {
+        chunk.setSkin(skin);
+        chunk.setInfluencesPerVertex(influences);
+        chunk.setJointIndicesData(joints);
+        chunk.setJointWeightsData(weights);
+    }
+
+    /**
+     * Checks that two chunks have the same skin and influences.
+     *
+     * @param expected expected chunk.
+     * @param actual   actual chunk.
+     */
+    private static void assertInfluencesEqual(final DataChunk expected, final DataChunk actual) {
+        assertSame(expected.getSkin(), actual.getSkin());
+        assertEquals(expected.getInfluencesPerVertex(), actual.getInfluencesPerVertex());
+        assertArrayEquals(expected.getJointIndicesData(), actual.getJointIndicesData());
+        assertArrayEquals(expected.getJointWeightsData(), actual.getJointWeightsData());
     }
 }

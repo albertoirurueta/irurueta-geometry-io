@@ -37,8 +37,8 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * meshes, nodes and scenes) as the immutable records declared here, which are read in any order of keys and ignoring
  * the keys that are unknown. Animations are not parsed when the file is opened, only when {@link #readAnimations()} is
  * called, so that a file with wrong animations can still be read as a static one. The same happens with cameras
- * ({@link #readCameras()}) and with the camera and the visibility of the nodes ({@link #readNodeAttributes()}). The
- * binary data is never read nor
+ * ({@link #readCameras()}), with skins ({@link #readSkins()}) and with the camera, the visibility and the skin of the
+ * nodes ({@link #readNodeAttributes()}). The binary data is never read nor
  * kept: the contents of the BIN chunk are given as a range of the file access ({@link #getBinaryChunkStart()},
  * {@link #getBinaryChunkLength()}), external files are only named, and the position of a {@code data:} URI is kept
  * ({@link Buffer#dataUriPosition()},
@@ -70,7 +70,7 @@ public final class GLTFDocument {
 
     /**
      * Nesting of the object that contains a member of the root object, used to resume parsing at the position of the
-     * animations, the cameras or the nodes.
+     * animations, the cameras, the skins or the nodes.
      */
     private static final int ROOT_MEMBER_DEPTH = 1;
 
@@ -301,6 +301,11 @@ public final class GLTFDocument {
     private long camerasPosition = -1;
 
     /**
+     * Position of the value of the skins, or -1 if there are none.
+     */
+    private long skinsPosition = -1;
+
+    /**
      * Position of the value of the nodes, or -1 if there are none.
      */
     private long nodesPosition = -1;
@@ -486,21 +491,43 @@ public final class GLTFDocument {
     }
 
     /**
-     * Parses the camera and the visibility of each node, which are not parsed when the file is opened. It moves the
-     * file access, and every call parses them again.
+     * Parses the skins of the file, which are not parsed when it is opened. It moves the file access, and every call
+     * parses them again.
+     * <p>
+     * Each skin must have at least one joint, and its joints, its skeleton and the accessor of its inverse bind
+     * matrices are checked to be in range. The contents of the accessor are not checked.
+     *
+     * @return skins in the order of the file, or an empty list if there are none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the skins are not valid.
+     */
+    public List<Skin> readSkins() throws IOException, GeometryDataException {
+        final var skins = new ArrayList<Skin>();
+        if (skinsPosition >= 0) {
+            final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
+            parser.seek(skinsPosition, ROOT_MEMBER_DEPTH);
+            parseArray(parser, skins, this::parseSkin);
+        }
+        return Collections.unmodifiableList(skins);
+    }
+
+    /**
+     * Parses the camera, the visibility and the skin of each node, which are not parsed when the file is opened. It
+     * moves the file access, and every call parses them again.
      *
      * @return attributes of each node in the order of the file, or an empty list if there are no nodes.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the attributes are not valid, a camera is out of range or the nodes are
-     *                               repeated.
+     * @throws GeometryDataException if the attributes are not valid, a camera or a skin is out of range or the nodes
+     *                               are repeated.
      */
     public List<NodeAttributes> readNodeAttributes() throws IOException, GeometryDataException {
         final var attributes = new ArrayList<NodeAttributes>();
         if (nodesPosition >= 0) {
-            final var cameraCount = countCameras();
+            final var cameraCount = countElements(camerasPosition);
+            final var skinCount = countElements(skinsPosition);
             final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
             parser.seek(nodesPosition, ROOT_MEMBER_DEPTH);
-            parseArray(parser, attributes, (p, i) -> parseNodeAttributes(p, i, cameraCount));
+            parseArray(parser, attributes, (p, i) -> parseNodeAttributes(p, i, cameraCount, skinCount));
         }
         if (attributes.size() != nodes.size()) {
             throw new GeometryDataException("The nodes are repeated");
@@ -686,6 +713,10 @@ public final class GLTFDocument {
                 }
                 case KEY_CAMERAS -> {
                     camerasPosition = parser.getPosition();
+                    parser.skipValue();
+                }
+                case KEY_SKINS -> {
+                    skinsPosition = parser.getPosition();
                     parser.skipValue();
                 }
                 case KEY_SCENES -> parseArray(parser, scenes, (p, i) -> parseScene(p));
@@ -1418,17 +1449,18 @@ public final class GLTFDocument {
     }
 
     /**
-     * Counts the cameras, without parsing them.
+     * Counts the elements of a top level array, without parsing them.
      *
-     * @return number of cameras.
+     * @param position position of the value of the array, or -1 if it is absent.
+     * @return number of elements.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the JSON is malformed.
      */
-    private int countCameras() throws IOException, GeometryDataException {
+    private int countElements(final long position) throws IOException, GeometryDataException {
         var count = 0;
-        if (camerasPosition >= 0) {
+        if (position >= 0) {
             final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
-            parser.seek(camerasPosition, ROOT_MEMBER_DEPTH);
+            parser.seek(position, ROOT_MEMBER_DEPTH);
             parser.beginArray();
             while (parser.hasNext()) {
                 parser.skipValue();
@@ -1536,18 +1568,62 @@ public final class GLTFDocument {
     }
 
     /**
-     * Parses the camera and the visibility of a node.
+     * Parses a skin.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the skin.
+     * @return skin.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the skin is not valid.
+     */
+    private Skin parseSkin(final JsonParser parser, final int index) throws IOException, GeometryDataException {
+        final var owner = at(KEY_SKINS, index);
+        String name = null;
+        var joints = new int[0];
+        var inverseBindMatrices = -1;
+        var skeleton = -1;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            switch (parser.nextName()) {
+                case KEY_NAME -> name = parser.nextString();
+                case KEY_JOINTS -> joints = parser.nextInts(-1);
+                case KEY_INVERSE_BIND_MATRICES -> {
+                    inverseBindMatrices = parser.nextInt();
+                    checkIndex(field(owner, KEY_INVERSE_BIND_MATRICES), inverseBindMatrices, accessors.size());
+                }
+                case KEY_SKELETON -> {
+                    skeleton = parser.nextInt();
+                    checkIndex(field(owner, KEY_SKELETON), skeleton, nodes.size());
+                }
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        if (joints.length == 0) {
+            throw new GeometryDataException(field(owner, KEY_JOINTS) + " is missing or empty");
+        }
+        for (final var joint : joints) {
+            checkIndex(field(owner, KEY_JOINTS), joint, nodes.size());
+        }
+        return new Skin(name, joints, inverseBindMatrices, skeleton);
+    }
+
+    /**
+     * Parses the camera, the visibility and the skin of a node.
      *
      * @param parser      parser positioned at the value.
      * @param index       index of the node.
      * @param cameraCount number of cameras of the file.
+     * @param skinCount   number of skins of the file.
      * @return attributes of the node.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the JSON is malformed or the camera is out of range.
+     * @throws GeometryDataException if the JSON is malformed or the camera or the skin is out of range.
      */
-    private static NodeAttributes parseNodeAttributes(final JsonParser parser, final int index, final int cameraCount)
+    private static NodeAttributes parseNodeAttributes(final JsonParser parser, final int index, final int cameraCount,
+                                                      final int skinCount)
             throws IOException, GeometryDataException {
         var camera = -1;
+        var skin = -1;
         var visible = true;
         parser.beginObject();
         while (parser.hasNext()) {
@@ -1556,12 +1632,16 @@ public final class GLTFDocument {
                     camera = parser.nextInt();
                     checkIndex(field(at(KEY_NODES, index), KEY_CAMERA), camera, cameraCount);
                 }
+                case KEY_SKIN -> {
+                    skin = parser.nextInt();
+                    checkIndex(field(at(KEY_NODES, index), KEY_SKIN), skin, skinCount);
+                }
                 case KEY_EXTENSIONS -> visible = parseNodeExtensions(parser);
                 default -> parser.skipValue();
             }
         }
         parser.endObject();
-        return new NodeAttributes(camera, visible);
+        return new NodeAttributes(camera, visible, skin);
     }
 
     /**
@@ -2312,12 +2392,35 @@ public final class GLTFDocument {
     }
 
     /**
-     * Attributes of a node that only matter when it is animated or it holds a camera.
+     * Attributes of a node that only matter when it is animated, it holds a camera or its mesh is skinned.
      *
      * @param camera  index of the camera, which is valid, or -1 if absent.
      * @param visible false if {@code KHR_node_visibility} hides the node (default true).
+     * @param skin    index of the skin, which is in range, or -1 if absent.
      */
-    public record NodeAttributes(int camera, boolean visible) {
+    public record NodeAttributes(int camera, boolean visible, int skin) {
+
+        /**
+         * Constructor of the attributes of a node without skin.
+         *
+         * @param camera  index of the camera, or -1.
+         * @param visible false if the node is hidden.
+         */
+        public NodeAttributes(final int camera, final boolean visible) {
+            this(camera, visible, -1);
+        }
+    }
+
+    /**
+     * Skin, which deforms a mesh with the transforms of some nodes. Its indices are valid.
+     *
+     * @param name                name, or null.
+     * @param joints              indices of the nodes that are joints, at least one.
+     * @param inverseBindMatrices index of the accessor of the inverse bind matrices, or -1 if absent (identity
+     *                            matrices).
+     * @param skeleton            index of the node that is the root of the skeleton, or -1 if absent.
+     */
+    public record Skin(String name, int[] joints, int inverseBindMatrices, int skeleton) {
     }
 
     /**

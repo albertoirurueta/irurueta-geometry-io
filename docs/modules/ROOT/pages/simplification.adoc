@@ -1,6 +1,6 @@
 = Mesh simplification
 :description: How to reduce the number of triangles of a mesh with ChunkSimplifier, on a list of chunks or while converting a file with GeometryWriter.setSimplifier, with its options, what is kept and its limits of memory and face order.
-:keywords: mesh simplification, decimation, ChunkSimplifier, setSimplifier, reduce triangles, level of detail, quadric error metric, edge collapse, crease angle, UNLIMITED_VERTICES
+:keywords: mesh simplification, decimation, ChunkSimplifier, setSimplifier, reduce triangles, level of detail, quadric error metric, edge collapse, crease angle, UNLIMITED_VERTICES, skinned mesh, joint weights
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -113,6 +113,24 @@ flowchart LR
   without them has three vertices for each triangle.
 * The bounding box is computed from the new coordinates.
 
+=== Skinned chunks
+
+A skinned chunk (xref:animations.adoc#_skinned_meshes[skinned meshes]) keeps its skin, its number of influences per vertex,
+its joint indices and its joint weights:
+
+* each vertex is given to the simplifier with one weight for each joint that its chunk uses with a positive weight, which is
+interpolated like any other attribute when an edge collapses;
+* afterwards the largest weights of each vertex are kept, as many as the influences per vertex, and divided by their sum. So
+influences can come back in a different order, a joint appears only once in a vertex, and a vertex without positive weights
+gets joint 0 with weight 1.
+
+The skin is not applied: the surface is simplified, and its error is measured, in the pose in which the chunks are (the bind
+shape), so the error in other poses can be larger. The transformation of a skinned chunk is ignored, and kept in the
+result: its vertices are placed by the joint matrices, not by the transformation of its node. So skinned chunks of nodes
+with different transformations that touch in the bind shape are simplified as one surface, without a gap, and their
+error is a distance in the space of the mesh. Writers do not write skins, so to use a simplified skinned mesh call
+`simplify` on the chunks of an animated reading, not `setSimplifier`.
+
 == Limits
 
 === Interpolated attributes
@@ -147,12 +165,18 @@ try (final var reader = GeometryReader.create(new File("model.ply"))) {
 
 Vertices of different chunks are at the same position only when they are exactly equal once transformed. This holds for
 chunks without transformation or with the same one. Chunks with different transformations that touch usually differ by
-the rounding of their coordinates, so they are simplified as separate surfaces and a gap can appear between them.
+the rounding of their coordinates, so they are simplified as separate surfaces and a gap can appear between them. This
+limit does not apply to skinned chunks, whose transformation is ignored (see <<_skinned_chunks>>).
 
 === Memory
 
 This is the exception to the bounded memory of the writers: the whole surface is held in the heap, along with working
 data of the algorithm, so memory grows with the size of the mesh. Without a simplifier nothing changes.
+
+Skinned chunks need more: their joint weights take one `float` for each vertex and joint, so the heap grows with the number
+of vertices multiplied by the number of joints used by one chunk (the chunk that uses the most). For example, 1 million
+vertices and 64 joints are at least 256 MB for that array alone. The figures below are of rigid meshes; skinned ones were
+not measured.
 
 Measured with a ratio of 0.1, from binary PLY to PLY, on a generated grid surface with a normal for each vertex, with
 JDK 21 on 10 cores and 32 GB. The smallest heap is the smallest `-Xmx` tried that works:

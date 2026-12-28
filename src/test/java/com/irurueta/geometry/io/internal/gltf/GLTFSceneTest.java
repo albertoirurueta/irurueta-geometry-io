@@ -25,6 +25,7 @@ import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.SceneCamera;
+import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.SceneNode;
 import com.irurueta.geometry.io.ScenePose;
 import com.irurueta.statistics.UniformRandomizer;
@@ -879,6 +880,86 @@ class GLTFSceneTest {
         assertEquals(SECOND_CAMERA, scene.getNode(1).getCameraIndex());
         assertFalse(scene.getNode(1).isVisible());
         assertArrayEquals(hierarchy.sceneNodes(), result.sceneNodes());
+    }
+
+    /**
+     * Checks that skins are added to the scene, ignoring null ones, and replace the ones it had.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withSkins_whenSkinsAreGiven_replacesThemIgnoringNulls() throws GeometryDataException {
+        final var first = new SceneSkin(MESH_NAME, new int[]{1}, null, 0);
+        final var second = new SceneSkin(ROOT_NAME, new int[]{0, 1}, null, SceneSkin.NO_SKELETON_ROOT);
+        final var hierarchy = reversedHierarchy().withSkins(List.of(first));
+
+        final var result = hierarchy.withSkins(Arrays.asList(null, second, null));
+
+        assertEquals(List.of(first), hierarchy.scene().getSkins());
+        assertEquals(List.of(second), result.scene().getSkins());
+        assertArrayEquals(hierarchy.sceneNodes(), result.sceneNodes());
+        assertEquals(hierarchy.scene().getNodeCount(), result.scene().getNodeCount());
+    }
+
+    /**
+     * Checks that a skin with a joint that the scene does not have is rejected.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withSkins_whenJointIsNotInScene_throwsIllegalArgumentException() throws GeometryDataException {
+        final var hierarchy = reversedHierarchy();
+        final var skins = List.of(new SceneSkin(null, new int[]{2}, null, SceneSkin.NO_SKELETON_ROOT));
+
+        assertThrows(IllegalArgumentException.class, () -> hierarchy.withSkins(skins));
+    }
+
+    /**
+     * Checks that contents and animations added before the skins are kept.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withSkins_whenSceneHasContentsAndAnimations_keepsThem() throws GeometryDataException {
+        final var animation = new Animation(ROOT_NAME, List.of(AnimationChannel.step(
+                0, AnimationChannel.Property.TRANSLATION, new double[]{0.0}, TRANSLATION_X)));
+        final var material = new Material();
+        final var skin = new SceneSkin(null, new int[]{1}, null, 0);
+
+        final var result = reversedHierarchy().withContents(CAMERAS, List.of(
+                        new GLTFDocument.NodeAttributes(SECOND_CAMERA, false),
+                        new GLTFDocument.NodeAttributes(Scene.NO_CAMERA, true),
+                        new GLTFDocument.NodeAttributes(Scene.NO_CAMERA, true)), List.of(material))
+                .withAnimations(List.of(animation))
+                .withSkins(List.of(skin));
+
+        final var scene = result.scene();
+        assertEquals(List.of(skin), scene.getSkins());
+        assertEquals(List.of(animation), scene.getAnimations());
+        assertEquals(CAMERAS, scene.getCameras());
+        assertEquals(0, scene.getMaterialIndex(material));
+        assertEquals(SECOND_CAMERA, scene.getNode(1).getCameraIndex());
+        assertFalse(scene.getNode(1).isVisible());
+    }
+
+    /**
+     * Checks that skins added before the contents and the animations are kept.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withAnimations_whenSceneHasSkins_keepsThemAlsoAfterAddingContents() throws GeometryDataException {
+        final var animation = new Animation(ROOT_NAME, List.of(AnimationChannel.step(
+                0, AnimationChannel.Property.TRANSLATION, new double[]{0.0}, TRANSLATION_X)));
+        final var skin = new SceneSkin(null, new int[]{1}, null, 0);
+
+        final var result = reversedHierarchy().withSkins(List.of(skin))
+                .withContents(CAMERAS, List.of(), List.of())
+                .withAnimations(List.of(animation));
+
+        assertEquals(List.of(skin), result.scene().getSkins());
+        assertEquals(List.of(animation), result.scene().getAnimations());
+        assertEquals(CAMERAS, result.scene().getCameras());
     }
 
     /**

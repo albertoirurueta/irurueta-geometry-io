@@ -1,6 +1,6 @@
 = glTF Format
-:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their animations, cameras and node visibility, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
-:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, Draco, meshopt, PBR
+:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their animations, cameras, node visibility and skins, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
+:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, skins, skinning, JOINTS_0, WEIGHTS_0, inverseBindMatrices, Draco, meshopt, PBR
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -216,6 +216,7 @@ every mesh once. By default the hierarchy is flattened. With `setAnimationEnable
 chunk refers to its node, see xref:animations.adoc[].
 * *Cameras and visibility.* Read only with animated reading, see <<_cameras_and_node_visibility>>. In a static reading
 (the default) they are ignored and not parsed: hidden nodes still give their chunks.
+* *Skins.* Read only with animated reading, see <<_skins>>.
 * *Transforms.* The matrix of each node (or its translation, rotation and scale, composed with `Transform4x4` of
 irurueta-geometry) is multiplied along the path to the root. The numbers of the nodes are read with the precision of
 `double`. By default that global matrix is applied to the data, so the chunks that are returned have no transform. With
@@ -224,8 +225,8 @@ animated reading the data stays in the coordinates of the mesh and the matrix is
 * *Primitives.* Points, lines and triangles are read as they are; line strips and loops, and triangle strips and fans, become
 lines and triangles. Primitives without indices use the vertices in order. Every index is checked against the vertices.
 `POSITION`, `NORMAL` (normalised; a zero or non-finite normal becomes +Z), `TEXCOORD_0`, `TEXCOORD_1`, `COLOR_0`
-and the attributes that start with `_` (which lose the underscore) are read. Other attributes (`TANGENT`, `JOINTS_n`,
-`WEIGHTS_n`, `TEXCOORD_2`...) are ignored. Non-finite values are replaced by valid ones and reported by the writer as lost
+and the attributes that start with `_` (which lose the underscore) are read, and `JOINTS_n` and `WEIGHTS_n` with animated
+reading (see <<_skins>>). Other attributes (`TANGENT`, `TEXCOORD_2`...) are ignored. Non-finite values are replaced by valid ones and reported by the writer as lost
 data.
 * *Accessors.* Every component type, normalised or not, `byteStride` (interleaved data), sparse accessors (indices strictly
 increasing) and accessors without `bufferView` (zeros) are read by blocks. All the counts and ranges are checked with `long`
@@ -299,7 +300,7 @@ shortest path, which differs from a strict evaluation of the glTF formula.
 `getMaxVerticesInChunk()` is.
 
 `GLTFWriter` does not write animations: converting an animated file keeps the meshes and loses its animations, cameras,
-visibility and hierarchy.
+visibility, skins and hierarchy.
 
 ==== Animation pointers
 
@@ -378,6 +379,58 @@ their absolute value, and so do the keyframes of a pointer to them (their sign i
 A missing or unknown `type`, a missing object of that type, a value that is missing or not valid and a camera index of a
 node out of range make `read()` fail with `GeometryDataException` (for example `cameras[0]: ...`). A static reading does
 not parse them, so a file with wrong cameras is still read.
+
+=== Skins
+
+With `setAnimationEnabled(true)` the scene also has the skins (`Scene.getSkins()`), and the chunks of skinned meshes have
+joint indices and weights. How to use them is in xref:animations.adoc#_skinned_meshes[skinned meshes]. A static reading
+does not parse skins nor read `JOINTS_n` and `WEIGHTS_n`.
+
+[cols="2,3", options="header"]
+|===
+| glTF | What is read
+
+| `skins`
+| Only those used by a mesh that the scene that is read reaches, in the order of the file (so their positions in
+`Scene.getSkins()` can differ from those in the file). Their `name`, `joints`, `skeleton` and `inverseBindMatrices`.
+
+| `joints`
+| The nodes of the scene that are the joints. All of them must be reached by the scene.
+
+| `skeleton`
+| `SceneSkin.getSkeletonRoot()`; `NO_SKELETON_ROOT` when it is absent or not reached.
+
+| `inverseBindMatrices`
+| `MAT4` of `FLOAT` with at least one element for each joint (the rest are ignored) and finite values. Identities when
+absent.
+
+| `JOINTS_n`
+| `VEC4` of `UNSIGNED_BYTE` or `UNSIGNED_SHORT`, not normalised. Positions in the joints of the skin.
+
+| `WEIGHTS_n`
+| `VEC4` of `FLOAT`, or of normalised `UNSIGNED_BYTE` or `UNSIGNED_SHORT`.
+|===
+
+All the pairs `JOINTS_0` and `WEIGHTS_0`, `JOINTS_1` and `WEIGHTS_1`... are read, up to the first number that has neither.
+Each vertex keeps `getInfluencesPerVertex()` influences (4 by default, `setInfluencesPerVertex` changes it): those with the
+largest weights of all the pairs, divided by their sum. Free places have joint 0 and weight 0. Negative and non-finite
+weights count as 0, and a vertex without positive weights gets weight 1 for joint 0.
+
+*Rigid cases*, which are not errors: a primitive without `JOINTS_0` and `WEIGHTS_0` placed by a node with a skin gives a
+rigid chunk, and so does a primitive that has them placed by a node without skin.
+
+*Errors* (`GeometryDataException`):
+
+* from `read()`: a skin of the file without joints, or with a joint, `skeleton` or accessor index that is out of range; a
+`skin` of a node out of range; a used skin with more than 65536 joints or a joint that the scene does not reach; and an
+accessor of inverse bind matrices of another type, with fewer elements than joints or with values that are not finite;
+* from `next()`, for a primitive placed with a skin: a `JOINTS_n` without its `WEIGHTS_n` (or the opposite), an accessor of
+them of another type, or a joint with a weight over 0 that is not in the skin (with weight 0 it is ignored).
+
+The transform of the node of a skinned chunk is kept in `getTransform()`, as for other chunks, but glTF says that it must be
+ignored: the joint matrices replace it. A static reading applies it to the bind shape, as for any mesh.
+
+`GLTFWriter` does not write skins, `JOINTS_n` or `WEIGHTS_n`, and does not report them as lost.
 
 === Detection
 
@@ -468,12 +521,13 @@ coordinates other than 0 or 1, or whose texture has no image, is ignored.
 `GeometryDataException` that names the extension (for example `The file requires Draco compressed data: KHR_draco_mesh_compression
 compression is not supported`). Decompressors would need a library, which is not added.
 * *Not read and not written:* morph target animations, animation pointers other than the supported ones (see
-<<_animation_pointers>>), skins, morph targets, lights, `TANGENT`, `JOINTS_n`, `WEIGHTS_n`, `TEXCOORD_2` and above, and
+<<_animation_pointers>>), morph targets, lights, `TANGENT`, `TEXCOORD_2` and above, and
 `extras`. Any other extension in `extensionsRequired` is rejected by name; `KHR_node_visibility` and
 `KHR_animation_pointer` are accepted also when animated reading is disabled.
-* *Not written:* cameras, node visibility and pointer animations are read but `GLTFWriter` does not write them.
+* *Not written:* cameras, node visibility, pointer animations and skins (with `JOINTS_n` and `WEIGHTS_n`) are read but
+`GLTFWriter` does not write them.
 * *Node hierarchy and animations when writing.* Both can be read (see xref:animations.adoc[]), but `GLTFWriter` writes one
-node for each chunk, without parents, and no animations, cameras or visibility.
+node for each chunk, without parents, and no animations, cameras, visibility or skins.
 * *glTF 1.0* (and a `minVersion` over 2.0) is rejected.
 * Remote buffers and images are never downloaded.
 
@@ -539,6 +593,10 @@ page lists (a transform that cannot be stored is applied, only one set of colour
 | `Animation`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Animation.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Animation.html[Javadoc]
+
+| `SceneSkin`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneSkin.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneSkin.html[Javadoc]
 
 | `AnimationSampler`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationSampler.java[Source]

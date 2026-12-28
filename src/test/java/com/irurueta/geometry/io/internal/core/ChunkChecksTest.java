@@ -18,6 +18,7 @@ package com.irurueta.geometry.io.internal.core;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.VertexAttribute;
 import org.junit.jupiter.api.Test;
 
@@ -53,6 +54,32 @@ class ChunkChecksTest {
      * Name of the test attribute.
      */
     private static final String ATTRIBUTE_NAME = "intensity";
+
+    /**
+     * Number of influences per vertex other than the default one.
+     */
+    private static final int TWO_INFLUENCES = 2;
+
+    /**
+     * Number of joints of the skin of the test chunks.
+     */
+    private static final int JOINT_COUNT = 2;
+
+    /**
+     * Joint index that does not fit in a signed short.
+     */
+    private static final int LARGE_JOINT = 40000;
+
+    /**
+     * Number of joints of a skin that has a joint with a large index.
+     */
+    private static final int LARGE_JOINT_COUNT = LARGE_JOINT + 1;
+
+    /**
+     * Message of the error thrown when only one of the joint indices and weights is present.
+     */
+    private static final String MISSING_INFLUENCES_MESSAGE =
+            "Joint indices and joint weights must be both present or both absent";
 
     /**
      * Verifies that a chunk without data has no vertices.
@@ -219,6 +246,146 @@ class ChunkChecksTest {
         chunk.setVerticesCoordinatesData(new float[VERTICES * 3]);
 
         assertEquals(VERTICES, ChunkChecks.check(chunk));
+    }
+
+    /**
+     * Verifies that joints and weights of a skin are accepted.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void check_whenInfluencesMatch_returnsVertexCount() throws GeometryDataException {
+        final var chunk = skinnedChunk(JOINT_COUNT);
+
+        assertEquals(VERTICES, ChunkChecks.check(chunk));
+    }
+
+    /**
+     * Verifies that a number of influences other than the default one is used.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void check_whenTwoInfluencesMatch_returnsVertexCount() throws GeometryDataException {
+        final var chunk = fullChunk();
+        chunk.setInfluencesPerVertex(TWO_INFLUENCES);
+        chunk.setJointIndicesData(new short[VERTICES * TWO_INFLUENCES]);
+        chunk.setJointWeightsData(new float[VERTICES * TWO_INFLUENCES]);
+
+        assertEquals(VERTICES, ChunkChecks.check(chunk));
+    }
+
+    /**
+     * Verifies the check of the length of the joint indices.
+     */
+    @Test
+    void check_whenJointIndicesDoNotMatch_throwsGeometryDataException() {
+        final var chunk = skinnedChunk(JOINT_COUNT);
+        chunk.setJointIndicesData(new short[VERTICES]);
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("The length of the joint indices is not 4 times the number of vertices", ex.getMessage());
+    }
+
+    /**
+     * Verifies the check of the length of the joint weights.
+     */
+    @Test
+    void check_whenJointWeightsDoNotMatch_throwsGeometryDataException() {
+        final var chunk = skinnedChunk(JOINT_COUNT);
+        chunk.setJointWeightsData(new float[VERTICES]);
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("The length of the joint weights is not 4 times the number of vertices", ex.getMessage());
+    }
+
+    /**
+     * Verifies that joint weights need joint indices.
+     */
+    @Test
+    void check_whenJointIndicesMissing_throwsGeometryDataException() {
+        final var chunk = skinnedChunk(JOINT_COUNT);
+        chunk.setJointIndicesData(null);
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals(MISSING_INFLUENCES_MESSAGE, ex.getMessage());
+    }
+
+    /**
+     * Verifies that joint indices need joint weights.
+     */
+    @Test
+    void check_whenJointWeightsMissing_throwsGeometryDataException() {
+        final var chunk = skinnedChunk(JOINT_COUNT);
+        chunk.setJointWeightsData(null);
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals(MISSING_INFLUENCES_MESSAGE, ex.getMessage());
+    }
+
+    /**
+     * Verifies that a joint must be lower than the number of joints of the skin.
+     */
+    @Test
+    void check_whenJointOutOfRange_throwsGeometryDataException() {
+        final var chunk = skinnedChunk(JOINT_COUNT);
+        chunk.getJointIndicesData()[VERTICES] = JOINT_COUNT;
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint 2 is not lower than the number of joints 2", ex.getMessage());
+    }
+
+    /**
+     * Verifies that a joint over the range of signed shorts is read as unsigned.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void check_whenJointOverSignedShortRange_returnsVertexCount() throws GeometryDataException {
+        final var chunk = skinnedChunk(LARGE_JOINT_COUNT);
+        chunk.getJointIndicesData()[0] = (short) LARGE_JOINT;
+
+        assertEquals(VERTICES, ChunkChecks.check(chunk));
+    }
+
+    /**
+     * Verifies that a joint over the range of signed shorts is rejected when the skin is smaller.
+     */
+    @Test
+    void check_whenJointOverSignedShortRangeOutOfRange_throwsGeometryDataException() {
+        final var chunk = skinnedChunk(JOINT_COUNT);
+        chunk.getJointIndicesData()[0] = (short) LARGE_JOINT;
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint 40000 is not lower than the number of joints 2", ex.getMessage());
+    }
+
+    /**
+     * Verifies that joints are not limited without a skin.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void check_whenInfluencesWithoutSkin_returnsVertexCount() throws GeometryDataException {
+        final var chunk = skinnedChunk(JOINT_COUNT);
+        chunk.setSkin(null);
+        chunk.getJointIndicesData()[0] = (short) LARGE_JOINT;
+
+        assertEquals(VERTICES, ChunkChecks.check(chunk));
+    }
+
+    /**
+     * Creates a consistent triangle with a skin, joint indices and weights.
+     *
+     * @param jointCount number of joints of the skin.
+     * @return a new chunk.
+     */
+    private static DataChunk skinnedChunk(final int jointCount) {
+        final var chunk = fullChunk();
+        chunk.setSkin(new SceneSkin(null, new int[jointCount], null, SceneSkin.NO_SKELETON_ROOT));
+        chunk.setJointIndicesData(new short[VERTICES * DataChunk.DEFAULT_INFLUENCES_PER_VERTEX]);
+        chunk.setJointWeightsData(new float[VERTICES * DataChunk.DEFAULT_INFLUENCES_PER_VERTEX]);
+        return chunk;
     }
 
     /**

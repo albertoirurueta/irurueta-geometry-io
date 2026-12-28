@@ -336,6 +336,51 @@ class ScenePoseTest {
     private static final short FULL = 255;
 
     /**
+     * Index of the root of the skinned scene.
+     */
+    private static final int BASE = 0;
+
+    /**
+     * Index of the node of the skinned scene that is rotated, a child of {@link #BASE}.
+     */
+    private static final int TURN = 1;
+
+    /**
+     * Index of the node of the skinned scene that is scaled, a child of {@link #TURN}.
+     */
+    private static final int TIP = 2;
+
+    /**
+     * Index of the skin whose joints are {@link #TIP} and {@link #BASE}, in that order.
+     */
+    private static final int UNORDERED_SKIN = 0;
+
+    /**
+     * Index of the skin whose only joint is {@link #TIP}, with an identity inverse bind matrix.
+     */
+    private static final int SHARED_SKIN = 1;
+
+    /**
+     * Index of the skin whose inverse bind matrices are those of the rest pose.
+     */
+    private static final int BIND_SKIN = 2;
+
+    /**
+     * Number of joints of the skins with two joints.
+     */
+    private static final int TWO_JOINTS = 2;
+
+    /**
+     * Translation along x of the joint matrix of {@link #TIP} at rest.
+     */
+    private static final float REST_TIP_X = 3.0f;
+
+    /**
+     * Translation along x of the joint matrix of {@link #TIP} in the blended pose.
+     */
+    private static final float BLENDED_TIP_X = 4.0f;
+
+    /**
      * The constructor rejects a null scene.
      */
     @Test
@@ -1463,6 +1508,144 @@ class ScenePoseTest {
     }
 
     /**
+     * Joint matrices are the global matrices multiplied by the inverse bind matrices, in the order of the joints.
+     */
+    @Test
+    void getJointMatrices_whenJointsAreNotInNodeOrder_writesHandComputedMatricesInJointOrder() {
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+
+        final var result = joints(pose, UNORDERED_SKIN);
+
+        assertArrayEquals(unorderedMatrices(REST_TIP_X, 0.0f, 1.0f, 1.0f), result, TOLERANCE);
+    }
+
+    /**
+     * A node can be a joint of two skins, each with its own inverse bind matrix.
+     */
+    @Test
+    void getJointMatrices_whenNodeIsJointOfTwoSkins_usesInverseBindMatrixOfEachOne() {
+        final var pose = new ScenePose(skinnedScene());
+
+        final var result = joints(pose, SHARED_SKIN);
+
+        assertArrayEquals(new float[]{0.0f, 2.0f, 0.0f, 0.0f, -2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f,
+                1.0f, 2.0f, 3.0f, 1.0f}, result, TOLERANCE);
+    }
+
+    /**
+     * In the pose in which the mesh was bound, all joint matrices are the identity.
+     */
+    @Test
+    void getJointMatrices_whenPoseIsTheBindPose_writesIdentities() {
+        final var pose = new ScenePose(skinnedScene());
+
+        final var result = joints(pose, BIND_SKIN);
+
+        final var expected = new float[TWO_JOINTS * LENGTH];
+        System.arraycopy(floatsOf(NodeTransform.IDENTITY), 0, expected, 0, LENGTH);
+        System.arraycopy(floatsOf(NodeTransform.IDENTITY), 0, expected, LENGTH, LENGTH);
+        assertArrayEquals(expected, result, TOLERANCE);
+    }
+
+    /**
+     * Joint matrices follow the pose after blending it and after resetting it.
+     */
+    @Test
+    void getJointMatrices_whenPoseIsBlendedAndReset_followsThePose() {
+        final var scene = skinnedScene();
+        final var rest = new ScenePose(scene);
+        final var moved = new ScenePose(scene);
+        moved.setLocalTransform(BASE, NodeTransform.ofTranslationRotationScale(
+                new double[]{3.0, 2.0, 3.0}, null, null));
+        final var pose = new ScenePose(scene);
+        joints(pose, UNORDERED_SKIN);
+
+        pose.blend(rest, moved, HALF);
+        final var blended = joints(pose, UNORDERED_SKIN);
+        pose.reset();
+        final var reset = joints(pose, UNORDERED_SKIN);
+
+        assertAll(
+                () -> assertArrayEquals(unorderedMatrices(BLENDED_TIP_X, 0.0f, 1.0f, 2.0f), blended, TOLERANCE),
+                () -> assertArrayEquals(unorderedMatrices(REST_TIP_X, 0.0f, 1.0f, 1.0f), reset, TOLERANCE));
+    }
+
+    /**
+     * Only the range of the matrices is written.
+     */
+    @Test
+    void getJointMatrices_whenResultHasOffset_leavesRestOfArrayUntouched() {
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        final var result = untouched(TWO_JOINTS * LENGTH + 2 * OFFSET);
+
+        pose.getJointMatrices(scene.getSkins().get(UNORDERED_SKIN), result, OFFSET);
+
+        assertArrayEquals(joints(pose, UNORDERED_SKIN),
+                Arrays.copyOfRange(result, OFFSET, OFFSET + TWO_JOINTS * LENGTH));
+        assertUntouchedOutside(result, TWO_JOINTS * LENGTH);
+    }
+
+    /**
+     * A null skin, or one that is not an instance of the scene, is rejected and nothing is written.
+     */
+    @Test
+    void getJointMatrices_whenSkinIsNotOfTheScene_throwsIllegalArgumentException() {
+        final var pose = new ScenePose(skinnedScene());
+        final var other = skinnedScene().getSkins().get(UNORDERED_SKIN);
+        final var result = untouched(TWO_JOINTS * LENGTH);
+
+        assertThrows(IllegalArgumentException.class, () -> pose.getJointMatrices(null, result, 0));
+        assertThrows(IllegalArgumentException.class, () -> pose.getJointMatrices(other, result, 0));
+        assertArrayEquals(untouched(TWO_JOINTS * LENGTH), result);
+    }
+
+    /**
+     * A null array, or matrices that do not fit in it, are rejected and nothing is written.
+     */
+    @Test
+    void getJointMatrices_whenResultDoesNotFit_throwsIllegalArgumentException() {
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        final var skin = scene.getSkins().get(UNORDERED_SKIN);
+        final var result = untouched(TWO_JOINTS * LENGTH);
+        final var shortResult = untouched(TWO_JOINTS * LENGTH - 1);
+
+        assertThrows(IllegalArgumentException.class, () -> pose.getJointMatrices(skin, null, 0));
+        assertThrows(IllegalArgumentException.class, () -> pose.getJointMatrices(skin, result, -1));
+        assertThrows(IllegalArgumentException.class, () -> pose.getJointMatrices(skin, result, 1));
+        assertThrows(IllegalArgumentException.class, () -> pose.getJointMatrices(skin, shortResult, 0));
+        assertArrayEquals(untouched(TWO_JOINTS * LENGTH), result);
+        assertArrayEquals(untouched(TWO_JOINTS * LENGTH - 1), shortResult);
+    }
+
+    /**
+     * Changing a node and reading the joint matrices allocates no memory.
+     */
+    @Test
+    void getJointMatrices_whenPoseIsEvaluatedRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        final var skin = scene.getSkins().get(BIND_SKIN);
+        final var matrix = new double[LENGTH];
+        NodeTransform.IDENTITY.getMatrix(matrix, 0);
+        final var result = new float[TWO_JOINTS * LENGTH];
+        final var threadId = Thread.currentThread().threadId();
+        readJointsRepeatedly(pose, skin, WARM_UP, matrix, result);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        readJointsRepeatedly(pose, skin, ITERATIONS, matrix, result);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
      * Blends two poses with factors that include both ends and reads the global matrices.
      *
      * @param pose       pose where the result is stored.
@@ -1911,5 +2094,81 @@ class ScenePoseTest {
             result += first[i] * second[i];
         }
         return result;
+    }
+
+    /**
+     * Creates a scene with a chain of a moved, a rotated and a scaled node, and three skins.
+     * <p>
+     * In the rest pose the global matrix of {@link #BASE} is a translation of (1, 2, 3), that of {@link #TURN} a
+     * quarter turn around z at (2, 2, 3), and that of {@link #TIP} a quarter turn around z, with a scale of 2, at
+     * (1, 2, 3).
+     *
+     * @return the scene.
+     */
+    private static Scene skinnedScene() {
+        final var builder = new Scene.Builder();
+        builder.addNode("base", Scene.NO_PARENT, NodeTransform.ofTranslationRotationScale(
+                new double[]{1.0, 2.0, 3.0}, null, null));
+        builder.addNode("turn", BASE, NodeTransform.ofTranslationRotationScale(
+                new double[]{1.0, 0.0, 0.0}, new double[]{1.0, 0.0, 0.0, 1.0}, null));
+        builder.addNode("tip", TURN, NodeTransform.ofTranslationRotationScale(
+                new double[]{0.0, 1.0, 0.0}, null, new double[]{2.0, 2.0, 2.0}));
+        builder.addSkin(new SceneSkin("unordered", new int[]{TIP, BASE}, new double[]{
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, -1.0, -1.0, 1.0,
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 5.0, 1.0},
+                SceneSkin.NO_SKELETON_ROOT));
+        builder.addSkin(new SceneSkin("shared", new int[]{TIP}, null, SceneSkin.NO_SKELETON_ROOT));
+        builder.addSkin(new SceneSkin("bind", new int[]{TURN, TIP}, new double[]{
+                0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -2.0, 2.0, -3.0, 1.0,
+                0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, -1.0, 0.5, -1.5, 1.0},
+                BASE));
+        return builder.build();
+    }
+
+    /**
+     * Gets the joint matrices of a skin of the scene of a pose.
+     *
+     * @param pose the pose.
+     * @param skin index of the skin.
+     * @return the matrices.
+     */
+    private static float[] joints(final ScenePose pose, final int skin) {
+        final var sceneSkin = pose.getScene().getSkins().get(skin);
+        final var result = new float[sceneSkin.getJointCount() * LENGTH];
+        pose.getJointMatrices(sceneSkin, result, 0);
+        return result;
+    }
+
+    /**
+     * Creates the joint matrices of {@link #UNORDERED_SKIN}, computed by hand.
+     *
+     * @param tipX  translation along x of the first matrix, that of {@link #TIP}.
+     * @param tipY  translation along y of the first matrix.
+     * @param tipZ  translation along z of the first matrix.
+     * @param baseX translation along x of the second matrix, that of {@link #BASE}.
+     * @return the two matrices.
+     */
+    private static float[] unorderedMatrices(final float tipX, final float tipY, final float tipZ,
+                                             final float baseX) {
+        return new float[]{
+                0.0f, 2.0f, 0.0f, 0.0f, -2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, tipX, tipY, tipZ, 1.0f,
+                1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, baseX, 2.0f, 8.0f, 1.0f};
+    }
+
+    /**
+     * Changes a node and reads the joint matrices of a skin repeatedly.
+     *
+     * @param pose       the pose.
+     * @param skin       skin of the scene of the pose.
+     * @param iterations number of iterations.
+     * @param matrix     local matrix given to {@link #TURN}.
+     * @param result     array where joint matrices are written.
+     */
+    private static void readJointsRepeatedly(final ScenePose pose, final SceneSkin skin, final int iterations,
+                                             final double[] matrix, final float[] result) {
+        for (var i = 0; i < iterations; i++) {
+            pose.setLocalMatrix(TURN, matrix, 0);
+            pose.getJointMatrices(skin, result, 0);
+        }
     }
 }

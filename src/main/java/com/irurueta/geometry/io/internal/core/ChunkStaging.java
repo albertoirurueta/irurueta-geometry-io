@@ -168,6 +168,18 @@ public final class ChunkStaging {
     }
 
     /**
+     * Writes an integer of 2 bytes.
+     *
+     * @param value value to be written, of which only the lower 16 bits are kept.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void putShort(final int value) throws IOException {
+        reserve(Short.BYTES);
+        view.putShort(length, (short) value);
+        advance(Short.BYTES);
+    }
+
+    /**
      * Writes a block of bytes.
      *
      * @param block       block with the bytes.

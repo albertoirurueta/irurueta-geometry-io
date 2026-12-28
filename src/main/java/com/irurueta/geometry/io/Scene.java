@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Hierarchy of the nodes of a 3D file, with its animations, cameras and materials.
+ * Hierarchy of the nodes of a 3D file, with its animations, cameras, materials and skins.
  * <p>
  * Nodes are numbered from 0 to {@link #getNodeCount()} - 1, and a parent always has a lower index than its children,
  * so that all the nodes can be processed after their parents in a single pass over their indices. The depth of the
@@ -33,13 +33,14 @@ import java.util.Map;
  * the file share. Materials are mutable, so the scene keeps a copy of the colours that they have when it is built,
  * which are their rest colours. The scene never changes a material.
  * <p>
- * A scene is held in the heap, so its memory grows with the number of nodes, cameras and materials and with the number
- * of keyframes of its animations, but not with the number of vertices or faces of the file, which are still read in
- * chunks.
+ * Skins are elements of the scene, whose joints and skeleton roots are nodes of the scene referred to by index.
+ * <p>
+ * A scene is held in the heap, so its memory grows with the number of nodes, cameras, materials and joints of skins
+ * and with the number of keyframes of its animations, but not with the number of vertices or faces of the file, which
+ * are still read in chunks.
  * <p>
  * Instances are created with a {@link Builder} and are immutable, hence they can be shared by several threads, except
  * that the materials that {@link #getMaterials()} returns must not be changed while other threads read them.
- * Skins will be added as new members of this class and of its builder.
  */
 public final class Scene {
 
@@ -139,6 +140,11 @@ public final class Scene {
     private final Map<Material, Integer> materialIndices;
 
     /**
+     * Unmodifiable list of skins, in order of addition.
+     */
+    private final List<SceneSkin> skins;
+
+    /**
      * Rest colours of the materials, {@link #MATERIAL_COLOR_VALUES} values per material.
      */
     private final double[] restColors;
@@ -152,11 +158,12 @@ public final class Scene {
      * Constructor.
      *
      * @param data    data of the nodes sorted by index, where each parent precedes its children.
-     * @param builder builder that has the animations, cameras and materials, whose collections are copied.
+     * @param builder builder that has the animations, cameras, materials and skins, whose collections are copied.
      */
     private Scene(final List<NodeData> data, final Builder builder) {
         animations = List.copyOf(builder.animations);
         cameras = List.copyOf(builder.cameras);
+        skins = List.copyOf(builder.skins);
         materials = List.copyOf(builder.materials);
         materialIndices = new IdentityHashMap<>(builder.materialIndices);
         restColors = new double[materials.size() * MATERIAL_COLOR_VALUES];
@@ -253,6 +260,15 @@ public final class Scene {
      */
     public List<Material> getMaterials() {
         return materials;
+    }
+
+    /**
+     * Gets the skins.
+     *
+     * @return unmodifiable list of skins in order of addition.
+     */
+    public List<SceneSkin> getSkins() {
+        return skins;
     }
 
     /**
@@ -389,8 +405,9 @@ public final class Scene {
     }
 
     /**
-     * Builds a {@link Scene} by adding its nodes, each one after its parent, its cameras, its materials and its
-     * animations, each one after the nodes, materials and cameras that it animates.
+     * Builds a {@link Scene} by adding its nodes, each one after its parent, its cameras, its materials, its skins,
+     * each one after the nodes of its joints and of its skeleton root, and its animations, each one after the nodes,
+     * materials and cameras that it animates.
      * <p>
      * A builder is not safe for several threads. It can still be used after {@link #build()}, which does not change
      * the scenes already built.
@@ -421,6 +438,11 @@ public final class Scene {
          * Index of each material added so far, compared by identity.
          */
         private final Map<Material, Integer> materialIndices = new IdentityHashMap<>();
+
+        /**
+         * Skins added so far, in order of addition.
+         */
+        private final List<SceneSkin> skins = new ArrayList<>();
 
         /**
          * Adds a node.
@@ -501,6 +523,33 @@ public final class Scene {
         }
 
         /**
+         * Adds a skin.
+         *
+         * @param skin skin, whose joints and skeleton root must be nodes that have been added already.
+         * @return index of the new skin.
+         * @throws IllegalArgumentException if the skin is null, or one of its joints or its skeleton root has not been
+         *                                  added.
+         */
+        public int addSkin(final SceneSkin skin) {
+            if (skin == null) {
+                throw new IllegalArgumentException("skin must not be null");
+            }
+            // skins do not allow negative joints
+            for (var i = 0; i < skin.getJointCount(); i++) {
+                if (skin.getJoint(i) >= data.size()) {
+                    throw new IllegalArgumentException("joint node " + skin.getJoint(i) + NOT_ADDED);
+                }
+            }
+            // a skin without a skeleton root has a negative one
+            if (skin.getSkeletonRoot() >= data.size()) {
+                throw new IllegalArgumentException("skeleton root " + skin.getSkeletonRoot() + NOT_ADDED);
+            }
+            final var index = skins.size();
+            skins.add(skin);
+            return index;
+        }
+
+        /**
          * Sets the camera of a node.
          *
          * @param node   index of the node.
@@ -530,7 +579,7 @@ public final class Scene {
         }
 
         /**
-         * Builds a scene with the nodes, cameras, materials and animations added so far.
+         * Builds a scene with the nodes, cameras, materials, skins and animations added so far.
          *
          * @return a new scene.
          */

@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Skinning: new types `SceneSkin` and `ChunkSkinner` (CPU linear blend skinning of positions and normals),
+  `Scene.getSkins()` and `Scene.Builder.addSkin()`, `ScenePose.getJointMatrices()`, the skin, joint indices, joint weights
+  and influences per vertex of `DataChunk` (4 by default), and `AnimatableReader.getInfluencesPerVertex()` and
+  `setInfluencesPerVertex()`. With animated reading enabled, `GLTFReader` reads glTF skins, `JOINTS_n` and `WEIGHTS_n`, so a
+  file with a wrong skin then fails to read. `ChunkSimplifier` keeps joints and weights, and `applyTransform()` and
+  `withTransformApplied()` remove them. No writer writes skins. No new dependency.
 - Cameras, material colours and node visibility: new type `SceneCamera`, cameras and materials in `Scene` and
   `Scene.Builder`, `SceneNode.getCamera()`, `getCameraIndex()` and `isVisible()`, view and projection matrices, material
   colours and visibility in `ScenePose`, and the new values of `AnimationChannel.Property` and `TargetType`, evaluated by

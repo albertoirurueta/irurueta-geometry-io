@@ -32,11 +32,13 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 
@@ -174,6 +176,31 @@ class ChunkSplitterTest {
      * Position of the indices among the arrays of the file of the stored chunks that have every array.
      */
     private static final int INDICES_ARRAY = 5;
+
+    /**
+     * First joint index of the stored chunks with joints, which does not fit in a signed short.
+     */
+    private static final int FIRST_JOINT = 40_000;
+
+    /**
+     * Weight step between consecutive values of the stored chunks with joints.
+     */
+    private static final float WEIGHT_STEP = 0.125f;
+
+    /**
+     * Single influence per vertex.
+     */
+    private static final int SINGLE_INFLUENCE = 1;
+
+    /**
+     * Number of influences of a single set of joints and weights.
+     */
+    private static final int FOUR_INFLUENCES = 4;
+
+    /**
+     * Number of influences that needs more than one set of joints and weights.
+     */
+    private static final int SIX_INFLUENCES = 6;
 
     /**
      * Folder where files are created.
@@ -400,6 +427,84 @@ class ChunkSplitterTest {
     }
 
     /**
+     * Checks that every piece of an indexed chunk, whose triangles refer to vertices in any order, gets the joints and
+     * weights of its vertices, also for the vertices that several pieces share.
+     *
+     * @param influences number of influences per vertex.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {SINGLE_INFLUENCE, FOUR_INFLUENCES, SIX_INFLUENCES})
+    void next_whenIndexedChunkHasInfluences_returnsJointsAndWeightsOfEachVertex(final int influences)
+            throws Exception {
+        final var indices = fullIndices(PrimitiveType.TRIANGLES);
+        final var file = writeInfluencesFile(influences, indices);
+
+        final var uses = new int[FULL_VERTEX_COUNT];
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = influencesSplitter(fileAccess, influences, indices.length);
+            while (splitter.hasNext()) {
+                final var piece = splitter.next();
+
+                assertPieceInfluences(piece, influences);
+                final var positions = piece.getVerticesCoordinatesData();
+                for (var j = 0; j < positions.length / XYZ; j++) {
+                    uses[(int) (positions[j * XYZ] / POSITION_FACTOR)]++;
+                }
+            }
+        }
+
+        assertTrue(Arrays.stream(uses).anyMatch(count -> count > 1));
+        assertTrue(Arrays.stream(uses).allMatch(count -> count > 0));
+    }
+
+    /**
+     * Checks that every piece of a chunk without indices gets the joints and weights of its vertices.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenChunkWithoutIndicesHasInfluences_returnsJointsAndWeightsOfEachVertex() throws Exception {
+        final var influences = DataChunk.DEFAULT_INFLUENCES_PER_VERTEX;
+        final var file = writeInfluencesFile(influences, new int[0]);
+
+        var vertices = 0;
+        var pieces = 0;
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = influencesSplitter(fileAccess, influences, 0);
+            while (splitter.hasNext()) {
+                final var piece = splitter.next();
+
+                assertNull(piece.getIndicesData());
+                assertPieceInfluences(piece, influences);
+                vertices += piece.getVerticesCoordinatesData().length / XYZ;
+                pieces++;
+            }
+        }
+
+        assertTrue(pieces > 1);
+        assertEquals(FULL_VERTEX_COUNT, vertices);
+    }
+
+    /**
+     * Checks that pieces have no joints or weights when they are not set.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenInfluencesAreNotSet_returnsPiecesWithoutThem() throws Exception {
+        final var file = writeFile();
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var chunk = new ChunkSplitter(fileAccess, storedChunk(positions(), indices(1, Byte.BYTES),
+                    INDEX_COUNT), TRIANGLE_LIMIT).next();
+
+            assertFalse(chunk.isJointIndicesDataAvailable());
+            assertFalse(chunk.isJointWeightsDataAvailable());
+            assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, chunk.getInfluencesPerVertex());
+        }
+    }
+
+    /**
      * Checks the arrays of a piece of the stored chunk that has every array, which hold values that depend on the
      * stored vertex of each vertex of the piece.
      *
@@ -592,5 +697,90 @@ class ChunkSplitterTest {
             final StoredArray positions, final StoredArray indices, final long indexCount) {
         return new StoredChunk(null, null, PrimitiveType.TRIANGLES, VERTEX_COUNT, indexCount,
                 ByteOrder.LITTLE_ENDIAN, positions, null, indices, null, null, null, null, null, null, List.of());
+    }
+
+    /**
+     * Checks that the joints and weights of a piece are those of the stored vertex of each of its vertices, which is
+     * obtained from its position.
+     *
+     * @param piece      piece to be checked.
+     * @param influences number of influences per vertex.
+     */
+    private static void assertPieceInfluences(final DataChunk piece, final int influences) {
+        final var positions = piece.getVerticesCoordinatesData();
+        final var count = positions.length / XYZ;
+        final var joints = piece.getJointIndicesData();
+        final var weights = piece.getJointWeightsData();
+
+        assertEquals(influences, piece.getInfluencesPerVertex());
+        assertEquals(count * influences, joints.length);
+        assertEquals(count * influences, weights.length);
+        for (var j = 0; j < count; j++) {
+            final var v = (int) (positions[j * XYZ] / POSITION_FACTOR);
+            for (var k = 0; k < influences; k++) {
+                final var value = v * influences + k;
+                assertEquals(FIRST_JOINT + value, Short.toUnsignedInt(joints[j * influences + k]));
+                assertEquals(value * WEIGHT_STEP, weights[j * influences + k]);
+            }
+        }
+    }
+
+    /**
+     * Writes the file with the data of the stored chunk that has joints and weights: positions, joints, weights and
+     * 32-bit indices.
+     *
+     * @param influences number of influences per vertex.
+     * @param indices    indices of the stored chunk.
+     * @return created file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File writeInfluencesFile(final int influences, final int[] indices) throws IOException {
+        final var values = FULL_VERTEX_COUNT * influences;
+        final var buffer = ByteBuffer.allocate(FULL_VERTEX_COUNT * XYZ * Float.BYTES
+                        + values * (Short.BYTES + Float.BYTES) + indices.length * Integer.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        for (var v = 0; v < FULL_VERTEX_COUNT; v++) {
+            for (var k = 0; k < XYZ; k++) {
+                buffer.putFloat(v * POSITION_FACTOR + k);
+            }
+        }
+        for (var i = 0; i < values; i++) {
+            buffer.putShort((short) (FIRST_JOINT + i));
+        }
+        for (var i = 0; i < values; i++) {
+            buffer.putFloat(i * WEIGHT_STEP);
+        }
+        for (final var index : indices) {
+            buffer.putInt(index);
+        }
+        final var file = tempDir.resolve("influences.bin").toFile();
+        Files.write(file.toPath(), buffer.array());
+        return file;
+    }
+
+    /**
+     * Creates the splitter of the file written by {@link #writeInfluencesFile(int, int[])}.
+     *
+     * @param fileAccess file access to the file.
+     * @param influences number of influences per vertex.
+     * @param indexCount number of indices.
+     * @return splitter with the joints and weights set.
+     * @throws GeometryDataException if the stored chunk cannot be split.
+     */
+    private static ChunkSplitter influencesSplitter(
+            final AbstractFileAccess fileAccess, final int influences, final int indexCount)
+            throws GeometryDataException {
+        final var values = FULL_VERTEX_COUNT * influences;
+        final var jointsOffset = (long) FULL_VERTEX_COUNT * XYZ * Float.BYTES;
+        final var weightsOffset = jointsOffset + (long) values * Short.BYTES;
+        final var indicesOffset = weightsOffset + (long) values * Float.BYTES;
+        final var stored = new StoredChunk(null, null, PrimitiveType.TRIANGLES, FULL_VERTEX_COUNT, indexCount,
+                ByteOrder.LITTLE_ENDIAN, new StoredArray(0, Float.BYTES, XYZ, FULL_VERTEX_COUNT * XYZ), null,
+                indexCount > 0 ? new StoredArray(indicesOffset, Integer.BYTES, 1, indexCount) : null,
+                null, null, null, null, null, null, List.of());
+        final var splitter = new ChunkSplitter(fileAccess, stored, FULL_LIMIT);
+        splitter.setInfluences(new StoredArray(jointsOffset, Short.BYTES, influences, values),
+                new StoredArray(weightsOffset, Float.BYTES, influences, values));
+        return splitter;
     }
 }

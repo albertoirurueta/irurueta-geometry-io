@@ -19,6 +19,7 @@ import com.irurueta.algebra.AlgebraException;
 import com.irurueta.geometry.io.internal.core.TestTransformations;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -150,6 +151,21 @@ class ChunkSimplifierTest {
      * Number of values of a coordinate.
      */
     private static final int XYZ = 3;
+
+    /**
+     * Number of joints of the skin of the skinned surface.
+     */
+    private static final int SKIN_JOINTS = 4;
+
+    /**
+     * Angles in radians of the poses of the joints of the skinned surface.
+     */
+    private static final double[] POSE_ANGLES = {0.0, 0.3, 1.1, -0.8, 2.5};
+
+    /**
+     * Tolerance of the sum of the weights of a vertex.
+     */
+    private static final double WEIGHT_TOLERANCE = 1e-6;
 
     /**
      * The settings have no stop condition by default and use the default crease angle.
@@ -628,6 +644,93 @@ class ChunkSimplifierTest {
     }
 
     /**
+     * A skinned surface in two chunks, which use different joints, is simplified keeping its skin, with valid joints,
+     * weights that add up to 1 and no gaps between the chunks in any pose.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void simplify_whenSkinnedSurfaceInTwoChunks_keepsSkinWithoutGapsInAnyPose() throws GeometryDataException {
+        final var builder = new Scene.Builder();
+        final var joints = new int[SKIN_JOINTS];
+        for (var i = 0; i < SKIN_JOINTS; i++) {
+            joints[i] = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        }
+        final var skin = new SceneSkin(null, joints, null, SceneSkin.NO_SKELETON_ROOT);
+        builder.addSkin(skin);
+        final var scene = builder.build();
+        final var chunks = List.of(skinnedGrid(skin, 0.0f), skinnedGrid(skin, BORDER_X));
+
+        final var result = ratioSimplifier().simplify(chunks);
+
+        assertEquals(chunks.size(), result.size());
+        for (var i = 0; i < result.size(); i++) {
+            final var chunk = result.get(i);
+            assertTrue(triangles(chunk) > 0);
+            assertTrue(triangles(chunk) < triangles(chunks.get(i)));
+            assertSame(skin, chunk.getSkin());
+            assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, chunk.getInfluencesPerVertex());
+            final var count = chunk.getVerticesCoordinatesData().length / XYZ
+                    * DataChunk.DEFAULT_INFLUENCES_PER_VERTEX;
+            assertEquals(count, chunk.getJointIndicesData().length);
+            assertEquals(count, chunk.getJointWeightsData().length);
+            for (var v = 0; v < count; v += DataChunk.DEFAULT_INFLUENCES_PER_VERTEX) {
+                var sum = 0.0;
+                for (var k = v; k < v + DataChunk.DEFAULT_INFLUENCES_PER_VERTEX; k++) {
+                    assertTrue(Short.toUnsignedInt(chunk.getJointIndicesData()[k]) < SKIN_JOINTS);
+                    assertTrue(chunk.getJointWeightsData()[k] >= 0.0f);
+                    sum += chunk.getJointWeightsData()[k];
+                }
+                assertEquals(1.0, sum, WEIGHT_TOLERANCE);
+            }
+        }
+
+        assertNoGapsInPoses(scene, joints, result);
+    }
+
+    /**
+     * Skinned chunks of nodes with different transformations, one of them degenerate, are simplified as one surface in
+     * the space of their mesh, because skinning ignores the transformation of the node: both are simplified, keep
+     * their transformation and have no gaps between them in any pose.
+     *
+     * @throws GeometryDataException never happens.
+     * @throws AlgebraException      never happens.
+     */
+    @Test
+    void simplify_whenSkinnedChunksHaveDifferentTransforms_ignoresThemWithoutGapsInAnyPose()
+            throws GeometryDataException, AlgebraException {
+        final var builder = new Scene.Builder();
+        final var joints = new int[SKIN_JOINTS];
+        for (var i = 0; i < SKIN_JOINTS; i++) {
+            joints[i] = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        }
+        final var skin = new SceneSkin(null, joints, null, SceneSkin.NO_SKELETON_ROOT);
+        builder.addSkin(skin);
+        final var scene = builder.build();
+        final var rotated = TestTransformations.rotationZ();
+        final var degenerate = TestTransformations.transformation(new double[]{1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 0, 0,
+            0, 0, 0, 1});
+        final var chunks = List.of(skinnedGrid(skin, 0.0f), skinnedGrid(skin, BORDER_X));
+        chunks.getFirst().setTransform(rotated);
+        chunks.getLast().setTransform(degenerate);
+        final var firstCoords = chunks.getFirst().getVerticesCoordinatesData().clone();
+
+        final var result = ratioSimplifier().simplify(chunks);
+
+        assertSame(rotated, result.getFirst().getTransform());
+        assertSame(degenerate, result.getLast().getTransform());
+        assertArrayEquals(firstCoords, chunks.getFirst().getVerticesCoordinatesData());
+        for (var i = 0; i < result.size(); i++) {
+            assertTrue(triangles(result.get(i)) > 0);
+            assertTrue(triangles(result.get(i)) < triangles(chunks.get(i)));
+            assertSame(skin, result.get(i).getSkin());
+        }
+        assertNoGapsInPoses(scene, joints, result);
+    }
+
+    /**
      * Creates a simplifier with the target ratio of the tests.
      *
      * @return a new simplifier.
@@ -775,5 +878,88 @@ class ChunkSimplifierTest {
             result = Math.max(result, coords[i]);
         }
         return result;
+    }
+
+    /**
+     * Creates a skinned half of the unit grid. Joint 0 only influences the left half and joint 1 the right one, so
+     * both halves use different joints, while joints 2 and 3 influence both of them.
+     *
+     * @param skin skin of the chunk.
+     * @param x    minimum x coordinate.
+     * @return a new chunk.
+     */
+    private static DataChunk skinnedGrid(final SceneSkin skin, final float x) {
+        final var chunk = grid(x, BORDER_X);
+        final var coords = chunk.getVerticesCoordinatesData();
+        final var influences = DataChunk.DEFAULT_INFLUENCES_PER_VERTEX;
+        final var joints = new short[coords.length / XYZ * influences];
+        final var weights = new float[joints.length];
+        for (var v = 0; v < coords.length / XYZ; v++) {
+            final var u = coords[v * XYZ];
+            final var w = coords[v * XYZ + 1];
+            final var values = new float[]{Math.max(0.0f, BORDER_X - u), Math.max(0.0f, u - BORDER_X),
+                w * BORDER_X, (1.0f - w) * BORDER_X};
+            var sum = 0.0f;
+            for (final var value : values) {
+                sum += value;
+            }
+            for (var k = 0; k < influences; k++) {
+                joints[v * influences + k] = (short) k;
+                weights[v * influences + k] = values[k] / sum;
+            }
+        }
+        chunk.setSkin(skin);
+        chunk.setInfluencesPerVertex(influences);
+        chunk.setJointIndicesData(joints);
+        chunk.setJointWeightsData(weights);
+        return chunk;
+    }
+
+    /**
+     * Gets the skinned positions of the vertices of a chunk that are on the border in the bind shape.
+     *
+     * @param chunk   skinned chunk.
+     * @param skinner skinner.
+     * @param pose    pose.
+     * @return positions.
+     */
+    private static Set<String> skinnedBorder(final DataChunk chunk, final ChunkSkinner skinner,
+                                             final ScenePose pose) {
+        final var bind = chunk.getVerticesCoordinatesData();
+        final var skinned = new float[bind.length];
+        skinner.skin(chunk, pose, skinned, 0, null, 0);
+        final var result = new HashSet<String>();
+        for (var i = 0; i < bind.length; i += XYZ) {
+            if (Math.abs(bind[i] - BORDER_X) <= TOLERANCE) {
+                result.add(Arrays.toString(Arrays.copyOfRange(skinned, i, i + XYZ)));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Checks that two skinned chunks have the same skinned positions on their common border in several poses.
+     *
+     * @param scene  scene of the skin of the chunks.
+     * @param joints nodes of the joints of the skin.
+     * @param result chunks to be checked, whose border is at {@link #BORDER_X} in the bind shape.
+     */
+    private static void assertNoGapsInPoses(final Scene scene, final int[] joints, final List<DataChunk> result) {
+        final var pose = new ScenePose(scene);
+        final var skinner = new ChunkSkinner();
+        for (final var angle : POSE_ANGLES) {
+            for (var i = 0; i < SKIN_JOINTS; i++) {
+                // each joint turns around another axis and by another angle, so that the surface bends
+                final var half = angle * (i + 1) / SKIN_JOINTS;
+                final var rotation = new double[]{Math.cos(half), 0.0, 0.0, 0.0};
+                rotation[1 + i % XYZ] = Math.sin(half);
+                pose.setLocalTransform(joints[i], new double[]{0.0, 0.0, angle * i}, 0, rotation, 0,
+                        new double[]{1.0, 1.0, 1.0}, 0);
+            }
+
+            final var first = skinnedBorder(result.getFirst(), skinner, pose);
+            assertFalse(first.isEmpty());
+            assertEquals(first, skinnedBorder(result.getLast(), skinner, pose), "at " + angle);
+        }
     }
 }
