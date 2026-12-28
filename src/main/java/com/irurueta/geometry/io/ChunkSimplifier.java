@@ -40,6 +40,8 @@ import java.util.List;
  * and divided by their sum, so influences can come back in a different order, without repeated joints, and a vertex
  * without positive weights gets joint 0 with weight 1. Skins are not applied: the surface is simplified, and its
  * error is measured, in the pose in which the chunks are (the bind shape), so the error in other poses can be larger.
+ * The transformation of a chunk that has a skin is ignored, and kept in the result: joint matrices place its vertices,
+ * not the transformation of its node, so skinned chunks of different nodes that touch in the bind shape have no gap.
  * <p>
  * <b>Stop conditions.</b> At least one of the target ratio, the target number of triangles, the maximum error or the
  * maximum relative error must be set. When both targets are set, the one resulting in the larger number of triangles
@@ -235,7 +237,7 @@ public class ChunkSimplifier {
      * Simplifies the triangles of a list of chunks.
      * <p>
      * The result has the size and order of the provided list. Chunks of points or lines, chunks without triangles and
-     * chunks whose transformation is degenerate are returned as the same instance. Every other chunk is replaced by a
+     * chunks without skin whose transformation is degenerate are returned as the same instance. Every other chunk is replaced by a
      * new one, whose bounding box is the one of its new coordinates, and which has empty arrays if it lost all its
      * triangles. The provided list and its chunks are not modified.
      *
@@ -283,7 +285,8 @@ public class ChunkSimplifier {
     private static void checkFinite(final DataChunk chunk) throws GeometryDataException {
         final var coords = chunk.getVerticesCoordinatesData();
         final var indices = chunk.getIndicesData();
-        final var transformer = chunk.isTransformAvailable() ? new ChunkTransformer(chunk.getTransform()) : null;
+        final var transformer = ChunkMesh.isPlacedByTransform(chunk)
+                ? new ChunkTransformer(chunk.getTransform()) : null;
         final var count = indices == null ? coords.length / XYZ : indices.length;
         final var vertex = new double[XYZ];
         for (var i = 0; i < count; i++) {

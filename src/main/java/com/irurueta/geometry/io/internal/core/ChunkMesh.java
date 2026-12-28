@@ -40,11 +40,15 @@ import java.util.List;
  * are divided by their sum. So influences can come back in a different order, a joint appears only once in a vertex,
  * and a vertex without positive weights gets joint 0 with weight 1. The skin and the number of influences per vertex
  * are kept. Coordinates are those of the bind shape, since skins are not applied, so this is the pose in which a
- * simplification of the mesh measures its error. The extra attributes of the mesh, and hence the heap, grow with the
+ * simplification of the mesh measures its error. The transformation of a chunk that has a skin is not applied
+ * either, and can even be degenerate: the joint matrices of the skin place its vertices in the scene, not the
+ * transformation of its node, so chunks of different nodes that touch in the bind shape touch in the mesh. It is
+ * kept in the chunks that are returned. The extra attributes of the mesh, and hence the heap, grow with the
  * number of vertices times the number of joints used by one chunk.
  * <p>
  * The chunks given to {@link #join(List)} and {@link #split(TriangleMesh3D, List)} must have passed
- * {@link ChunkChecks#check(DataChunk)}, contain triangles (possibly none) and not have a degenerate transformation.
+ * {@link ChunkChecks#check(DataChunk)}, contain triangles (possibly none) and not have a degenerate transformation,
+ * unless they have a skin.
  * Chunks accepted by {@link #isSimplifiable(DataChunk)} fulfill this once checked. Input chunks are never modified.
  */
 public final class ChunkMesh {
@@ -74,14 +78,27 @@ public final class ChunkMesh {
      * Indicates if a chunk has triangles that can be joined into a mesh.
      *
      * @param chunk chunk to be checked.
-     * @return true if it contains triangles, at least one, and its transformation (if any) is not degenerate.
+     * @return true if it contains triangles, at least one, and its transformation (if any) is not degenerate or is
+     * ignored because the chunk has a skin.
      */
     public static boolean isSimplifiable(final DataChunk chunk) {
         final var coords = chunk.getVerticesCoordinatesData();
         if (coords == null || chunk.getPrimitiveType() != PrimitiveType.TRIANGLES || triangleCount(chunk) == 0) {
             return false;
         }
-        return !chunk.isTransformAvailable() || !new ChunkTransformer(chunk.getTransform()).isDegenerate();
+        return !isPlacedByTransform(chunk) || !new ChunkTransformer(chunk.getTransform()).isDegenerate();
+    }
+
+    /**
+     * Indicates if the transformation of a chunk places its vertices in the scene. A chunk that has a skin is placed by
+     * the joint matrices of its skin, which go from the space of its mesh to the scene, so its transformation (the one
+     * of its node) is ignored, as when it is drawn.
+     *
+     * @param chunk chunk to be checked.
+     * @return true if the chunk has a transformation and no skin.
+     */
+    public static boolean isPlacedByTransform(final DataChunk chunk) {
+        return chunk.isTransformAvailable() && !chunk.isSkinAvailable();
     }
 
     /**
@@ -336,11 +353,11 @@ public final class ChunkMesh {
      * Gets the transformer of a chunk.
      *
      * @param chunk chunk.
-     * @return transformer, or null if the chunk has no transformation.
+     * @return transformer, or null if the chunk has no transformation or it is ignored because the chunk has a skin.
      * @throws IllegalArgumentException if the transformation is degenerate.
      */
     private static ChunkTransformer transformer(final DataChunk chunk) {
-        if (!chunk.isTransformAvailable()) {
+        if (!isPlacedByTransform(chunk)) {
             return null;
         }
         final var transformer = new ChunkTransformer(chunk.getTransform());

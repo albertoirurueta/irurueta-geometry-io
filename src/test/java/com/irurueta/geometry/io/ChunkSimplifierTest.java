@@ -685,22 +685,49 @@ class ChunkSimplifierTest {
             }
         }
 
-        final var pose = new ScenePose(scene);
-        final var skinner = new ChunkSkinner();
-        for (final var angle : POSE_ANGLES) {
-            for (var i = 0; i < SKIN_JOINTS; i++) {
-                // each joint turns around another axis and by another angle, so that the surface bends
-                final var half = angle * (i + 1) / SKIN_JOINTS;
-                final var rotation = new double[]{Math.cos(half), 0.0, 0.0, 0.0};
-                rotation[1 + i % XYZ] = Math.sin(half);
-                pose.setLocalTransform(joints[i], new double[]{0.0, 0.0, angle * i}, 0, rotation, 0,
-                        new double[]{1.0, 1.0, 1.0}, 0);
-            }
+        assertNoGapsInPoses(scene, joints, result);
+    }
 
-            final var first = skinnedBorder(result.getFirst(), skinner, pose);
-            assertFalse(first.isEmpty());
-            assertEquals(first, skinnedBorder(result.getLast(), skinner, pose), "at " + angle);
+    /**
+     * Skinned chunks of nodes with different transformations, one of them degenerate, are simplified as one surface in
+     * the space of their mesh, because skinning ignores the transformation of the node: both are simplified, keep
+     * their transformation and have no gaps between them in any pose.
+     *
+     * @throws GeometryDataException never happens.
+     * @throws AlgebraException      never happens.
+     */
+    @Test
+    void simplify_whenSkinnedChunksHaveDifferentTransforms_ignoresThemWithoutGapsInAnyPose()
+            throws GeometryDataException, AlgebraException {
+        final var builder = new Scene.Builder();
+        final var joints = new int[SKIN_JOINTS];
+        for (var i = 0; i < SKIN_JOINTS; i++) {
+            joints[i] = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
         }
+        final var skin = new SceneSkin(null, joints, null, SceneSkin.NO_SKELETON_ROOT);
+        builder.addSkin(skin);
+        final var scene = builder.build();
+        final var rotated = TestTransformations.rotationZ();
+        final var degenerate = TestTransformations.transformation(new double[]{1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 0, 0,
+            0, 0, 0, 1});
+        final var chunks = List.of(skinnedGrid(skin, 0.0f), skinnedGrid(skin, BORDER_X));
+        chunks.getFirst().setTransform(rotated);
+        chunks.getLast().setTransform(degenerate);
+        final var firstCoords = chunks.getFirst().getVerticesCoordinatesData().clone();
+
+        final var result = ratioSimplifier().simplify(chunks);
+
+        assertSame(rotated, result.getFirst().getTransform());
+        assertSame(degenerate, result.getLast().getTransform());
+        assertArrayEquals(firstCoords, chunks.getFirst().getVerticesCoordinatesData());
+        for (var i = 0; i < result.size(); i++) {
+            assertTrue(triangles(result.get(i)) > 0);
+            assertTrue(triangles(result.get(i)) < triangles(chunks.get(i)));
+            assertSame(skin, result.get(i).getSkin());
+        }
+        assertNoGapsInPoses(scene, joints, result);
     }
 
     /**
@@ -908,5 +935,31 @@ class ChunkSimplifierTest {
             }
         }
         return result;
+    }
+
+    /**
+     * Checks that two skinned chunks have the same skinned positions on their common border in several poses.
+     *
+     * @param scene  scene of the skin of the chunks.
+     * @param joints nodes of the joints of the skin.
+     * @param result chunks to be checked, whose border is at {@link #BORDER_X} in the bind shape.
+     */
+    private static void assertNoGapsInPoses(final Scene scene, final int[] joints, final List<DataChunk> result) {
+        final var pose = new ScenePose(scene);
+        final var skinner = new ChunkSkinner();
+        for (final var angle : POSE_ANGLES) {
+            for (var i = 0; i < SKIN_JOINTS; i++) {
+                // each joint turns around another axis and by another angle, so that the surface bends
+                final var half = angle * (i + 1) / SKIN_JOINTS;
+                final var rotation = new double[]{Math.cos(half), 0.0, 0.0, 0.0};
+                rotation[1 + i % XYZ] = Math.sin(half);
+                pose.setLocalTransform(joints[i], new double[]{0.0, 0.0, angle * i}, 0, rotation, 0,
+                        new double[]{1.0, 1.0, 1.0}, 0);
+            }
+
+            final var first = skinnedBorder(result.getFirst(), skinner, pose);
+            assertFalse(first.isEmpty());
+            assertEquals(first, skinnedBorder(result.getLast(), skinner, pose), "at " + angle);
+        }
     }
 }

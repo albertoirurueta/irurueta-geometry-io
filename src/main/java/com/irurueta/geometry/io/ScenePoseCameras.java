@@ -24,6 +24,10 @@ import java.util.Arrays;
  * <p>
  * All arrays are created by the constructor, and no other method allocates memory, except to report an error.
  * Matrices are column-major, depth goes from -1 to 1 and angles are in radians.
+ * <p>
+ * Matrices, quaternions and vectors are primitive arrays computed with {@code Transform4x4} of irurueta-geometry,
+ * instead of {@code Matrix} of irurueta-algebra or {@code Quaternion} instances, for the reason given in
+ * {@link ScenePose}: they are evaluated for every drawn frame without creating objects.
  */
 final class ScenePoseCameras {
 

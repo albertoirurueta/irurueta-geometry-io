@@ -57,6 +57,13 @@ import java.util.Arrays;
  * <p>
  * Matrices are 4x4 with their 16 values in column-major order, normal matrices are 3x3 with their 9 values in
  * column-major order, and quaternions are (a, b, c, d), scalar first. Angles are in radians and times in seconds.
+ * <p>
+ * Matrices and quaternions are kept in primitive arrays, and computed with {@code Transform4x4},
+ * {@code Quaternion.slerp} and {@code GeometryInterpolator} of irurueta-geometry, which work on arrays, instead of
+ * with {@code Matrix} of irurueta-algebra or {@code Quaternion} instances. A pose is evaluated for every drawn frame:
+ * the matrices of all the nodes are contiguous in one array, results are written as the {@code float[]} that
+ * {@code glUniformMatrix4fv} takes, and nothing is allocated. {@code Matrix} would need an object for each node and a
+ * copy to {@code float[]} for each matrix, and its inverse and determinant create objects.
  */
 public final class ScenePose {
 

@@ -125,7 +125,10 @@ influences can come back in a different order, a joint appears only once in a ve
 gets joint 0 with weight 1.
 
 The skin is not applied: the surface is simplified, and its error is measured, in the pose in which the chunks are (the bind
-shape), so the error in other poses can be larger. Writers do not write skins, so to use a simplified skinned mesh call
+shape), so the error in other poses can be larger. The transformation of a skinned chunk is ignored, and kept in the
+result: its vertices are placed by the joint matrices, not by the transformation of its node. So skinned chunks of nodes
+with different transformations that touch in the bind shape are simplified as one surface, without a gap, and their
+error is a distance in the space of the mesh. Writers do not write skins, so to use a simplified skinned mesh call
 `simplify` on the chunks of an animated reading, not `setSimplifier`.
 
 == Limits
@@ -162,7 +165,8 @@ try (final var reader = GeometryReader.create(new File("model.ply"))) {
 
 Vertices of different chunks are at the same position only when they are exactly equal once transformed. This holds for
 chunks without transformation or with the same one. Chunks with different transformations that touch usually differ by
-the rounding of their coordinates, so they are simplified as separate surfaces and a gap can appear between them.
+the rounding of their coordinates, so they are simplified as separate surfaces and a gap can appear between them. This
+limit does not apply to skinned chunks, whose transformation is ignored (see <<_skinned_chunks>>).
 
 === Memory
 
