@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Joint palettes: `AnimatableReader.setMaxJointsInChunk()`, `getMaxJointsInChunk()` and `UNLIMITED_JOINTS`,
+  `DataChunk.getJointPalette()`, `setJointPalette()`, `isJointPaletteAvailable()` and `getJointCount()`, and
+  `ScenePose.getChunkJointMatrices()`. With a limit, each skinned chunk has a palette of the joints that it uses, and
+  primitives that need more are divided into several chunks, also respecting `maxVerticesInChunk`. `ChunkSkinner` and
+  `ChunkSimplifier` handle palettes, and `applyTransform()` and `withTransformApplied()` remove them. Without a limit
+  (the default) chunks do not change. No new dependency.
 - Skinning: new types `SceneSkin` and `ChunkSkinner` (CPU linear blend skinning of positions and normals),
   `Scene.getSkins()` and `Scene.Builder.addSkin()`, `ScenePose.getJointMatrices()`, the skin, joint indices, joint weights
   and influences per vertex of `DataChunk` (4 by default), and `AnimatableReader.getInfluencesPerVertex()` and

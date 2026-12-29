@@ -381,6 +381,11 @@ class ScenePoseTest {
     private static final float BLENDED_TIP_X = 4.0f;
 
     /**
+     * Value of a palette that is not the position of a joint of a skin with two joints.
+     */
+    private static final int MISSING_JOINT = 2;
+
+    /**
      * The constructor rejects a null scene.
      */
     @Test
@@ -1646,6 +1651,138 @@ class ScenePoseTest {
     }
 
     /**
+     * With a palette, each matrix is the one that the joint of the skin at that position of the palette has.
+     */
+    @Test
+    void getChunkJointMatrices_whenPaletteIsNotInSkinOrder_writesMatricesInPaletteOrder() {
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        pose.setLocalTransform(BASE, NodeTransform.ofTranslationRotationScale(TRANSLATION, null, null));
+        final var chunk = skinnedChunk(scene.getSkins().get(UNORDERED_SKIN), new int[]{1, 0});
+        final var result = new float[TWO_JOINTS * LENGTH];
+
+        pose.getChunkJointMatrices(chunk, result, 0);
+
+        final var skinMatrices = joints(pose, UNORDERED_SKIN);
+        assertAll(
+                () -> assertArrayEquals(Arrays.copyOfRange(skinMatrices, LENGTH, 2 * LENGTH),
+                        Arrays.copyOfRange(result, 0, LENGTH)),
+                () -> assertArrayEquals(Arrays.copyOfRange(skinMatrices, 0, LENGTH),
+                        Arrays.copyOfRange(result, LENGTH, 2 * LENGTH)));
+    }
+
+    /**
+     * Only as many matrices as values of the palette are written, from the given offset.
+     */
+    @Test
+    void getChunkJointMatrices_whenPaletteHasSomeJoints_leavesRestOfArrayUntouched() {
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        final var chunk = skinnedChunk(scene.getSkins().get(UNORDERED_SKIN), new int[]{1});
+        final var result = untouched(LENGTH + 2 * OFFSET);
+
+        pose.getChunkJointMatrices(chunk, result, OFFSET);
+
+        assertArrayEquals(Arrays.copyOfRange(joints(pose, UNORDERED_SKIN), LENGTH, 2 * LENGTH),
+                Arrays.copyOfRange(result, OFFSET, OFFSET + LENGTH));
+        assertUntouchedOutside(result, LENGTH);
+    }
+
+    /**
+     * Without a palette, the matrices are those of the skin of the chunk.
+     */
+    @Test
+    void getChunkJointMatrices_whenChunkHasNoPalette_writesMatricesOfSkin() {
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        final var chunk = skinnedChunk(scene.getSkins().get(UNORDERED_SKIN), null);
+        final var result = untouched(TWO_JOINTS * LENGTH + 2 * OFFSET);
+
+        pose.getChunkJointMatrices(chunk, result, OFFSET);
+
+        assertArrayEquals(joints(pose, UNORDERED_SKIN),
+                Arrays.copyOfRange(result, OFFSET, OFFSET + TWO_JOINTS * LENGTH));
+        assertUntouchedOutside(result, TWO_JOINTS * LENGTH);
+    }
+
+    /**
+     * A null chunk, a chunk without skin or one whose skin is not of the scene is rejected and nothing is written.
+     */
+    @Test
+    void getChunkJointMatrices_whenChunkHasNoSkinOfTheScene_throwsIllegalArgumentException() {
+        final var pose = new ScenePose(skinnedScene());
+        final var withoutSkin = skinnedChunk(null, new int[]{0});
+        final var otherScene = skinnedChunk(skinnedScene().getSkins().get(UNORDERED_SKIN), new int[]{0});
+        final var result = untouched(TWO_JOINTS * LENGTH);
+
+        assertThrows(IllegalArgumentException.class, () -> pose.getChunkJointMatrices(null, result, 0));
+        assertThrows(IllegalArgumentException.class, () -> pose.getChunkJointMatrices(withoutSkin, result, 0));
+        assertThrows(IllegalArgumentException.class, () -> pose.getChunkJointMatrices(otherScene, result, 0));
+        assertArrayEquals(untouched(TWO_JOINTS * LENGTH), result);
+    }
+
+    /**
+     * A palette with a value that is not a joint of the skin is rejected and nothing is written, not even the matrices
+     * of the valid values before it.
+     */
+    @Test
+    void getChunkJointMatrices_whenPaletteValueIsNotAJoint_throwsIllegalArgumentException() {
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        final var skin = scene.getSkins().get(UNORDERED_SKIN);
+        final var tooLarge = skinnedChunk(skin, new int[]{0, MISSING_JOINT});
+        final var negative = skinnedChunk(skin, new int[]{0, -1});
+        final var result = untouched(TWO_JOINTS * LENGTH);
+
+        assertThrows(IllegalArgumentException.class, () -> pose.getChunkJointMatrices(tooLarge, result, 0));
+        assertThrows(IllegalArgumentException.class, () -> pose.getChunkJointMatrices(negative, result, 0));
+        assertArrayEquals(untouched(TWO_JOINTS * LENGTH), result);
+    }
+
+    /**
+     * A null array, or matrices that do not fit in it, are rejected and nothing is written, with and without palette.
+     */
+    @Test
+    void getChunkJointMatrices_whenResultDoesNotFit_throwsIllegalArgumentException() {
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        final var skin = scene.getSkins().get(UNORDERED_SKIN);
+        final var shortResult = untouched(TWO_JOINTS * LENGTH - 1);
+
+        for (final var chunk : new DataChunk[]{skinnedChunk(skin, null), skinnedChunk(skin, new int[]{1, 0})}) {
+            assertThrows(IllegalArgumentException.class, () -> pose.getChunkJointMatrices(chunk, null, 0));
+            assertThrows(IllegalArgumentException.class, () -> pose.getChunkJointMatrices(chunk, shortResult, -1));
+            assertThrows(IllegalArgumentException.class, () -> pose.getChunkJointMatrices(chunk, shortResult, 0));
+        }
+        assertArrayEquals(untouched(TWO_JOINTS * LENGTH - 1), shortResult);
+    }
+
+    /**
+     * Changing a node and reading the joint matrices of a chunk with a palette allocates no memory.
+     */
+    @Test
+    void getChunkJointMatrices_whenPoseIsEvaluatedRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = skinnedScene();
+        final var pose = new ScenePose(scene);
+        final var chunk = skinnedChunk(scene.getSkins().get(BIND_SKIN), new int[]{1, 0});
+        final var matrix = new double[LENGTH];
+        NodeTransform.IDENTITY.getMatrix(matrix, 0);
+        final var result = new float[TWO_JOINTS * LENGTH];
+        final var threadId = Thread.currentThread().threadId();
+        readChunkJointsRepeatedly(pose, chunk, WARM_UP, matrix, result);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        readChunkJointsRepeatedly(pose, chunk, ITERATIONS, matrix, result);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
      * Blends two poses with factors that include both ends and reads the global matrices.
      *
      * @param pose       pose where the result is stored.
@@ -2169,6 +2306,37 @@ class ScenePoseTest {
         for (var i = 0; i < iterations; i++) {
             pose.setLocalMatrix(TURN, matrix, 0);
             pose.getJointMatrices(skin, result, 0);
+        }
+    }
+
+    /**
+     * Creates a chunk with a skin and a joint palette.
+     *
+     * @param skin    skin of the chunk, which can be null.
+     * @param palette joint palette, which can be null.
+     * @return the chunk.
+     */
+    private static DataChunk skinnedChunk(final SceneSkin skin, final int[] palette) {
+        final var chunk = new DataChunk();
+        chunk.setSkin(skin);
+        chunk.setJointPalette(palette);
+        return chunk;
+    }
+
+    /**
+     * Changes a node and reads the joint matrices of a chunk repeatedly.
+     *
+     * @param pose       the pose.
+     * @param chunk      chunk with a skin of the scene of the pose.
+     * @param iterations number of iterations.
+     * @param matrix     local matrix given to {@link #TURN}.
+     * @param result     array where joint matrices are written.
+     */
+    private static void readChunkJointsRepeatedly(final ScenePose pose, final DataChunk chunk, final int iterations,
+                                                  final double[] matrix, final float[] result) {
+        for (var i = 0; i < iterations; i++) {
+            pose.setLocalMatrix(TURN, matrix, 0);
+            pose.getChunkJointMatrices(chunk, result, 0);
         }
     }
 }

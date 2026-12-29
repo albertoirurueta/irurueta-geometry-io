@@ -44,6 +44,15 @@ import java.util.List;
  * the bytes read depend on the vertices of the resulting chunk and not on the
  * size of the stored one, even when triangles refer to vertices in any order.
  * <p>
+ * Optionally, the joints that each resulting chunk uses can be limited too
+ * ({@link #setMaxJoints(int)}): a chunk then ends before the first primitive
+ * whose joints do not fit in its joint palette, and its joint indices are
+ * positions in that palette. To know the joints of a primitive before taking
+ * it, the influences of its vertices are read through a small cache of their
+ * own, because the reusable buffer holds the indices at that moment. A palette
+ * only holds the joints with a weight over 0, and its memory does not depend on
+ * the number of vertices of the stored chunk.
+ * <p>
  * A local implementation is needed because the geometry library has no
  * equivalent for splitting meshes stored in a file, and because this class
  * works with primitive data that is never held entirely in the heap.
@@ -118,6 +127,14 @@ public final class ChunkSplitter {
     private static final int MAP_LOAD_FACTOR_INVERSE = 2;
 
     /**
+     * Number of consecutive vertices whose influences are read together when the joints are limited. Only the last
+     * block is kept: it is large enough for primitives that refer to close vertices not to cost a read for each
+     * vertex, and small enough for primitives that refer to vertices in any order not to read much more than they
+     * need (768 bytes for a block of 4 influences per vertex).
+     */
+    private static final int INFLUENCE_BLOCK = 32;
+
+    /**
      * File access to the file.
      */
     private final AbstractFileAccess fileAccess;
@@ -176,6 +193,16 @@ public final class ChunkSplitter {
      * Weights of the joints that influence the vertices, or null if there are no joints.
      */
     private StoredArray weights;
+
+    /**
+     * Joint palette of the chunk being built, or null if the joints are not limited.
+     */
+    private JointPalette palette;
+
+    /**
+     * Cache of the influences read while taking primitives, or null if it has not been needed.
+     */
+    private InfluenceCache influenceCache;
 
     /**
      * Stored index of each vertex of the chunk being built.
@@ -290,6 +317,19 @@ public final class ChunkSplitter {
     public void setInfluences(final StoredArray newJoints, final StoredArray newWeights) {
         joints = newJoints;
         weights = newWeights;
+        influenceCache = null;
+    }
+
+    /**
+     * Sets the maximum number of joints of the resulting chunks. It only has an effect if the influences are set
+     * ({@link #setInfluences(StoredArray, StoredArray)}): each chunk then has a joint palette no longer than the
+     * limit, and its joint indices are positions in it.
+     *
+     * @param newMaxJoints maximum number of joints of a chunk.
+     * @throws IllegalArgumentException if the maximum is less than 1.
+     */
+    public void setMaxJoints(final int newMaxJoints) {
+        palette = new JointPalette(newMaxJoints);
     }
 
     /**
@@ -315,9 +355,15 @@ public final class ChunkSplitter {
      *
      * @return next chunk.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the file is corrupted.
+     * @throws GeometryDataException if the file is corrupted or a primitive needs more joints than the limit.
      */
     public DataChunk next() throws IOException, GeometryDataException {
+        if (limitsJoints()) {
+            if (influenceCache == null) {
+                influenceCache = new InfluenceCache();
+            }
+            palette.clear();
+        }
         if (indexed) {
             takeTriangles();
         } else {
@@ -330,11 +376,15 @@ public final class ChunkSplitter {
      * Takes the next consecutive range of vertices of a chunk without indices,
      * made of whole primitives.
      *
-     * @throws GeometryDataException if the chunk is too large.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too large or a primitive needs more joints than the limit.
      */
-    private void takeRange() throws GeometryDataException {
-        final var count = (int) Math.min(maxVertices - maxVertices % primitiveSize,
+    private void takeRange() throws IOException, GeometryDataException {
+        var count = (int) Math.min(maxVertices - maxVertices % primitiveSize,
                 total - nextPosition);
+        if (limitsJoints()) {
+            count = verticesWithinPalette(count);
+        }
         ensureVertexCapacity(count);
         for (var i = 0; i < count; i++) {
             storedVertices[i] = (int) (nextPosition + i);
@@ -345,10 +395,37 @@ public final class ChunkSplitter {
     }
 
     /**
-     * Takes the next whole primitives in order, while their new vertices fit.
+     * Adds to the palette the joints of the next primitives of a chunk without indices, while they fit.
+     *
+     * @param limit maximum number of vertices to be taken.
+     * @return number of vertices of the primitives whose joints fit.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the first primitive needs more joints than the limit.
+     */
+    private int verticesWithinPalette(final int limit) throws IOException, GeometryDataException {
+        var accepted = 0;
+        while (accepted < limit) {
+            final var size = Math.min(primitiveSize, limit - accepted);
+            influenceCache.startPrimitive();
+            for (var k = 0; k < size; k++) {
+                influenceCache.gather((int) (nextPosition + accepted + k));
+            }
+            if (!influenceCache.addToPalette()) {
+                break;
+            }
+            accepted += size;
+        }
+        if (accepted == 0 && limit > 0) {
+            throw tooManyJoints();
+        }
+        return accepted;
+    }
+
+    /**
+     * Takes the next whole primitives in order, while their new vertices and joints fit.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if an index is out of range.
+     * @throws GeometryDataException if an index is out of range or a primitive needs more joints than the limit.
      */
     private void takeTriangles() throws IOException, GeometryDataException {
         final var indices = stored.indices();
@@ -364,7 +441,7 @@ public final class ChunkSplitter {
             final var primitives = (int) Math.min(primitivesPerBlock, (total - nextPosition) / primitiveSize);
             final var elements = primitives * primitiveSize;
             fileAccess.seek(indices.offset() + nextPosition * size);
-            readFully(elements * size);
+            readFully(buffer, elements * size);
 
             for (var p = 0; p < primitives && !full; p++) {
                 for (var k = 0; k < primitiveSize; k++) {
@@ -376,6 +453,10 @@ public final class ChunkSplitter {
                 }
             }
         }
+        // a primitive always fits by its vertices in an empty chunk, so only its joints can leave the chunk empty
+        if (full && indexCount == 0) {
+            throw tooManyJoints();
+        }
     }
 
     /**
@@ -383,9 +464,10 @@ public final class ChunkSplitter {
      *
      * @param group stored indices of the primitive.
      * @return true if the primitive has been added, false if it does not fit.
+     * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if an index is out of range.
      */
-    private boolean addPrimitive(final int[] group) throws GeometryDataException {
+    private boolean addPrimitive(final int[] group) throws IOException, GeometryDataException {
         var needed = 0;
         for (var k = 0; k < group.length; k++) {
             if (group[k] < 0 || group[k] >= stored.vertexCount()) {
@@ -398,6 +480,9 @@ public final class ChunkSplitter {
         if (vertexCount + needed > maxVertices || indexCount + group.length > ChunkArrays.MAX_ARRAY_LENGTH) {
             return false;
         }
+        if (limitsJoints() && !addJoints(group)) {
+            return false;
+        }
 
         ensureIndexCapacity(indexCount + group.length);
         for (final var index : group) {
@@ -408,6 +493,43 @@ public final class ChunkSplitter {
             newIndices[indexCount++] = newIndex;
         }
         return true;
+    }
+
+    /**
+     * Adds to the palette the joints of the vertices of a primitive that are not in the chunk being built yet. It
+     * must be called before adding those vertices.
+     *
+     * @param group stored indices of the primitive, which must be in range.
+     * @return true if the joints have been added, false if they do not fit.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
+     */
+    private boolean addJoints(final int[] group) throws IOException, GeometryDataException {
+        influenceCache.startPrimitive();
+        for (var k = 0; k < group.length; k++) {
+            if (lookup(group[k]) == EMPTY && !isRepeated(group, k)) {
+                influenceCache.gather(group[k]);
+            }
+        }
+        return influenceCache.addToPalette();
+    }
+
+    /**
+     * Indicates if the joints of the resulting chunks are limited.
+     *
+     * @return true if there are influences and a limit of joints.
+     */
+    private boolean limitsJoints() {
+        return palette != null && joints != null;
+    }
+
+    /**
+     * Creates the error of a primitive that does not fit in an empty chunk because of its joints.
+     *
+     * @return exception to be thrown.
+     */
+    private static GeometryDataException tooManyJoints() {
+        return new GeometryDataException("A primitive uses more joints than the limit of a chunk");
     }
 
     /**
@@ -548,16 +670,17 @@ public final class ChunkSplitter {
     }
 
     /**
-     * Reads bytes into the buffer.
+     * Reads bytes into a buffer.
      *
-     * @param length number of bytes to be read.
+     * @param destination buffer where bytes are written, from its start.
+     * @param length      number of bytes to be read.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the end of the file is reached.
      */
-    private void readFully(final int length) throws IOException, GeometryDataException {
+    private void readFully(final byte[] destination, final int length) throws IOException, GeometryDataException {
         var read = 0;
         while (read < length) {
-            final var n = fileAccess.read(buffer, read, length - read);
+            final var n = fileAccess.read(destination, read, length - read);
             if (n <= 0) {
                 throw new GeometryDataException("Unexpected end of file");
             }
@@ -593,7 +716,7 @@ public final class ChunkSplitter {
                 end = nextEnd;
             }
             fileAccess.seek(start);
-            readFully((int) (end - start));
+            readFully(buffer, (int) (end - start));
             windowStart = start;
             windowEnd = end;
         }
@@ -670,8 +793,14 @@ public final class ChunkSplitter {
         }
         if (joints != null) {
             chunk.setInfluencesPerVertex(joints.components());
-            chunk.setJointIndicesData(readShorts(joints));
-            chunk.setJointWeightsData(readFloats(weights));
+            final var jointIndices = readShorts(joints);
+            final var jointWeights = readFloats(weights);
+            if (palette != null) {
+                palette.remap(jointIndices, jointWeights);
+                chunk.setJointPalette(palette.toArray());
+            }
+            chunk.setJointIndicesData(jointIndices);
+            chunk.setJointWeightsData(jointWeights);
         }
         for (final var extra : stored.extras()) {
             final var array = extra.array();
@@ -892,6 +1021,122 @@ public final class ChunkSplitter {
          */
         public StoredChunk {
             extras = List.copyOf(extras);
+        }
+    }
+
+    /**
+     * Influences of the vertices of the primitive being taken, read in blocks of consecutive vertices of which the
+     * last one is kept. The arrays of the influences must be set before creating it.
+     */
+    private final class InfluenceCache {
+
+        /**
+         * Number of influences of each vertex.
+         */
+        private final int components = joints.components();
+
+        /**
+         * Bytes of the joints of the kept block.
+         */
+        private final byte[] jointBytes = new byte[INFLUENCE_BLOCK * components * Short.BYTES];
+
+        /**
+         * Bytes of the weights of the kept block.
+         */
+        private final byte[] weightBytes = new byte[INFLUENCE_BLOCK * components * Float.BYTES];
+
+        /**
+         * View of the joints of the kept block, in the byte order of the file.
+         */
+        private final ByteBuffer jointView = ByteBuffer.wrap(jointBytes).order(stored.order());
+
+        /**
+         * View of the weights of the kept block, in the byte order of the file.
+         */
+        private final ByteBuffer weightView = ByteBuffer.wrap(weightBytes).order(stored.order());
+
+        /**
+         * Joints of the vertices gathered for a primitive.
+         */
+        private final short[] primitiveJoints = new short[primitiveSize * components];
+
+        /**
+         * Weights of the vertices gathered for a primitive.
+         */
+        private final float[] primitiveWeights = new float[primitiveSize * components];
+
+        /**
+         * First vertex of the kept block, or -1 if no block has been read.
+         */
+        private int blockStart = EMPTY;
+
+        /**
+         * Number of influences gathered for a primitive.
+         */
+        private int gathered;
+
+        /**
+         * Forgets the gathered influences.
+         */
+        private void startPrimitive() {
+            gathered = 0;
+        }
+
+        /**
+         * Gathers the influences of a vertex.
+         *
+         * @param vertex stored index of the vertex.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the end of the file is reached.
+         */
+        private void gather(final int vertex) throws IOException, GeometryDataException {
+            final var start = vertex - vertex % INFLUENCE_BLOCK;
+            if (start != blockStart) {
+                final var vertices = (int) Math.min(INFLUENCE_BLOCK, stored.vertexCount() - start);
+                readBlock(joints, start, vertices, jointBytes);
+                readBlock(weights, start, vertices, weightBytes);
+                blockStart = start;
+            }
+            final var first = (vertex - start) * components;
+            for (var c = 0; c < components; c++) {
+                primitiveJoints[gathered] = jointView.getShort((first + c) * Short.BYTES);
+                primitiveWeights[gathered] = weightView.getFloat((first + c) * Float.BYTES);
+                gathered++;
+            }
+        }
+
+        /**
+         * Adds the joints of the gathered influences to the palette, all of them or none.
+         *
+         * @return true if they have been added, false if they do not fit.
+         */
+        private boolean addToPalette() {
+            return palette.add(primitiveJoints, primitiveWeights, 0, gathered);
+        }
+
+        /**
+         * Reads the elements of an array for a block of vertices.
+         *
+         * @param array    array to be read.
+         * @param start    first vertex of the block.
+         * @param vertices number of vertices of the block.
+         * @param target   buffer of the block.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the end of the file is reached.
+         */
+        private void readBlock(final StoredArray array, final int start, final int vertices, final byte[] target)
+                throws IOException, GeometryDataException {
+            final var elementSize = components * array.componentSize();
+            if (array.constant()) {
+                fileAccess.seek(array.offset());
+                readFully(target, elementSize);
+                for (var i = 1; i < vertices; i++) {
+                    System.arraycopy(target, 0, target, i * elementSize, elementSize);
+                }
+            } else {
+                fileAccess.seek(array.offset() + (long) start * elementSize);
+                readFully(target, vertices * elementSize);
+            }
         }
     }
 }

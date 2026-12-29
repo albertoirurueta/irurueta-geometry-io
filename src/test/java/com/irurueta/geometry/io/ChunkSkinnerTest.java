@@ -151,6 +151,17 @@ class ChunkSkinnerTest {
     private static final int REPETITIONS = 200;
 
     /**
+     * Highest number of bytes that the first skinning of a chunk with a small palette can allocate. It is much lower
+     * than the size of the matrices of all the joints of the large skin.
+     */
+    private static final long SMALL_PALETTE_ALLOCATION_LIMIT = MANY_JOINTS * (long) LENGTH * Float.BYTES / 4;
+
+    /**
+     * Joint palette of a skin with 5 joints, in an order other than that of the skin.
+     */
+    private static final int[] PALETTE = {3, 0, 4, 1, 2};
+
+    /**
      * In the pose in which the mesh was bound, positions and normals are those of the chunk.
      */
     @Test
@@ -624,6 +635,101 @@ class ChunkSkinnerTest {
     }
 
     /**
+     * A chunk with a joint palette gets exactly the same results as the same chunk without it.
+     */
+    @Test
+    void skin_whenChunkHasAPalette_givesExactlySameResultsAsWithoutIt() {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var scene = scene(randomTransform(randomizer), randomTransform(randomizer),
+                randomTransform(randomizer), randomTransform(randomizer), randomTransform(randomizer));
+        final var chunk = randomChunk(scene, randomizer, ROWS);
+        final var pose = new ScenePose(scene);
+        final var skinner = new ChunkSkinner();
+        final var expectedPositions = new float[chunk.getVerticesCoordinatesData().length];
+        final var expectedNormals = new float[expectedPositions.length];
+        skinner.skin(chunk, pose, expectedPositions, 0, expectedNormals, 0);
+        final var positions = new float[expectedPositions.length];
+        final var normals = new float[expectedPositions.length];
+
+        skinner.skin(withPalette(chunk, PALETTE), pose, positions, 0, normals, 0);
+
+        assertAll(
+                () -> assertArrayEquals(expectedPositions, positions),
+                () -> assertArrayEquals(expectedNormals, normals));
+    }
+
+    /**
+     * With a palette, a joint index with weight must be a position in the palette, even if the skin has more joints.
+     */
+    @Test
+    void skin_whenJointIndexIsOutOfThePalette_throwsIllegalArgumentException() {
+        final var scene = scene(translation(1.0, 0.0, 0.0), translation(2.0, 0.0, 0.0));
+        final var chunk = chunk(scene, new float[SIZE], null, 1, new short[]{1}, new float[]{1.0f});
+        chunk.setJointPalette(new int[]{0});
+        final var pose = new ScenePose(scene);
+        final var skinner = new ChunkSkinner();
+        final var positions = untouched(SIZE);
+
+        assertThrows(IllegalArgumentException.class, () -> skinner.skin(chunk, pose, positions, 0, null, 0));
+
+        assertArrayEquals(untouched(SIZE), positions);
+    }
+
+    /**
+     * The values of a palette must be joints of the skin.
+     */
+    @Test
+    void skin_whenPaletteValueIsOutOfTheSkin_throwsIllegalArgumentException() {
+        final var scene = scene(translation(1.0, 0.0, 0.0));
+        final var overSkin = validChunk(scene);
+        overSkin.setJointPalette(new int[]{1});
+        final var negative = validChunk(scene);
+        negative.setJointPalette(new int[]{-1});
+        final var pose = new ScenePose(scene);
+        final var skinner = new ChunkSkinner();
+        final var positions = untouched(SIZE);
+
+        assertThrows(IllegalArgumentException.class, () -> skinner.skin(overSkin, pose, positions, 0, null, 0));
+        assertThrows(IllegalArgumentException.class, () -> skinner.skin(negative, pose, positions, 0, null, 0));
+
+        assertArrayEquals(untouched(SIZE), positions);
+    }
+
+    /**
+     * The array of joint matrices has the size of the palette, not the size of all the joints of the skin.
+     */
+    @Test
+    void skin_whenChunkHasASmallPalette_doesNotAllocateMatricesOfAllTheJointsOfTheSkin() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var builder = new Scene.Builder();
+        builder.addNode("still", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode("moved", Scene.NO_PARENT, translation(HIGH_JOINT_X, 0.0, 0.0));
+        final var joints = new int[MANY_JOINTS];
+        joints[HIGH_JOINT] = 1;
+        builder.addSkin(new SceneSkin("large", joints, null, SceneSkin.NO_SKELETON_ROOT));
+        final var scene = builder.build();
+        final var chunk = chunk(scene, new float[SIZE], null, 1, new short[]{0}, new float[]{1.0f});
+        chunk.setJointPalette(new int[]{HIGH_JOINT});
+        final var pose = new ScenePose(scene);
+        final var positions = new float[SIZE];
+        final var threadId = Thread.currentThread().threadId();
+        // loads classes and evaluates the pose, so that only the memory of the new skinner is measured
+        new ChunkSkinner().skin(chunk, pose, positions, 0, null, 0);
+        final var skinner = new ChunkSkinner();
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        skinner.skin(chunk, pose, positions, 0, null, 0);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertAll(
+                () -> assertTrue(allocated < SMALL_PALETTE_ALLOCATION_LIMIT, () -> "allocated bytes: " + allocated),
+                () -> assertArrayEquals(new float[]{(float) HIGH_JOINT_X, 0.0f, 0.0f}, positions, TOLERANCE));
+    }
+
+    /**
      * Skins a chunk several times.
      *
      * @param skinner    skinner.
@@ -796,6 +902,34 @@ class ChunkSkinnerTest {
         chunk.setJointIndicesData(joints);
         chunk.setJointWeightsData(weights);
         return chunk;
+    }
+
+    /**
+     * Creates a copy of a chunk whose joint indices are positions in a joint palette.
+     *
+     * @param chunk   chunk without palette.
+     * @param palette palette that contains every joint of the skin of the chunk.
+     * @return the chunk with the palette, which shares all other arrays with the given one.
+     */
+    private static DataChunk withPalette(final DataChunk chunk, final int[] palette) {
+        final var positions = new int[palette.length];
+        for (var i = 0; i < palette.length; i++) {
+            positions[palette[i]] = i;
+        }
+        final var joints = chunk.getJointIndicesData();
+        final var paletteJoints = new short[joints.length];
+        for (var i = 0; i < joints.length; i++) {
+            paletteJoints[i] = (short) positions[Short.toUnsignedInt(joints[i])];
+        }
+        final var result = new DataChunk();
+        result.setVerticesCoordinatesData(chunk.getVerticesCoordinatesData());
+        result.setNormalsData(chunk.getNormalsData());
+        result.setSkin(chunk.getSkin());
+        result.setInfluencesPerVertex(chunk.getInfluencesPerVertex());
+        result.setJointIndicesData(paletteJoints);
+        result.setJointWeightsData(chunk.getJointWeightsData());
+        result.setJointPalette(palette);
+        return result;
     }
 
     /**

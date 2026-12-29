@@ -35,6 +35,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
+import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -52,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
@@ -196,6 +198,11 @@ class GLTFReaderTest {
      * Number of influences of each vertex set by tests.
      */
     private static final int TWO_INFLUENCES = 2;
+
+    /**
+     * Twice the default number of influences of a vertex.
+     */
+    private static final int EIGHT_INFLUENCES = 8;
 
     /**
      * Nodes of a mesh used by two nodes with different skins, followed by the two joints.
@@ -602,6 +609,71 @@ class GLTFReaderTest {
      * Angle in degrees of the second joint of the simple skin at each of {@link #STRIP_TIMES}.
      */
     private static final double[] STRIP_ANGLES = {45.0, 45.0, 67.5, 90.0, 45.0, 0.0, -45.0, -90.0, -90.0};
+
+    /**
+     * Number of joints of the skin of the files with many joints.
+     */
+    private static final int MANY_JOINTS = 40;
+
+    /**
+     * Number of points of the files with many joints.
+     */
+    private static final int MANY_JOINTS_POINTS = 120;
+
+    /**
+     * Limit of joints below the joints of the files with many joints.
+     */
+    private static final int JOINT_LIMIT = 16;
+
+    /**
+     * Limit of vertices that holds fewer vertices than the joints of a chunk.
+     */
+    private static final int VERTICES_UNDER_JOINT_LIMIT = 10;
+
+    /**
+     * Number of joints of the chain that skins the grid of the acceptance tests.
+     */
+    private static final int CHAIN_JOINTS = 100;
+
+    /**
+     * Limit of joints of a chunk in the acceptance tests.
+     */
+    private static final int CHAIN_JOINT_LIMIT = 30;
+
+    /**
+     * Limit of vertices used together with the limit of joints in the acceptance tests.
+     */
+    private static final int CHAIN_VERTEX_LIMIT = 24;
+
+    /**
+     * Number of columns of the grid skinned by the chain.
+     */
+    private static final int CHAIN_COLUMNS = 50;
+
+    /**
+     * Number of rows of the grid skinned by the chain.
+     */
+    private static final int CHAIN_ROWS = 40;
+
+    /**
+     * Weights of the influences of the grid skinned by the chain, rotated along it. They add up to exactly 1.
+     */
+    private static final float[] CHAIN_WEIGHTS = {0.5f, 0.25f, 0.125f, 0.125f};
+
+    /**
+     * Angle in radians that each joint of the chain turns at the middle of its animation.
+     */
+    private static final double CHAIN_ANGLE = 0.03;
+
+    /**
+     * Number of rotations that the joints of the chain alternate.
+     */
+    private static final int CHAIN_ROTATIONS = 3;
+
+    /**
+     * Translations of the first joint of the chain at the keyframes of its animation.
+     */
+    private static final float[] CHAIN_TRANSLATIONS = {0.0f, 0.0f, 0.0f, 0.25f, 0.5f, 0.75f, 0.0f, -0.5f, 0.0f};
 
     /**
      * Folder for the files that tests create.
@@ -2442,6 +2514,225 @@ class GLTFReaderTest {
     }
 
     /**
+     * Checks that joints are not limited by default.
+     */
+    @Test
+    void getMaxJointsInChunk_whenCreated_isUnlimited() {
+        assertEquals(AnimatableReader.UNLIMITED_JOINTS, new GLTFReader().getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that the limit of joints is kept, and that it can be removed.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setMaxJointsInChunk_whenValid_keepsValue() throws Exception {
+        final var reader = new GLTFReader();
+
+        reader.setMaxJointsInChunk(JOINT_LIMIT);
+        assertEquals(JOINT_LIMIT, reader.getMaxJointsInChunk());
+
+        reader.setMaxJointsInChunk(AnimatableReader.UNLIMITED_JOINTS);
+        assertEquals(AnimatableReader.UNLIMITED_JOINTS, reader.getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that the smallest limit is the joints of a triangle.
+     *
+     * @param influences influences of each vertex.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, EIGHT_INFLUENCES})
+    void setMaxJointsInChunk_whenThreeTimesInfluences_keepsValue(final int influences) throws Exception {
+        final var reader = new GLTFReader();
+        reader.setInfluencesPerVertex(influences);
+
+        reader.setMaxJointsInChunk(TRIANGLE_VERTICES * influences);
+
+        assertEquals(TRIANGLE_VERTICES * influences, reader.getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that a limit that cannot hold the joints of a triangle is rejected, keeping the previous one.
+     *
+     * @param influences influences of each vertex.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, EIGHT_INFLUENCES})
+    void setMaxJointsInChunk_whenUnderThreeTimesInfluences_throwsIllegalArgumentException(final int influences)
+            throws Exception {
+        final var reader = new GLTFReader();
+        reader.setInfluencesPerVertex(influences);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> reader.setMaxJointsInChunk(TRIANGLE_VERTICES * influences - 1));
+        assertEquals(AnimatableReader.UNLIMITED_JOINTS, reader.getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that influences whose triangles do not fit in the limit are rejected, keeping the previous values.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setInfluencesPerVertex_whenLimitOfJointsTooSmall_throwsAndKeepsValues() throws Exception {
+        final var reader = new GLTFReader();
+        reader.setInfluencesPerVertex(TWO_INFLUENCES);
+        reader.setMaxJointsInChunk(TRIANGLE_VERTICES * TWO_INFLUENCES);
+
+        assertThrows(IllegalArgumentException.class, () -> reader.setInfluencesPerVertex(TWO_INFLUENCES + 1));
+
+        assertEquals(TWO_INFLUENCES, reader.getInfluencesPerVertex());
+        assertEquals(TRIANGLE_VERTICES * TWO_INFLUENCES, reader.getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that the joints of a triangle are computed without overflow, and that they do not matter without limit.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setInfluencesPerVertex_whenTriangleJointsOverflowInt_needsUnlimitedJoints() throws Exception {
+        final var reader = new GLTFReader();
+        reader.setInfluencesPerVertex(Integer.MAX_VALUE);
+        assertEquals(Integer.MAX_VALUE, reader.getInfluencesPerVertex());
+        assertThrows(IllegalArgumentException.class, () -> reader.setMaxJointsInChunk(Integer.MAX_VALUE - 1));
+
+        reader.setMaxJointsInChunk(AnimatableReader.UNLIMITED_JOINTS);
+
+        assertEquals(AnimatableReader.UNLIMITED_JOINTS, reader.getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that the limit of joints cannot change while reading.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setMaxJointsInChunk_whenReading_throwsLockedException() throws Exception {
+        try (var reader = new GLTFReader(triangleGltf("lockedJoints.gltf"))) {
+            reader.read();
+
+            assertThrows(LockedException.class, () -> reader.setMaxJointsInChunk(JOINT_LIMIT));
+            assertEquals(AnimatableReader.UNLIMITED_JOINTS, reader.getMaxJointsInChunk());
+        }
+    }
+
+    /**
+     * Checks that a primitive that uses more joints than the limit is divided, with and without a limit of vertices
+     * that it exceeds, that the temporary files are deleted and that progress ends at 1 without going back.
+     *
+     * @param maxVertices limit of vertices of a chunk.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {GeometryReader.UNLIMITED_VERTICES, VERTICES_UNDER_JOINT_LIMIT})
+    void next_whenOverLimitOfJoints_dividesAndDeletesTemporaryFiles(final int maxVertices) throws Exception {
+        final var progress = new ArrayList<Float>();
+        final var listener = mock(GeometryReaderListener.class);
+        doAnswer(invocation -> progress.add(invocation.getArgument(1)))
+                .when(listener).onReadProgressChange(any(), anyFloat());
+
+        try (var reader = new GLTFReader(manyJointsFile("manyJoints.glb"), listener)) {
+            reader.setAnimationEnabled(true);
+            reader.setInfluencesPerVertex(1);
+            reader.setMaxJointsInChunk(JOINT_LIMIT);
+            reader.setMaxVerticesInChunk(maxVertices);
+            final var iterator = reader.read();
+
+            var chunks = 0;
+            var vertices = 0;
+            while (iterator.hasNext()) {
+                final var chunk = iterator.next();
+                chunks++;
+                final var palette = chunk.getJointPalette();
+                assertTrue(palette.length <= JOINT_LIMIT);
+                final var joints = chunk.getJointIndicesData();
+                assertTrue(joints.length <= maxVertices);
+                for (var i = 0; i < joints.length; i++, vertices++) {
+                    assertEquals(vertices, chunk.getVerticesCoordinatesData()[XYZ * i], 0.0f);
+                    assertEquals(vertices % MANY_JOINTS, palette[joints[i]]);
+                }
+                assertSame(reader.getScene().getSkins().getFirst(), chunk.getSkin());
+                // a GLB has no decoded files, so the only temporary file is the one of the division
+                assertEquals(iterator.hasNext() ? 1 : 0, reader.getTemporaryPaths().size());
+            }
+
+            assertTrue(chunks > 1);
+            assertEquals(MANY_JOINTS_POINTS, vertices);
+            assertEquals(1.0f, progress.getLast(), 0.0f);
+            assertEquals(progress.stream().sorted().toList(), progress);
+        }
+    }
+
+    /**
+     * Checks that a primitive whose joints fit in the limit has a palette and is not divided.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenJointsFitInLimit_givesPaletteWithoutTemporaryFiles() throws Exception {
+        try (var reader = new GLTFReader(manyJointsFile("fits.glb"))) {
+            reader.setAnimationEnabled(true);
+            reader.setInfluencesPerVertex(1);
+            reader.setMaxJointsInChunk(MANY_JOINTS);
+            final var iterator = reader.read();
+
+            final var chunk = iterator.next();
+
+            assertFalse(iterator.hasNext());
+            assertArrayEquals(IntStream.range(0, MANY_JOINTS).toArray(), chunk.getJointPalette());
+            assertTrue(reader.getTemporaryPaths().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that rigid chunks have no palette, whether they are divided by vertices or not.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenRigidChunksWithLimitOfJoints_haveNoPalette() throws Exception {
+        final var gltf = new Gltf();
+        final var members = skinnedPoints(gltf, SKINNED_POINTS) + ",\"nodes\":[{\"mesh\":0}],"
+                + "\"scenes\":[{\"nodes\":[0]}]";
+
+        try (var reader = new GLTFReader(gltf.writeWithDataUri(tempDir.resolve("rigidJoints.gltf"), members))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxJointsInChunk(JOINT_LIMIT);
+            for (final var limit : new int[]{SKINNED_POINTS, SMALL_LIMIT}) {
+                reader.setMaxVerticesInChunk(limit);
+                for (final var chunk : readAll(reader)) {
+                    assertNull(chunk.getJointPalette());
+                    assertNull(chunk.getJointIndicesData());
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that the limit of joints does nothing in a static reading.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenStaticReadingWithLimitOfJoints_ignoresLimit() throws Exception {
+        try (var reader = new GLTFReader(manyJointsFile("static.glb"))) {
+            reader.setInfluencesPerVertex(1);
+            reader.setMaxJointsInChunk(JOINT_LIMIT);
+
+            final var chunks = readAll(reader);
+
+            assertEquals(1, chunks.size());
+            assertNull(chunks.getFirst().getJointPalette());
+            assertNull(chunks.getFirst().getJointIndicesData());
+        }
+    }
+
+    /**
      * Checks that a mesh used by two nodes gives a chunk with the skin of each node.
      *
      * @throws Exception never happens.
@@ -2801,6 +3092,88 @@ class GLTFReaderTest {
                 }
             }
         }
+    }
+
+    /**
+     * Checks that with a limit of 30 joints and a chain of 100 no chunk uses more, every triangle is there once, and
+     * the positions computed on the CPU and as a shader does are exactly those of the reading without a limit, also
+     * for the vertices shared by chunks with different palettes (AC1 and AC3).
+     *
+     * @param shuffled whether triangles are in random order.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenChainOfHundredJointsLimitedToThirty_positionsAreThoseWithoutLimit(final boolean shuffled)
+            throws Exception {
+        final var file = chainGridFile("chain" + shuffled + ".gltf", shuffled);
+        final var unlimited = readChain(file, AnimatableReader.UNLIMITED_JOINTS, GeometryReader.UNLIMITED_VERTICES);
+
+        final var limited = readChain(file, CHAIN_JOINT_LIMIT, GeometryReader.UNLIMITED_VERTICES);
+
+        assertEquals(CHAIN_JOINTS, limited.scene().getSkins().getFirst().getJointCount());
+        assertWithinLimits(limited.chunks(), CHAIN_JOINT_LIMIT, GeometryReader.UNLIMITED_VERTICES);
+        assertTrue(limited.chunks().stream().map(chunk -> Arrays.toString(chunk.getJointPalette())).distinct()
+                .count() > 1);
+        assertSameAnimatedGrid(unlimited, limited);
+    }
+
+    /**
+     * Checks that without a limit the grid skinned by a chain of 100 joints is a single chunk without palette, whose
+     * arrays are those of the file (AC2).
+     *
+     * @param shuffled whether triangles are in random order.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenChainOfHundredJointsWithoutLimit_givesArraysOfFileWithoutPalette(final boolean shuffled)
+            throws Exception {
+        final var file = chainGridFile("unlimited" + shuffled + ".gltf", shuffled);
+
+        final var reading = readChain(file, AnimatableReader.UNLIMITED_JOINTS, GeometryReader.UNLIMITED_VERTICES);
+
+        assertEquals(1, reading.chunks().size());
+        final var chunk = reading.chunks().getFirst();
+        assertNull(chunk.getJointPalette());
+        assertFalse(chunk.isJointPaletteAvailable());
+        assertEquals(CHAIN_JOINTS, chunk.getJointCount());
+        assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, chunk.getInfluencesPerVertex());
+        assertArrayEquals(chainCoordinates(), chunk.getVerticesCoordinatesData(), 0.0f);
+        final var joints = chainJoints();
+        final var readJoints = chunk.getJointIndicesData();
+        assertEquals(joints.length, readJoints.length);
+        for (var i = 0; i < joints.length; i++) {
+            assertEquals(joints[i], Short.toUnsignedInt(readJoints[i]));
+        }
+        assertArrayEquals(chainWeights(), chunk.getJointWeightsData(), 0.0f);
+        assertArrayEquals(chainIndices(shuffled), chunk.getIndicesData());
+    }
+
+    /**
+     * Checks that a limit of joints and a small limit of vertices both hold in every chunk, each of them dividing where
+     * the other one would not, and that positions are those of the reading without limits.
+     *
+     * @param shuffled whether triangles are in random order.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenLimitsOfJointsAndVertices_bothHoldWithSamePositions(final boolean shuffled) throws Exception {
+        final var file = chainGridFile("both" + shuffled + ".gltf", shuffled);
+        final var unlimited = readChain(file, AnimatableReader.UNLIMITED_JOINTS, GeometryReader.UNLIMITED_VERTICES);
+        final var onlyJoints = readChain(file, CHAIN_JOINT_LIMIT, GeometryReader.UNLIMITED_VERTICES);
+        final var onlyVertices = readChain(file, AnimatableReader.UNLIMITED_JOINTS, CHAIN_VERTEX_LIMIT);
+
+        final var limited = readChain(file, CHAIN_JOINT_LIMIT, CHAIN_VERTEX_LIMIT);
+
+        // each limit alone lets through chunks that break the other one
+        assertTrue(onlyJoints.chunks().stream()
+                .anyMatch(chunk -> chunk.getVerticesCoordinatesData().length / XYZ > CHAIN_VERTEX_LIMIT));
+        assertTrue(onlyVertices.chunks().stream().anyMatch(chunk -> Arrays.stream(chainFileJoints(chunk))
+                .distinct().count() > CHAIN_JOINT_LIMIT));
+        assertWithinLimits(limited.chunks(), CHAIN_JOINT_LIMIT, CHAIN_VERTEX_LIMIT);
+        assertSameAnimatedGrid(unlimited, limited);
     }
 
     /**
@@ -3349,6 +3722,44 @@ class GLTFReaderTest {
     }
 
     /**
+     * Writes a GLB with a mesh of points whose vertex {@code i} has coordinate X equal to {@code i} and is fully
+     * influenced by the joint {@code i % MANY_JOINTS} of a skin with that number of joints.
+     *
+     * @param name name of the file.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File manyJointsFile(final String name) throws IOException {
+        final var gltf = new Gltf();
+        final var coordinates = new float[MANY_JOINTS_POINTS * XYZ];
+        final var joints = new byte[MANY_JOINTS_POINTS * RGBA_COMPONENTS];
+        final var weights = new float[MANY_JOINTS_POINTS * RGBA_COMPONENTS];
+        for (var i = 0; i < MANY_JOINTS_POINTS; i++) {
+            coordinates[XYZ * i] = i;
+            joints[RGBA_COMPONENTS * i] = (byte) (i % MANY_JOINTS);
+            weights[RGBA_COMPONENTS * i] = 1.0f;
+        }
+        final var position = gltf.add(FLOAT, "VEC3", MANY_JOINTS_POINTS, floats(coordinates), false);
+        final var jointsAccessor = gltf.add(UBYTE, "VEC4", MANY_JOINTS_POINTS, joints, false);
+        final var weightsAccessor = gltf.add(FLOAT, "VEC4", MANY_JOINTS_POINTS, floats(weights), false);
+
+        // node 0 has the mesh and the skin, and the others are the joints
+        final var nodes = new StringBuilder("{\"mesh\":0,\"skin\":0}");
+        final var skinJoints = new ArrayList<String>();
+        final var roots = new ArrayList<String>(List.of("0"));
+        for (var node = 1; node <= MANY_JOINTS; node++) {
+            nodes.append(",{}");
+            skinJoints.add(Integer.toString(node));
+            roots.add(Integer.toString(node));
+        }
+        final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position
+                + ",\"JOINTS_0\":" + jointsAccessor + ",\"WEIGHTS_0\":" + weightsAccessor + "},\"mode\":0}]}],"
+                + "\"nodes\":[" + nodes + "],\"scenes\":[{\"nodes\":[" + String.join(",", roots) + "]}],"
+                + "\"skins\":[{\"joints\":[" + String.join(",", skinJoints) + "]}]";
+        return gltf.writeGlb(tempDir.resolve(name), members);
+    }
+
+    /**
      * Writes a file with points skinned with eight influences in two sets, whose weights are those of
      * {@link #EIGHT_WEIGHTS} rotated by the index of the vertex, and whose joint is the position of each influence.
      *
@@ -3770,6 +4181,354 @@ class GLTFReaderTest {
     private static void assertMaterialColor(final float[] expected, final Material material) {
         assertArrayEquals(expected, new float[]{material.getBaseColorRed(), material.getBaseColorGreen(),
                 material.getBaseColorBlue(), material.getBaseColorAlpha()}, DELTA);
+    }
+
+    /**
+     * Writes a file with a grid skinned by a chain of {@link #CHAIN_JOINTS} joints along its columns, each of them
+     * animated, whose arrays are those of {@link #chainCoordinates()}, {@link #chainJoints()},
+     * {@link #chainWeights()} and {@link #chainIndices(boolean)}.
+     *
+     * @param name     name of the file.
+     * @param shuffled whether triangles are in random order.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File chainGridFile(final String name, final boolean shuffled) throws IOException {
+        final var gltf = new Gltf();
+        final var count = CHAIN_COLUMNS * CHAIN_ROWS;
+        final var joints = chainJoints();
+        final var jointBytes = new byte[joints.length];
+        for (var i = 0; i < joints.length; i++) {
+            jointBytes[i] = (byte) joints[i];
+        }
+        final var indices = chainIndices(shuffled);
+        final var position = gltf.add(FLOAT, "VEC3", count, floats(chainCoordinates()), false);
+        final var index = gltf.add(UINT, SCALAR, indices.length, ints(indices), false);
+        final var jointsAccessor = gltf.add(UBYTE, "VEC4", count, jointBytes, false);
+        final var weightsAccessor = gltf.add(FLOAT, "VEC4", count, floats(chainWeights()), false);
+
+        // the joints are at x = joint * spacing, so the inverse bind matrices take them back to the origin
+        final var spacing = 1.0f / (CHAIN_JOINTS - 1);
+        final var matrices = new float[CHAIN_JOINTS * MATRIX_LENGTH];
+        for (var joint = 0; joint < CHAIN_JOINTS; joint++) {
+            final var offset = joint * MATRIX_LENGTH;
+            matrices[offset] = 1.0f;
+            matrices[offset + 5] = 1.0f;
+            matrices[offset + 10] = 1.0f;
+            matrices[offset + 12] = -joint * spacing;
+            matrices[offset + 15] = 1.0f;
+        }
+        final var inverse = gltf.add(FLOAT, "MAT4", CHAIN_JOINTS, floats(matrices), false);
+
+        final var times = gltf.add(FLOAT, SCALAR, TRIANGLE_VERTICES, floats(0, 1, 2), false);
+        final var samplers = new ArrayList<String>();
+        final var sin = (float) Math.sin(CHAIN_ANGLE / 2.0);
+        final var cos = (float) Math.cos(CHAIN_ANGLE / 2.0);
+        for (var axis = 0; axis < CHAIN_ROTATIONS; axis++) {
+            final var rotations = new float[]{0, 0, 0, 1, 0, 0, 0, cos, 0, 0, 0, 1};
+            rotations[RGBA_COMPONENTS + axis] = sin;
+            samplers.add(sampler(times, gltf.add(FLOAT, "VEC4", TRIANGLE_VERTICES, floats(rotations), false),
+                    "LINEAR"));
+        }
+        samplers.add(sampler(times, gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES,
+                floats(CHAIN_TRANSLATIONS), false), "LINEAR"));
+
+        // node 0 has the mesh and the skin, and node j + 1 is the joint j, child of the previous one
+        final var nodes = new StringBuilder("{\"mesh\":0,\"skin\":0}");
+        final var skinJoints = new ArrayList<String>();
+        final var channels = new ArrayList<String>();
+        for (var joint = 0; joint < CHAIN_JOINTS; joint++) {
+            final var node = joint + 1;
+            final var members = new ArrayList<String>();
+            if (joint > 0) {
+                members.add("\"translation\":[" + spacing + ",0,0]");
+            }
+            if (node < CHAIN_JOINTS) {
+                members.add("\"children\":[" + (node + 1) + "]");
+            }
+            nodes.append(",{").append(String.join(",", members)).append('}');
+            skinJoints.add(Integer.toString(node));
+            channels.add(channel(joint % CHAIN_ROTATIONS, node, "rotation"));
+        }
+        channels.add(channel(CHAIN_ROTATIONS, 1, "translation"));
+
+        final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position
+                + ",\"JOINTS_0\":" + jointsAccessor + ",\"WEIGHTS_0\":" + weightsAccessor + "},\"indices\":" + index
+                + "}]}],\"nodes\":[" + nodes + "],\"scenes\":[{\"nodes\":[0,1]}],\"skins\":[{\"joints\":["
+                + String.join(",", skinJoints) + "],\"inverseBindMatrices\":" + inverse + "}],\"animations\":["
+                + "{\"samplers\":[" + String.join(",", samplers) + "],\"channels\":[" + String.join(",", channels)
+                + "]}]";
+        return gltf.writeWithDataUri(tempDir.resolve(name), members);
+    }
+
+    /**
+     * Reads a file with animation enabled.
+     *
+     * @param file        file to be read.
+     * @param maxJoints   limit of joints of a chunk.
+     * @param maxVertices limit of vertices of a chunk.
+     * @return chunks and scene.
+     * @throws Exception if reading fails.
+     */
+    private static ChainReading readChain(final File file, final int maxJoints, final int maxVertices)
+            throws Exception {
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxJointsInChunk(maxJoints);
+            reader.setMaxVerticesInChunk(maxVertices);
+            final var chunks = readAll(reader);
+            return new ChainReading(chunks, reader.getScene());
+        }
+    }
+
+    /**
+     * Gets the positions of the grid skinned by a chain.
+     *
+     * @return (x, y, z) of each vertex.
+     */
+    private static float[] chainCoordinates() {
+        final var result = new float[CHAIN_COLUMNS * CHAIN_ROWS * XYZ];
+        for (var i = 0; i < CHAIN_COLUMNS * CHAIN_ROWS; i++) {
+            final var u = (float) (i % CHAIN_COLUMNS) / (CHAIN_COLUMNS - 1);
+            final var v = (float) (i / CHAIN_COLUMNS) / (CHAIN_ROWS - 1);
+            result[XYZ * i] = u;
+            result[XYZ * i + 1] = v;
+            result[XYZ * i + 2] = u * v / HEIGHT_DIVISOR;
+        }
+        return result;
+    }
+
+    /**
+     * Gets the joints of the grid skinned by a chain: four consecutive ones, which advance with the square of the
+     * column, so that they change slowly at one side of the grid, where the limit of vertices divides chunks, and fast
+     * at the other one, where the limit of joints does.
+     *
+     * @return four joints of each vertex.
+     */
+    private static int[] chainJoints() {
+        final var result = new int[CHAIN_COLUMNS * CHAIN_ROWS * RGBA_COMPONENTS];
+        for (var i = 0; i < CHAIN_COLUMNS * CHAIN_ROWS; i++) {
+            final var column = i % CHAIN_COLUMNS;
+            final var first = column * column * (CHAIN_JOINTS - RGBA_COMPONENTS)
+                    / ((CHAIN_COLUMNS - 1) * (CHAIN_COLUMNS - 1));
+            for (var k = 0; k < RGBA_COMPONENTS; k++) {
+                result[RGBA_COMPONENTS * i + k] = first + k;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the weights of the grid skinned by a chain, which change from a vertex to its neighbours.
+     *
+     * @return four weights of each vertex.
+     */
+    private static float[] chainWeights() {
+        final var result = new float[CHAIN_COLUMNS * CHAIN_ROWS * RGBA_COMPONENTS];
+        for (var i = 0; i < CHAIN_COLUMNS * CHAIN_ROWS; i++) {
+            final var rotation = i % CHAIN_COLUMNS + i / CHAIN_COLUMNS;
+            for (var k = 0; k < RGBA_COMPONENTS; k++) {
+                result[RGBA_COMPONENTS * i + k] = CHAIN_WEIGHTS[(rotation + k) % CHAIN_WEIGHTS.length];
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the indices of the triangles of the grid skinned by a chain.
+     *
+     * @param shuffled whether triangles are in random order.
+     * @return three indices of each triangle.
+     */
+    private static int[] chainIndices(final boolean shuffled) {
+        final var triangles = new ArrayList<int[]>();
+        for (var y = 0; y < CHAIN_ROWS - 1; y++) {
+            for (var x = 0; x < CHAIN_COLUMNS - 1; x++) {
+                final var corner = y * CHAIN_COLUMNS + x;
+                triangles.add(new int[]{corner, corner + 1, corner + CHAIN_COLUMNS});
+                triangles.add(new int[]{corner + 1, corner + CHAIN_COLUMNS + 1, corner + CHAIN_COLUMNS});
+            }
+        }
+        if (shuffled) {
+            Collections.shuffle(triangles, new Random(SEED));
+        }
+        return triangles.stream().flatMapToInt(Arrays::stream).toArray();
+    }
+
+    /**
+     * Gets the joints of the skin that each influence of a chunk refers to, through its palette if it has one.
+     *
+     * @param chunk skinned chunk.
+     * @return joint of each influence.
+     */
+    private static int[] chainFileJoints(final DataChunk chunk) {
+        final var palette = chunk.getJointPalette();
+        final var joints = chunk.getJointIndicesData();
+        final var result = new int[joints.length];
+        for (var i = 0; i < joints.length; i++) {
+            final var index = Short.toUnsignedInt(joints[i]);
+            result[i] = palette == null ? index : palette[index];
+        }
+        return result;
+    }
+
+    /**
+     * Checks that every chunk has a palette within the limit of joints, indices within its palette, and no more
+     * vertices than the limit.
+     *
+     * @param chunks      chunks.
+     * @param maxJoints   limit of joints of a chunk.
+     * @param maxVertices limit of vertices of a chunk.
+     */
+    private static void assertWithinLimits(final List<DataChunk> chunks, final int maxJoints, final int maxVertices) {
+        assertTrue(chunks.size() > 1);
+        for (final var chunk : chunks) {
+            final var palette = chunk.getJointPalette();
+            assertNotNull(palette);
+            assertTrue(palette.length <= maxJoints);
+            assertEquals(palette.length, chunk.getJointCount());
+            assertTrue(chunk.getVerticesCoordinatesData().length / XYZ <= maxVertices);
+            for (final var joint : chunk.getJointIndicesData()) {
+                assertTrue(Short.toUnsignedInt(joint) < palette.length);
+            }
+        }
+    }
+
+    /**
+     * Checks that the chunks of a divided reading of the grid skinned by a chain have the vertices, influences and
+     * triangles of the reading in a single chunk, and that at several times each of their vertices is exactly where it
+     * is in that reading, both on the CPU and computed as a shader does.
+     *
+     * @param unlimited reading without limits.
+     * @param limited   divided reading.
+     */
+    private static void assertSameAnimatedGrid(final ChainReading unlimited, final ChainReading limited) {
+        assertEquals(1, unlimited.chunks().size());
+        final var whole = unlimited.chunks().getFirst();
+        final var rest = whole.getVerticesCoordinatesData();
+        final var wholeJoints = chainFileJoints(whole);
+        final var wholeWeights = whole.getJointWeightsData();
+
+        // vertices are identified by their rest position, which is different for each one
+        final var ids = new HashMap<String, Integer>();
+        for (var v = 0; v < rest.length / XYZ; v++) {
+            ids.put(Arrays.toString(Arrays.copyOfRange(rest, v * XYZ, (v + 1) * XYZ)), v);
+        }
+        assertEquals(CHAIN_COLUMNS * CHAIN_ROWS, ids.size());
+
+        final var chunkIds = new ArrayList<int[]>();
+        final var triangles = new ArrayList<String>();
+        for (final var chunk : limited.chunks()) {
+            final var coordinates = chunk.getVerticesCoordinatesData();
+            final var joints = chainFileJoints(chunk);
+            final var vertices = new int[coordinates.length / XYZ];
+            for (var v = 0; v < vertices.length; v++) {
+                final var id = ids.get(Arrays.toString(Arrays.copyOfRange(coordinates, v * XYZ, (v + 1) * XYZ)));
+                assertNotNull(id);
+                vertices[v] = id;
+                for (var k = 0; k < RGBA_COMPONENTS; k++) {
+                    final var expected = id * RGBA_COMPONENTS + k;
+                    assertEquals(wholeJoints[expected], joints[v * RGBA_COMPONENTS + k]);
+                    assertEquals(wholeWeights[expected], chunk.getJointWeightsData()[v * RGBA_COMPONENTS + k], 0.0f);
+                }
+            }
+            chunkIds.add(vertices);
+            final var indices = chunk.getIndicesData();
+            for (var i = 0; i < indices.length; i += TRIANGLE_VERTICES) {
+                triangles.add(vertices[indices[i]] + " " + vertices[indices[i + 1]] + " " + vertices[indices[i + 2]]);
+            }
+        }
+        final var expectedTriangles = new ArrayList<String>();
+        final var wholeIndices = whole.getIndicesData();
+        for (var i = 0; i < wholeIndices.length; i += TRIANGLE_VERTICES) {
+            expectedTriangles.add(wholeIndices[i] + " " + wholeIndices[i + 1] + " " + wholeIndices[i + 2]);
+        }
+        Collections.sort(expectedTriangles);
+        Collections.sort(triangles);
+        assertEquals(expectedTriangles, triangles);
+
+        final var unlimitedSampler = new AnimationSampler(unlimited.scene(),
+                unlimited.scene().getAnimations().getFirst());
+        final var limitedSampler = new AnimationSampler(limited.scene(), limited.scene().getAnimations().getFirst());
+        final var unlimitedPose = new ScenePose(unlimited.scene());
+        final var limitedPose = new ScenePose(limited.scene());
+        final var skinner = new ChunkSkinner();
+        var moved = false;
+        for (final var time : SKINNED_TIMES) {
+            unlimitedSampler.sample(time, unlimitedPose);
+            limitedSampler.sample(time, limitedPose);
+            final var expected = new float[rest.length];
+            skinner.skin(whole, unlimitedPose, expected, 0, null, 0);
+            final var expectedShader = chunkShaderPositions(whole, unlimitedPose);
+            assertArrayEquals(expected, expectedShader, DELTA, "at " + time);
+            moved |= !Arrays.equals(rest, expected);
+
+            // palette of the first chunk where each vertex is found, to count those shared by different palettes
+            final var found = new HashMap<Integer, String>();
+            var sharedByPalettes = 0;
+            for (var c = 0; c < limited.chunks().size(); c++) {
+                final var chunk = limited.chunks().get(c);
+                final var positions = new float[chunk.getVerticesCoordinatesData().length];
+                skinner.skin(chunk, limitedPose, positions, 0, null, 0);
+                final var shader = chunkShaderPositions(chunk, limitedPose);
+                final var palette = Arrays.toString(chunk.getJointPalette());
+                final var vertices = chunkIds.get(c);
+                for (var v = 0; v < vertices.length; v++) {
+                    final var from = vertices[v] * XYZ;
+                    // every occurrence of a shared vertex equals the same one, so they are equal among them
+                    assertArrayEquals(Arrays.copyOfRange(expected, from, from + XYZ),
+                            Arrays.copyOfRange(positions, v * XYZ, (v + 1) * XYZ), 0.0f, "at " + time);
+                    assertArrayEquals(Arrays.copyOfRange(expectedShader, from, from + XYZ),
+                            Arrays.copyOfRange(shader, v * XYZ, (v + 1) * XYZ), 0.0f, "at " + time);
+                    final var previous = found.putIfAbsent(vertices[v], palette);
+                    if (previous != null && !previous.equals(palette)) {
+                        sharedByPalettes++;
+                    }
+                }
+            }
+            assertEquals(ids.size(), found.size());
+            assertTrue(sharedByPalettes > 0);
+        }
+        assertTrue(moved);
+    }
+
+    /**
+     * Computes the positions of a skinned chunk as a vertex shader with a limited number of uniforms does, using only
+     * public data: the matrices of the chunk, in the order of its palette if it has one.
+     *
+     * @param chunk skinned chunk.
+     * @param pose  pose of its joints.
+     * @return positions in the space of the scene.
+     */
+    private static float[] chunkShaderPositions(final DataChunk chunk, final ScenePose pose) {
+        final var matrices = new float[chunk.getJointCount() * MATRIX_LENGTH];
+        pose.getChunkJointMatrices(chunk, matrices, 0);
+        final var coordinates = chunk.getVerticesCoordinatesData();
+        final var joints = chunk.getJointIndicesData();
+        final var weights = chunk.getJointWeightsData();
+        final var influences = chunk.getInfluencesPerVertex();
+        final var result = new float[coordinates.length];
+        for (var v = 0; v < coordinates.length / XYZ; v++) {
+            for (var i = v * influences; i < (v + 1) * influences; i++) {
+                final var matrix = Short.toUnsignedInt(joints[i]) * MATRIX_LENGTH;
+                for (var row = 0; row < XYZ; row++) {
+                    result[v * XYZ + row] += weights[i] * (matrices[matrix + row] * coordinates[v * XYZ]
+                            + matrices[matrix + 4 + row] * coordinates[v * XYZ + 1]
+                            + matrices[matrix + 8 + row] * coordinates[v * XYZ + 2]
+                            + matrices[matrix + 12 + row]);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Result of reading the grid skinned by a chain.
+     *
+     * @param chunks chunks.
+     * @param scene  scene.
+     */
+    private record ChainReading(List<DataChunk> chunks, Scene scene) {
     }
 
     /**

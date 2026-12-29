@@ -34,6 +34,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -201,6 +203,61 @@ class ChunkSplitterTest {
      * Number of influences that needs more than one set of joints and weights.
      */
     private static final int SIX_INFLUENCES = 6;
+
+    /**
+     * Number of influences per vertex of the chunks whose joints are limited.
+     */
+    private static final int SKIN_INFLUENCES = 2;
+
+    /**
+     * Number of vertices of the chunks whose joints are limited.
+     */
+    private static final int SKIN_VERTICES = 200;
+
+    /**
+     * Number of vertices with indices that share the same pair of joints.
+     */
+    private static final int VERTICES_PER_JOINT = 10;
+
+    /**
+     * Number of triangles of the chunks with indices whose joints are limited.
+     */
+    private static final int SKIN_TRIANGLES = SKIN_VERTICES - 2;
+
+    /**
+     * Number of vertices of the chunks without indices whose joints are limited, which make whole triangles.
+     */
+    private static final int SKIN_UNINDEXED_VERTICES = 198;
+
+    /**
+     * Limit of joints of a chunk.
+     */
+    private static final int MAX_JOINTS = 6;
+
+    /**
+     * Limit of joints that no primitive with two different joints per vertex fits in.
+     */
+    private static final int ONE_JOINT = 1;
+
+    /**
+     * Limit of vertices that does not divide before the limit of joints.
+     */
+    private static final int LARGE_VERTEX_LIMIT = 1000;
+
+    /**
+     * Limit of vertices that divides before the limit of joints.
+     */
+    private static final int SMALL_VERTEX_LIMIT = 9;
+
+    /**
+     * Limit of joints that does not divide before the small limit of vertices.
+     */
+    private static final int LARGE_JOINT_LIMIT = 100;
+
+    /**
+     * Seed of the random order of the faces.
+     */
+    private static final long SEED = 93L;
 
     /**
      * Folder where files are created.
@@ -505,6 +562,202 @@ class ChunkSplitterTest {
     }
 
     /**
+     * Checks that pieces of an indexed chunk respect the limit of joints, keep every triangle in order and have a
+     * palette that translates their joint indices back to those of the file, also for shared vertices.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenIndexedChunkHasJointLimit_returnsAllTrianglesWithPalettesWithinLimit() throws Exception {
+        final var indices = stripIndices();
+
+        final var pieces = splitSkin(SKIN_VERTICES, indices, LARGE_VERTEX_LIMIT, MAX_JOINTS);
+
+        assertTrue(pieces.size() > 1);
+        assertSkinPieces(pieces, indices, MAX_JOINTS);
+        final var vertices = pieces.stream()
+                .mapToInt(piece -> piece.getVerticesCoordinatesData().length / XYZ).sum();
+        assertTrue(vertices > SKIN_VERTICES);
+    }
+
+    /**
+     * Checks that pieces of a chunk whose triangles refer to vertices in any order respect the limit of joints and
+     * keep every triangle.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFacesAreInRandomOrderWithJointLimit_returnsAllTrianglesWithinLimit() throws Exception {
+        final var indices = stripIndices();
+        final var random = new Random(SEED);
+        for (var i = SKIN_TRIANGLES - 1; i > 0; i--) {
+            final var other = random.nextInt(i + 1);
+            for (var k = 0; k < XYZ; k++) {
+                final var value = indices[i * XYZ + k];
+                indices[i * XYZ + k] = indices[other * XYZ + k];
+                indices[other * XYZ + k] = value;
+            }
+        }
+
+        final var pieces = splitSkin(SKIN_VERTICES, indices, LARGE_VERTEX_LIMIT, MAX_JOINTS);
+
+        assertTrue(pieces.size() > 1);
+        assertSkinPieces(pieces, indices, MAX_JOINTS);
+    }
+
+    /**
+     * Checks that pieces of a chunk without indices respect the limit of joints and are made of whole triangles.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenChunkWithoutIndicesHasJointLimit_returnsWholeTrianglesWithinLimit() throws Exception {
+        final var pieces = splitSkin(SKIN_UNINDEXED_VERTICES, new int[0], LARGE_VERTEX_LIMIT, MAX_JOINTS);
+
+        assertTrue(pieces.size() > 1);
+        assertSkinPieces(pieces, sequence(SKIN_UNINDEXED_VERTICES), MAX_JOINTS);
+        for (final var piece : pieces) {
+            assertNull(piece.getIndicesData());
+            assertEquals(0, piece.getVerticesCoordinatesData().length / XYZ % XYZ);
+        }
+    }
+
+    /**
+     * Checks that the limit of vertices divides the chunk when it is reached before the limit of joints.
+     *
+     * @param indexed true to split a chunk with indices.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenVertexLimitIsReachedFirst_returnsPiecesWithinBothLimits(final boolean indexed) throws Exception {
+        final var indices = indexed ? stripIndices() : new int[0];
+        final var vertexCount = indexed ? SKIN_VERTICES : SKIN_UNINDEXED_VERTICES;
+
+        final var pieces = splitSkin(vertexCount, indices, SMALL_VERTEX_LIMIT, LARGE_JOINT_LIMIT);
+
+        assertSkinPieces(pieces, indexed ? indices : sequence(vertexCount), LARGE_JOINT_LIMIT);
+        assertEquals(SMALL_VERTEX_LIMIT, pieces.getFirst().getVerticesCoordinatesData().length / XYZ);
+        for (final var piece : pieces) {
+            assertTrue(piece.getVerticesCoordinatesData().length / XYZ <= SMALL_VERTEX_LIMIT);
+        }
+    }
+
+    /**
+     * Checks that a triangle that repeats a vertex only counts its joints once.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenTriangleRepeatsVertex_returnsPaletteOfItsJoints() throws Exception {
+        final var indices = new int[]{0, 0, 0};
+
+        final var pieces = splitSkin(SKIN_VERTICES, indices, LARGE_VERTEX_LIMIT, SKIN_INFLUENCES);
+
+        assertEquals(1, pieces.size());
+        assertSkinPieces(pieces, indices, SKIN_INFLUENCES);
+        assertEquals(1, pieces.getFirst().getVerticesCoordinatesData().length / XYZ);
+    }
+
+    /**
+     * Checks that constant joints and weights, shared by every vertex, can be limited.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenInfluencesAreConstantWithJointLimit_returnsSharedPalette() throws Exception {
+        final var indices = stripIndices();
+        final var file = writeSkinFile(SKIN_VERTICES, indices);
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = new ChunkSplitter(fileAccess, skinStoredChunk(SKIN_VERTICES, indices.length),
+                    LARGE_VERTEX_LIMIT);
+            final var jointsOffset = (long) SKIN_VERTICES * XYZ * Float.BYTES;
+            final var weightsOffset = jointsOffset + (long) SKIN_VERTICES * SKIN_INFLUENCES * Short.BYTES;
+            splitter.setInfluences(
+                    new StoredArray(jointsOffset, Short.BYTES, SKIN_INFLUENCES, SKIN_INFLUENCES, true),
+                    new StoredArray(weightsOffset, Float.BYTES, SKIN_INFLUENCES, SKIN_INFLUENCES, true));
+            splitter.setMaxJoints(SKIN_INFLUENCES);
+
+            final var piece = splitter.next();
+
+            assertFalse(splitter.hasNext());
+            assertArrayEquals(new int[]{FIRST_JOINT, FIRST_JOINT + 1}, piece.getJointPalette());
+        }
+    }
+
+    /**
+     * Checks that a primitive needing more joints than the limit is rejected, with and without indices.
+     *
+     * @param indexed true to split a chunk with indices.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenPrimitiveNeedsMoreJointsThanLimit_throwsGeometryDataException(final boolean indexed)
+            throws Exception {
+        final var indices = indexed ? stripIndices() : new int[0];
+        final var file = writeSkinFile(SKIN_UNINDEXED_VERTICES, indices);
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = skinSplitter(fileAccess, SKIN_UNINDEXED_VERTICES, indexed ? XYZ : 0,
+                    LARGE_VERTEX_LIMIT);
+            splitter.setMaxJoints(ONE_JOINT);
+
+            assertThrows(GeometryDataException.class, splitter::next);
+        }
+    }
+
+    /**
+     * Checks that pieces have no palette and keep the joints of the file when the joints are not limited.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenJointsAreNotLimited_returnsPiecesWithoutPalette() throws Exception {
+        final var file = writeInfluencesFile(FOUR_INFLUENCES, new int[0]);
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var piece = influencesSplitter(fileAccess, FOUR_INFLUENCES, 0).next();
+
+            assertNull(piece.getJointPalette());
+            assertPieceInfluences(piece, FOUR_INFLUENCES);
+        }
+    }
+
+    /**
+     * Checks that a limit of joints has no effect on a chunk without influences.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenJointLimitIsSetWithoutInfluences_returnsPiecesWithoutPalette() throws Exception {
+        final var file = writeFile();
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = new ChunkSplitter(fileAccess, storedChunk(positions(), indices(1, Byte.BYTES),
+                    INDEX_COUNT), TRIANGLE_LIMIT);
+            splitter.setMaxJoints(ONE_JOINT);
+
+            final var chunk = splitter.next();
+
+            assertNull(chunk.getJointPalette());
+            assertFalse(chunk.isJointIndicesDataAvailable());
+        }
+    }
+
+    /**
+     * Checks that a limit of joints lower than one is rejected.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setMaxJoints_whenLimitIsZero_throwsIllegalArgumentException() throws Exception {
+        final var file = writeFile();
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = new ChunkSplitter(fileAccess, storedChunk(positions(), null, 0), TRIANGLE_LIMIT);
+
+            assertThrows(IllegalArgumentException.class, () -> splitter.setMaxJoints(0));
+        }
+    }
+
+    /**
      * Checks the arrays of a piece of the stored chunk that has every array, which hold values that depend on the
      * stored vertex of each vertex of the piece.
      *
@@ -782,5 +1035,179 @@ class ChunkSplitterTest {
         splitter.setInfluences(new StoredArray(jointsOffset, Short.BYTES, influences, values),
                 new StoredArray(weightsOffset, Float.BYTES, influences, values));
         return splitter;
+    }
+
+    /**
+     * Creates the indices of a strip of triangles, where each one shares two vertices with the previous one.
+     *
+     * @return indices of the triangles.
+     */
+    private static int[] stripIndices() {
+        final var result = new int[SKIN_TRIANGLES * XYZ];
+        for (var i = 0; i < SKIN_TRIANGLES; i++) {
+            for (var k = 0; k < XYZ; k++) {
+                result[i * XYZ + k] = i + k;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Creates the indices of consecutive vertices.
+     *
+     * @param count number of vertices.
+     * @return indices from 0.
+     */
+    private static int[] sequence(final int count) {
+        final var result = new int[count];
+        for (var i = 0; i < count; i++) {
+            result[i] = i;
+        }
+        return result;
+    }
+
+    /**
+     * Gets the joint of an influence of a stored vertex of the files of the chunks whose joints are limited. Joints
+     * do not fit in a signed short.
+     *
+     * @param vertex    stored vertex.
+     * @param influence influence of the vertex.
+     * @return joint of the skin.
+     */
+    private static int skinJoint(final int vertex, final int influence) {
+        return FIRST_JOINT + vertex / VERTICES_PER_JOINT * SKIN_INFLUENCES + influence;
+    }
+
+    /**
+     * Writes a file with positions, joints, weights and 32-bit indices of a chunk whose joints are limited.
+     *
+     * @param vertexCount number of vertices.
+     * @param indices     indices of the stored chunk.
+     * @return created file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File writeSkinFile(final int vertexCount, final int[] indices) throws IOException {
+        final var values = vertexCount * SKIN_INFLUENCES;
+        final var buffer = ByteBuffer.allocate(vertexCount * XYZ * Float.BYTES
+                        + values * (Short.BYTES + Float.BYTES) + indices.length * Integer.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        for (var v = 0; v < vertexCount; v++) {
+            for (var k = 0; k < XYZ; k++) {
+                buffer.putFloat(v * POSITION_FACTOR + k);
+            }
+        }
+        for (var v = 0; v < vertexCount; v++) {
+            for (var k = 0; k < SKIN_INFLUENCES; k++) {
+                buffer.putShort((short) skinJoint(v, k));
+            }
+        }
+        for (var i = 0; i < values; i++) {
+            buffer.putFloat(1.0f / SKIN_INFLUENCES);
+        }
+        for (final var index : indices) {
+            buffer.putInt(index);
+        }
+        final var file = tempDir.resolve("skin.bin").toFile();
+        Files.write(file.toPath(), buffer.array());
+        return file;
+    }
+
+    /**
+     * Creates the description of the chunk of the file written by {@link #writeSkinFile(int, int[])}.
+     *
+     * @param vertexCount number of vertices.
+     * @param indexCount  number of indices.
+     * @return description of the stored chunk.
+     */
+    private static StoredChunk skinStoredChunk(final int vertexCount, final int indexCount) {
+        final var indicesOffset = (long) vertexCount * XYZ * Float.BYTES
+                + (long) vertexCount * SKIN_INFLUENCES * (Short.BYTES + Float.BYTES);
+        return new StoredChunk(null, null, PrimitiveType.TRIANGLES, vertexCount, indexCount,
+                ByteOrder.LITTLE_ENDIAN, new StoredArray(0, Float.BYTES, XYZ, vertexCount * XYZ), null,
+                indexCount > 0 ? new StoredArray(indicesOffset, Integer.BYTES, 1, indexCount) : null,
+                null, null, null, null, null, null, List.of());
+    }
+
+    /**
+     * Creates the splitter of the file written by {@link #writeSkinFile(int, int[])}, without a limit of joints.
+     *
+     * @param fileAccess  file access to the file.
+     * @param vertexCount number of vertices.
+     * @param indexCount  number of indices.
+     * @param maxVertices maximum number of vertices of a piece.
+     * @return splitter with the joints and weights set.
+     * @throws GeometryDataException if the stored chunk cannot be split.
+     */
+    private static ChunkSplitter skinSplitter(
+            final AbstractFileAccess fileAccess, final int vertexCount, final int indexCount, final int maxVertices)
+            throws GeometryDataException {
+        final var values = vertexCount * SKIN_INFLUENCES;
+        final var jointsOffset = (long) vertexCount * XYZ * Float.BYTES;
+        final var weightsOffset = jointsOffset + (long) values * Short.BYTES;
+        final var splitter = new ChunkSplitter(fileAccess, skinStoredChunk(vertexCount, indexCount), maxVertices);
+        splitter.setInfluences(new StoredArray(jointsOffset, Short.BYTES, SKIN_INFLUENCES, values),
+                new StoredArray(weightsOffset, Float.BYTES, SKIN_INFLUENCES, values));
+        return splitter;
+    }
+
+    /**
+     * Writes a chunk and splits it with a limit of joints.
+     *
+     * @param vertexCount number of vertices.
+     * @param indices     indices of the stored chunk.
+     * @param maxVertices maximum number of vertices of a piece.
+     * @param maxJoints   maximum number of joints of a piece.
+     * @return every piece.
+     * @throws Exception if the file cannot be written or split.
+     */
+    private List<DataChunk> splitSkin(
+            final int vertexCount, final int[] indices, final int maxVertices, final int maxJoints)
+            throws Exception {
+        final var file = writeSkinFile(vertexCount, indices);
+        final var result = new ArrayList<DataChunk>();
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = skinSplitter(fileAccess, vertexCount, indices.length, maxVertices);
+            splitter.setMaxJoints(maxJoints);
+            while (splitter.hasNext()) {
+                result.add(splitter.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Checks that pieces hold, in order, every vertex referred to by the stored indices, with palettes within the
+     * limit that only have used joints and that translate joint indices back to those of the file.
+     *
+     * @param pieces    pieces of the split chunk.
+     * @param indices   stored vertex of each corner of the primitives.
+     * @param maxJoints maximum number of joints of a piece.
+     */
+    private static void assertSkinPieces(
+            final List<DataChunk> pieces, final int[] indices, final int maxJoints) {
+        final var corners = new ArrayList<Integer>();
+        for (final var piece : pieces) {
+            final var positions = piece.getVerticesCoordinatesData();
+            final var palette = piece.getJointPalette();
+            final var joints = piece.getJointIndicesData();
+            final var used = new TreeSet<Integer>();
+            assertTrue(palette.length <= maxJoints);
+            for (var j = 0; j < positions.length / XYZ; j++) {
+                final var vertex = (int) (positions[j * XYZ] / POSITION_FACTOR);
+                for (var k = 0; k < SKIN_INFLUENCES; k++) {
+                    final var joint = palette[joints[j * SKIN_INFLUENCES + k]];
+                    assertEquals(skinJoint(vertex, k), joint);
+                    used.add(joint);
+                }
+            }
+            assertArrayEquals(used.stream().mapToInt(Integer::intValue).toArray(), palette);
+
+            final var pieceIndices = piece.getIndicesData() != null
+                    ? piece.getIndicesData() : sequence(positions.length / XYZ);
+            for (final var index : pieceIndices) {
+                corners.add((int) (positions[index * XYZ] / POSITION_FACTOR));
+            }
+        }
+        assertArrayEquals(indices, corners.stream().mapToInt(Integer::intValue).toArray());
     }
 }

@@ -35,13 +35,15 @@ import java.util.List;
  * texture coordinates, normals and {@link VertexAttribute} values are interpolated, also the ones holding discrete
  * values, such as a {@code classification}, whose results can be values that no vertex had.
  * <p>
- * <b>Skinned chunks.</b> Chunks keep their skin, number of influences per vertex, joint indices and joint weights.
- * The weight of each joint is interpolated like any other value, and then the largest weights of each vertex are kept
- * and divided by their sum, so influences can come back in a different order, without repeated joints, and a vertex
- * without positive weights gets joint 0 with weight 1. Skins are not applied: the surface is simplified, and its
- * error is measured, in the pose in which the chunks are (the bind shape), so the error in other poses can be larger.
- * The transformation of a chunk that has a skin is ignored, and kept in the result: joint matrices place its vertices,
- * not the transformation of its node, so skinned chunks of different nodes that touch in the bind shape have no gap.
+ * <b>Skinned chunks.</b> Chunks keep their skin, joint palette, number of influences per vertex, joint indices and
+ * joint weights. Joint indices of a chunk with a palette refer to it, and the joints that it uses are never more than
+ * before. The weight of each joint is interpolated like any other value, and then the largest weights of each vertex
+ * are kept and divided by their sum, so influences can come back in a different order, without repeated joints, and a
+ * vertex without positive weights gets joint 0 (position 0 of the palette, if there is one) with weight 1. Skins are
+ * not applied: the surface is simplified, and its error is measured, in the pose in which the chunks are (the bind
+ * shape), so the error in other poses can be larger. The transformation of a chunk that has a skin is ignored, and kept
+ * in the result: joint matrices place its vertices, not the transformation of its node, so skinned chunks of different
+ * nodes that touch in the bind shape have no gap.
  * <p>
  * <b>Stop conditions.</b> At least one of the target ratio, the target number of triangles, the maximum error or the
  * maximum relative error must be set. When both targets are set, the one resulting in the larger number of triangles

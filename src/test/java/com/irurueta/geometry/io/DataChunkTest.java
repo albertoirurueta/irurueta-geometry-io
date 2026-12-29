@@ -107,6 +107,16 @@ class DataChunkTest {
     private static final float MAX_Z = 4514235.3245f;
 
     /**
+     * Length of a joint palette.
+     */
+    private static final int PALETTE_LENGTH = 3;
+
+    /**
+     * Number of joints of a skin, different from the length of the joint palette.
+     */
+    private static final int SKIN_JOINT_COUNT = 5;
+
+    /**
      * Tolerance used when comparing floating point values.
      */
     private static final double ABSOLUTE_ERROR = 0.0;
@@ -1109,6 +1119,131 @@ class DataChunkTest {
         assertSame(skin, result.getSkin());
         assertTrue(result.isJointIndicesDataAvailable());
         assertTrue(result.isJointWeightsDataAvailable());
+    }
+
+    /**
+     * Verifies that a new chunk has no joint palette and no joints.
+     */
+    @Test
+    void constructor_whenDefault_hasNoJointPalette() {
+        final var chunk = new DataChunk();
+
+        assertNull(chunk.getJointPalette());
+        assertFalse(chunk.isJointPaletteAvailable());
+        assertEquals(0, chunk.getJointCount());
+    }
+
+    /**
+     * Verifies that the joint palette is kept by reference and becomes available.
+     */
+    @Test
+    void setJointPalette_whenData_keepsReferenceAndIsAvailable() {
+        final var chunk = new DataChunk();
+        final var palette = new int[PALETTE_LENGTH];
+
+        chunk.setJointPalette(palette);
+
+        assertSame(palette, chunk.getJointPalette());
+        assertTrue(chunk.isJointPaletteAvailable());
+    }
+
+    /**
+     * Verifies that the joint palette can be removed.
+     */
+    @Test
+    void setJointPalette_whenNull_removesPalette() {
+        final var chunk = new DataChunk();
+        chunk.setJointPalette(new int[PALETTE_LENGTH]);
+
+        chunk.setJointPalette(null);
+
+        assertNull(chunk.getJointPalette());
+        assertFalse(chunk.isJointPaletteAvailable());
+    }
+
+    /**
+     * Verifies that with a joint palette the number of joints is its length, also when there is a skin.
+     */
+    @Test
+    void getJointCount_whenPaletteAndSkin_returnsPaletteLength() {
+        final var chunk = skinnedChunk();
+        chunk.setJointPalette(new int[PALETTE_LENGTH]);
+
+        assertEquals(PALETTE_LENGTH, chunk.getJointCount());
+    }
+
+    /**
+     * Verifies that without a joint palette the number of joints is that of the skin.
+     */
+    @Test
+    void getJointCount_whenSkinWithoutPalette_returnsSkinJointCount() {
+        final var chunk = new DataChunk();
+        chunk.setSkin(new SceneSkin(null, new int[SKIN_JOINT_COUNT], null, SceneSkin.NO_SKELETON_ROOT));
+
+        assertEquals(SKIN_JOINT_COUNT, chunk.getJointCount());
+    }
+
+    /**
+     * Verifies that applying the transform removes the joint palette.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenJointPaletteAndTransform_removesPalette() throws AlgebraException {
+        final var chunk = skinnedChunk();
+        chunk.setJointPalette(new int[PALETTE_LENGTH]);
+        chunk.setTransform(TestTransformations.rotationZ());
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isJointPaletteAvailable());
+    }
+
+    /**
+     * Verifies that the joint palette is also removed when there is no transform.
+     */
+    @Test
+    void applyTransform_whenJointPaletteWithoutTransform_removesPalette() {
+        final var chunk = skinnedChunk();
+        chunk.setJointPalette(new int[PALETTE_LENGTH]);
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isJointPaletteAvailable());
+    }
+
+    /**
+     * Verifies that the transformed copy has no joint palette, and the original keeps it.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void withTransformApplied_whenJointPaletteAndTransform_returnsCopyWithoutPalette() throws AlgebraException {
+        final var chunk = skinnedChunk();
+        final var palette = new int[PALETTE_LENGTH];
+        chunk.setJointPalette(palette);
+        chunk.setTransform(TestTransformations.rotationZ());
+
+        final var result = chunk.withTransformApplied();
+
+        assertNotSame(chunk, result);
+        assertFalse(result.isJointPaletteAvailable());
+        assertSame(palette, chunk.getJointPalette());
+    }
+
+    /**
+     * Verifies that a chunk without transform is returned with its joint palette.
+     */
+    @Test
+    void withTransformApplied_whenJointPaletteWithoutTransform_returnsSameChunkWithPalette() {
+        final var chunk = skinnedChunk();
+        final var palette = new int[PALETTE_LENGTH];
+        chunk.setJointPalette(palette);
+
+        final var result = chunk.withTransformApplied();
+
+        assertSame(chunk, result);
+        assertSame(palette, result.getJointPalette());
     }
 
     /**

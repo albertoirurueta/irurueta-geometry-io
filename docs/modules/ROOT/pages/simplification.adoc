@@ -115,14 +115,15 @@ flowchart LR
 
 === Skinned chunks
 
-A skinned chunk (xref:animations.adoc#_skinned_meshes[skinned meshes]) keeps its skin, its number of influences per vertex,
-its joint indices and its joint weights:
+A skinned chunk (xref:animations.adoc#_skinned_meshes[skinned meshes]) keeps its skin, its joint palette
+(xref:animations.adoc#_joint_palettes[joint palettes]), its number of influences per vertex, its joint indices and its joint
+weights. The indices of a chunk with a palette still refer to it, and the joints that it uses are never more than before:
 
 * each vertex is given to the simplifier with one weight for each joint that its chunk uses with a positive weight, which is
 interpolated like any other attribute when an edge collapses;
 * afterwards the largest weights of each vertex are kept, as many as the influences per vertex, and divided by their sum. So
 influences can come back in a different order, a joint appears only once in a vertex, and a vertex without positive weights
-gets joint 0 with weight 1.
+gets joint 0 (position 0 of the palette, if there is one) with weight 1.
 
 The skin is not applied: the surface is simplified, and its error is measured, in the pose in which the chunks are (the bind
 shape), so the error in other poses can be larger. The transformation of a skinned chunk is ignored, and kept in the
@@ -174,7 +175,8 @@ This is the exception to the bounded memory of the writers: the whole surface is
 data of the algorithm, so memory grows with the size of the mesh. Without a simplifier nothing changes.
 
 Skinned chunks need more: their joint weights take one `float` for each vertex and joint, so the heap grows with the number
-of vertices multiplied by the number of joints used by one chunk (the chunk that uses the most). For example, 1 million
+of vertices multiplied by the number of joints used by one chunk (the chunk that uses the most, at most the limit of joints
+if the chunks were read with one). For example, 1 million
 vertices and 64 joints are at least 256 MB for that array alone. The figures below are of rigid meshes; skinned ones were
 not measured.
 

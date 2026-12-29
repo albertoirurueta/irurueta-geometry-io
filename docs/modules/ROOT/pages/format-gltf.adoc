@@ -416,6 +416,10 @@ Each vertex keeps `getInfluencesPerVertex()` influences (4 by default, `setInflu
 largest weights of all the pairs, divided by their sum. Free places have joint 0 and weight 0. Negative and non-finite
 weights count as 0, and a vertex without positive weights gets weight 1 for joint 0.
 
+With a limit of joints (`setMaxJointsInChunk`, none by default), each skinned chunk also has a joint palette and its
+joint indices are positions in it, and a primitive that uses more joints than the limit is divided into several chunks,
+read through a temporary file, see xref:animations.adoc#_joint_palettes[joint palettes].
+
 *Rigid cases*, which are not errors: a primitive without `JOINTS_0` and `WEIGHTS_0` placed by a node with a skin gives a
 rigid chunk, and so does a primitive that has them placed by a node without skin.
 

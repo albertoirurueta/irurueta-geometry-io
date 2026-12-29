@@ -65,7 +65,7 @@ with `private`, because test classes are package-private).
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 10989, line coverage 98.77%, branch coverage 94.88%.
+Keep them at 0. Tests: 11078, line coverage 98.77%, branch coverage 94.91%.
 
 ## Relaxed rules
 

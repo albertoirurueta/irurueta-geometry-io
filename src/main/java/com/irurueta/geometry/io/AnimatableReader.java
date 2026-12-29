@@ -43,8 +43,23 @@ package com.irurueta.geometry.io;
  * space of the mesh. The joint matrices of {@link ScenePose#getJointMatrices(SceneSkin, float[], int)} go from that
  * space to the space of the scene, so a renderer must not apply the matrix of the node of a skinned chunk to it,
  * although that node still decides its visibility.
+ * <p>
+ * A renderer that skins on the GPU can only hold a fixed number of joint matrices for each draw call, so the joints
+ * that a chunk uses can be limited with {@link #setMaxJointsInChunk(int)}. There is no limit by default, and then
+ * chunks have no joint palette and their joint indices are joints of the skin. With a limit, every skinned chunk has a
+ * joint palette (see {@link DataChunk#getJointPalette()}) no longer than the limit, also when the skin would have
+ * fitted: the palette has, in ascending order, the joints of the skin that have a weight over 0 in some vertex of the
+ * chunk, and the joint indices of the chunk are positions in it, with position 0 in the places whose weight is 0. A
+ * primitive that uses more joints than the limit is divided into several chunks, each with its own palette. Rigid
+ * chunks have no palette. {@link ScenePose#getChunkJointMatrices(DataChunk, float[], int)} gives the matrices of a
+ * chunk in the order of its palette.
  */
 public interface AnimatableReader {
+
+    /**
+     * Value of {@link #getMaxJointsInChunk()} when the joints of a chunk are not limited.
+     */
+    int UNLIMITED_JOINTS = Integer.MAX_VALUE;
 
     /**
      * Indicates whether animated reading is enabled. It is false by default.
@@ -83,10 +98,34 @@ public interface AnimatableReader {
      * Sets the number of joint influences that each vertex of a skinned chunk has. Every vertex has exactly that
      * number: when a file has more for a vertex, those with the largest weights are kept, and when it has fewer, the
      * free places have joint 0 and weight 0. The weights of a vertex add up to 1. It is only used in animated reading.
+     * <p>
+     * A limit of joints must hold the joints of a triangle (see {@link #setMaxJointsInChunk(int)}), so to use more
+     * influences than the current limit allows, the limit has to be raised first.
      *
      * @param influences number of influences of each vertex, at least 1.
      * @throws LockedException          if a reading is in progress.
-     * @throws IllegalArgumentException if the number is less than 1.
+     * @throws IllegalArgumentException if the number is less than 1, or if there is a limit of joints and it is less
+     *                                  than 3 times the number.
      */
     void setInfluencesPerVertex(int influences) throws LockedException;
+
+    /**
+     * Gets the maximum number of joints that a skinned chunk uses. It is {@link #UNLIMITED_JOINTS} by default, and it
+     * is only used in animated reading.
+     *
+     * @return maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
+     */
+    int getMaxJointsInChunk();
+
+    /**
+     * Sets the maximum number of joints that a skinned chunk uses, which gives chunks a joint palette (see the
+     * description of this interface). The limit cannot be less than 3 times {@link #getInfluencesPerVertex()}, which
+     * are the joints that one triangle can use. {@link #UNLIMITED_JOINTS} removes the limit. It is only used in
+     * animated reading.
+     *
+     * @param maxJoints maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is less than 3 times the number of influences of each vertex.
+     */
+    void setMaxJointsInChunk(int maxJoints) throws LockedException;
 }
