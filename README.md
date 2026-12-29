@@ -173,8 +173,11 @@ final var writer = new GLTFWriter(GeometryReader.create(new File("input.3ds")), 
 writer.write();
 ```
 
+`COLLADAReader` is an `AnimatableReader` too: with `setAnimationEnabled(true)` it gives the node hierarchy, node animations
+and clips, cameras and animated material colours of a `.dae` file (skins and morph targets are not read yet).
+
 `OFFReader`, `VTKReader`, `COLLADAReader`, `DXFReader` and `X3DReader` read the scientific and legacy mesh formats (OFF, VTK, COLLADA,
-DXF and VRML / X3D, with polygons triangulated and scene graphs flattened), and `OFFWriter` and `VTKWriter` write OFF and VTK.
+DXF and VRML / X3D, with polygons triangulated and scene graphs flattened by default), and `OFFWriter` and `VTKWriter` write OFF and VTK.
 Gaussian splats are read and written as 3DGS PLY (`PLYReader`, `PLYWriter`), `.splat` (`SPLATReader`, `SPLATWriter`) and SPZ
 (`SPZReader` for versions 1 to 3, `SPZWriter` for versions 2 and 3), all with the values of the 3DGS PLY convention.
 

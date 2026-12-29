@@ -81,6 +81,36 @@ class SceneCameraTest {
     private static final double BEHIND_NEAR = -10.0;
 
     /**
+     * Horizontal field of view in radians.
+     */
+    private static final double HORIZONTAL_FIELD_OF_VIEW = Math.PI / 2.0;
+
+    /**
+     * Vertical field of view of the horizontal one with the aspect ratio: 2 * atan(9 / 16).
+     */
+    private static final double DERIVED_FIELD_OF_VIEW = 1.0247789206214755;
+
+    /**
+     * Aspect ratio so small that the vertical field of view rounds to pi.
+     */
+    private static final double TOO_NARROW_ASPECT_RATIO = 1e-300;
+
+    /**
+     * Aspect ratio so large that the vertical field of view of a tiny horizontal one underflows to zero.
+     */
+    private static final double TOO_WIDE_ASPECT_RATIO = Double.MAX_VALUE;
+
+    /**
+     * Horizontal field of view close to zero.
+     */
+    private static final double TINY_FIELD_OF_VIEW = 1e-300;
+
+    /**
+     * Absolute error of computed angles.
+     */
+    private static final double ERROR = 1e-12;
+
+    /**
      * A perspective camera with an aspect ratio keeps its values and has no half sizes.
      */
     @Test
@@ -188,6 +218,128 @@ class SceneCameraTest {
                 () -> SceneCamera.perspective(NAME, FIELD_OF_VIEW, ASPECT_RATIO, NEAR, value));
         assertThrows(IllegalArgumentException.class,
                 () -> SceneCamera.perspective(NAME, FIELD_OF_VIEW, NEAR, value));
+    }
+
+    /**
+     * A perspective camera defined by its horizontal field of view and with an aspect ratio also has a vertical
+     * one.
+     */
+    @Test
+    void perspectiveHorizontal_whenAspectRatioIsGiven_returnsCameraWithBothFieldsOfView() {
+        final var camera = SceneCamera.perspectiveHorizontal(NAME, HORIZONTAL_FIELD_OF_VIEW, ASPECT_RATIO, NEAR,
+                FAR);
+
+        assertEquals(NAME, camera.getName());
+        assertEquals(SceneCamera.Type.PERSPECTIVE, camera.getType());
+        assertTrue(camera.isHorizontal());
+        assertEquals(HORIZONTAL_FIELD_OF_VIEW, camera.getHorizontalFieldOfView());
+        assertEquals(DERIVED_FIELD_OF_VIEW, camera.getVerticalFieldOfView(), ERROR);
+        assertTrue(camera.isAspectRatioAvailable());
+        assertEquals(ASPECT_RATIO, camera.getAspectRatio());
+        assertTrue(Double.isNaN(camera.getHalfWidth()));
+        assertTrue(Double.isNaN(camera.getHalfHeight()));
+        assertEquals(NEAR, camera.getNear());
+        assertEquals(FAR, camera.getFar());
+    }
+
+    /**
+     * A perspective camera defined by its horizontal field of view and without an aspect ratio has no vertical one.
+     */
+    @Test
+    void perspectiveHorizontal_whenNoAspectRatioIsGiven_returnsCameraWithoutVerticalFieldOfView() {
+        final var camera = SceneCamera.perspectiveHorizontal(null, HORIZONTAL_FIELD_OF_VIEW, NEAR,
+                Double.POSITIVE_INFINITY);
+
+        assertNull(camera.getName());
+        assertEquals(SceneCamera.Type.PERSPECTIVE, camera.getType());
+        assertTrue(camera.isHorizontal());
+        assertEquals(HORIZONTAL_FIELD_OF_VIEW, camera.getHorizontalFieldOfView());
+        assertTrue(Double.isNaN(camera.getVerticalFieldOfView()));
+        assertFalse(camera.isAspectRatioAvailable());
+        assertTrue(Double.isNaN(camera.getAspectRatio()));
+        assertTrue(Double.isNaN(camera.getHalfWidth()));
+        assertTrue(Double.isNaN(camera.getHalfHeight()));
+        assertEquals(NEAR, camera.getNear());
+        assertEquals(Double.POSITIVE_INFINITY, camera.getFar());
+    }
+
+    /**
+     * Cameras that are not defined by a horizontal field of view report that they do not have one.
+     */
+    @Test
+    void isHorizontal_whenCameraIsNotDefinedByHorizontalFieldOfView_returnsFalse() {
+        final var camera1 = SceneCamera.perspective(NAME, FIELD_OF_VIEW, ASPECT_RATIO, NEAR, FAR);
+        final var camera2 = SceneCamera.orthographic(NAME, HALF_WIDTH, HALF_HEIGHT, NEAR, FAR);
+
+        assertFalse(camera1.isHorizontal());
+        assertTrue(Double.isNaN(camera1.getHorizontalFieldOfView()));
+        assertFalse(camera2.isHorizontal());
+        assertTrue(Double.isNaN(camera2.getHorizontalFieldOfView()));
+    }
+
+    /**
+     * A horizontal field of view outside (0, pi) is rejected by both factories.
+     *
+     * @param value value under test.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {Double.NaN, 0.0, -1.0, Math.PI, FIELD_OF_VIEW_ABOVE_PI, Double.POSITIVE_INFINITY})
+    void perspectiveHorizontal_whenFieldOfViewIsInvalid_throwsIllegalArgumentException(final double value) {
+        assertThrows(IllegalArgumentException.class,
+                () -> SceneCamera.perspectiveHorizontal(NAME, value, ASPECT_RATIO, NEAR, FAR));
+        assertThrows(IllegalArgumentException.class,
+                () -> SceneCamera.perspectiveHorizontal(NAME, value, NEAR, FAR));
+    }
+
+    /**
+     * An aspect ratio that is not positive and finite is rejected.
+     *
+     * @param value value under test.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {Double.NaN, 0.0, -1.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void perspectiveHorizontal_whenAspectRatioIsInvalid_throwsIllegalArgumentException(final double value) {
+        assertThrows(IllegalArgumentException.class,
+                () -> SceneCamera.perspectiveHorizontal(NAME, HORIZONTAL_FIELD_OF_VIEW, value, NEAR, FAR));
+    }
+
+    /**
+     * An aspect ratio so extreme that the vertical field of view is not in (0, pi) is rejected.
+     */
+    @Test
+    void perspectiveHorizontal_whenVerticalFieldOfViewIsOutOfRange_throwsIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class, () -> SceneCamera.perspectiveHorizontal(NAME,
+                HORIZONTAL_FIELD_OF_VIEW, TOO_NARROW_ASPECT_RATIO, NEAR, FAR));
+        assertThrows(IllegalArgumentException.class, () -> SceneCamera.perspectiveHorizontal(NAME,
+                TINY_FIELD_OF_VIEW, TOO_WIDE_ASPECT_RATIO, NEAR, FAR));
+    }
+
+    /**
+     * A near distance that is not positive, or is infinite, is rejected by both factories.
+     *
+     * @param value value under test.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {Double.NaN, 0.0, -1.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void perspectiveHorizontal_whenNearIsInvalid_throwsIllegalArgumentException(final double value) {
+        assertThrows(IllegalArgumentException.class,
+                () -> SceneCamera.perspectiveHorizontal(NAME, HORIZONTAL_FIELD_OF_VIEW, ASPECT_RATIO, value, FAR));
+        assertThrows(IllegalArgumentException.class,
+                () -> SceneCamera.perspectiveHorizontal(NAME, HORIZONTAL_FIELD_OF_VIEW, value, FAR));
+    }
+
+    /**
+     * A far distance that is not greater than the near one is rejected by both factories.
+     *
+     * @param value value under test.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {Double.NaN, 0.0, -1.0, NEAR, BEFORE_NEAR, Double.NEGATIVE_INFINITY})
+    void perspectiveHorizontal_whenFarIsNotBeyondNear_throwsIllegalArgumentException(final double value) {
+        assertThrows(IllegalArgumentException.class,
+                () -> SceneCamera.perspectiveHorizontal(NAME, HORIZONTAL_FIELD_OF_VIEW, ASPECT_RATIO, NEAR, value));
+        assertThrows(IllegalArgumentException.class,
+                () -> SceneCamera.perspectiveHorizontal(NAME, HORIZONTAL_FIELD_OF_VIEW, NEAR, value));
     }
 
     /**

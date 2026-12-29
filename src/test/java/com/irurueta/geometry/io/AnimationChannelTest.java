@@ -15,9 +15,11 @@
  */
 package com.irurueta.geometry.io;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.irurueta.geometry.io.AnimationChannel.Interpolation;
@@ -36,6 +38,16 @@ import org.junit.jupiter.params.provider.MethodSource;
  * Tests of {@link AnimationChannel}.
  */
 class AnimationChannelTest {
+
+    /**
+     * Index of another node.
+     */
+    private static final int OTHER_NODE = 7;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_LENGTH = 16;
 
     /**
      * Tolerance of the evaluated values.
@@ -273,7 +285,7 @@ class AnimationChannelTest {
      * @param property property.
      */
     @ParameterizedTest
-    @EnumSource(value = Property.class, mode = EnumSource.Mode.EXCLUDE, names = "MORPH_WEIGHTS")
+    @EnumSource(value = Property.class, mode = EnumSource.Mode.EXCLUDE, names = {"MORPH_WEIGHTS", "OPERATION"})
     void getTargetType_whenChannelAnimatesAProperty_returnsTheTargetOfTheProperty(final Property property) {
         // a zero quaternion is not valid
         final var values = property == Property.ROTATION ? IDENTITY : new double[property.getComponentCount()];
@@ -668,7 +680,7 @@ class AnimationChannelTest {
      * @param property property.
      */
     @ParameterizedTest
-    @EnumSource(value = Property.class, mode = EnumSource.Mode.EXCLUDE, names = "MORPH_WEIGHTS")
+    @EnumSource(value = Property.class, mode = EnumSource.Mode.EXCLUDE, names = {"MORPH_WEIGHTS", "OPERATION"})
     void getComponentCount_whenChannelIsNotOfMorphWeights_returnsThatOfTheProperty(final Property property) {
         final var values = property == Property.ROTATION ? IDENTITY : new double[property.getComponentCount()];
 
@@ -745,6 +757,139 @@ class AnimationChannelTest {
     @MethodSource("invalidArguments")
     void factory_whenArgumentIsInvalid_throwsIllegalArgumentException(final Executable factory) {
         assertThrows(IllegalArgumentException.class, factory);
+    }
+
+    /**
+     * Part of a colour and part of an operation are interpolated with every interpolation.
+     *
+     * @param target        partial target.
+     * @param interpolation interpolation.
+     */
+    @ParameterizedTest
+    @MethodSource("partialTargetsAndInterpolations")
+    void evaluate_whenTargetIsPartOfAValue_interpolatesEveryValue(
+            final AnimationTarget target, final Interpolation interpolation) {
+        final var count = target.getComponentCount();
+
+        final var channel = straightLine(target, count, interpolation);
+
+        final var middle = interpolation == Interpolation.STEP ? START_VALUE : HALF_VALUE;
+        assertAll(
+                () -> assertSame(target, channel.getTarget()),
+                () -> assertEquals(target.getProperty(), channel.getProperty()),
+                () -> assertEquals(target.getIndex(), channel.getTargetIndex()),
+                () -> assertEquals(count, channel.getComponentCount()),
+                () -> assertEquals(interpolation, channel.getInterpolation()));
+        assertHeldEnds(channel, TIMES, filled(count, START_VALUE), filled(count, END_VALUE));
+        assertValue(filled(count, middle), channel, MIDDLE_TIME);
+    }
+
+    /**
+     * A channel of a whole property has its target.
+     */
+    @Test
+    void getTarget_whenChannelIsOfAWholeProperty_returnsItsTarget() {
+        final var channel = AnimationChannel.linear(NODE, Property.TRANSLATION, TIMES, VALUES);
+
+        assertEquals(AnimationTarget.of(Property.TRANSLATION, NODE), channel.getTarget());
+    }
+
+    /**
+     * Operations are only targeted with their own factory.
+     */
+    @Test
+    void step_whenPropertyIsAnOperation_throwsIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class,
+                () -> AnimationChannel.step(NODE, Property.OPERATION, TIMES, VALUES));
+    }
+
+    /**
+     * Factories with a target reject a null target and a wrong number of values.
+     *
+     * @param interpolation interpolation.
+     */
+    @ParameterizedTest
+    @EnumSource(Interpolation.class)
+    void factory_whenTargetOrNumberOfValuesIsWrong_throwsIllegalArgumentException(
+            final Interpolation interpolation) {
+        final var target = AnimationTarget.ofOperation(NODE, 0, 0, FOUR_LENGTH);
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> straightLine(null, FOUR_LENGTH, interpolation)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> straightLine(target, VECTOR_LENGTH, interpolation)));
+    }
+
+    /**
+     * A copy with another target has the same keyframes and values.
+     *
+     * @param interpolation interpolation.
+     */
+    @ParameterizedTest
+    @EnumSource(Interpolation.class)
+    void withTarget_whenTargetIsCompatible_keepsKeyframes(final Interpolation interpolation) {
+        final var channel = straightLine(AnimationTarget.of(Property.TRANSLATION, NODE), VECTOR_LENGTH,
+                interpolation);
+        final var target = AnimationTarget.ofOperation(OTHER_NODE, 1, 0, VECTOR_LENGTH);
+
+        final var copy = channel.withTarget(target);
+
+        assertAll(
+                () -> assertSame(target, copy.getTarget()),
+                () -> assertEquals(interpolation, copy.getInterpolation()),
+                () -> assertEquals(channel.getComponentCount(), copy.getComponentCount()),
+                () -> assertArrayEquals(channel.getTimes(), copy.getTimes()),
+                () -> assertArrayEquals(channel.getValues(), copy.getValues()),
+                () -> assertArrayEquals(channel.getOutTangents(), copy.getOutTangents()),
+                () -> assertArrayEquals(channel.getStartControlValues(), copy.getStartControlValues()));
+        assertValue(filled(VECTOR_LENGTH, interpolation == Interpolation.STEP ? START_VALUE : HALF_VALUE), copy,
+                MIDDLE_TIME);
+        assertEquals(NODE, channel.getTargetIndex());
+    }
+
+    /**
+     * Rotations, visibilities and morph weights can be copied to other targets of their kind.
+     */
+    @Test
+    void withTarget_whenPropertiesAreOfTheSameKind_changesTheTarget() {
+        final var rotation = AnimationChannel.step(NODE, Property.ROTATION, new double[]{0.0}, IDENTITY);
+        final var visibility = AnimationChannel.step(NODE, Property.VISIBILITY, TIMES, VISIBILITIES);
+        final var weights = AnimationChannel.step(NODE, Property.MORPH_WEIGHTS, new double[]{0.0}, FIRST);
+
+        assertAll(
+                () -> assertEquals(OTHER_NODE, rotation.withTarget(
+                        AnimationTarget.of(Property.ROTATION, OTHER_NODE)).getTargetIndex()),
+                () -> assertEquals(OTHER_NODE, visibility.withTarget(
+                        AnimationTarget.of(Property.VISIBILITY, OTHER_NODE)).getTargetIndex()),
+                () -> assertEquals(FIRST.length, weights.withTarget(
+                        AnimationTarget.of(Property.MORPH_WEIGHTS, OTHER_NODE)).getComponentCount()));
+    }
+
+    /**
+     * A target with another number of values, or that mixes rotations or visibilities with other properties, is
+     * rejected.
+     */
+    @Test
+    void withTarget_whenTargetIsNotCompatible_throwsIllegalArgumentException() {
+        final var translation = AnimationChannel.linear(NODE, Property.TRANSLATION, TIMES, VALUES);
+        final var rotation = AnimationChannel.step(NODE, Property.ROTATION, new double[]{0.0}, IDENTITY);
+        final var visibility = AnimationChannel.step(NODE, Property.VISIBILITY, TIMES, VISIBILITIES);
+        final var near = AnimationChannel.step(NODE, Property.NEAR, TIMES, VISIBILITIES);
+        final var values = AnimationTarget.ofOperation(NODE, 0, 0, FOUR_LENGTH);
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> translation.withTarget(null)),
+                () -> assertThrows(IllegalArgumentException.class, () -> translation.withTarget(values)),
+                () -> assertThrows(IllegalArgumentException.class, () -> rotation.withTarget(values)),
+                () -> assertThrows(IllegalArgumentException.class, () -> rotation.withTarget(
+                        AnimationTarget.of(Property.BASE_COLOR, NODE))),
+                () -> assertThrows(IllegalArgumentException.class, () -> translation.withTarget(
+                        AnimationTarget.of(Property.ROTATION, NODE))),
+                () -> assertThrows(IllegalArgumentException.class, () -> visibility.withTarget(
+                        AnimationTarget.of(Property.NEAR, NODE))),
+                () -> assertThrows(IllegalArgumentException.class, () -> near.withTarget(
+                        AnimationTarget.of(Property.VISIBILITY, NODE))));
     }
 
     /**
@@ -831,7 +976,10 @@ class AnimationChannelTest {
                 Arguments.of(Property.HALF_HEIGHT, TargetType.CAMERA, SCALAR_LENGTH),
                 Arguments.of(Property.NEAR, TargetType.CAMERA, SCALAR_LENGTH),
                 Arguments.of(Property.FAR, TargetType.CAMERA, SCALAR_LENGTH),
-                Arguments.of(Property.MORPH_WEIGHTS, TargetType.NODE, 0));
+                Arguments.of(Property.MORPH_WEIGHTS, TargetType.NODE, 0),
+                Arguments.of(Property.OPERATION, TargetType.NODE, 0),
+                Arguments.of(Property.OPACITY, TargetType.MATERIAL, SCALAR_LENGTH),
+                Arguments.of(Property.HORIZONTAL_FIELD_OF_VIEW, TargetType.CAMERA, SCALAR_LENGTH));
     }
 
     /**
@@ -878,6 +1026,48 @@ class AnimationChannelTest {
         return Stream.of(Property.FAR, Property.DIFFUSE_COLOR, Property.BASE_COLOR)
                 .flatMap(property -> Stream.of(Interpolation.values())
                         .map(interpolation -> Arguments.of(property, interpolation)));
+    }
+
+    /**
+     * Partial targets of a colour and of operations with every interpolation.
+     *
+     * @return the cases.
+     */
+    private static Stream<Arguments> partialTargetsAndInterpolations() {
+        return Stream.of(
+                        AnimationTarget.ofColor(Property.BASE_COLOR, NODE, 1, 2),
+                        AnimationTarget.ofOperation(NODE, 1, VECTOR_LENGTH, 1),
+                        AnimationTarget.ofOperation(NODE, 0, 0, MATRIX_LENGTH))
+                .flatMap(target -> Stream.of(Interpolation.values())
+                        .map(interpolation -> Arguments.of(target, interpolation)));
+    }
+
+    /**
+     * Creates a channel that goes from {@link #START_VALUE} to {@link #END_VALUE} in a straight line, or holds the
+     * first one with {@link Interpolation#STEP}.
+     *
+     * @param target        what the channel animates.
+     * @param count         number of values of each keyframe.
+     * @param interpolation interpolation.
+     * @return the channel.
+     */
+    private static AnimationChannel straightLine(final AnimationTarget target, final int count,
+                                                 final Interpolation interpolation) {
+        final var values = twoKeyframes(count, START_VALUE, END_VALUE);
+        final var perSecond = filled(2 * count, (END_VALUE - START_VALUE) / (TIMES[1] - TIMES[0]));
+        final var perSegment = filled(2 * count, END_VALUE - START_VALUE);
+        final var third = (END_VALUE - START_VALUE) / VECTOR_LENGTH;
+        return switch (interpolation) {
+            case STEP -> AnimationChannel.step(target, TIMES, values);
+            case LINEAR -> AnimationChannel.linear(target, TIMES, values);
+            case CUBICSPLINE -> AnimationChannel.cubicSpline(target, TIMES, values, perSecond, perSecond);
+            case HERMITE -> AnimationChannel.hermite(target, TIMES, values, perSegment, perSegment);
+            case BEZIER -> AnimationChannel.bezier(target, TIMES, values,
+                    new double[]{TIMES[0] + (TIMES[1] - TIMES[0]) / VECTOR_LENGTH},
+                    filled(count, START_VALUE + third),
+                    new double[]{TIMES[1] - (TIMES[1] - TIMES[0]) / VECTOR_LENGTH},
+                    filled(count, END_VALUE - third));
+        };
     }
 
     /**

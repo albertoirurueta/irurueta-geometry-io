@@ -1,6 +1,6 @@
 = COLLADA Format
-:description: How to read COLLADA (.dae) meshes in Java with COLLADAReader: geometries, scene graph flattening, materials, textures, units and up axis, what is skipped and the limits.
-:keywords: COLLADA format, COLLADAReader, .dae, scene graph, getMetersPerUnit, getUpAxis, Java COLLADA reader, 3D mesh reading
+:description: How to read COLLADA (.dae) files in Java with COLLADAReader: geometries, scene graph flattening or hierarchy, node animations and clips, cameras, animated material colours, textures, units and up axis, what is skipped or rejected and the limits.
+:keywords: COLLADA format, COLLADAReader, .dae, scene graph, COLLADA animation, animation clips, lookat, COLLADA camera, AnimatableReader, getMetersPerUnit, getUpAxis, Java COLLADA reader, 3D mesh reading
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -35,23 +35,156 @@ The value of the format is `GeometryFormat.COLLADA`.
   (`POSITION`, and also `NORMAL`, `TEXCOORD` and `COLOR` inside `vertices`), `NORMAL`, `TEXCOORD` (the lowest `set`; the second is
   lost) and `COLOR`. Polygons are triangulated.
 * Scene graph, flattened: `library_visual_scenes` and `library_nodes` with `matrix`, `translate`, `rotate`, `scale`, `skew` and
-  `lookat` composed in order, `instance_geometry`, `instance_controller` (the source geometry with its `bind_shape_matrix`) and
-  `instance_node` (a cycle is a `GeometryDataException`). Transforms are applied to the coordinates, so chunks carry none, and an
-  instanced mesh gives chunks for each instance. Only the scene of `<scene>` is returned; without one, every geometry once.
+  `lookat` composed in order (see <<_the_lookat_element>>), `instance_geometry`, `instance_controller` (the source geometry with its
+  `bind_shape_matrix`) and `instance_node` (a cycle is a `GeometryDataException`). Transforms are applied to the coordinates, so
+  chunks carry none, and an instanced mesh gives chunks for each instance. Only the scene of `<scene>` is returned; without one,
+  every geometry once. With <<_animated_reading>>, the hierarchy is kept instead.
 * Materials: `profile_COMMON` with `phong`, `blinn`, `lambert` or `constant` (`ambient`, `diffuse`, `specular`, `emission`,
   `shininess`, `transparent` with `opaque` `A_ONE` or `RGB_ZERO`, and `transparency`), with `bind_material`. Material names are not
   kept. The diffuse texture is read by file name (`sampler2D`, `surface`, `image`, `init_from`, percent-decoded; only the file
   name of an absolute URI), and the writers get the image from their listener or next to the source.
+
+== The lookat element
+
+A `lookat` places its node like a camera that stands at the eye and looks at the interest point: its matrix goes from the
+space of the camera (-Z towards the interest point, +Y up) to that of the parent. Its columns are right, up, minus the
+direction, and the eye as translation. This applies to static and to animated reading.
+
+[WARNING]
+====
+Earlier versions used the inverse matrix (parent to camera), so files with a `lookat` now give different coordinates.
+====
 
 == Coordinates and units
 
 Coordinates are returned as stored, with no change of units or up axis: the document declares them, and `getMetersPerUnit()` and
 `getUpAxis()` (`COLLADAUpAxis`) give them once it has been read, so the caller can scale or rotate the result.
 
+== Animated reading
+
+`COLLADAReader` is an `AnimatableReader`. Enable it before `read()` to keep the node hierarchy and to read the animations,
+the clips and the cameras. It is disabled by default, and then chunks are the same as before (except for <<_the_lookat_element>>), and the
+animations, clips and cameras are skipped without being parsed.
+
+[source,java]
+----
+final var reader = new COLLADAReader(new File("scene.dae"));
+reader.setAnimationEnabled(true);      // throws LockedException while reading
+final var it = reader.read();
+final var scene = reader.getScene();   // available before the first chunk
+final var sampler = new AnimationSampler(scene, scene.getAnimations().get(0));
+final var pose = new ScenePose(scene);
+sampler.sample(0.5, pose);             // then pose.getGlobalMatrices, getMaterialColor, getViewMatrix...
+----
+
+The renderer side (poses, sampler, playback, cameras, colours) is described in xref:animations.adoc[]. In short:
+
+* the scene has a node for each node of the visual scene, with a copy of the subtree for each `instance_node`, named after its
+  `name` or else its `id`. Its local transform is the list of its `matrix`, `translate`, `rotate`, `scale`, `skew` and `lookat`
+  elements, as `TransformOperation` named after their `sid`. Without a `scene` there is an identity root node for each
+  geometry. All nodes are visible;
+* chunks keep the coordinates of their mesh, with the `bind_shape_matrix` of a controller applied, refer to their node
+  (`DataChunk.getNode()`), and `getTransform()` is the global matrix of the node in the rest pose;
+* the cameras that are instanced (`perspective` and `orthographic`) and the materials that the chunks use are elements of the
+  scene. A node with several cameras gets an identity child for each one after the first;
+* `getScene()` is `null` until `read()` returns and after a failure, and it is kept after `close()`.
+
+`setInfluencesPerVertex` and `setMaxJointsInChunk` are kept and checked, but have no effect yet: skins and morph targets are not
+read (see <<_skins_and_morph_targets>>).
+
+=== Animation targets
+
+The `target` of a channel is `id/sid`, optionally with more scoped ids in between (only the last one is searched), followed by
+nothing (the whole value), `.X`, `.Y`, `.Z`, `.ANGLE`, `.R`, `.G`, `.B`, `.A`, `(i)` or `(i)(j)`.
+
+[cols="2,3,2", options="header"]
+|===
+| Target | Read | Gives
+
+| `matrix`, `translate`, `rotate`, `scale`, `skew` or `lookat` of a node
+| The whole element, or one of its values by `(i)`. `.X`, `.Y` and `.Z` of `translate`, `scale` and the axis of `rotate`;
+`.ANGLE` of `rotate` and `skew`; `(i)(j)` of a `matrix`, which is column `i` and row `j` (so `(3)(0)` is the X translation).
+Angles are in degrees in the file and radians in the scene.
+| A channel of `Property.OPERATION` for each copy of the node
+
+| `color` or `float` of `ambient`, `diffuse`, `specular`, `emission`, or a `newparam` that they use
+| The whole colour or a member (the alpha is ignored)
+| `AMBIENT_COLOR`, `DIFFUSE_COLOR`, `SPECULAR_COLOR` or `EMISSIVE_COLOR` for each material that uses the effect
+
+| `transparency` or `transparent`
+| Whole values or members that change the opacity, with the other one constant
+| `OPACITY`, following `opaque` `A_ONE` or `RGB_ZERO`
+
+| `xfov`, `yfov`, `aspect_ratio`, `znear`, `zfar`, `xmag`, `ymag` of a camera
+| The value
+| `HORIZONTAL_FIELD_OF_VIEW`, `VERTICAL_FIELD_OF_VIEW`, `ASPECT_RATIO`, `NEAR`, `FAR`, `HALF_WIDTH`, `HALF_HEIGHT`. With only
+one of `xmag` and `ymag`, animating it animates both half extents
+|===
+
+*Skipped*, without an error: targets that do not exist or that the scene does not model (lights, shininess, controllers, so skin
+and morph weights, textures and `extra`), nodes, materials and cameras that are not part of the scene, the alpha of colours,
+values of `transparent` that do not give the opacity, and a lone `.ANGLE` of a `rotate` whose axis is zero. A document without
+any usable channel gives no animations.
+
+*Rejected* with a `GeometryDataException`, and then `getScene()` is `null`:
+
+* an interpolation other than `LINEAR`, `STEP`, `BEZIER` and `HERMITE`, such as `BSPLINE` or `CARDINAL` (the message has its name);
+* wrong samplers, sources or keyframes: missing references, wrong accessors, times that are not finite or do not increase, wrong
+  numbers of values, `BEZIER` or `HERMITE` without tangents;
+* a value animated by two channels of the same animation, which includes animating both `transparency` and `transparent`;
+* several members of `transparent` with `RGB_ZERO`;
+* a field of view or the `aspect_ratio` of a camera that has both `xfov` and `yfov`, and the `aspect_ratio` of an orthographic
+  camera, because they cannot be represented;
+* a clip that refers to an animation that does not exist, or whose `end` is lower than its `start`;
+* a camera that is used and has a missing or wrong value.
+
+=== Interpolations
+
+Each segment between two keyframes uses the interpolation of its first one (that of the last keyframe is ignored), and a sampler
+without `INTERPOLATION` is `LINEAR`. `LINEAR`, `STEP`, `BEZIER` and `HERMITE` can be mixed. Outputs with several values, matrices
+included, are interpolated value by value. A uniform sampler keeps its `AnimationChannel.Interpolation`; a mixed one becomes
+`BEZIER`, which represents `LINEAR` and `HERMITE` exactly, and a `STEP` segment is held with an extra keyframe just before its end.
+
+`OUT_TANGENT` of a keyframe and `IN_TANGENT` of the next one are the two control points of a `BEZIER` segment, both absolute.
+`HERMITE` tangents are derivatives over the segment. Three layouts of tangents are read: one time followed by one value for each
+parameter, a time and a value for each parameter, or only values (the control times are then at one and two thirds of the
+segment).
+
+=== Clips
+
+There is one animation for each `animation_clip`, named after its `name` or `id`, with the times shifted so that it starts at 0
+and lasting `end - start`. `start` is 0 by default and `end` the last keyframe of its animations; keyframes that do not affect
+the clip are dropped. The animations that no clip uses form one more animation, at the end and without name. Without clips there
+is a single animation. An animation of the library includes the channels of the animations nested in it.
+
+=== Cameras and opacity
+
+`perspective` cameras are read from `optics/technique_common`. With `xfov` and `yfov`, the aspect ratio is
+`tan(xfov / 2) / tan(yfov / 2)`. With only `xfov`, the camera is defined by its horizontal field of view
+(`SceneCamera.perspectiveHorizontal`). A missing `zfar` is infinite. The `xmag` and `ymag` of an `orthographic` camera are half
+extents; with one of them and no `aspect_ratio` the camera is square.
+
+The opacity of a material is `AnimationChannel.Property.OPACITY`, from 0 to 1, given by `transparency` and `transparent`. It is
+independent of the base colour of PBR materials, and the `Material` of the chunks never changes.
+
+=== Skins and morph targets
+
+Skinning and morph controllers are not animated yet (issue https://github.com/albertoirurueta/irurueta-geometry-io/issues/97[#97]).
+A skinned or morphed mesh is read in its bind shape, placed by the node of the instance.
+
+=== Memory
+
+Keyframes are held in the heap with the scene, so memory grows with their number; the copies of a node share them. A generated
+72 MB file with a node of 1 000 000 translation keyframes instanced 20 000 times and 1000 nodes with 1000 rotation keyframes each
+(41 000 nodes, 21 000 channels) took 0.6 s in `read()` (1.4 s in total) with 117 MB of heap held by the scene, and 1.4 ms to
+sample a frame and get the global matrices. It needed more than `-Xmx200m` while reading (`-Xmx256m` was enough). A static
+reading of the same file took 0.9 s with `-Xmx200m`. Measured with JDK 21.
+
 == What is skipped
 
-Animations, cameras, lights, morphs, skinning (a skinned mesh is read in its bind shape), splines, `.zae` archives and textures
-other than the diffuse one.
+Lights, physics, splines, skin weights and morph targets (a skinned or morphed mesh is read in its bind shape), `.zae` archives
+and textures other than the diffuse one. Without animated reading, animations, clips and cameras are skipped too, without being
+parsed.
 
 == Limits
 
@@ -62,7 +195,15 @@ flattened scene, one record for each mesh of each instance.
 So that a small file cannot expand without end, a document is rejected with a `GeometryDataException` when:
 
 * a node is more than 256 levels below its root node, counting nested nodes and nodes reached by `instance_node`;
-* flattening the scene visits more than 100 000 nodes and instances of geometries and controllers, all counted together.
+* flattening or building the scene visits more than 100 000 nodes and instances of geometries and controllers, all counted
+  together (with animated reading, the extra child nodes of the cameras count too).
+
+With animated reading it is also rejected when:
+
+* animations are nested more than 256 levels, or an interpolation name is longer than 256 characters;
+* there are more than 1 000 000 channels in all the animations;
+* the keyframes of all samplers, or those of the channels that do not share them (clips cut them), are too large for the
+  document: more than 1 000 000 values plus 16 times the values of the document.
 
 See
 xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
@@ -70,3 +211,4 @@ xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific a
 == Related classes
 
 * `COLLADAReader`, `COLLADAUpAxis`, `GeometryFormat.COLLADA`.
+* `AnimatableReader`, `Scene`, `AnimationSampler`, `ScenePose`, `AnimationTarget`, see xref:animations.adoc[].

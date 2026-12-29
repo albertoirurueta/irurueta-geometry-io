@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><unit name="centimeter" meter="0.01"/><up_axis>Z_UP</up_axis></asset>
+  <library_geometries>
+<geometry id="g" name="g"><mesh><source id="g-p"><float_array id="g-p-a" count="12">0 0 0 100 0 0 0 200 0 0 0 300</float_array><technique_common><accessor source="#g-p-a" count="4" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source><vertices id="g-v"><input semantic="POSITION" source="#g-p"/></vertices><triangles count="4"><input semantic="VERTEX" source="#g-v" offset="0"/><p>0 2 1 0 1 3 0 3 2 1 2 3</p></triangles></mesh></geometry>
+  </library_geometries>
+  <library_visual_scenes>
+    <visual_scene id="vs">
+      <node id="arm" name="arm"><translate sid="t">10 20 30</translate><rotate sid="r">0 0 1 0</rotate><instance_geometry url="#g"/><node id="hand" name="hand"><translate sid="t">100 0 0</translate><instance_geometry url="#g"/></node></node>
+    </visual_scene>
+  </library_visual_scenes>
+  <scene><instance_visual_scene url="#vs"/></scene>
+  <library_animations>
+    <animation id="arm"><source id="arm-in"><float_array id="arm-in-a" count="3">0 1 2</float_array><technique_common><accessor source="#arm-in-a" count="3" stride="1"><param type="float"/></accessor></technique_common></source><source id="arm-out"><float_array id="arm-out-a" count="3">0 30 -45</float_array><technique_common><accessor source="#arm-out-a" count="3" stride="1"><param type="float"/></accessor></technique_common></source><source id="arm-interp"><Name_array id="arm-interp-a" count="3">LINEAR LINEAR LINEAR</Name_array><technique_common><accessor source="#arm-interp-a" count="3" stride="1"><param type="name"/></accessor></technique_common></source><sampler id="arm-s"><input semantic="INPUT" source="#arm-in"/><input semantic="OUTPUT" source="#arm-out"/><input semantic="INTERPOLATION" source="#arm-interp"/></sampler><channel source="#arm-s" target="arm/r.ANGLE"/></animation>
+    <animation id="hand"><source id="hand-in"><float_array id="hand-in-a" count="3">0 0.5 2</float_array><technique_common><accessor source="#hand-in-a" count="3" stride="1"><param type="float"/></accessor></technique_common></source><source id="hand-out"><float_array id="hand-out-a" count="9">100 0 0 100 50 0 200 0 100</float_array><technique_common><accessor source="#hand-out-a" count="3" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source><source id="hand-interp"><Name_array id="hand-interp-a" count="3">LINEAR LINEAR LINEAR</Name_array><technique_common><accessor source="#hand-interp-a" count="3" stride="1"><param type="name"/></accessor></technique_common></source><sampler id="hand-s"><input semantic="INPUT" source="#hand-in"/><input semantic="OUTPUT" source="#hand-out"/><input semantic="INTERPOLATION" source="#hand-interp"/></sampler><channel source="#hand-s" target="hand/t"/></animation>
+  </library_animations>
+</COLLADA>

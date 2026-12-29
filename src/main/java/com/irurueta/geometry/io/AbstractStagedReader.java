@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.Transform4x4;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
 import com.irurueta.geometry.io.internal.core.StagedScene;
@@ -23,13 +25,16 @@ import java.io.File;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.List;
 
 /**
  * Base of the readers whose files are not in a convenient order (the coordinates can come after the faces that use
  * them, and faces can have any number of corners). In {@link #read()} the subclass reads the whole file into a
  * {@link StagedScene}, whose data is in temporary files, and the iterator then builds the chunks of each instance of a
- * mesh with an {@link IndexedChunkBuilder}, applying the transform of the instance, so chunks have no transform.
+ * mesh with an {@link IndexedChunkBuilder}, applying the transform of the instance, so chunks have no transform. The
+ * exception are the instances that belong to a node of a {@link Scene}: their chunks refer to the node, and keep its
+ * global rest matrix as transform.
  * Memory does not depend on the size of the file. Temporary files are deleted when the iterator finishes or fails,
  * and by {@link #close()} and when reading is abandoned.
  * <p>
@@ -312,6 +317,12 @@ abstract class AbstractStagedReader extends GeometryReader {
         private final double totalUnits;
 
         /**
+         * Global rest matrices of the nodes of the scene, 16 values in column-major order for each node, or null if
+         * the hierarchy is not kept.
+         */
+        private final double[] globalMatrices;
+
+        /**
          * Index of the instance being returned.
          */
         private int index;
@@ -327,6 +338,12 @@ abstract class AbstractStagedReader extends GeometryReader {
         private double completedUnits;
 
         /**
+         * Global rest transform of the node of the current instance, or null if it is the identity or there is no
+         * node.
+         */
+        private ProjectiveTransformation3D nodeTransform;
+
+        /**
          * Constructor.
          *
          * @param iteratorListener listener to be notified when the iterator finishes.
@@ -338,6 +355,7 @@ abstract class AbstractStagedReader extends GeometryReader {
                 units += unitsOf(instance.mesh());
             }
             totalUnits = units;
+            globalMatrices = scene.getScene() != null ? globalMatricesOf(scene.getScene()) : null;
             skipEmpty();
         }
 
@@ -405,7 +423,8 @@ abstract class AbstractStagedReader extends GeometryReader {
          *
          * @param instance instance.
          * @param <K>      type of the keys of the groups of its mesh.
-         * @return chunk with the transform of the instance applied.
+         * @return chunk with the transform of the instance applied and, if the instance has a node, referring to it and
+         * having its global rest matrix as transform.
          * @throws GeometryDataException if the data cannot be read.
          * @throws IOException           if an I/O error occurs.
          */
@@ -414,6 +433,7 @@ abstract class AbstractStagedReader extends GeometryReader {
             if (builder == null) {
                 builder = new IndexedChunkBuilder<>(instance.mesh(), instance.materials(),
                         getEffectiveMaxVerticesInChunk());
+                nodeTransform = instance.node() >= 0 ? globalTransformOf(instance.node()) : null;
             }
             final var current = builder;
             final var chunk = current.next();
@@ -427,6 +447,11 @@ abstract class AbstractStagedReader extends GeometryReader {
                     chunk.applyTransform();
                 }
             }
+            if (instance.node() >= 0) {
+                // applying a transform removes the node, so it is set afterwards
+                chunk.setNode(scene.getScene().getNode(instance.node()));
+                chunk.setTransform(nodeTransform);
+            }
             if (current.hasNext()) {
                 notifyReturned(completedUnits + current.getReturnedPrimitives());
             } else {
@@ -437,6 +462,19 @@ abstract class AbstractStagedReader extends GeometryReader {
                 notifyReturned(completedUnits);
             }
             return chunk;
+        }
+
+        /**
+         * Gets the global rest transform of a node.
+         *
+         * @param node index of the node.
+         * @return transform, or null if it is the identity.
+         * @throws GeometryDataException if the matrix is not a transformation.
+         */
+        private ProjectiveTransformation3D globalTransformOf(final int node) throws GeometryDataException {
+            final var offset = node * Transform4x4.MATRIX_LENGTH;
+            return GLTFScene.transformOf(
+                    Arrays.copyOfRange(globalMatrices, offset, offset + Transform4x4.MATRIX_LENGTH));
         }
 
         /**
@@ -458,6 +496,32 @@ abstract class AbstractStagedReader extends GeometryReader {
             while (index < scene.getInstances().size() && unitsOf(scene.getInstances().get(index).mesh()) == 0.0) {
                 index++;
             }
+        }
+
+        /**
+         * Computes the global rest matrices of the nodes of a scene. Parents have lower indices than their children,
+         * so a single pass is enough.
+         *
+         * @param nodes scene.
+         * @return 16 values in column-major order for each node.
+         */
+        private static double[] globalMatricesOf(final Scene nodes) {
+            final var count = nodes.getNodeCount();
+            final var result = new double[count * Transform4x4.MATRIX_LENGTH];
+            final var local = new double[Transform4x4.MATRIX_LENGTH];
+            for (var i = 0; i < count; i++) {
+                final var node = nodes.getNode(i);
+                final var offset = i * Transform4x4.MATRIX_LENGTH;
+                final var parent = node.getParent();
+                if (parent == null) {
+                    node.getLocalTransform().getMatrix(result, offset);
+                } else {
+                    node.getLocalTransform().getMatrix(local, 0);
+                    Transform4x4.multiply(result, parent.getIndex() * Transform4x4.MATRIX_LENGTH, local, 0, result,
+                            offset);
+                }
+            }
+            return result;
         }
 
         /**

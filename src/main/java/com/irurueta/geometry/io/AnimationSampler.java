@@ -17,6 +17,7 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.Transform4x4;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 /**
  * Plays an {@link Animation} of a {@link Scene}: it evaluates the channels at a time in seconds and writes the result
@@ -29,16 +30,23 @@ import java.util.LinkedHashMap;
  * take the value of the rest transform of the scene, whatever the pose had. A rest transform given as a matrix or as
  * a list of operations is decomposed into those three properties. Global matrices of the descendants of a node change
  * when it moves.</li>
+ * <li>A node that has a channel of an operation of its rest transform, which must be a list of operations, gets the
+ * local matrix given by that list, where the values without a channel are those of the rest transform, whatever the
+ * pose had. Operations are not decomposed, so a rotation can turn more than half a turn between two keyframes. A node
+ * cannot have channels of operations and of translation, rotation or scale in the same animation.</li>
  * <li>A channel of the visibility or of the morph target weights of a node does not touch its transform, which does
  * not need to be decomposed. A channel of weights sets the weights of all the morph targets of its node.</li>
- * <li>A material only gets the colours that have a channel, and a camera only the parameters that have one.</li>
+ * <li>A material only gets the colours and the opacity that have a channel, and a channel of some values of a colour
+ * only changes those. A camera only gets the parameters that have a channel.</li>
  * </ul>
  * <p>
  * Values are not clamped. Cameras whose parameters stop being valid have no projection, see
  * {@link ScenePose#getProjectionMatrix(int, float[], int)}. A sampler never fails because of the values of a colour
  * or of a camera: if the interpolation of huge keyframes overflows, an infinite colour value is replaced by the
  * largest finite one, and a colour value that is not a number by 0, while a camera parameter that is not a number is
- * set to negative infinity, which gives no projection. Morph target weights are made finite as colour values are.
+ * set to negative infinity, which gives no projection. Opacities, morph target weights and the values of operations
+ * are made finite as colour values are. An operation whose values do not give a matrix, such as a rotation around a
+ * null axis, is the identity.
  * <p>
  * Because what has no channel is not written, call {@link ScenePose#reset()} before using a pose with the sampler of
  * another animation. Otherwise whatever only the previous animation changes stays as it left it.
@@ -115,14 +123,36 @@ public final class AnimationSampler {
     private final int[] nodes;
 
     /**
-     * Channels that do not animate the transform of a node.
+     * Channels that do not animate the translation, rotation or scale of a node.
      */
     private final Output[] outputs;
 
     /**
+     * Nodes whose operations are animated, without repetitions.
+     */
+    private final OperationNode[] operationNodes;
+
+    /**
+     * Matrix of the node with animated operations that is being computed.
+     */
+    private final double[] nodeMatrix = new double[Transform4x4.MATRIX_LENGTH];
+
+    /**
+     * Matrix of the animated operation that is being computed.
+     */
+    private final double[] operationMatrix = new double[Transform4x4.MATRIX_LENGTH];
+
+    /**
+     * Working array to compute the matrix of an operation.
+     */
+    private final double[] scratch = new double[TransformOperation.SCRATCH_LENGTH];
+
+    /**
      * Translation (x, y, z), rotation quaternion (a, b, c, d), scalar first, and scale (x, y, z) of the nodes whose
      * transform is animated, 10 values per node in the order of {@link #nodes}, where properties without a channel keep
-     * the rest value. They are followed by the values of the channels of {@link #outputs}.
+     * the rest value. They are followed by the values of all the operations of the nodes of {@link #operationNodes},
+     * where values without a channel keep the rest value, and then by those of the channels of {@link #outputs} that
+     * do not animate operations.
      */
     private final double[] values;
 
@@ -133,8 +163,10 @@ public final class AnimationSampler {
      * @param scene     scene that is animated.
      * @param animation animation to play.
      * @throws IllegalArgumentException if an argument is null, a channel animates a node, material or camera that the
-     *                                  scene does not have, a property of the other type of camera or a number of
-     *                                  morph weights that is not the number of morph targets of its node, or the rest
+     *                                  scene does not have, a property of another type of camera, a number of
+     *                                  morph weights that is not the number of morph targets of its node or an
+     *                                  operation that the rest transform of its node does not have, a node has
+     *                                  channels of operations and of translation, rotation or scale, or the rest
      *                                  transform of a node cannot be decomposed into a translation, a rotation and a
      *                                  scale (for example, because it has shear or a scale is 0), some of these three
      *                                  properties have a channel and some do not.
@@ -154,15 +186,21 @@ public final class AnimationSampler {
         // position of each node in the list of nodes with an animated transform, and properties that have a channel
         final var slots = new LinkedHashMap<Integer, Integer>();
         final var animated = new int[count];
+        // position of each node in the list of nodes with animated operations
+        final var operationSlots = new LinkedHashMap<Integer, Integer>();
         var otherCount = 0;
         for (var i = 0; i < count; i++) {
             final var channel = channels.get(i);
             Scene.checkTarget(channel, scene.getNodeCount(), scene.getMaterials().size(), scene.getCameras(),
-                    node -> scene.getNode(node).getMorphTargetCount());
+                    node -> scene.getNode(node).getMorphTargetCount(),
+                    node -> scene.getNode(node).getLocalTransform());
             final var property = channel.getProperty();
             final var offset = transformOffsetOf(property);
             if (offset == NOT_TRANSFORM) {
                 otherCount++;
+                if (property == AnimationChannel.Property.OPERATION) {
+                    operationSlots.computeIfAbsent(channel.getTargetIndex(), key -> operationSlots.size());
+                }
             } else {
                 final int slot = slots.computeIfAbsent(channel.getTargetIndex(), key -> slots.size());
                 animated[slot] |= 1 << property.ordinal();
@@ -173,23 +211,44 @@ public final class AnimationSampler {
 
         nodes = slots.keySet().stream().mapToInt(Integer::intValue).toArray();
         outputs = new Output[otherCount];
+        operationNodes = new OperationNode[operationSlots.size()];
         var length = nodes.length * COMPONENTS_LENGTH;
+        for (final var entry : operationSlots.entrySet()) {
+            final int node = entry.getKey();
+            if (slots.containsKey(node)) {
+                throw new IllegalArgumentException("node " + node
+                        + " cannot have channels of operations and of translation, rotation or scale");
+            }
+            final var operationNode = new OperationNode(node,
+                    scene.getNode(node).getLocalTransform().getOperations(), length);
+            operationNodes[entry.getValue()] = operationNode;
+            length += operationNode.getLength();
+        }
         var output = 0;
         for (var i = 0; i < count; i++) {
             final var channel = channels.get(i);
             final var property = channel.getProperty();
             if (transformOffsetOf(property) == NOT_TRANSFORM) {
-                positions[i] = length;
+                final var target = channel.getTarget();
                 final var componentCount = channel.getComponentCount();
-                outputs[output] = new Output(channel.getTargetIndex(), property, length, componentCount);
+                if (property == AnimationChannel.Property.OPERATION) {
+                    positions[i] = operationNodes[operationSlots.get(target.getIndex())]
+                            .animate(target.getOperation(), target.getFirstComponent());
+                } else {
+                    positions[i] = length;
+                    length += componentCount;
+                }
+                outputs[output] = new Output(target, positions[i], componentCount);
                 output++;
-                length += componentCount;
             }
         }
 
         values = new double[length];
         for (var i = 0; i < nodes.length; i++) {
             loadRestTransform(nodes[i], animated[i], i * COMPONENTS_LENGTH);
+        }
+        for (final var operationNode : operationNodes) {
+            operationNode.load(values);
         }
     }
 
@@ -240,6 +299,10 @@ public final class AnimationSampler {
         for (var i = 0; i < outputs.length; i++) {
             apply(outputs[i], pose);
         }
+        // after the outputs, which make the values of the operations finite
+        for (var i = 0; i < operationNodes.length; i++) {
+            apply(operationNodes[i], pose);
+        }
     }
 
     /**
@@ -267,34 +330,62 @@ public final class AnimationSampler {
     }
 
     /**
-     * Writes into a pose the value of a channel that does not animate the transform of a node.
+     * Writes into a pose the value of a channel that does not animate the translation, rotation or scale of a node.
+     * The values of an operation are only made finite, because the matrix of its node is computed afterwards.
      *
      * @param output what the channel animates and where its value is.
      * @param pose   pose of the scene of this sampler.
      */
     private void apply(final Output output, final ScenePose pose) {
-        final var property = output.property();
+        final var target = output.target();
+        final var property = target.getProperty();
         final var position = output.position();
         switch (property.getTargetType()) {
             case NODE -> {
                 if (property == AnimationChannel.Property.VISIBILITY) {
-                    pose.setLocalVisible(output.target(), values[position] != 0.0);
+                    pose.setLocalVisible(target.getIndex(), values[position] != 0.0);
                 } else {
                     makeFinite(position, output.length());
-                    pose.setMorphWeights(output.target(), values, position);
+                    if (property == AnimationChannel.Property.MORPH_WEIGHTS) {
+                        pose.setMorphWeights(target.getIndex(), values, position);
+                    }
                 }
             }
             case MATERIAL -> {
                 makeFinite(position, output.length());
-                pose.setMaterialColor(output.target(), property, values, position);
+                pose.setMaterialColorComponents(target.getIndex(), property, target.getFirstComponent(),
+                        output.length(), values, position);
             }
             // a camera
             default -> {
                 final var value = values[position];
-                pose.setCameraParameter(output.target(), property,
+                pose.setCameraParameter(target.getIndex(), property,
                         Double.isNaN(value) ? Double.NEGATIVE_INFINITY : value);
             }
         }
+    }
+
+    /**
+     * Computes the local matrix of a node with animated operations and writes it into a pose.
+     *
+     * @param operationNode the node.
+     * @param pose          pose of the scene of this sampler.
+     */
+    private void apply(final OperationNode operationNode, final ScenePose pose) {
+        NodeTransform.IDENTITY.getMatrix(nodeMatrix, 0);
+        final var operations = operationNode.operations;
+        for (var i = 0; i < operations.size(); i++) {
+            var matrix = operationNode.matrices;
+            var offset = i * Transform4x4.MATRIX_LENGTH;
+            if (operationNode.animated[i]) {
+                TransformOperation.computeMatrix(operations.get(i).getType(), values, operationNode.positions[i],
+                        operationMatrix, 0, scratch);
+                matrix = operationMatrix;
+                offset = 0;
+            }
+            Transform4x4.multiply(nodeMatrix, 0, matrix, offset, nodeMatrix, 0);
+        }
+        pose.setLocalMatrix(operationNode.node, nodeMatrix, 0);
     }
 
     /**
@@ -372,13 +463,104 @@ public final class AnimationSampler {
     }
 
     /**
-     * A channel that does not animate the transform of a node.
+     * A channel that does not animate the translation, rotation or scale of a node.
      *
-     * @param target   index of the node, material or camera.
-     * @param property animated property.
+     * @param target   what the channel animates.
      * @param position position of the value of the channel in {@link #values}.
      * @param length   number of values of the channel.
      */
-    private record Output(int target, AnimationChannel.Property property, int position, int length) {
+    private record Output(AnimationTarget target, int position, int length) {
+    }
+
+    /**
+     * A node whose operations are animated.
+     */
+    private static final class OperationNode {
+
+        /**
+         * Index of the node.
+         */
+        private final int node;
+
+        /**
+         * Operations of the rest transform of the node.
+         */
+        private final List<TransformOperation> operations;
+
+        /**
+         * Position in {@link #values} of the first value of each operation.
+         */
+        private final int[] positions;
+
+        /**
+         * Whether each operation has a channel.
+         */
+        private final boolean[] animated;
+
+        /**
+         * Matrices of the operations at rest, 16 values each, which are used by those without a channel.
+         */
+        private final double[] matrices;
+
+        /**
+         * Number of values of all the operations.
+         */
+        private final int length;
+
+        /**
+         * Constructor.
+         *
+         * @param node       index of the node.
+         * @param operations operations of the rest transform of the node.
+         * @param position   position in {@link #values} of the first value of the first operation.
+         */
+        private OperationNode(final int node, final List<TransformOperation> operations, final int position) {
+            this.node = node;
+            this.operations = operations;
+            final var count = operations.size();
+            positions = new int[count];
+            animated = new boolean[count];
+            matrices = new double[count * Transform4x4.MATRIX_LENGTH];
+            var next = position;
+            for (var i = 0; i < count; i++) {
+                final var operation = operations.get(i);
+                positions[i] = next;
+                operation.getMatrix(matrices, i * Transform4x4.MATRIX_LENGTH);
+                next += TransformOperation.getValueCount(operation.getType());
+            }
+            length = next - position;
+        }
+
+        /**
+         * Gets the number of values of all the operations.
+         *
+         * @return number of values.
+         */
+        private int getLength() {
+            return length;
+        }
+
+        /**
+         * Marks an operation as animated by a channel.
+         *
+         * @param operation      position of the operation in the list.
+         * @param firstComponent first value of the operation that the channel animates.
+         * @return position in {@link #values} where the channel writes its first value.
+         */
+        private int animate(final int operation, final int firstComponent) {
+            animated[operation] = true;
+            return positions[operation] + firstComponent;
+        }
+
+        /**
+         * Writes the rest values of all the operations.
+         *
+         * @param values array where values are written.
+         */
+        private void load(final double[] values) {
+            for (var i = 0; i < positions.length; i++) {
+                operations.get(i).copyValues(values, positions[i]);
+            }
+        }
     }
 }

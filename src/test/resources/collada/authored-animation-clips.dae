@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><unit name="meter" meter="1"/><up_axis>Y_UP</up_axis></asset>
+  <library_geometries>
+<geometry id="g" name="g"><mesh><source id="g-p"><float_array id="g-p-a" count="12">0 0 0 1 0 0 0 2 0 0 0 3</float_array><technique_common><accessor source="#g-p-a" count="4" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source><vertices id="g-v"><input semantic="POSITION" source="#g-p"/></vertices><triangles count="4"><input semantic="VERTEX" source="#g-v" offset="0"/><p>0 2 1 0 1 3 0 3 2 1 2 3</p></triangles></mesh></geometry>
+  </library_geometries>
+  <library_visual_scenes>
+    <visual_scene id="vs">
+      <node id="n" name="N"><translate sid="t">0 0 0</translate><instance_geometry url="#g"/></node>
+    </visual_scene>
+  </library_visual_scenes>
+  <scene><instance_visual_scene url="#vs"/></scene>
+  <library_animations>
+    <animation id="a"><source id="a-in"><float_array id="a-in-a" count="5">0 1 2 3 4</float_array><technique_common><accessor source="#a-in-a" count="5" stride="1"><param type="float"/></accessor></technique_common></source><source id="a-out"><float_array id="a-out-a" count="5">0 10 20 30 40</float_array><technique_common><accessor source="#a-out-a" count="5" stride="1"><param type="float"/></accessor></technique_common></source><source id="a-interp"><Name_array id="a-interp-a" count="5">LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array><technique_common><accessor source="#a-interp-a" count="5" stride="1"><param type="name"/></accessor></technique_common></source><sampler id="a-s"><input semantic="INPUT" source="#a-in"/><input semantic="OUTPUT" source="#a-out"/><input semantic="INTERPOLATION" source="#a-interp"/></sampler><channel source="#a-s" target="n/t.X"/></animation>
+  </library_animations>
+  <library_animation_clips>
+    <animation_clip id="walk-id" name="walk" start="1" end="2"><instance_animation url="#a"/></animation_clip>
+    <animation_clip id="run" start="2.5" end="4"><instance_animation url="#a"/></animation_clip>
+  </library_animation_clips>
+</COLLADA>

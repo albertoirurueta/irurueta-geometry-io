@@ -19,6 +19,7 @@ import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TestFiles;
+import com.irurueta.geometry.io.TransformOperation;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
 import com.irurueta.geometry.io.internal.core.StagedScene;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
@@ -28,7 +29,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -166,9 +170,57 @@ class COLLADASceneReaderTest {
     private static final int SKEW_ANGLE = 45;
 
     /**
+     * Position of the skew among the operations of the node of a test.
+     */
+    private static final int SKEW_OPERATION = 3;
+
+    /**
      * Distance of the eye of the look at test.
      */
     private static final float EYE_DISTANCE = 5.0f;
+
+    /**
+     * Tolerance used to compare doubles.
+     */
+    private static final double TOLERANCE = 1e-12;
+
+    /**
+     * Angle in degrees of the rotations of a node.
+     */
+    private static final double ROTATION_ANGLE = 90.0;
+
+    /**
+     * Vertical field of view of a camera, in degrees.
+     */
+    private static final double YFOV = 37.5;
+
+    /**
+     * Near plane of a camera.
+     */
+    private static final double ZNEAR = 0.5;
+
+    /**
+     * Far plane of a camera.
+     */
+    private static final double ZFAR = 100.0;
+
+    /**
+     * Horizontal magnification of a camera.
+     */
+    private static final double XMAG = 2.0;
+
+    /**
+     * Library with a perspective camera, an orthographic one, one without projection and one without identifier.
+     */
+    private static final String CAMERAS = "<library_cameras><camera id=\"persp\" name=\"P\"><asset/><optics>"
+            + "<technique_common><extra/><perspective><yfov sid=\"fov\">" + YFOV + "</yfov><aspect_ratio>1"
+            + "</aspect_ratio><znear sid=\"near\">" + ZNEAR + "</znear><zfar>" + ZFAR + "</zfar><extra/>"
+            + "</perspective><orthographic/></technique_common><technique/></optics></camera>"
+            + "<camera id=\"ortho\"><optics><technique_common><orthographic><xmag>" + XMAG + "</xmag>"
+            + "</orthographic></technique_common></optics></camera>"
+            + "<camera id=\"empty\"><optics><technique_common/></optics></camera>"
+            + "<camera><optics><technique_common><perspective/></technique_common></optics></camera><extra/>"
+            + "</library_cameras>";
 
     /**
      * Positions of the square, in order.
@@ -902,6 +954,199 @@ class COLLADASceneReaderTest {
     }
 
     /**
+     * Verifies that an animated reading keeps the transformations of a node in order, with their scoped identifiers
+     * and angles in radians, and that the matrix of the node is the product of their matrices.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenAnimationEnabled_keepsOperationsAndSids() throws Exception {
+        final var transforms = "<translate sid=\"t\">1 2 3</translate><rotate sid=\"r\">0 0 1 90</rotate>"
+                + "<scale sid=\"s\">2 3 4</scale><skew sid=\"k\">45 0 1 0 1 0 0</skew>"
+                + "<lookat sid=\"l\">5 0 0 0 0 0 0 1 0</lookat><matrix>1 0 0 5 0 1 0 6 0 0 1 7 0 0 0 1</matrix>";
+
+        final var node = readNode(transforms, true);
+
+        final var operations = node.operations();
+        assertEquals(Arrays.asList("t", "r", "s", "k", "l", null),
+                operations.stream().map(TransformOperation::getName).toList());
+        assertEquals(List.of(TransformOperation.Type.TRANSLATION, TransformOperation.Type.AXIS_ROTATION,
+                        TransformOperation.Type.SCALE, TransformOperation.Type.SKEW, TransformOperation.Type.LOOK_AT,
+                        TransformOperation.Type.MATRIX),
+                operations.stream().map(TransformOperation::getType).toList());
+        assertArrayEquals(new double[]{0, 0, 1, Math.toRadians(ROTATION_ANGLE)}, operations.get(1).getValues(),
+                TOLERANCE);
+        assertEquals(Math.toRadians(SKEW_ANGLE), operations.get(SKEW_OPERATION).getValues()[0], TOLERANCE);
+        assertTrue(node.nullRotations().isEmpty());
+
+        var matrix = new double[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        for (final var operation : operations) {
+            final var local = new double[matrix.length];
+            operation.getMatrix(local, 0);
+            matrix = GLTFScene.multiply(matrix, local);
+        }
+        assertArrayEquals(matrix, node.matrix(), TOLERANCE);
+    }
+
+    /**
+     * Verifies that a rotation without axis is kept as a rotation of 0 around X, marked with its values.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenRotationHasNullAxis_keepsMarkedRotationAroundX() throws Exception {
+        final var node = readNode("<translate>1 0 0</translate><rotate sid=\"r\">0 0 0 90</rotate>", true);
+
+        assertArrayEquals(new double[]{1, 0, 0, 0}, node.operations().get(1).getValues(), 0.0);
+        assertEquals("r", node.operations().get(1).getName());
+        assertEquals(Set.of(1), node.nullRotations().keySet());
+        assertArrayEquals(new double[]{0, 0, 0, ROTATION_ANGLE}, node.nullRotations().get(1), 0.0);
+    }
+
+    /**
+     * Verifies that a skew or a look-at with values that are not finite is kept as the matrix of the static reading.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenSkewOrLookAtIsNotFinite_keepsMatrices() throws Exception {
+        final var node = readNode("<skew>nan 0 1 0 1 0 0</skew><lookat>inf 0 0 0 0 0 0 1 0</lookat>", true);
+
+        assertEquals(List.of(TransformOperation.Type.MATRIX, TransformOperation.Type.MATRIX),
+                node.operations().stream().map(TransformOperation::getType).toList());
+    }
+
+    /**
+     * Verifies that a static reading does not keep operations, camera instances nor cameras.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenAnimationDisabled_keepsOnlyMatrices() throws Exception {
+        final var node = readNode("<translate>1 0 0</translate><instance_camera url=\"#persp\"/>", false);
+
+        assertTrue(node.operations().isEmpty());
+        assertTrue(node.cameras().isEmpty());
+        try (var reading = read(CAMERAS, false)) {
+            assertTrue(reading.reader().getModel().getCameras().isEmpty());
+        }
+    }
+
+    /**
+     * Verifies that the instances of cameras of a node are kept, ignoring those that do not refer to this document.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenNodeInstancesCameras_keepsTheirIdentifiers() throws Exception {
+        final var node = readNode("<instance_camera url=\"#persp\"><extra/></instance_camera>"
+                + "<instance_camera url=\"other.dae#c\"/><instance_camera/><instance_camera url=\" #ortho \"/>",
+                true);
+
+        assertEquals(List.of("persp", "ortho"), node.cameras());
+    }
+
+    /**
+     * Verifies that both types of cameras are read with their values and scoped identifiers, and that cameras without
+     * projection or identifier are not kept.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenDocumentHasCameras_keepsThem() throws Exception {
+        try (var reading = read(CAMERAS, true)) {
+            final var cameras = reading.reader().getModel().getCameras();
+
+            assertEquals(Set.of("persp", "ortho"), cameras.keySet());
+            final var perspective = cameras.get("persp");
+            assertEquals("P", perspective.name());
+            assertEquals(COLLADAModel.CameraType.PERSPECTIVE, perspective.type());
+            assertEquals(Map.of(COLLADAModel.Camera.YFOV, new COLLADAModel.CameraValue(YFOV, "fov"),
+                    COLLADAModel.Camera.ASPECT_RATIO, new COLLADAModel.CameraValue(1.0, null),
+                    COLLADAModel.Camera.ZNEAR, new COLLADAModel.CameraValue(ZNEAR, "near"),
+                    COLLADAModel.Camera.ZFAR, new COLLADAModel.CameraValue(ZFAR, null)), perspective.values());
+            final var orthographic = cameras.get("ortho");
+            assertNull(orthographic.name());
+            assertEquals(COLLADAModel.CameraType.ORTHOGRAPHIC, orthographic.type());
+            assertEquals(Map.of(COLLADAModel.Camera.XMAG, new COLLADAModel.CameraValue(XMAG, null)),
+                    orthographic.values());
+        }
+    }
+
+    /**
+     * Verifies that a camera with a malformed number does not make a static reading fail, but makes an animated one
+     * fail.
+     *
+     * @param value content of the field of view.
+     * @throws Exception if the static reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"wide", "", "1 2"})
+    void read_whenCameraIsWrong_failsOnlyWithAnimationEnabled(final String value) throws Exception {
+        final var body = "<library_cameras><camera id=\"c\"><optics><technique_common><perspective><yfov>" + value
+                + "</yfov></perspective></technique_common></optics></camera></library_cameras>";
+
+        try (var reading = read(body, false)) {
+            assertTrue(reading.scene().getInstances().isEmpty());
+        }
+        assertThrows(GeometryDataException.class, () -> read(body, true));
+    }
+
+    /**
+     * Verifies that the scoped identifiers of colors and floats of an effect are kept.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenEffectHasSids_keepsThemInProperties() throws Exception {
+        final var body = "<library_effects><effect id=\"fx\"><profile_COMMON><technique><phong>"
+                + "<diffuse><color sid=\"d\">1 0 0 1</color></diffuse>"
+                + "<shininess><float sid=\"n\">32</float></shininess><ambient><color>0 0 0 1</color></ambient>"
+                + "</phong></technique></profile_COMMON></effect></library_effects>";
+
+        try (var reading = read(body, true)) {
+            final var properties = reading.reader().getModel().getEffects().get("fx").properties();
+
+            assertEquals("d", properties.get(COLLADAModel.DIFFUSE).sid());
+            assertEquals("n", properties.get(COLLADAModel.SHININESS).sid());
+            assertNull(properties.get(COLLADAModel.AMBIENT).sid());
+        }
+    }
+
+    /**
+     * Verifies that an animated reading of a sample stages the same data as a static one, with its instances in nodes
+     * instead of with their global transforms.
+     *
+     * @param name name of the sample.
+     * @throws Exception if reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"collada/assimp-cube_triangulate.dae", "collada/assimp-kwxport_test_vcolors.dae"})
+    void read_whenSampleIsReadWithAnimation_givesTheSameChunks(final String name) throws Exception {
+        final var xml = Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
+
+        try (var expected = new COLLADASceneReader(BUFFERED_INTS).read(stream(xml));
+             var actual = new COLLADASceneReader(BUFFERED_INTS, true).read(stream(xml))) {
+            assertNull(expected.getScene());
+            assertNotNull(actual.getScene());
+            assertEquals(expected.getInstances().size(), actual.getInstances().size());
+            for (var i = 0; i < expected.getInstances().size(); i++) {
+                assertTrue(actual.getInstances().get(i).node() >= 0);
+                final var expectedChunks = meshChunksOf(expected.getInstances().get(i));
+                final var actualChunks = meshChunksOf(actual.getInstances().get(i));
+
+                assertEquals(expectedChunks.size(), actualChunks.size());
+                for (var j = 0; j < expectedChunks.size(); j++) {
+                    assertArrayEquals(expectedChunks.get(j).getVerticesCoordinatesData(),
+                            actualChunks.get(j).getVerticesCoordinatesData());
+                    assertArrayEquals(expectedChunks.get(j).getIndicesData(), actualChunks.get(j).getIndicesData());
+                    assertArrayEquals(expectedChunks.get(j).getNormalsData(), actualChunks.get(j).getNormalsData());
+                }
+            }
+        }
+    }
+
+    /**
      * Gets the transformations to test.
      *
      * @return transformation and the expected coordinates of the triangle (0, 0, 0), (1, 0, 0), (1, 1, 0).
@@ -921,7 +1166,9 @@ class COLLADASceneReaderTest {
                 Arguments.of("<skew>" + SKEW_ANGLE + " 0 1 0 1 0 0</skew>", new float[]{0, 0, 0, 1, 0, 0, 2, 1, 0}),
                 Arguments.of("<skew>" + SKEW_ANGLE + " 0 0 0 1 0 0</skew>", new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0}),
                 Arguments.of("<lookat>0 0 " + EYE_DISTANCE + " 0 0 0 0 1 0</lookat>",
-                        new float[]{0, 0, -EYE_DISTANCE, 1, 0, -EYE_DISTANCE, 1, 1, -EYE_DISTANCE}),
+                        new float[]{0, 0, EYE_DISTANCE, 1, 0, EYE_DISTANCE, 1, 1, EYE_DISTANCE}),
+                Arguments.of("<lookat>" + EYE_DISTANCE + " 0 0 0 0 0 0 1 0</lookat>",
+                        new float[]{EYE_DISTANCE, 0, 0, EYE_DISTANCE, 0, -1, EYE_DISTANCE, 1, -1}),
                 Arguments.of("<lookat>0 0 1 0 0 1 0 1 0</lookat>", new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0}),
                 Arguments.of("<lookat>0 0 1 0 0 0 0 0 1</lookat>", new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0}));
     }
@@ -1173,6 +1420,37 @@ class COLLADASceneReaderTest {
     }
 
     /**
+     * Reads a document with the given content.
+     *
+     * @param body             content of the document.
+     * @param animationEnabled true for an animated reading.
+     * @return reader and scene, which the caller closes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be read.
+     */
+    private static Reading read(final String body, final boolean animationEnabled)
+            throws IOException, GeometryDataException {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, animationEnabled);
+        return new Reading(reader, reader.read(stream(document(body))));
+    }
+
+    /**
+     * Reads a node with identifier n and the given content.
+     *
+     * @param content          content of the node.
+     * @param animationEnabled true for an animated reading.
+     * @return node of the model.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be read.
+     */
+    private static COLLADAModel.Node readNode(final String content, final boolean animationEnabled)
+            throws IOException, GeometryDataException {
+        try (var reading = read(scene("<node id=\"n\">" + content + "</node>"), animationEnabled)) {
+            return reading.reader().getModel().getNodes().get("n");
+        }
+    }
+
+    /**
      * Reads a document and builds all its chunks.
      *
      * @param xml document.
@@ -1231,6 +1509,25 @@ class COLLADASceneReaderTest {
     }
 
     /**
+     * Builds the chunks of the mesh of an instance, without its transform.
+     *
+     * @param instance instance.
+     * @param <K>      type of the keys of the mesh.
+     * @return chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staged data cannot be read.
+     */
+    private static <K> List<DataChunk> meshChunksOf(final StagedScene.Instance<K> instance)
+            throws IOException, GeometryDataException {
+        final var result = new ArrayList<DataChunk>();
+        final var builder = new IndexedChunkBuilder<>(instance.mesh(), instance.materials(), MAX_VERTICES);
+        while (builder.hasNext()) {
+            result.add(builder.next());
+        }
+        return result;
+    }
+
+    /**
      * Gets the coordinates of the corners of a triangle of a chunk.
      *
      * @param chunk    chunk.
@@ -1245,5 +1542,19 @@ class COLLADASceneReaderTest {
             System.arraycopy(chunk.getVerticesCoordinatesData(), vertex * COORDS, result, corner * COORDS, COORDS);
         }
         return result;
+    }
+
+    /**
+     * A reading of a document.
+     *
+     * @param reader reader that read it.
+     * @param scene  staged scene.
+     */
+    private record Reading(COLLADASceneReader reader, StagedScene scene) implements AutoCloseable {
+
+        @Override
+        public void close() {
+            scene.close();
+        }
     }
 }

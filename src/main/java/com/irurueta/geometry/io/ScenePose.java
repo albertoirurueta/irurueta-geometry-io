@@ -22,8 +22,8 @@ import java.util.Arrays;
 
 /**
  * Pose of a {@link Scene}: the local transform and the visibility that each node has at a given moment, the
- * parameters of its cameras, the colours of its materials and the weights of the morph targets of its nodes, and the
- * matrices that result from them.
+ * parameters of its cameras, the colours and opacities of its materials and the weights of the morph targets of its
+ * nodes, and the matrices that result from them.
  * <p>
  * A new pose is the rest pose, that is, every node, camera and material has the values defined in the scene.
  * Changing a pose changes neither its scene, its materials nor other poses of the same scene.
@@ -51,8 +51,8 @@ import java.util.Arrays;
  * <p>
  * All arrays are created by the constructor, and no other method allocates memory, except to report an error. A
  * pose holds in the heap 42 {@code double} values, two {@code int} and three {@code boolean} values for each node,
- * 2 {@code double} values for each morph target of each node, 6 {@code double} values for each camera, and 16
- * {@code double} and 5 {@code boolean} values for each material.
+ * 2 {@code double} values for each morph target of each node, 6 {@code double} values for each camera, and 17
+ * {@code double} and 6 {@code boolean} values for each material.
  * It also holds 32 {@code double} values to compute joint matrices, whatever the number of skins and joints.
  * <p>
  * Instances are not safe for several threads, not even to read them: use one pose for each thread. The scene can be
@@ -581,8 +581,9 @@ public final class ScenePose {
      * none.
      *
      * @param camera   index of the camera.
-     * @param property a property of the type of the camera: vertical field of view (radians) or aspect ratio of a
-     *                 perspective one, half width or half height of an orthographic one, or near or far.
+     * @param property a property of the type of the camera: field of view (radians) or aspect ratio of a
+     *                 perspective one, whose field of view is the horizontal one if the camera is horizontal and the
+     *                 vertical one otherwise, half width or half height of an orthographic one, or near or far.
      * @param value    new value, which can be infinite.
      * @throws IllegalArgumentException if there is no camera with the given index, the camera does not have the
      *                                  property or the value is {@code NaN}. The pose is not changed in that case.
@@ -607,6 +608,9 @@ public final class ScenePose {
     /**
      * Writes the projection matrix of a camera with its own aspect ratio, or half width. Depth goes from -1 to 1.
      * <p>
+     * The vertical field of view of a horizontal camera is the one that its horizontal field of view and its aspect
+     * ratio give.
+     * <p>
      * There is no projection if the camera has no aspect ratio or its parameters are not valid (for example, far is
      * not greater than near): zeros are written.
      *
@@ -625,6 +629,9 @@ public final class ScenePose {
      * Writes the projection matrix of a camera for the aspect ratio of a viewport, which is used instead of that of
      * the camera: the vertical field of view, or the half height, is kept and the horizontal extent changes. Depth
      * goes from -1 to 1.
+     * <p>
+     * A horizontal camera that has an aspect ratio of its own keeps the vertical field of view that it gives, and one
+     * without it keeps its horizontal field of view, so that the vertical extent is what changes.
      * <p>
      * There is no projection if the parameters of the camera are not valid: zeros are written.
      *
@@ -646,13 +653,14 @@ public final class ScenePose {
      * Sets a colour of a material in this pose, which makes it available. The material is not changed.
      *
      * @param material index of the material.
-     * @param property a colour property: 4 values for the base colour and 3 for the others, in the colour space
-     *                 described by {@link AnimationChannel.Property}. They are not clamped.
+     * @param property a colour property, with 4 values for the base colour and 3 for the others, in the colour space
+     *                 described by {@link AnimationChannel.Property}, or the opacity, with 1 value, which is
+     *                 independent of the alpha of the base colour. Values are not clamped.
      * @param values   array containing the values, which are copied.
      * @param offset   position of the values.
-     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour,
-     *                                  the array is null, the range does not fit in it or a value is not finite. The
-     *                                  pose is not changed in that case.
+     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour nor
+     *                                  the opacity, the array is null, the range does not fit in it or a value is not
+     *                                  finite. The pose is not changed in that case.
      */
     public void setMaterialColor(final int material, final AnimationChannel.Property property, final double[] values,
                                  final int offset) {
@@ -660,17 +668,18 @@ public final class ScenePose {
     }
 
     /**
-     * Writes a colour that a material has in this pose. A colour that is not available is written as zeros, except
-     * the base colour, which is opaque white.
+     * Writes a colour or the opacity that a material has in this pose. A colour that is not available is written as
+     * zeros, except the base colour, which is opaque white. An opacity that is not available is written as 1.
      *
      * @param material index of the material.
-     * @param property a colour property: 4 values are written for the base colour and 3 for the others.
+     * @param property a colour property, for which 4 values are written for the base colour and 3 for the others, or
+     *                 the opacity, for which 1 value is written.
      * @param result   array where the values are stored.
      * @param offset   position of the values.
      * @return true if the material or this pose has that colour.
-     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour,
-     *                                  the array is null or the values do not fit in it. Nothing is written in that
-     *                                  case.
+     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour nor
+     *                                  the opacity, the array is null or the values do not fit in it. Nothing is
+     *                                  written in that case.
      */
     public boolean getMaterialColor(final int material, final AnimationChannel.Property property,
                                     final float[] result, final int offset) {
@@ -714,6 +723,27 @@ public final class ScenePose {
      */
     public void getMorphWeights(final int node, final float[] result, final int offset) {
         morphs.get(node, result, offset);
+    }
+
+    /**
+     * Sets some consecutive values of a colour of a material in this pose, which makes the colour available, and keeps
+     * the other values.
+     *
+     * @param material       index of the material.
+     * @param property       a colour property or the opacity.
+     * @param firstComponent first value of the colour that is set.
+     * @param componentCount number of values that are set.
+     * @param values         array containing the values, which are copied.
+     * @param offset         position of the values.
+     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour nor
+     *                                  the opacity, the values are not in the colour, the array is null, the range
+     *                                  does not fit in it or a value is not finite. The pose is not changed in that
+     *                                  case.
+     */
+    void setMaterialColorComponents(final int material, final AnimationChannel.Property property,
+                                    final int firstComponent, final int componentCount, final double[] values,
+                                    final int offset) {
+        colors.setComponents(material, property, firstComponent, componentCount, values, offset);
     }
 
     /**

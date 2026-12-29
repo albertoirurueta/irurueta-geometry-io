@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,10 +29,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -129,6 +134,246 @@ class COLLADAReaderTest {
             + "<instance_material symbol=\"m\" target=\"#mat\"/></technique_common></bind_material>"
             + "</instance_geometry></node></visual_scene></library_visual_scenes>"
             + "<scene><instance_visual_scene url=\"#vs\"/></scene></COLLADA>";
+
+    /**
+     * Animated file with nested, instanced, look at, mirrored, skewed and controller nodes.
+     */
+    private static final String HIERARCHY_FILE = "collada/authored-animated-hierarchy.dae";
+
+    /**
+     * File with an animated node for each kind of target and interpolation.
+     */
+    private static final String TARGETS_FILE = "collada/authored-animation-targets.dae";
+
+    /**
+     * File with two clips.
+     */
+    private static final String CLIPS_FILE = "collada/authored-animation-clips.dae";
+
+    /**
+     * File with an animated material.
+     */
+    private static final String MATERIAL_FILE = "collada/authored-animated-material.dae";
+
+    /**
+     * File of version 1.5 with cameras under animated look at elements.
+     */
+    private static final String CAMERAS_FILE = "collada/authored-animated-cameras.dae";
+
+    /**
+     * Animated scene in centimeters with Z up.
+     */
+    private static final String SCENE_COLLADA_FILE = "collada/authored-animated-scene.dae";
+
+    /**
+     * The same animated scene as glTF, in meters with Y up.
+     */
+    private static final String SCENE_GLTF_FILE = "collada/authored-animated-scene.gltf";
+
+    /**
+     * Relative tolerance of positions, with respect to the size of the model.
+     */
+    private static final double POSITION_TOLERANCE = 1e-5;
+
+    /**
+     * Tolerance of values computed in floats.
+     */
+    private static final double FLOAT_TOLERANCE = 1e-4;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Times of the keyframes of the file of targets.
+     */
+    private static final double[] KEY_TIMES = {1.0, 3.0, 5.0};
+
+    /**
+     * Values of the keyframes of the file of targets.
+     */
+    private static final double[] KEY_VALUES = {10.0, 40.0, 20.0};
+
+    /**
+     * First control value of each Bezier segment.
+     */
+    private static final double[] FIRST_CONTROLS = {35.0, 70.0};
+
+    /**
+     * Second control value of each Bezier segment.
+     */
+    private static final double[] SECOND_CONTROLS = {15.0, 0.0};
+
+    /**
+     * Derivative over each Hermite segment at its start.
+     */
+    private static final double[] START_TANGENTS = {60.0, 15.0};
+
+    /**
+     * Derivative over each Hermite segment at its end.
+     */
+    private static final double[] END_TANGENTS = {-30.0, 90.0};
+
+    /**
+     * Times at which targets are sampled: before, at, between and after the keyframes.
+     */
+    private static final double[] TARGET_TIMES = {0.0, 1.0, 1.5, 2.0, 3.0, 4.5, 5.0, 6.0};
+
+    /**
+     * Times at which the COLLADA and glTF scenes are compared.
+     */
+    private static final double[] SCENE_TIMES = {0.0, 0.25, 0.5, 1.0, 1.3, 2.0, 3.0};
+
+    /**
+     * Unsupported number of joints for the default number of influences.
+     */
+    private static final int TOO_FEW_JOINTS = 11;
+
+    /**
+     * Duration of the first clip.
+     */
+    private static final double WALK_DURATION = 1.0;
+
+    /**
+     * Duration of the second clip.
+     */
+    private static final double RUN_DURATION = 1.5;
+
+    /**
+     * Duration of the animation of the file of clips without them.
+     */
+    private static final double WHOLE_DURATION = 4.0;
+
+    /**
+     * Translation at the start of the first clip.
+     */
+    private static final double WALK_START = 10.0;
+
+    /**
+     * Translation at the end of the first clip.
+     */
+    private static final double WALK_END = 20.0;
+
+    /**
+     * Translation at the start of the second clip.
+     */
+    private static final double RUN_START = 25.0;
+
+    /**
+     * Translation at the end of the second clip.
+     */
+    private static final double RUN_END = 40.0;
+
+    /**
+     * Time in the middle of the animations of materials.
+     */
+    private static final double HALF_TIME = 0.5;
+
+    /**
+     * Time of the end of the animations of materials, or of the middle of those of cameras.
+     */
+    private static final double END_TIME = 1.0;
+
+    /**
+     * Ambient color in the middle of the animation.
+     */
+    private static final float[] MIDDLE_AMBIENT = {0.5f, 0.25f, 0.125f};
+
+    /**
+     * Diffuse color in the middle of the animation.
+     */
+    private static final float[] MIDDLE_DIFFUSE = {0.8f, 0.6f, 0.4f};
+
+    /**
+     * Specular color in the middle of the animation.
+     */
+    private static final float[] MIDDLE_SPECULAR = {0.25f, 0.25f, 0.25f};
+
+    /**
+     * Emissive color in the middle of the animation.
+     */
+    private static final float[] MIDDLE_EMISSION = {0.1f, 0.2f, 0.5f};
+
+    /**
+     * Opacity in the middle of the animation.
+     */
+    private static final float[] MIDDLE_OPACITY = {0.5f};
+
+    /**
+     * Ambient color at the end of the animation.
+     */
+    private static final float[] END_AMBIENT = {1.0f, 0.5f, 0.25f};
+
+    /**
+     * Diffuse color at the end of the animation.
+     */
+    private static final float[] END_DIFFUSE = {0.8f, 1.0f, 0.4f};
+
+    /**
+     * Specular color at the end of the animation.
+     */
+    private static final float[] END_SPECULAR = {0.0f, 0.0f, 0.0f};
+
+    /**
+     * Emissive color at the end of the animation.
+     */
+    private static final float[] END_EMISSION = {0.1f, 0.2f, 1.0f};
+
+    /**
+     * Opacity at the end of the animation.
+     */
+    private static final float[] END_OPACITY = {0.0f};
+
+    /**
+     * Position of the perspective camera in the middle of the animation.
+     */
+    private static final double[] PERSPECTIVE_EYE = {3.0, 0.0, 10.0};
+
+    /**
+     * Point that the perspective camera looks at in the middle.
+     */
+    private static final double[] PERSPECTIVE_INTEREST = {0.0, 1.0, 0.0};
+
+    /**
+     * Position of the orthographic camera in the middle of the animation.
+     */
+    private static final double[] ORTHOGRAPHIC_EYE = {7.0, 0.0, 0.0};
+
+    /**
+     * Point that the orthographic camera looks at.
+     */
+    private static final double[] ORTHOGRAPHIC_INTEREST = {0.0, 0.0, 0.0};
+
+    /**
+     * Horizontal field of view in degrees in the middle.
+     */
+    private static final double MIDDLE_HORIZONTAL_FIELD_OF_VIEW = 80.0;
+
+    /**
+     * Half width of the orthographic camera in the middle.
+     */
+    private static final double MIDDLE_HALF_WIDTH = 6.0;
+
+    /**
+     * Half height of the orthographic camera.
+     */
+    private static final double HALF_HEIGHT = 3.0;
+
+    /**
+     * Channels of the second animation of the file with a hierarchy.
+     */
+    private static final int SHARED_CHANNELS = 6;
+
+    /**
+     * Y translation of the matrix with an animated element.
+     */
+    private static final double ELEMENT_Y = 8.0;
+
+    /**
+     * Z translation of the matrix with an animated element.
+     */
+    private static final double ELEMENT_Z = 9.0;
 
     /**
      * Temporary folder.
@@ -415,6 +660,644 @@ class COLLADAReaderTest {
         final var json = Files.readString(gltf.toPath(), StandardCharsets.UTF_8);
         assertTrue(json.contains("\"images\""));
         assertTrue(json.contains(TEXTURE));
+    }
+
+    /**
+     * Checks that a static reading does not depend on the animations, clips and cameras of the file.
+     *
+     * @param fileName name of the file.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {HIERARCHY_FILE, "collada/assimp-cube_triangulate.dae",
+            "collada/assimp-kwxport_test_vcolors.dae"})
+    void read_whenAnimationsAreRemoved_givesTheSameStaticChunks(final String fileName) throws Exception {
+        final var file = TestFiles.get(fileName);
+        final var stripped = write("stripped.dae", Files.readString(file.toPath(), StandardCharsets.UTF_8)
+                .replaceAll("(?s)<library_(animations|animation_clips|cameras)>.*?</library_\\1>", "")
+                .replaceAll("<instance_camera [^>]*/>", ""));
+
+        try (final var reader = new COLLADAReader(file);
+             final var other = new COLLADAReader(stripped)) {
+            final var chunks = readAll(reader);
+            final var expected = readAll(other);
+
+            assertNull(reader.getScene());
+            assertEquals(expected.size(), chunks.size());
+            for (var i = 0; i < chunks.size(); i++) {
+                final var chunk = chunks.get(i);
+                assertNull(chunk.getNode());
+                assertNull(chunk.getTransform());
+                assertEquals(expected.get(i).getName(), chunk.getName());
+                assertArrayEquals(expected.get(i).getVerticesCoordinatesData(),
+                        chunk.getVerticesCoordinatesData());
+                assertArrayEquals(expected.get(i).getNormalsData(), chunk.getNormalsData());
+                assertArrayEquals(expected.get(i).getIndicesData(), chunk.getIndicesData());
+            }
+        }
+    }
+
+    /**
+     * Checks that an animated reading in the rest pose gives the positions of a static one.
+     *
+     * @param fileName name of the file.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {HIERARCHY_FILE, "collada/assimp-cube_triangulate.dae",
+            "collada/assimp-kwxport_test_vcolors.dae"})
+    void read_whenAnimatedInRestPose_givesTheStaticPositions(final String fileName) throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(fileName));
+             final var animated = new COLLADAReader(TestFiles.get(fileName))) {
+            animated.setAnimationEnabled(true);
+            final var expected = readAll(reader);
+            final var chunks = readAll(animated);
+            final var pose = new ScenePose(animated.getScene());
+
+            assertEquals(expected.size(), chunks.size());
+            final var tolerance = POSITION_TOLERANCE * sizeOf(expected);
+            for (var i = 0; i < chunks.size(); i++) {
+                final var chunk = chunks.get(i);
+                assertNotNull(chunk.getNode());
+                assertEquals(expected.get(i).getName(), chunk.getName());
+                assertEquals(expected.get(i).getIndicesData().length, chunk.getIndicesData().length);
+                assertPositions(expected.get(i).getVerticesCoordinatesData(), positionsOf(pose, chunk), tolerance);
+            }
+        }
+    }
+
+    /**
+     * Checks that the hierarchy has a node for each visit, with the copies of the instanced nodes and their cameras.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenAnimatedHierarchy_givesNodesAnimationsAndCameras() throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(HIERARCHY_FILE))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+
+            assertEquals(2, scene.getNodes().stream().filter(n -> "Shared".equals(n.getName())).count());
+            assertEquals(2, scene.getNodes().stream().filter(n -> "leaf".equals(n.getName())).count());
+            assertEquals(1, scene.getCameras().size());
+            assertEquals(2, scene.getAnimations().size());
+            assertEquals("c", scene.getAnimations().getFirst().getName());
+            // the animation of the shared node has a channel for each copy
+            assertEquals(SHARED_CHANNELS, scene.getAnimations().get(1).getChannels().size());
+        }
+    }
+
+    /**
+     * Checks each kind of target with each interpolation at, between and outside keyframes.
+     *
+     * @param kind          kind of target.
+     * @param interpolation interpolation.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("targets")
+    void sample_whenTargetAndInterpolation_givesExpectedMatrix(final String kind, final String interpolation)
+            throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(TARGETS_FILE))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+            final var name = kind + "-" + interpolation.toLowerCase(Locale.ROOT);
+            final var node = scene.getNodes().stream().filter(n -> name.equals(n.getName())).findFirst()
+                    .orElseThrow().getIndex();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var matrix = new float[MATRIX_VALUES];
+
+            for (final var time : TARGET_TIMES) {
+                sampler.sample(time, pose);
+                pose.getGlobalMatrix(node, matrix, 0);
+
+                final var expected = expectedMatrix(kind, curve(interpolation, time));
+                for (var i = 0; i < MATRIX_VALUES; i++) {
+                    assertEquals(expected[i], matrix[i], FLOAT_TOLERANCE, "time " + time + " value " + i);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that each clip gives an animation with its duration, whose times start at 0.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenTwoClips_givesTwoAnimations() throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(CLIPS_FILE))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+
+            assertEquals(2, scene.getAnimations().size());
+            final var walk = scene.getAnimations().get(0);
+            final var run = scene.getAnimations().get(1);
+            assertEquals("walk", walk.getName());
+            assertEquals("run", run.getName());
+            assertEquals(WALK_DURATION, walk.getDuration(), ABSOLUTE_ERROR);
+            assertEquals(RUN_DURATION, run.getDuration(), ABSOLUTE_ERROR);
+            assertEquals(WALK_START, translationX(scene, walk, 0.0), FLOAT_TOLERANCE);
+            assertEquals(WALK_END, translationX(scene, walk, walk.getDuration()), FLOAT_TOLERANCE);
+            assertEquals(RUN_START, translationX(scene, run, 0.0), FLOAT_TOLERANCE);
+            assertEquals(RUN_END, translationX(scene, run, run.getDuration()), FLOAT_TOLERANCE);
+        }
+    }
+
+    /**
+     * Checks that a file without clips gives a single animation.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenNoClips_givesOneAnimation() throws Exception {
+        final var file = write("noclips.dae", Files.readString(TestFiles.get(CLIPS_FILE).toPath())
+                .replaceAll("(?s)<library_animation_clips>.*</library_animation_clips>", ""));
+
+        try (final var reader = new COLLADAReader(file)) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+
+            assertEquals(1, scene.getAnimations().size());
+            final var animation = scene.getAnimations().getFirst();
+            assertNull(animation.getName());
+            assertEquals(WHOLE_DURATION, animation.getDuration(), ABSOLUTE_ERROR);
+            assertEquals(RUN_END, translationX(scene, animation, animation.getDuration()), FLOAT_TOLERANCE);
+        }
+    }
+
+    /**
+     * Checks that the colors and the opacity of a material are animated, and that the material of the chunks does not
+     * change.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenAnimatedMaterial_samplesColorsAndKeepsMaterial() throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(MATERIAL_FILE));
+             final var animated = new COLLADAReader(TestFiles.get(MATERIAL_FILE))) {
+            animated.setAnimationEnabled(true);
+            final var expected = readAll(reader).getFirst().getMaterial();
+            final var material = readAll(animated).getFirst().getMaterial();
+            final var scene = animated.getScene();
+
+            assertSameMaterial(expected, material);
+            assertEquals(0, scene.getMaterialIndex(material));
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            sampler.sample(HALF_TIME, pose);
+            assertColor(pose, AnimationChannel.Property.AMBIENT_COLOR, MIDDLE_AMBIENT);
+            assertColor(pose, AnimationChannel.Property.DIFFUSE_COLOR, MIDDLE_DIFFUSE);
+            assertColor(pose, AnimationChannel.Property.SPECULAR_COLOR, MIDDLE_SPECULAR);
+            assertColor(pose, AnimationChannel.Property.EMISSIVE_COLOR, MIDDLE_EMISSION);
+            assertColor(pose, AnimationChannel.Property.OPACITY, MIDDLE_OPACITY);
+            sampler.sample(END_TIME, pose);
+            assertColor(pose, AnimationChannel.Property.AMBIENT_COLOR, END_AMBIENT);
+            assertColor(pose, AnimationChannel.Property.DIFFUSE_COLOR, END_DIFFUSE);
+            assertColor(pose, AnimationChannel.Property.SPECULAR_COLOR, END_SPECULAR);
+            assertColor(pose, AnimationChannel.Property.EMISSIVE_COLOR, END_EMISSION);
+            assertColor(pose, AnimationChannel.Property.OPACITY, END_OPACITY);
+            assertSameMaterial(expected, material);
+        }
+    }
+
+    /**
+     * Checks that a COLLADA scene in centimeters with Z up and the same scene in glTF evaluate to the same positions.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenSameSceneAsGltf_evaluatesToSamePositions() throws Exception {
+        try (final var collada = new COLLADAReader(TestFiles.get(SCENE_COLLADA_FILE));
+             final var gltf = new GLTFReader(TestFiles.get(SCENE_GLTF_FILE))) {
+            collada.setAnimationEnabled(true);
+            gltf.setAnimationEnabled(true);
+            final var chunks = readAll(collada);
+            final var expected = new ArrayList<DataChunk>();
+            final var iterator = gltf.read();
+            while (iterator.hasNext()) {
+                expected.add(iterator.next());
+            }
+            assertEquals(COLLADAUpAxis.Z, collada.getUpAxis());
+            final var unit = (float) collada.getMetersPerUnit();
+            final var sampler = new AnimationSampler(collada.getScene(),
+                    collada.getScene().getAnimations().getFirst());
+            final var gltfSampler = new AnimationSampler(gltf.getScene(),
+                    gltf.getScene().getAnimations().getFirst());
+            final var pose = new ScenePose(collada.getScene());
+            final var gltfPose = new ScenePose(gltf.getScene());
+
+            assertEquals(2, chunks.size());
+            assertEquals(expected.size(), chunks.size());
+            for (final var time : SCENE_TIMES) {
+                sampler.sample(time, pose);
+                gltfSampler.sample(time, gltfPose);
+                for (var i = 0; i < chunks.size(); i++) {
+                    final var positions = positionsOf(pose, chunks.get(i));
+                    for (var j = 0; j < positions.length; j += CORNERS) {
+                        final var y = positions[j + 1];
+                        positions[j] *= unit;
+                        positions[j + 1] = positions[j + 2] * unit;
+                        positions[j + 2] = -y * unit;
+                    }
+                    // the order of the vertices of the chunks differs, so corners of triangles are compared
+                    assertPositions(cornersOf(expected.get(i), positionsOf(gltfPose, expected.get(i))),
+                            cornersOf(chunks.get(i), positions), FLOAT_TOLERANCE);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that an unsupported interpolation fails with its name, and leaves no scene nor lock.
+     *
+     * @param interpolation unsupported interpolation.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"BSPLINE", "CARDINAL"})
+    void read_whenUnsupportedInterpolation_throwsGeometryDataException(final String interpolation)
+            throws Exception {
+        final var content = Files.readString(TestFiles.get(CLIPS_FILE).toPath());
+        final var file = write("unsupported.dae", content.replace("LINEAR", interpolation));
+
+        try (final var reader = new COLLADAReader(TestFiles.get(CLIPS_FILE))) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            reader.setFile(file);
+
+            final var error = assertThrows(GeometryDataException.class, reader::read);
+
+            assertTrue(error.getMessage().contains(interpolation), error.getMessage());
+            assertNull(reader.getScene());
+            assertFalse(reader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that a static reading skips wrong animations and cameras without parsing them, which an animated one
+     * rejects.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenWrongAnimationsAndStatic_skipsThem() throws Exception {
+        final var file = write("wrong.dae", SQUARE.replace("<library_images>",
+                "<library_animations><animation><source id=\"s\"><float_array count=\"x\">y</float_array></source>"
+                        + "</animation></library_animations><library_animation_clips><animation_clip start=\"z\"/>"
+                        + "</library_animation_clips><library_images>"));
+
+        try (final var reader = new COLLADAReader(file)) {
+            assertEquals(2, countTriangles(readAll(reader)));
+
+            reader.setAnimationEnabled(true);
+            assertThrows(GeometryDataException.class, reader::read);
+            assertNull(reader.getScene());
+        }
+    }
+
+    /**
+     * Checks that cameras of both types follow their animated look at.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenCamerasUnderAnimatedLookAt_followTheTarget() throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(CAMERAS_FILE))) {
+            reader.setAnimationEnabled(true);
+            assertTrue(readAll(reader).isEmpty());
+            final var scene = reader.getScene();
+
+            assertEquals(2, scene.getCameras().size());
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            sampler.sample(END_TIME, pose);
+
+            // the eye of the first camera goes from (0, 0, 10) to (6, 0, 10), and its interest to (0, 2, 0)
+            assertLooksAt(pose, 0, PERSPECTIVE_EYE, PERSPECTIVE_INTEREST);
+            // the X of the eye of the second one goes from 5 to 9
+            assertLooksAt(pose, 1, ORTHOGRAPHIC_EYE, ORTHOGRAPHIC_INTEREST);
+            assertTrue(scene.getCameras().getFirst().isHorizontal());
+            assertEquals(Math.toRadians(MIDDLE_HORIZONTAL_FIELD_OF_VIEW), pose.getCameraParameter(0,
+                    AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW), FLOAT_TOLERANCE);
+            assertEquals(MIDDLE_HALF_WIDTH, pose.getCameraParameter(1, AnimationChannel.Property.HALF_WIDTH),
+                    FLOAT_TOLERANCE);
+            assertEquals(HALF_HEIGHT, pose.getCameraParameter(1, AnimationChannel.Property.HALF_HEIGHT),
+                    FLOAT_TOLERANCE);
+        }
+    }
+
+    /**
+     * Checks that the scene is available after reading and closing, and that a later reading without animation
+     * discards it.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void getScene_whenReadAgainWithoutAnimation_isNull() throws Exception {
+        final var reader = new COLLADAReader(TestFiles.get(CLIPS_FILE));
+        assertFalse(reader.isAnimationEnabled());
+        reader.setAnimationEnabled(true);
+        assertTrue(reader.isAnimationEnabled());
+        assertNull(reader.getScene());
+
+        readAll(reader);
+        assertNotNull(reader.getScene());
+        reader.setAnimationEnabled(false);
+        assertNull(reader.getScene());
+
+        reader.setFile(TestFiles.get(CLIPS_FILE));
+        final var chunks = readAll(reader);
+        assertNull(reader.getScene());
+        assertNull(chunks.getFirst().getNode());
+
+        reader.setAnimationEnabled(true);
+        reader.setFile(TestFiles.get(CLIPS_FILE));
+        readAll(reader);
+        reader.close();
+        assertNotNull(reader.getScene());
+    }
+
+    /**
+     * Checks that the settings cannot change while reading, and that there is a scene as soon as it starts.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void setAnimationEnabled_whenReading_throwsLockedException() throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(CLIPS_FILE))) {
+            reader.setAnimationEnabled(true);
+            final var iterator = reader.read();
+
+            assertNotNull(reader.getScene());
+            assertThrows(LockedException.class, () -> reader.setAnimationEnabled(false));
+            assertThrows(LockedException.class, () -> reader.setInfluencesPerVertex(1));
+            assertThrows(LockedException.class, () -> reader.setMaxJointsInChunk(TOO_FEW_JOINTS));
+            assertThrows(LockedException.class, reader::read);
+            assertNotNull(reader.getScene());
+            iterator.next();
+        }
+    }
+
+    /**
+     * Checks that the influences and the limit of joints are kept.
+     *
+     * @throws LockedException if the reader is locked.
+     */
+    @Test
+    void setMaxJointsInChunk_whenValid_isKept() throws LockedException {
+        final var reader = new COLLADAReader();
+        assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, reader.getInfluencesPerVertex());
+        assertEquals(AnimatableReader.UNLIMITED_JOINTS, reader.getMaxJointsInChunk());
+
+        reader.setInfluencesPerVertex(2);
+        reader.setMaxJointsInChunk(TOO_FEW_JOINTS);
+
+        assertEquals(2, reader.getInfluencesPerVertex());
+        assertEquals(TOO_FEW_JOINTS, reader.getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that wrong influences and limits of joints are rejected.
+     *
+     * @throws LockedException if the reader is locked.
+     */
+    @Test
+    void setInfluencesPerVertex_whenInvalid_throwsIllegalArgumentException() throws LockedException {
+        final var reader = new COLLADAReader();
+
+        assertThrows(IllegalArgumentException.class, () -> reader.setInfluencesPerVertex(0));
+        assertThrows(IllegalArgumentException.class, () -> reader.setMaxJointsInChunk(TOO_FEW_JOINTS));
+        reader.setMaxJointsInChunk(TOO_FEW_JOINTS + 1);
+        assertThrows(IllegalArgumentException.class,
+                () -> reader.setInfluencesPerVertex(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX + 1));
+    }
+
+    /**
+     * Provides each kind of target with each interpolation.
+     *
+     * @return kinds and interpolations.
+     */
+    private static Stream<Arguments> targets() {
+        return Stream.of("whole", "member", "element", "matrix").flatMap(kind ->
+                Stream.of("LINEAR", "STEP", "BEZIER", "HERMITE").map(i -> Arguments.of(kind, i)));
+    }
+
+    /**
+     * Evaluates by hand the curve of the file of targets.
+     *
+     * @param interpolation interpolation.
+     * @param time          time.
+     * @return value.
+     */
+    private static double curve(final String interpolation, final double time) {
+        if (time <= KEY_TIMES[0]) {
+            return KEY_VALUES[0];
+        }
+        if (time >= KEY_TIMES[2]) {
+            return KEY_VALUES[2];
+        }
+        final var segment = time < KEY_TIMES[1] ? 0 : 1;
+        final var u = (time - KEY_TIMES[segment]) / (KEY_TIMES[segment + 1] - KEY_TIMES[segment]);
+        final var v = 1.0 - u;
+        final var start = KEY_VALUES[segment];
+        final var end = KEY_VALUES[segment + 1];
+        return switch (interpolation) {
+            case "LINEAR" -> v * start + u * end;
+            case "STEP" -> start;
+            case "BEZIER" -> v * v * v * start + 3.0 * v * v * u * FIRST_CONTROLS[segment]
+                    + 3.0 * v * u * u * SECOND_CONTROLS[segment] + u * u * u * end;
+            default -> (2.0 * u * u * u - 3.0 * u * u + 1.0) * start
+                    + (u * u * u - 2.0 * u * u + u) * START_TANGENTS[segment]
+                    + (-2.0 * u * u * u + 3.0 * u * u) * end
+                    + (u * u * u - u * u) * END_TANGENTS[segment];
+        };
+    }
+
+    /**
+     * Computes by hand the matrix of a node of the file of targets.
+     *
+     * @param kind  kind of target.
+     * @param value value of the curve.
+     * @return matrix in column-major order.
+     */
+    private static double[] expectedMatrix(final String kind, final double value) {
+        final var result = new double[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        switch (kind) {
+            case "member" -> {
+                // a rotation around Z whose angle, in degrees, is animated
+                final var angle = Math.toRadians(value);
+                result[0] = Math.cos(angle);
+                result[1] = Math.sin(angle);
+                result[4] = -Math.sin(angle);
+                result[5] = Math.cos(angle);
+            }
+            case "element" -> {
+                result[12] = value;
+                result[13] = ELEMENT_Y;
+                result[14] = ELEMENT_Z;
+            }
+            default -> {
+                result[12] = value;
+                result[13] = value + 1.0;
+                result[14] = value + 2.0;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Samples an animation and gets the X translation of the first node.
+     *
+     * @param scene     scene.
+     * @param animation animation.
+     * @param time      time.
+     * @return translation.
+     */
+    private static double translationX(final Scene scene, final Animation animation, final double time) {
+        final var pose = new ScenePose(scene);
+        new AnimationSampler(scene, animation).sample(time, pose);
+        final var matrix = new float[MATRIX_VALUES];
+        pose.getGlobalMatrix(0, matrix, 0);
+        return matrix[12];
+    }
+
+    /**
+     * Gets the positions of a chunk of an animated reading in a pose.
+     *
+     * @param pose  pose.
+     * @param chunk chunk.
+     * @return positions in the space of the scene.
+     */
+    private static float[] positionsOf(final ScenePose pose, final DataChunk chunk) {
+        final var m = new float[MATRIX_VALUES];
+        pose.getGlobalMatrix(chunk.getNode().getIndex(), m, 0);
+        final var source = chunk.getVerticesCoordinatesData();
+        final var result = new float[source.length];
+        for (var i = 0; i < source.length; i += CORNERS) {
+            for (var row = 0; row < CORNERS; row++) {
+                result[i + row] = m[row] * source[i] + m[row + 4] * source[i + 1] + m[row + 8] * source[i + 2]
+                        + m[row + 12];
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the positions of the corners of the triangles of a chunk.
+     *
+     * @param chunk     chunk.
+     * @param positions positions of its vertices.
+     * @return positions of the corners, in the order of the indices.
+     */
+    private static float[] cornersOf(final DataChunk chunk, final float[] positions) {
+        final var indices = chunk.getIndicesData();
+        final var result = new float[indices.length * CORNERS];
+        for (var i = 0; i < indices.length; i++) {
+            System.arraycopy(positions, indices[i] * CORNERS, result, i * CORNERS, CORNERS);
+        }
+        return result;
+    }
+
+    /**
+     * Gets the largest side of the bounding box of some chunks.
+     *
+     * @param chunks chunks.
+     * @return size.
+     */
+    private static double sizeOf(final List<DataChunk> chunks) {
+        var result = 0.0;
+        for (var axis = 0; axis < CORNERS; axis++) {
+            var min = Double.MAX_VALUE;
+            var max = -Double.MAX_VALUE;
+            for (final var chunk : chunks) {
+                final var values = chunk.getVerticesCoordinatesData();
+                for (var i = axis; i < values.length; i += CORNERS) {
+                    min = Math.min(min, values[i]);
+                    max = Math.max(max, values[i]);
+                }
+            }
+            result = Math.max(result, max - min);
+        }
+        return result;
+    }
+
+    /**
+     * Compares positions.
+     *
+     * @param expected  expected positions.
+     * @param actual    actual positions.
+     * @param tolerance tolerance.
+     */
+    private static void assertPositions(final float[] expected, final float[] actual, final double tolerance) {
+        assertEquals(expected.length, actual.length);
+        for (var i = 0; i < expected.length; i++) {
+            assertEquals(expected[i], actual[i], tolerance, "coordinate " + i);
+        }
+    }
+
+    /**
+     * Checks a color or the opacity of the first material in a pose.
+     *
+     * @param pose     pose.
+     * @param property property.
+     * @param expected expected values.
+     */
+    private static void assertColor(final ScenePose pose, final AnimationChannel.Property property,
+                                    final float... expected) {
+        final var result = new float[expected.length];
+        assertTrue(pose.getMaterialColor(0, property, result, 0));
+        assertArrayEquals(expected, result, (float) FLOAT_TOLERANCE, property.name());
+    }
+
+    /**
+     * Checks that two materials have the same values.
+     *
+     * @param expected expected material.
+     * @param actual   actual material.
+     */
+    private static void assertSameMaterial(final Material expected, final Material actual) {
+        assertEquals(expected.getAmbientRedColor(), actual.getAmbientRedColor());
+        assertEquals(expected.getAmbientGreenColor(), actual.getAmbientGreenColor());
+        assertEquals(expected.getAmbientBlueColor(), actual.getAmbientBlueColor());
+        assertEquals(expected.getDiffuseRedColor(), actual.getDiffuseRedColor());
+        assertEquals(expected.getDiffuseGreenColor(), actual.getDiffuseGreenColor());
+        assertEquals(expected.getDiffuseBlueColor(), actual.getDiffuseBlueColor());
+        assertEquals(expected.getSpecularRedColor(), actual.getSpecularRedColor());
+        assertEquals(expected.getSpecularGreenColor(), actual.getSpecularGreenColor());
+        assertEquals(expected.getSpecularBlueColor(), actual.getSpecularBlueColor());
+        assertEquals(expected.getSpecularCoefficient(), actual.getSpecularCoefficient());
+        assertEquals(expected.getTransparency(), actual.getTransparency());
+    }
+
+    /**
+     * Checks that the camera of a node is at a position and looks at a point.
+     *
+     * @param pose     pose.
+     * @param node     index of the node.
+     * @param eye      position of the camera.
+     * @param interest point that the camera looks at.
+     */
+    private static void assertLooksAt(final ScenePose pose, final int node, final double[] eye,
+                                      final double[] interest) {
+        final var view = new float[MATRIX_VALUES];
+        assertTrue(pose.getViewMatrix(node, view, 0));
+        var distance = 0.0;
+        for (var i = 0; i < CORNERS; i++) {
+            distance += (interest[i] - eye[i]) * (interest[i] - eye[i]);
+        }
+        for (var row = 0; row < CORNERS; row++) {
+            final var origin = view[row] * eye[0] + view[row + 4] * eye[1] + view[row + 8] * eye[2] + view[row + 12];
+            final var target = view[row] * interest[0] + view[row + 4] * interest[1] + view[row + 8] * interest[2]
+                    + view[row + 12];
+            assertEquals(0.0, origin, FLOAT_TOLERANCE);
+            assertEquals(row == 2 ? -Math.sqrt(distance) : 0.0, target, FLOAT_TOLERANCE);
+        }
     }
 
     /**

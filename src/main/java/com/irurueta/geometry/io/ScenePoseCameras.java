@@ -32,13 +32,14 @@ import java.util.Arrays;
 final class ScenePoseCameras {
 
     /**
-     * Number of parameters stored for each camera: vertical field of view, aspect ratio, half width, half height,
-     * near and far.
+     * Number of parameters stored for each camera: field of view, aspect ratio, half width, half height, near and
+     * far.
      */
     private static final int PARAMETERS = 6;
 
     /**
-     * Position of the vertical field of view in the parameters of a camera.
+     * Position of the field of view in the parameters of a camera: the horizontal one of a horizontal camera and the
+     * vertical one of the others.
      */
     private static final int FIELD_OF_VIEW = 0;
 
@@ -147,7 +148,8 @@ final class ScenePoseCameras {
         for (var i = 0; i < cameras.size(); i++) {
             final var camera = cameras.get(i);
             final var position = i * PARAMETERS;
-            parameters[position + FIELD_OF_VIEW] = camera.getVerticalFieldOfView();
+            parameters[position + FIELD_OF_VIEW] = camera.isHorizontal()
+                    ? camera.getHorizontalFieldOfView() : camera.getVerticalFieldOfView();
             parameters[position + ASPECT_RATIO] = camera.getAspectRatio();
             parameters[position + HALF_WIDTH] = camera.getHalfWidth();
             parameters[position + HALF_HEIGHT] = camera.getHalfHeight();
@@ -197,11 +199,14 @@ final class ScenePoseCameras {
      *                                  does not fit in it.
      */
     boolean writeProjection(final int camera, final float[] result, final int offset) {
-        final var type = checkCamera(camera).getType();
+        final var sceneCamera = checkCamera(camera);
         ScenePose.checkResult(result, offset, Transform4x4.MATRIX_LENGTH);
         final var position = camera * PARAMETERS;
-        if (type == SceneCamera.Type.PERSPECTIVE) {
-            return writePerspective(position, parameters[position + ASPECT_RATIO], result, offset);
+        if (sceneCamera.getType() == SceneCamera.Type.PERSPECTIVE) {
+            final var aspectRatio = parameters[position + ASPECT_RATIO];
+            final var fieldOfView = sceneCamera.isHorizontal()
+                    ? toVerticalFieldOfView(position, aspectRatio) : parameters[position + FIELD_OF_VIEW];
+            return writePerspective(position, fieldOfView, aspectRatio, result, offset);
         }
         return writeOrthographic(position, parameters[position + HALF_WIDTH], result, offset);
     }
@@ -218,14 +223,21 @@ final class ScenePoseCameras {
      *                                  and finite, the array is null or the matrix does not fit in it.
      */
     boolean writeProjection(final int camera, final double aspectRatio, final float[] result, final int offset) {
-        final var type = checkCamera(camera).getType();
+        final var sceneCamera = checkCamera(camera);
         if (!isPositiveAndFinite(aspectRatio)) {
             throw new IllegalArgumentException("aspect ratio must be positive and finite: " + aspectRatio);
         }
         ScenePose.checkResult(result, offset, Transform4x4.MATRIX_LENGTH);
         final var position = camera * PARAMETERS;
-        if (type == SceneCamera.Type.PERSPECTIVE) {
-            return writePerspective(position, aspectRatio, result, offset);
+        if (sceneCamera.getType() == SceneCamera.Type.PERSPECTIVE) {
+            var fieldOfView = parameters[position + FIELD_OF_VIEW];
+            if (sceneCamera.isHorizontal()) {
+                // the camera keeps its vertical field of view if it has an aspect ratio of its own
+                final var ownAspectRatio = parameters[position + ASPECT_RATIO];
+                fieldOfView = toVerticalFieldOfView(position,
+                        Double.isNaN(ownAspectRatio) ? aspectRatio : ownAspectRatio);
+            }
+            return writePerspective(position, fieldOfView, aspectRatio, result, offset);
         }
         return writeOrthographic(position, parameters[position + HALF_HEIGHT] * aspectRatio, result, offset);
     }
@@ -305,17 +317,34 @@ final class ScenePoseCameras {
     }
 
     /**
+     * Gets the vertical field of view of a horizontal camera.
+     *
+     * @param position    position of the parameters of the camera.
+     * @param aspectRatio width divided by height that relates both fields of view.
+     * @return the vertical field of view, or {@code NaN} if the horizontal field of view or the aspect ratio are not
+     * valid.
+     */
+    private double toVerticalFieldOfView(final int position, final double aspectRatio) {
+        final var horizontal = parameters[position + FIELD_OF_VIEW];
+        // the tangent of a value out of range could give a valid vertical field of view
+        if (horizontal > 0.0 && horizontal < Math.PI && isPositiveAndFinite(aspectRatio)) {
+            return 2.0 * Math.atan(Math.tan(horizontal / 2.0) / aspectRatio);
+        }
+        return Double.NaN;
+    }
+
+    /**
      * Writes a perspective projection, or zeros if the values do not define one.
      *
      * @param position    position of the parameters of the camera.
+     * @param fieldOfView vertical field of view.
      * @param aspectRatio width divided by height.
      * @param result      array where the 16 values are stored.
      * @param offset      position of the matrix in the array.
      * @return true if the projection exists.
      */
-    private boolean writePerspective(final int position, final double aspectRatio, final float[] result,
-                                     final int offset) {
-        final var fieldOfView = parameters[position + FIELD_OF_VIEW];
+    private boolean writePerspective(final int position, final double fieldOfView, final double aspectRatio,
+                                     final float[] result, final int offset) {
         final var near = parameters[position + NEAR];
         final var far = parameters[position + FAR];
         // the conditions of Transform4x4, checked first so that no exception is created
@@ -382,7 +411,7 @@ final class ScenePoseCameras {
             throw new IllegalArgumentException("property must not be null");
         }
         final var parameter = switch (property) {
-            case VERTICAL_FIELD_OF_VIEW -> FIELD_OF_VIEW;
+            case VERTICAL_FIELD_OF_VIEW, HORIZONTAL_FIELD_OF_VIEW -> FIELD_OF_VIEW;
             case ASPECT_RATIO -> ASPECT_RATIO;
             case HALF_WIDTH -> HALF_WIDTH;
             case HALF_HEIGHT -> HALF_HEIGHT;
