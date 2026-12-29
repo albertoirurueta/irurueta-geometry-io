@@ -105,7 +105,7 @@ final class ScenePoseMorphs {
     }
 
     /**
-     * Writes the weights of a node.
+     * Writes the weights of a node. Those out of the range of {@code float} are replaced by its largest finite values.
      *
      * @param node   index of the node.
      * @param result array where one value per morph target of the node is stored.
@@ -118,7 +118,8 @@ final class ScenePoseMorphs {
         ScenePose.checkResult(result, offset, count);
         final var position = offsets[node];
         for (var i = 0; i < count; i++) {
-            result[offset + i] = (float) weights[position + i];
+            // an infinite weight would give NaN when it multiplies a delta of 0
+            result[offset + i] = (float) Math.clamp(weights[position + i], -Float.MAX_VALUE, Float.MAX_VALUE);
         }
     }
 

@@ -1839,6 +1839,19 @@ class ScenePoseTest {
     }
 
     /**
+     * Weights that are finite but out of the range of a float are written as its largest finite values, never as
+     * infinity.
+     */
+    @Test
+    void getMorphWeights_whenWeightsExceedFloatRange_writesLargestFiniteValues() {
+        final var pose = new ScenePose(morphScene());
+
+        pose.setMorphWeights(TWO_TARGETS, new double[]{Double.MAX_VALUE, -Double.MAX_VALUE}, 0);
+
+        assertArrayEquals(new float[]{Float.MAX_VALUE, -Float.MAX_VALUE}, morphWeights(pose, TWO_TARGETS));
+    }
+
+    /**
      * A node without morph targets takes no weights and writes none.
      */
     @Test

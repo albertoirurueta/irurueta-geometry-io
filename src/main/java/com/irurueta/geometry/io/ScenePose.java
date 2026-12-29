@@ -702,7 +702,9 @@ public final class ScenePose {
     }
 
     /**
-     * Writes the weights of the morph targets of a node in this pose, ready for {@code glUniform1fv}.
+     * Writes the weights of the morph targets of a node in this pose, ready for {@code glUniform1fv}. The values are
+     * always finite: a weight out of the range of {@code float} is replaced by its largest finite value, with the same
+     * sign.
      *
      * @param node   index of the node.
      * @param result array where one value per morph target of the node is stored.

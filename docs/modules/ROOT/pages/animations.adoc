@@ -659,7 +659,7 @@ one gives its own chunks. `SceneNode.getMorphTargetCount()` is the number of tar
 * `getMorphTargetCount(node)`;
 * `setMorphWeights(node, weights, offset)` sets one finite value for each target. They are not clamped, and they can be
 negative or over 1;
-* `getMorphWeights(node, result, offset)` writes them as `float`, ready for `glUniform1fv`;
+* `getMorphWeights(node, result, offset)` writes them as finite `float` values, ready for `glUniform1fv`;
 * `reset()` restores the rest weights and `blend` interpolates them linearly. Changing them does not invalidate the
 matrices.
 

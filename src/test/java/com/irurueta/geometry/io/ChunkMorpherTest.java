@@ -168,6 +168,23 @@ class ChunkMorpherTest {
     }
 
     /**
+     * A weight of the pose out of the range of a float does not change the coordinates whose delta is 0.
+     */
+    @Test
+    void morph_whenWeightOfPoseExceedsFloatRange_keepsCoordinatesWithoutDelta() {
+        final var scene = scene(new double[]{Double.MAX_VALUE});
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{1.0f, 2.0f, 3.0f});
+        chunk.setMorphTargets(List.of(new MorphTarget(null, 0.0, new float[]{0.0f, 1.0f, 0.0f}, null)));
+        chunk.setNode(scene.getNode(0));
+        final var positions = new float[SIZE];
+
+        new ChunkMorpher().morph(chunk, new ScenePose(scene), positions, 0, null, 0);
+
+        assertArrayEquals(new float[]{1.0f, Float.MAX_VALUE, 3.0f}, positions);
+    }
+
+    /**
      * With all weights 0, the data of the chunk is copied, without normalising its normals.
      */
     @Test
