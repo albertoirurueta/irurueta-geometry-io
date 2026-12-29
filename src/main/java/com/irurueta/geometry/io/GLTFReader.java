@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.core.JointPalette;
 import com.irurueta.geometry.io.internal.gltf.GLTFAnimationReader;
 import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
 import com.irurueta.geometry.io.internal.gltf.GLTFCameraDecoder;
@@ -112,6 +113,11 @@ import java.util.TreeSet;
  * {@link #close()} is called or the reading is abandoned. So are the files where the {@code data:} URIs are decoded.
  * File accesses to the buffers are mapped out of the heap (see {@link #setFileSizeLimitToKeepInMemory(long)}).
  * <p>
+ * The joints of the skinned chunks of an animated reading can be limited with {@link #setMaxJointsInChunk(int)}, as
+ * described in {@link AnimatableReader}. A primitive that fits the limit of vertices is read in the heap and given its
+ * joint palette there; only when it uses more joints than the limit is it copied to the temporary file, so it is read
+ * twice, and the {@link ChunkSplitter} divides it so that each chunk respects both limits.
+ * <p>
  * The reader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
  * again afterwards.
  */
@@ -148,8 +154,8 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
     private GLTFPrimitiveReader primitiveReader;
 
     /**
-     * Temporary file where the primitives that exceed the limit of vertices are copied, or null if no reading has
-     * started.
+     * Temporary file where the primitives that exceed the limit of vertices, or the limit of joints, are copied, or
+     * null if no reading has started.
      */
     private ChunkStaging staging;
 
@@ -187,6 +193,11 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
      * Number of influences of each vertex of a skinned chunk.
      */
     private int influencesPerVertex = DataChunk.DEFAULT_INFLUENCES_PER_VERTEX;
+
+    /**
+     * Maximum number of joints of a skinned chunk, or {@link #UNLIMITED_JOINTS}.
+     */
+    private int maxJointsInChunk = UNLIMITED_JOINTS;
 
     /**
      * Skin of each node of the document, null for the nodes without one. It is empty when animated reading is not
@@ -383,7 +394,8 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
      *
      * @param influences number of influences of each vertex, at least 1.
      * @throws LockedException          if a reading is in progress.
-     * @throws IllegalArgumentException if the number is less than 1.
+     * @throws IllegalArgumentException if the number is less than 1, or if there is a limit of joints and it is less
+     *                                  than 3 times the number.
      * @see AnimatableReader#setInfluencesPerVertex(int)
      */
     @Override
@@ -394,12 +406,41 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
         if (influences < DataChunk.MIN_INFLUENCES_PER_VERTEX) {
             throw new IllegalArgumentException("A vertex needs at least one influence: " + influences);
         }
+        checkJointLimit(maxJointsInChunk, influences);
         influencesPerVertex = influences;
     }
 
     /**
-     * Gets the temporary files that exist: the one where the primitives that exceed the limit of vertices are copied
-     * and the ones where {@code data:} URIs are decoded.
+     * Gets the maximum number of joints that a skinned chunk uses.
+     *
+     * @return maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}, which is the default.
+     * @see AnimatableReader#getMaxJointsInChunk()
+     */
+    @Override
+    public int getMaxJointsInChunk() {
+        return maxJointsInChunk;
+    }
+
+    /**
+     * Sets the maximum number of joints that a skinned chunk uses, which is only used in animated reading.
+     *
+     * @param maxJoints maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is less than 3 times the number of influences of each vertex.
+     * @see AnimatableReader#setMaxJointsInChunk(int)
+     */
+    @Override
+    public void setMaxJointsInChunk(final int maxJoints) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        checkJointLimit(maxJoints, influencesPerVertex);
+        maxJointsInChunk = maxJoints;
+    }
+
+    /**
+     * Gets the temporary files that exist: the one where the primitives that exceed the limit of vertices, or the limit
+     * of joints, are copied and the ones where {@code data:} URIs are decoded.
      *
      * @return paths of the files, which is empty after the reading ends, fails, is abandoned or the reader is closed.
      */
@@ -759,6 +800,20 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
     }
 
     /**
+     * Checks that a limit of joints can hold the joints of a triangle.
+     *
+     * @param maxJoints  limit of joints, or {@link #UNLIMITED_JOINTS}, which is always valid.
+     * @param influences number of influences of each vertex.
+     * @throws IllegalArgumentException if the limit is less than 3 times the number of influences.
+     */
+    private static void checkJointLimit(final int maxJoints, final int influences) {
+        if (maxJoints != UNLIMITED_JOINTS && maxJoints < (long) ChunkSplitter.TRIANGLE_SIZE * influences) {
+            throw new IllegalArgumentException(
+                    "A triangle with " + influences + " influences per vertex does not fit in joints: " + maxJoints);
+        }
+    }
+
+    /**
      * Converts the values of a vector to a list.
      *
      * @param values values, or null.
@@ -927,8 +982,8 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
         }
 
         /**
-         * Reads next chunk, which is a piece of a primitive when this one has more vertices than the limit. The
-         * temporary files are deleted if reading fails.
+         * Reads next chunk, which is a piece of a primitive when this one has more vertices or uses more joints than
+         * the limits. The temporary files are deleted if reading fails.
          *
          * @return next chunk.
          * @throws GeometryDataException if file data is corrupt or cannot be understood.
@@ -947,7 +1002,7 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
         /**
          * Reads the next primitive.
          *
-         * @return the chunk, or the first piece of it if it has more vertices than the limit.
+         * @return the chunk, or the first piece of it if it has more vertices or uses more joints than the limits.
          * @throws GeometryDataException if file data is corrupt or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
@@ -961,19 +1016,26 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
             // without nodes, or in a static reading, there are no skins
             final var skin = instance.node() < nodeSkins.size() ? nodeSkins.get(instance.node()) : null;
             final var skinning = skin == null ? null : new GLTFPrimitiveReader.Skinning(skin, influencesPerVertex);
+            final var limitsJoints = skinning != null && maxJointsInChunk != UNLIMITED_JOINTS;
 
             if (vertices <= max) {
                 final var chunk = primitiveReader.read(primitive, material, instance.name(), transform, skinning);
-                place(chunk, instance.node(), skin);
-                returnedVertices += vertices;
-                notifyProgress((float) (returnedVertices / totalVertices));
-                return chunk;
+                // a chunk that uses too many joints is dropped, to be divided from the temporary file
+                if (!limitsJoints || JointPalette.compact(chunk, maxJointsInChunk)) {
+                    place(chunk, instance.node(), skin);
+                    returnedVertices += vertices;
+                    notifyProgress((float) (returnedVertices / totalVertices));
+                    return chunk;
+                }
             }
 
             final var staged = primitiveReader.stage(primitive, staging, material, instance.name(), transform,
                     skinning);
             splitter = new ChunkSplitter(staging.openFileAccess(), staged.chunk(), max);
             splitter.setInfluences(staged.joints(), staged.weights());
+            if (limitsJoints) {
+                splitter.setMaxJoints(maxJointsInChunk);
+            }
             splitVertices = vertices;
             splitNode = instance.node();
             splitSkin = skin;

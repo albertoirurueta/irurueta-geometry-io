@@ -191,8 +191,8 @@ public class DataChunk {
     private SceneSkin skin;
 
     /**
-     * Unsigned indices of the joints of the skin that influence each vertex, with {@link #influencesPerVertex} values
-     * per vertex, or null.
+     * Unsigned indices of the joints that influence each vertex, with {@link #influencesPerVertex} values per vertex,
+     * or null. They are positions in the joints of the skin, or in {@link #jointPalette} if there is one.
      */
     private short[] jointIndices;
 
@@ -205,6 +205,11 @@ public class DataChunk {
      * Number of joints that influence each vertex.
      */
     private int influencesPerVertex;
+
+    /**
+     * Joints of the skin that the joint indices refer to, or null.
+     */
+    private int[] jointPalette;
 
     /**
      * Default Constructor.
@@ -830,8 +835,9 @@ public class DataChunk {
     }
 
     /**
-     * Sets the skin that deforms the vertices of this chunk. The joint indices of this chunk refer to the joints of
-     * this skin.
+     * Sets the skin that deforms the vertices of this chunk. Without a joint palette the joint indices of this chunk
+     * are positions in the joints of this skin. With one they are positions in the palette, whose values are positions
+     * in the joints of this skin ({@link #getJointPalette()}).
      *
      * @param skin skin of this chunk, or null.
      */
@@ -851,8 +857,9 @@ public class DataChunk {
     /**
      * Returns the indices of the joints that influence each vertex, stored consecutively with
      * {@link #getInfluencesPerVertex()} values per vertex. They are unsigned, so they must be read with
-     * {@link Short#toUnsignedInt(short)}, and they refer to the joints of the skin ({@link SceneSkin}), not to nodes of
-     * the scene. The array can be uploaded as it is to OpenGL ES as unsigned shorts.
+     * {@link Short#toUnsignedInt(short)}. Without a joint palette they are positions in the joints of the skin
+     * ({@link SceneSkin}), not nodes of the scene. With one they are positions in the palette
+     * ({@link #getJointPalette()}). The array can be uploaded as it is to OpenGL ES as unsigned shorts.
      *
      * @return unsigned joint indices, or null.
      */
@@ -862,8 +869,9 @@ public class DataChunk {
 
     /**
      * Sets the indices of the joints that influence each vertex, stored consecutively with
-     * {@link #getInfluencesPerVertex()} values per vertex. They are unsigned ({@link Short#toUnsignedInt(short)}) and
-     * refer to the joints of the skin ({@link SceneSkin}), not to nodes of the scene. The array is kept by reference.
+     * {@link #getInfluencesPerVertex()} values per vertex. They are unsigned ({@link Short#toUnsignedInt(short)}).
+     * Without a joint palette they are positions in the joints of the skin ({@link SceneSkin}), not nodes of the scene.
+     * With one they are positions in the palette ({@link #getJointPalette()}). The array is kept by reference.
      *
      * @param newJointIndices unsigned joint indices, or null.
      */
@@ -935,6 +943,51 @@ public class DataChunk {
     }
 
     /**
+     * Returns the joint palette of this chunk, which holds the joints of the skin that the joint indices refer to. It
+     * is null by default. With a palette, each joint index is a position in the palette, and each value of the palette
+     * is a position in the joints of the skin ({@link SceneSkin}), not a node of the scene. Without a palette, joint
+     * indices are positions in the joints of the skin.
+     *
+     * @return positions in the joints of the skin, or null.
+     */
+    public int[] getJointPalette() {
+        return jointPalette;
+    }
+
+    /**
+     * Sets the joint palette of this chunk. With a palette, each joint index is a position in the palette, and each
+     * value of the palette is a position in the joints of the skin ({@link SceneSkin}), not a node of the scene.
+     * Without a palette, joint indices are positions in the joints of the skin. The array is kept by reference.
+     *
+     * @param newJointPalette positions in the joints of the skin, or null.
+     */
+    public void setJointPalette(final int[] newJointPalette) {
+        jointPalette = newJointPalette;
+    }
+
+    /**
+     * Indicates if a joint palette is available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isJointPaletteAvailable() {
+        return jointPalette != null;
+    }
+
+    /**
+     * Returns the number of joints of this chunk, which is the number of matrices that a shader needs to deform it.
+     *
+     * @return length of the joint palette if there is one; otherwise the number of joints of the skin if there is one;
+     * otherwise 0.
+     */
+    public int getJointCount() {
+        if (jointPalette != null) {
+            return jointPalette.length;
+        }
+        return skin != null ? skin.getJointCount() : 0;
+    }
+
+    /**
      * Applies the node transformation to the data of this chunk, for readers
      * that flatten a hierarchy. Coordinates and normals are transformed in
      * place (arrays are modified, not replaced), the bounding box is computed
@@ -947,7 +1000,7 @@ public class DataChunk {
      *
      * <p>The node is always cleared, also when there is no transform, because
      * the vertices are no longer in the space of the node. For the same reason the
-     * skin, the joint indices and the joint weights are always removed: the
+     * skin, the joint indices, the joint weights and the joint palette are always removed: the
      * matrices of the skin start at the space of the mesh. The number of
      * influences per vertex is kept.
      */
@@ -956,6 +1009,7 @@ public class DataChunk {
         skin = null;
         jointIndices = null;
         jointWeights = null;
+        jointPalette = null;
         if (transform == null) {
             return;
         }
@@ -983,8 +1037,8 @@ public class DataChunk {
      * Gets a chunk with the node transformation applied, without modifying this one. Without a transform this chunk
      * is returned. Otherwise a new chunk shares the arrays that the transformation does not change and has copies of
      * those that {@link #applyTransform()} modifies: coordinates, normals, indices and, for triangles without
-     * indices, every per-vertex array. The new chunk has no node, skin, joint indices or joint weights, while this
-     * chunk keeps its own.
+     * indices, every per-vertex array. The new chunk has no node, skin, joint indices, joint weights or joint
+     * palette, while this chunk keeps its own.
      *
      * @return this chunk if it has no transform, or a new chunk with the transform applied.
      */

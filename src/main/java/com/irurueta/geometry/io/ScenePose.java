@@ -32,7 +32,8 @@ import java.util.Arrays;
  * in {@code double} precision, and rounded to {@code float} only when they are written to the arrays of the caller.
  * <p>
  * The joint matrices of a skin of the scene are those that deform a mesh in this pose: see
- * {@link #getJointMatrices(SceneSkin, float[], int)}.
+ * {@link #getJointMatrices(SceneSkin, float[], int)}. Those of a chunk, in the order of its joint palette if it has
+ * one, are given by {@link #getChunkJointMatrices(DataChunk, float[], int)}.
  * <p>
  * Global matrices are computed when they are first read after a change, in a single pass over all the nodes of the
  * scene. Hence, set all the nodes first and read the matrices afterwards, because reading between changes makes a
@@ -423,10 +424,47 @@ public final class ScenePose {
         checkResult(result, offset, count * Transform4x4.MATRIX_LENGTH);
         evaluate();
         for (var i = 0; i < count; i++) {
-            skin.getInverseBindMatrix(i, inverseBindMatrix, 0);
-            Transform4x4.multiply(globalMatrices, skin.getJoint(i) * Transform4x4.MATRIX_LENGTH, inverseBindMatrix, 0,
-                    jointMatrix, 0);
-            round(jointMatrix, 0, result, offset + i * Transform4x4.MATRIX_LENGTH, Transform4x4.MATRIX_LENGTH);
+            writeJointMatrix(skin, i, result, offset + i * Transform4x4.MATRIX_LENGTH);
+        }
+    }
+
+    /**
+     * Writes the joint matrices that deform a chunk, one after another: as many as
+     * {@link DataChunk#getJointCount()}. With a joint palette they are in the order of the palette, so that the joint
+     * indices of the chunk are positions in the result. Without one, they are those that
+     * {@link #getJointMatrices(SceneSkin, float[], int)} writes for the skin of the chunk.
+     * <p>
+     * Each matrix is the one described by {@link #getJointMatrices(SceneSkin, float[], int)}.
+     *
+     * @param chunk  a chunk whose skin is one of the scene of this pose, which is compared by identity.
+     * @param result array where 16 values per joint are stored, each matrix in column-major order.
+     * @param offset position of the matrix of the first joint in the array.
+     * @throws IllegalArgumentException if the chunk is null, it has no skin or its skin is not one of the scene, a
+     *                                  value of its palette is not the position of a joint of the skin, the array is
+     *                                  null or the matrices do not fit in it. Nothing is written in that case.
+     */
+    public void getChunkJointMatrices(final DataChunk chunk, final float[] result, final int offset) {
+        if (chunk == null) {
+            throw new IllegalArgumentException("chunk must not be null");
+        }
+        final var skin = chunk.getSkin();
+        if (!isSkinOfScene(skin)) {
+            throw new IllegalArgumentException("the skin of the chunk must be a skin of the scene");
+        }
+        final var palette = chunk.getJointPalette();
+        if (palette == null) {
+            getJointMatrices(skin, result, offset);
+            return;
+        }
+        for (var i = 0; i < palette.length; i++) {
+            if (palette[i] < 0 || palette[i] >= skin.getJointCount()) {
+                throw new IllegalArgumentException("palette value " + palette[i] + " is not a joint of the skin");
+            }
+        }
+        checkResult(result, offset, palette.length * Transform4x4.MATRIX_LENGTH);
+        evaluate();
+        for (var i = 0; i < palette.length; i++) {
+            writeJointMatrix(skin, palette[i], result, offset + i * Transform4x4.MATRIX_LENGTH);
         }
     }
 
@@ -783,6 +821,21 @@ public final class ScenePose {
             }
         }
         return false;
+    }
+
+    /**
+     * Writes the matrix of a joint of a skin of the scene. Global matrices must be up to date.
+     *
+     * @param skin     the skin.
+     * @param joint    position of the joint in the skin.
+     * @param result   array where the 16 values are stored.
+     * @param position position of the matrix in the array.
+     */
+    private void writeJointMatrix(final SceneSkin skin, final int joint, final float[] result, final int position) {
+        skin.getInverseBindMatrix(joint, inverseBindMatrix, 0);
+        Transform4x4.multiply(globalMatrices, skin.getJoint(joint) * Transform4x4.MATRIX_LENGTH, inverseBindMatrix, 0,
+                jointMatrix, 0);
+        round(jointMatrix, 0, result, position, Transform4x4.MATRIX_LENGTH);
     }
 
     /**

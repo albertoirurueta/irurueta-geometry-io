@@ -33,18 +33,23 @@ import java.util.List;
  * attributes are packed in the extra attributes of the mesh. Each chunk has its own layout of them, so chunks can
  * have different attributes: values are never mixed between groups, and unused components are zero.
  * <p>
- * <b>Skinned chunks.</b> A chunk with joint indices and weights adds one extra component for each joint that it uses
- * with a positive weight, in ascending order of joint, which holds the weight of that joint for each vertex (weights
- * of a joint repeated in a vertex are added). When splitting, the influences of each vertex are obtained again with
- * {@link InfluenceSelector}: the largest weights are kept, as many as the influences per vertex of the chunk, and they
- * are divided by their sum. So influences can come back in a different order, a joint appears only once in a vertex,
- * and a vertex without positive weights gets joint 0 with weight 1. The skin and the number of influences per vertex
- * are kept. Coordinates are those of the bind shape, since skins are not applied, so this is the pose in which a
- * simplification of the mesh measures its error. The transformation of a chunk that has a skin is not applied
+ * <b>Skinned chunks.</b> A chunk with joint indices and weights adds one extra component for each joint of its skin
+ * that it uses with a positive weight, in ascending order of joint of the skin, which holds the weight of that joint
+ * for each vertex (weights of a joint repeated in a vertex are added). Joint indices of a chunk with a joint palette
+ * are translated with it, so chunks with different palettes are joined by the joints of the skin. When splitting, the
+ * influences of each vertex are obtained again with {@link InfluenceSelector}: the largest weights are kept, as many as
+ * the influences per vertex of the chunk, and they are divided by their sum. So influences can come back in a different
+ * order, a joint appears only once in a vertex, and a vertex without positive weights gets joint 0 with weight 1. The
+ * skin, the joint palette and the number of influences per vertex are kept, and joint indices of a chunk with a palette
+ * refer to it again (so a vertex without positive weights gets position 0 of the palette). Joints of a result are a
+ * subset of those of its source, so a limit of joints that the source fulfilled still holds. Candidates of a vertex are
+ * in the order of the joints of the skin, not of the palette, so ties between weights are resolved equally in chunks
+ * with different palettes. Coordinates are those of the bind shape, since skins are not applied, so this is the pose in
+ * which a simplification of the mesh measures its error. The transformation of a chunk that has a skin is not applied
  * either, and can even be degenerate: the joint matrices of the skin place its vertices in the scene, not the
- * transformation of its node, so chunks of different nodes that touch in the bind shape touch in the mesh. It is
- * kept in the chunks that are returned. The extra attributes of the mesh, and hence the heap, grow with the
- * number of vertices times the number of joints used by one chunk.
+ * transformation of its node, so chunks of different nodes that touch in the bind shape touch in the mesh. It is kept
+ * in the chunks that are returned. The extra attributes of the mesh, and hence the heap, grow with the number of
+ * vertices times the number of joints used by one chunk.
  * <p>
  * The chunks given to {@link #join(List)} and {@link #split(TriangleMesh3D, List)} must have passed
  * {@link ChunkChecks#check(DataChunk)}, contain triangles (possibly none) and not have a degenerate transformation,
@@ -171,10 +176,10 @@ public final class ChunkMesh {
      * <p>
      * Each new chunk is in the local coordinates of its source, has only the attributes its source has (with the same
      * storage type and components), and keeps its material, name, primitive type, colour components, transformation,
-     * skin and number of influences per vertex. A source with indices results in a chunk with indices, whose vertices
-     * keep the order they have in the mesh; vertices not used by any triangle are dropped. A source without indices
-     * results in a chunk without them, with three vertices per triangle. A group without triangles results in a chunk
-     * with empty arrays.
+     * skin, joint palette and number of influences per vertex. A source with indices results in a chunk with indices,
+     * whose vertices keep the order they have in the mesh; vertices not used by any triangle are dropped. A source
+     * without indices results in a chunk without them, with three vertices per triangle. A group without triangles
+     * results in a chunk with empty arrays.
      *
      * @param mesh   mesh to be split. No vertex can be used by triangles of different groups.
      * @param chunks the chunks that were joined, in the same order.
@@ -279,10 +284,11 @@ public final class ChunkMesh {
     }
 
     /**
-     * Gets the joints that influence a chunk with a positive finite weight.
+     * Gets the joints of the skin that influence a chunk with a positive finite weight.
      *
      * @param chunk chunk.
-     * @return unsigned joint indices in ascending order, empty if the chunk has no joint indices and weights.
+     * @return joints of the skin (unsigned joint indices, translated with the joint palette if there is one) in
+     * ascending order without repetitions, empty if the chunk has no joint indices and weights.
      */
     private static int[] usedJoints(final DataChunk chunk) {
         final var joints = chunk.getJointIndicesData();
@@ -295,7 +301,11 @@ public final class ChunkMesh {
                 }
             }
         }
-        return result.stream().toArray();
+        final var palette = chunk.getJointPalette();
+        if (palette == null) {
+            return result.stream().toArray();
+        }
+        return result.stream().map(position -> palette[position]).sorted().distinct().toArray();
     }
 
     /**
@@ -430,7 +440,7 @@ public final class ChunkMesh {
      * of the mesh.
      *
      * @param chunk  chunk.
-     * @param joints joints used by the chunk, in ascending order.
+     * @param joints joints of the skin used by the chunk, in ascending order.
      * @param vertex first vertex of the chunk in the mesh.
      * @param stride number of components of the extra attributes.
      * @param extra  extra attributes of the mesh, or null if no chunk has any.
@@ -464,7 +474,7 @@ public final class ChunkMesh {
      * Writes the weight of each joint used by a chunk into the extra attributes of the mesh.
      *
      * @param chunk  chunk with joint indices and weights.
-     * @param joints joints used by the chunk, in ascending order.
+     * @param joints joints of the skin used by the chunk, in ascending order.
      * @param count  number of vertices.
      * @param offset position of the first joint weight in the extra attributes.
      * @param stride number of components of the extra attributes.
@@ -475,10 +485,12 @@ public final class ChunkMesh {
         final var indices = chunk.getJointIndicesData();
         final var weights = chunk.getJointWeightsData();
         final var influences = chunk.getInfluencesPerVertex();
+        final var palette = chunk.getJointPalette();
         for (var v = 0; v < count; v++) {
             for (var i = v * influences; i < (v + 1) * influences; i++) {
                 if (isInfluence(weights[i])) {
-                    final var column = Arrays.binarySearch(joints, Short.toUnsignedInt(indices[i]));
+                    final var index = Short.toUnsignedInt(indices[i]);
+                    final var column = Arrays.binarySearch(joints, palette == null ? index : palette[index]);
                     extra[offset + v * stride + column] += weights[i];
                 }
             }
@@ -522,6 +534,8 @@ public final class ChunkMesh {
         result.setTransform(source.getTransform());
         result.setNode(source.getNode());
         result.setSkin(source.getSkin());
+        final var palette = source.getJointPalette();
+        result.setJointPalette(palette == null ? null : palette.clone());
         result.setInfluencesPerVertex(source.getInfluencesPerVertex());
         return result;
     }
@@ -628,14 +642,39 @@ public final class ChunkMesh {
             offset += size;
         }
         if (source.isJointIndicesDataAvailable()) {
-            splitInfluences(usedJoints(source), selection, extra, stride, offset, chunk);
+            final var joints = usedJoints(source);
+            splitInfluences(candidateIndices(joints, source.getJointPalette()), selection, extra, stride, offset,
+                    chunk);
         }
+    }
+
+    /**
+     * Gets the joint index that a chunk uses for each joint of the skin.
+     *
+     * @param joints  joints of the skin, in ascending order.
+     * @param palette joint palette of the chunk, or null.
+     * @return the position of each joint in the palette (the first one if it is repeated), in the order of the given
+     * joints, or the joints themselves without a palette.
+     */
+    private static int[] candidateIndices(final int[] joints, final int[] palette) {
+        if (palette == null) {
+            return joints;
+        }
+        final var result = new int[joints.length];
+        // backwards, so that the first position of a repeated joint is the one that remains
+        for (var position = palette.length - 1; position >= 0; position--) {
+            final var column = Arrays.binarySearch(joints, palette[position]);
+            if (column >= 0) {
+                result[column] = position;
+            }
+        }
+        return result;
     }
 
     /**
      * Sets the joint indices and weights of a new chunk from the joint weights in the extra attributes of the mesh.
      *
-     * @param joints    joints used by the source chunk, in ascending order.
+     * @param joints    joint index of each joint used by the source chunk, in ascending order of joint of the skin.
      * @param selection mesh vertices of the new chunk.
      * @param extra     extra attributes of the mesh, or null if no joint is used and there are no other attributes.
      * @param stride    number of components of the extra attributes.

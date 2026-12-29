@@ -18,7 +18,6 @@ package com.irurueta.geometry.io.internal.core;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
-import com.irurueta.geometry.io.SceneSkin;
 
 /**
  * Checks that the arrays of a {@link DataChunk} are consistent, so that writers can trust their lengths and indices.
@@ -37,6 +36,11 @@ public final class ChunkChecks {
     private static final int UV = 2;
 
     /**
+     * Start of the messages of the errors of joints.
+     */
+    private static final String JOINT_PREFIX = "Joint ";
+
+    /**
      * Constructor.
      */
     private ChunkChecks() {
@@ -49,7 +53,9 @@ public final class ChunkChecks {
      * @return number of vertices of the chunk.
      * @throws GeometryDataException if the length of any array does not match the number of vertices, the indices
      *                               are not valid for the primitive type, only one of the joint indices and weights is
-     *                               present, or a joint index is not lower than the number of joints of the skin.
+     *                               present, a value of the joint palette is not a joint of the skin, or a joint index
+     *                               is not lower than the length of the joint palette or, without a palette, than the
+     *                               number of joints of the skin.
      */
     public static int check(final DataChunk chunk) throws GeometryDataException {
         final var indices = chunk.getIndicesData();
@@ -169,14 +175,21 @@ public final class ChunkChecks {
     }
 
     /**
-     * Checks the joint indices and weights. Nothing is done for chunks without them.
+     * Checks the joint palette and the joint indices and weights. Nothing is done for chunks without them.
      *
      * @param chunk       chunk to check.
      * @param vertexCount number of vertices.
-     * @throws GeometryDataException if only one of both arrays is present, their length does not match the vertices, or
-     *                               a joint index is not lower than the number of joints of the skin.
+     * @throws GeometryDataException if a value of the joint palette is not a joint of the skin, only one of both arrays
+     *                               is present, their length does not match the vertices, or a joint index is not lower
+     *                               than the length of the joint palette or, without a palette, than the number of
+     *                               joints of the skin.
      */
     private static void checkInfluences(final DataChunk chunk, final int vertexCount) throws GeometryDataException {
+        final var palette = chunk.getJointPalette();
+        final var skin = chunk.getSkin();
+        if (palette != null && skin != null) {
+            checkPalette(palette, skin.getJointCount());
+        }
         final var joints = chunk.getJointIndicesData();
         final var weights = chunk.getJointWeightsData();
         if (joints == null && weights == null) {
@@ -188,26 +201,44 @@ public final class ChunkChecks {
         final var influences = chunk.getInfluencesPerVertex();
         requireLength(joints.length, vertexCount, influences, "joint indices");
         requireLength(weights.length, vertexCount, influences, "joint weights");
-        final var skin = chunk.getSkin();
-        if (skin != null) {
-            checkJoints(joints, skin);
+        if (palette != null) {
+            checkJoints(joints, palette.length, "length of the joint palette");
+        } else if (skin != null) {
+            checkJoints(joints, skin.getJointCount(), "number of joints");
         }
     }
 
     /**
-     * Checks that every joint index refers to a joint of the skin.
+     * Checks that every value of a joint palette is a joint of the skin.
      *
-     * @param joints unsigned joint indices.
-     * @param skin   skin of the chunk.
-     * @throws GeometryDataException if a joint index is not lower than the number of joints of the skin.
+     * @param palette    joint palette of the chunk.
+     * @param jointCount number of joints of the skin.
+     * @throws GeometryDataException if a value is negative or not lower than the number of joints of the skin.
      */
-    private static void checkJoints(final short[] joints, final SceneSkin skin) throws GeometryDataException {
-        final var jointCount = skin.getJointCount();
+    private static void checkPalette(final int[] palette, final int jointCount) throws GeometryDataException {
+        for (final var joint : palette) {
+            if (joint < 0 || joint >= jointCount) {
+                throw new GeometryDataException(JOINT_PREFIX + joint + " of the joint palette is not a joint of "
+                        + "the skin, which has " + jointCount + " joints");
+            }
+        }
+    }
+
+    /**
+     * Checks that every joint index is lower than a limit.
+     *
+     * @param joints    unsigned joint indices.
+     * @param limit     length of the joint palette, or number of joints of the skin without a palette.
+     * @param limitName name of the limit for the message.
+     * @throws GeometryDataException if a joint index is not lower than the limit.
+     */
+    private static void checkJoints(final short[] joints, final int limit, final String limitName)
+            throws GeometryDataException {
         for (final var value : joints) {
             final var joint = Short.toUnsignedInt(value);
-            if (joint >= jointCount) {
-                throw new GeometryDataException("Joint " + joint + " is not lower than the number of joints "
-                        + jointCount);
+            if (joint >= limit) {
+                throw new GeometryDataException(JOINT_PREFIX + joint + " is not lower than the " + limitName + " "
+                        + limit);
             }
         }
     }

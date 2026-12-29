@@ -124,6 +124,7 @@ classDiagram
         SceneSkin skin
         short[] jointIndices
         float[] jointWeights
+        int[] jointPalette
     }
     class VertexAttribute {
         String name
@@ -209,7 +210,8 @@ xref:animations.adoc#_skinned_meshes[skinned meshes].
 | `GLTFReader` with animated reading.
 
 | `getJointIndicesData()`
-| `short[]`, unsigned, `getInfluencesPerVertex()` joints of the skin for each vertex. `null` if not available.
+| `short[]`, unsigned, `getInfluencesPerVertex()` joints for each vertex, as positions in the joints of the skin or, with
+a palette, in the palette. `null` if not available.
 | `GLTFReader` with animated reading (`JOINTS_n`).
 
 | `getJointWeightsData()`
@@ -219,6 +221,15 @@ xref:animations.adoc#_skinned_meshes[skinned meshes].
 | `getInfluencesPerVertex()`
 | Number of joints for each vertex, 4 by default.
 | `GLTFReader` with animated reading (`setInfluencesPerVertex`).
+
+| `getJointPalette()`
+| `int[]`, joints of the skin that the joint indices refer to. `null` if not available (`isJointPaletteAvailable()`), see
+xref:animations.adoc#_joint_palettes[joint palettes].
+| `GLTFReader` with animated reading and a limit of joints (`setMaxJointsInChunk`).
+
+| `getJointCount()`
+| Number of joint matrices of the chunk: length of the palette, else joints of the skin, else 0.
+| Computed.
 
 | `getMinX()` ... `getMaxZ()`
 | Local bounding box of the vertices (of the bind shape for a skinned chunk).
@@ -258,7 +269,7 @@ object you give it. A reader that flattens a hierarchy calls `applyTransform()`,
 * sets the normals to `null` if the transformation is degenerate;
 * clears the transform. The data is not changed when there is no transform;
 * always clears the node (`getNode()`), because the vertices are no longer in its space, and for the same reason removes
-  the skin, the joint indices and the joint weights.
+  the skin, the joint indices, the joint weights and the joint palette.
 
 The bounding boxes that writers store for the whole file (the global box of binary v3, and the `minCorner` and
 `maxCorner` of JSON) use the eight transformed corners of the box of a chunk that has a transform.

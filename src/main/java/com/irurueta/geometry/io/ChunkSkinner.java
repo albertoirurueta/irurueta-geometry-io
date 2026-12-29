@@ -21,17 +21,20 @@ import com.irurueta.geometry.Transform4x4;
  * Deforms on the CPU the vertices of a skinned {@link DataChunk} as they are in a {@link ScenePose}, using linear
  * blend skinning, which is what a vertex shader does with the joint indices, the joint weights and the joint matrices.
  * <p>
- * The matrix of a vertex is the sum of the joint matrices ({@link ScenePose#getJointMatrices(SceneSkin, float[], int)})
- * of its joints multiplied by their weights. Weights are used as they are, they are not normalised. A position is
- * transformed by that matrix, and a normal by its inverse transpose ({@code Transform4x4.normalMatrix}), after which it
- * is normalised. The results are in the space of the scene: the matrix of the node of the chunk must not be applied to
- * them.
+ * The matrix of a vertex is the sum of the joint matrices
+ * ({@link ScenePose#getChunkJointMatrices(DataChunk, float[], int)}) of its joints multiplied by their weights. The
+ * joint indices of a chunk with a joint palette ({@link DataChunk#getJointPalette()}) are positions in the palette,
+ * and those of a chunk without one are positions in the joints of its skin. Weights are used as they are, they are not
+ * normalised. A position is transformed by that matrix, and a normal by its inverse transpose
+ * ({@code Transform4x4.normalMatrix}), after which it is normalised. The results are in the space of the scene: the
+ * matrix of the node of the chunk must not be applied to them.
  * <p>
  * The weighted sum of matrices is computed here because {@code com.irurueta.geometry.Transform4x4} of
  * irurueta-geometry has no weighted sum of matrices and no operation that uses a different matrix for each point.
  * <p>
  * The only memory that {@link #skin} allocates, except to report an error, is the array of joint matrices, which is
- * kept by the instance and grows when a skin has more joints than any skin before.
+ * kept by the instance and grows when a chunk has more joints ({@link DataChunk#getJointCount()}) than any chunk
+ * before.
  * <p>
  * Instances are not safe for several threads: use one instance, and one pose, for each thread. The chunk and the scene
  * can be shared by all of them.
@@ -61,8 +64,8 @@ public final class ChunkSkinner {
     private final double[] normalMatrix = new double[Transform4x4.NORMAL_MATRIX_LENGTH];
 
     /**
-     * Joint matrices of the skin of the last chunk, 16 values per joint in column-major order, going from the space of
-     * the mesh to the space of the scene. It can be longer than needed.
+     * Joint matrices of the last chunk, in the order of its joint palette if it has one, 16 values per joint in
+     * column-major order, going from the space of the mesh to the space of the scene. It can be longer than needed.
      */
     private float[] jointMatrices = new float[0];
 
@@ -95,9 +98,10 @@ public final class ChunkSkinner {
      * @throws IllegalArgumentException if the chunk or the pose is null; the chunk has no positions, joint indices,
      *                                  joint weights or skin; normals are requested and the chunk has none; an array of
      *                                  the chunk is too short for its vertices; the skin is not one of the scene of the
-     *                                  pose; a joint index with a weight other than 0 is not a joint of the skin; or a
-     *                                  destination array is null (positions) or too short. Nothing is written in that
-     *                                  case.
+     *                                  pose; a joint index with a weight other than 0 is not a joint of the chunk, that
+     *                                  is, it is not lower than {@link DataChunk#getJointCount()}; a value of the joint
+     *                                  palette is not a joint of the skin; or a destination array is null (positions)
+     *                                  or too short. Nothing is written in that case.
      */
     public void skin(final DataChunk chunk, final ScenePose pose, final float[] positions, final int positionsOffset,
                      final float[] normals, final int normalsOffset) {
@@ -127,31 +131,31 @@ public final class ChunkSkinner {
     }
 
     /**
-     * Fills {@link #jointMatrices} with those of the skin of a chunk, after checking that the chunk only uses joints of
-     * that skin. The array grows if it is too short.
+     * Fills {@link #jointMatrices} with those of a chunk, after checking that the chunk only uses its joints: those of
+     * its joint palette, or those of its skin if it has none. The array grows if it is too short.
      *
      * @param chunk chunk which has passed {@link #checkChunk(DataChunk, boolean)}.
      * @param pose  pose of the joints.
-     * @throws IllegalArgumentException if a joint index with a weight other than 0 is not a joint of the skin, or the
-     *                                  skin is not one of the scene of the pose.
+     * @throws IllegalArgumentException if a joint index with a weight other than 0 is not a joint of the chunk, the
+     *                                  skin is not one of the scene of the pose, or a value of the joint palette is not
+     *                                  a joint of the skin.
      */
     private void loadJointMatrices(final DataChunk chunk, final ScenePose pose) {
-        final var skin = chunk.getSkin();
-        final var jointCount = skin.getJointCount();
+        final var jointCount = chunk.getJointCount();
         final var joints = chunk.getJointIndicesData();
         final var weights = chunk.getJointWeightsData();
         final var count = chunk.getVerticesCoordinatesData().length / VECTOR_LENGTH * chunk.getInfluencesPerVertex();
         for (var i = 0; i < count; i++) {
             if (weights[i] != 0.0f && Short.toUnsignedInt(joints[i]) >= jointCount) {
                 throw new IllegalArgumentException("joint index " + Short.toUnsignedInt(joints[i])
-                        + " is not a joint of the skin, which has " + jointCount);
+                        + " is not a joint of the chunk, which has " + jointCount);
             }
         }
         final var length = jointCount * Transform4x4.MATRIX_LENGTH;
         if (jointMatrices.length < length) {
             jointMatrices = new float[length];
         }
-        pose.getJointMatrices(skin, jointMatrices, 0);
+        pose.getChunkJointMatrices(chunk, jointMatrices, 0);
     }
 
     /**

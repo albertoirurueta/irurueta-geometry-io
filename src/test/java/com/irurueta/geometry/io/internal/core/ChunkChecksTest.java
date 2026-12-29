@@ -76,6 +76,11 @@ class ChunkChecksTest {
     private static final int LARGE_JOINT_COUNT = LARGE_JOINT + 1;
 
     /**
+     * Negative value of a joint palette.
+     */
+    private static final int NEGATIVE_JOINT = -1;
+
+    /**
      * Message of the error thrown when only one of the joint indices and weights is present.
      */
     private static final String MISSING_INFLUENCES_MESSAGE =
@@ -375,6 +380,116 @@ class ChunkChecksTest {
     }
 
     /**
+     * Verifies that joints of a palette with joints of the skin are accepted.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void check_whenJointsInPalette_returnsVertexCount() throws GeometryDataException {
+        final var chunk = paletteChunk(LARGE_JOINT_COUNT, LARGE_JOINT, 0);
+        chunk.getJointIndicesData()[0] = 1;
+
+        assertEquals(VERTICES, ChunkChecks.check(chunk));
+    }
+
+    /**
+     * Verifies that a joint must be lower than the length of the palette, not the joints of the skin.
+     */
+    @Test
+    void check_whenJointOutOfPalette_throwsGeometryDataException() {
+        final var chunk = paletteChunk(LARGE_JOINT_COUNT, 0, 1);
+        chunk.getJointIndicesData()[VERTICES] = TWO_INFLUENCES;
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint 2 is not lower than the length of the joint palette 2", ex.getMessage());
+    }
+
+    /**
+     * Verifies that a joint over the range of signed shorts is read as unsigned with a palette.
+     */
+    @Test
+    void check_whenJointOverSignedShortRangeOutOfPalette_throwsGeometryDataException() {
+        final var chunk = paletteChunk(JOINT_COUNT, 0, 1);
+        chunk.getJointIndicesData()[0] = (short) LARGE_JOINT;
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint 40000 is not lower than the length of the joint palette 2", ex.getMessage());
+    }
+
+    /**
+     * Verifies that every value of the palette must be a joint of the skin.
+     */
+    @Test
+    void check_whenPaletteValueOutOfSkin_throwsGeometryDataException() {
+        final var chunk = paletteChunk(JOINT_COUNT, 0, JOINT_COUNT);
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint 2 of the joint palette is not a joint of the skin, which has 2 joints", ex.getMessage());
+    }
+
+    /**
+     * Verifies that the values of the palette must not be negative.
+     */
+    @Test
+    void check_whenPaletteValueNegative_throwsGeometryDataException() {
+        final var chunk = paletteChunk(JOINT_COUNT, 0, NEGATIVE_JOINT);
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint -1 of the joint palette is not a joint of the skin, which has 2 joints", ex.getMessage());
+    }
+
+    /**
+     * Verifies that the values of the palette are checked without joint indices and weights.
+     */
+    @Test
+    void check_whenPaletteValueOutOfSkinWithoutInfluences_throwsGeometryDataException() {
+        final var chunk = paletteChunk(JOINT_COUNT, JOINT_COUNT);
+        chunk.setJointIndicesData(null);
+        chunk.setJointWeightsData(null);
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint 2 of the joint palette is not a joint of the skin, which has 2 joints", ex.getMessage());
+    }
+
+    /**
+     * Verifies that the values of the palette are not limited without a skin.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void check_whenPaletteWithoutSkin_returnsVertexCount() throws GeometryDataException {
+        final var chunk = paletteChunk(JOINT_COUNT, LARGE_JOINT, NEGATIVE_JOINT);
+        chunk.setSkin(null);
+        chunk.getJointIndicesData()[0] = 1;
+
+        assertEquals(VERTICES, ChunkChecks.check(chunk));
+    }
+
+    /**
+     * Verifies that joints are limited by the palette without a skin.
+     */
+    @Test
+    void check_whenJointOutOfPaletteWithoutSkin_throwsGeometryDataException() {
+        final var chunk = paletteChunk(JOINT_COUNT, 0);
+        chunk.setSkin(null);
+        chunk.getJointIndicesData()[0] = 1;
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint 1 is not lower than the length of the joint palette 1", ex.getMessage());
+    }
+
+    /**
+     * Verifies that no joint index is valid with an empty palette.
+     */
+    @Test
+    void check_whenEmptyPalette_throwsGeometryDataException() {
+        final var chunk = paletteChunk(JOINT_COUNT);
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("Joint 0 is not lower than the length of the joint palette 0", ex.getMessage());
+    }
+
+    /**
      * Creates a consistent triangle with a skin, joint indices and weights.
      *
      * @param jointCount number of joints of the skin.
@@ -385,6 +500,19 @@ class ChunkChecksTest {
         chunk.setSkin(new SceneSkin(null, new int[jointCount], null, SceneSkin.NO_SKELETON_ROOT));
         chunk.setJointIndicesData(new short[VERTICES * DataChunk.DEFAULT_INFLUENCES_PER_VERTEX]);
         chunk.setJointWeightsData(new float[VERTICES * DataChunk.DEFAULT_INFLUENCES_PER_VERTEX]);
+        return chunk;
+    }
+
+    /**
+     * Creates a consistent triangle with a skin, joint indices, weights and a joint palette.
+     *
+     * @param jointCount number of joints of the skin.
+     * @param palette    values of the joint palette.
+     * @return a new chunk.
+     */
+    private static DataChunk paletteChunk(final int jointCount, final int... palette) {
+        final var chunk = skinnedChunk(jointCount);
+        chunk.setJointPalette(palette);
         return chunk;
     }
 

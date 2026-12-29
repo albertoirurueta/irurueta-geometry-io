@@ -122,7 +122,9 @@ pose.getGlobalMatrices(matrices, 0);   // float[16 * scene.getNodeCount()]
 ```
 
 Skinned meshes are read too: each skinned chunk has its `SceneSkin` and, for each vertex, joint indices and weights (4 by
-default), which can be uploaded to OpenGL ES with the joint matrices of `ScenePose.getJointMatrices`. `ChunkSkinner`
+default), which can be uploaded to OpenGL ES with the joint matrices of `ScenePose.getChunkJointMatrices`. Because
+uniforms are limited, `setMaxJointsInChunk` (unlimited by default) limits the joints of each chunk, which then has its own
+joint palette; set also `setMaxVerticesInChunk` to bound memory. `ChunkSkinner`
 applies them on the CPU:
 
 ```java

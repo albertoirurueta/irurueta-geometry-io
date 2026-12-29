@@ -158,6 +158,16 @@ class ChunkSimplifierTest {
     private static final int SKIN_JOINTS = 4;
 
     /**
+     * Joint palette of the left half of the skinned surface, which does not use joint 1.
+     */
+    private static final int[] FIRST_PALETTE = {0, 2, 3};
+
+    /**
+     * Joint palette of the right half of the skinned surface, not in ascending order, which does not use joint 0.
+     */
+    private static final int[] SECOND_PALETTE = {3, 1, 2};
+
+    /**
      * Angles in radians of the poses of the joints of the skinned surface.
      */
     private static final double[] POSE_ANGLES = {0.0, 0.3, 1.1, -0.8, 2.5};
@@ -731,6 +741,42 @@ class ChunkSimplifierTest {
     }
 
     /**
+     * A skinned surface in two chunks with different joint palettes is simplified keeping the palettes, with valid
+     * indices and no gaps between the chunks in any pose.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void simplify_whenChunksHaveDifferentPalettes_keepsThemWithoutGapsInAnyPose() throws GeometryDataException {
+        final var builder = new Scene.Builder();
+        final var joints = new int[SKIN_JOINTS];
+        for (var i = 0; i < SKIN_JOINTS; i++) {
+            joints[i] = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        }
+        final var skin = new SceneSkin(null, joints, null, SceneSkin.NO_SKELETON_ROOT);
+        builder.addSkin(skin);
+        final var scene = builder.build();
+        final var chunks = List.of(paletted(skinnedGrid(skin, 0.0f), FIRST_PALETTE),
+                paletted(skinnedGrid(skin, BORDER_X), SECOND_PALETTE));
+
+        final var result = ratioSimplifier().simplify(chunks);
+
+        assertEquals(chunks.size(), result.size());
+        for (var i = 0; i < result.size(); i++) {
+            final var chunk = result.get(i);
+            final var palette = chunks.get(i).getJointPalette();
+            assertTrue(triangles(chunk) > 0);
+            assertTrue(triangles(chunk) < triangles(chunks.get(i)));
+            assertArrayEquals(palette, chunk.getJointPalette());
+            for (final var index : chunk.getJointIndicesData()) {
+                assertTrue(Short.toUnsignedInt(index) < palette.length);
+            }
+        }
+
+        assertNoGapsInPoses(scene, joints, result.stream().map(ChunkSimplifierTest::unpaletted).toList());
+    }
+
+    /**
      * Creates a simplifier with the target ratio of the tests.
      *
      * @return a new simplifier.
@@ -912,6 +958,41 @@ class ChunkSimplifierTest {
         chunk.setInfluencesPerVertex(influences);
         chunk.setJointIndicesData(joints);
         chunk.setJointWeightsData(weights);
+        return chunk;
+    }
+
+    /**
+     * Gives a joint palette to a skinned chunk, changing its joint indices to refer to it. Indices of influences
+     * without weight become 0.
+     *
+     * @param chunk   skinned chunk without palette, which is modified.
+     * @param palette joints of the skin, which must contain every joint with a weight in the chunk.
+     * @return the chunk.
+     */
+    private static DataChunk paletted(final DataChunk chunk, final int[] palette) {
+        final var joints = chunk.getJointIndicesData();
+        final var weights = chunk.getJointWeightsData();
+        final var positions = Arrays.stream(palette).boxed().toList();
+        for (var i = 0; i < joints.length; i++) {
+            joints[i] = weights[i] > 0.0f ? (short) positions.indexOf((int) joints[i]) : 0;
+        }
+        chunk.setJointPalette(palette.clone());
+        return chunk;
+    }
+
+    /**
+     * Changes the joint indices of a chunk with a joint palette to joints of the skin, and removes the palette.
+     *
+     * @param chunk skinned chunk with a palette, which is modified.
+     * @return the chunk.
+     */
+    private static DataChunk unpaletted(final DataChunk chunk) {
+        final var joints = chunk.getJointIndicesData();
+        final var palette = chunk.getJointPalette();
+        for (var i = 0; i < joints.length; i++) {
+            joints[i] = (short) palette[joints[i]];
+        }
+        chunk.setJointPalette(null);
         return chunk;
     }
 

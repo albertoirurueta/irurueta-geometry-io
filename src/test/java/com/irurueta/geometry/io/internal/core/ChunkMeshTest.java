@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -163,6 +164,16 @@ class ChunkMeshTest {
      * Number of joints used by the chunk whose influences are inspected in the mesh.
      */
     private static final int USED_JOINTS = 3;
+
+    /**
+     * Number of vertices of two triangles without indices.
+     */
+    private static final int TWO_TRIANGLE_VERTICES = 6;
+
+    /**
+     * Weight of each of the joints of a vertex tied between three of them.
+     */
+    private static final float TIED_WEIGHT = 0.25f;
 
     /**
      * Indexed triangles with a non degenerate transformation can be simplified.
@@ -817,6 +828,118 @@ class ChunkMeshTest {
 
         ChunkMesh.split(ChunkMesh.join(chunks), chunks);
 
+        assertArrayEquals(joints, chunk.getJointIndicesData());
+        assertArrayEquals(weights, chunk.getJointWeightsData());
+    }
+
+    /**
+     * A chunk with a joint palette comes back with a copy of its palette, the same joint indices and the same weights.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunkHasPalette_returnsSamePaletteAndIndices() throws GeometryDataException {
+        final var chunk = quad(0.0f);
+        skin(chunk, skinOf(JOINT_COUNT), INFLUENCES, new short[]{0, 1, 1, 0, 0, 2, 2, 0},
+                new float[]{0.25f, 0.75f, 1.0f, 0.0f, 0.5f, 0.5f, 1.0f, 0.0f});
+        chunk.setJointPalette(new int[]{1, 4, 6});
+        final var chunks = List.of(chunk);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks).getFirst();
+
+        assertArrayEquals(chunk.getJointPalette(), result.getJointPalette());
+        assertNotSame(chunk.getJointPalette(), result.getJointPalette());
+        assertChunkEquals(chunk, result, 0.0f);
+        assertInfluencesEqual(chunk, result);
+    }
+
+    /**
+     * With a palette which is not in ascending order, the mesh is ordered by the joints of the skin and the indices
+     * refer to the palette again.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenPaletteIsNotAscending_ordersTheMeshByJointsOfTheSkin() throws GeometryDataException {
+        final var chunk = flatTriangle();
+        skin(chunk, skinOf(JOINT_COUNT), INFLUENCES, new short[]{1, 2, 2, 0, 0, 0},
+                new float[]{0.25f, 0.75f, 0.5f, 0.5f, 1.0f, 0.0f});
+        chunk.setJointPalette(new int[]{6, 1, 4});
+        final var chunks = List.of(chunk);
+
+        final var mesh = ChunkMesh.join(chunks);
+        final var result = ChunkMesh.split(mesh, chunks).getFirst();
+
+        assertArrayEquals(new float[]{0.25f, 0.75f, 0, 0, 0.5f, 0.5f, 0, 0, 1}, mesh.getExtraAttributes());
+        assertArrayEquals(chunk.getJointPalette(), result.getJointPalette());
+        assertInfluencesEqual(chunk, result);
+    }
+
+    /**
+     * Vertices tied between more joints than influences keep the same joints of the skin in chunks whose palettes have
+     * a different order.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenPalettesDifferAndWeightsTie_keepsTheSameJointsOfTheSkin() throws GeometryDataException {
+        final var skin = skinOf(JOINT_COUNT);
+        final var first = flatTriangle();
+        skin(first, skin, INFLUENCES, new short[]{0, 1, 2, 0, 0, 0}, new float[]{1, 1, 1, 0, 1, 0});
+        first.setJointPalette(new int[]{2, 5, 7});
+        final var second = flatTriangle();
+        skin(second, skin, INFLUENCES, new short[]{0, 1, 2, 0, 0, 0}, new float[]{1, 1, 1, 0, 1, 0});
+        second.setJointPalette(new int[]{7, 5, 2});
+        final var chunks = List.of(first, second);
+        final var mesh = ChunkMesh.join(chunks);
+        final var tied = new float[TWO_TRIANGLE_VERTICES * USED_JOINTS];
+        Arrays.fill(tied, TIED_WEIGHT);
+        mesh.setExtraAttributes(tied, USED_JOINTS);
+
+        final var result = ChunkMesh.split(mesh, chunks);
+
+        // joints 2 and 5 of the skin win in both chunks
+        assertArrayEquals(new short[]{0, 1, 0, 1, 0, 1}, result.getFirst().getJointIndicesData());
+        assertArrayEquals(new short[]{2, 1, 2, 1, 2, 1}, result.getLast().getJointIndicesData());
+        assertArrayEquals(result.getFirst().getJointWeightsData(), result.getLast().getJointWeightsData());
+    }
+
+    /**
+     * A vertex without positive weights gets position 0 of the palette.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenPalettedVertexHasNoWeight_givesItPositionZeroOfThePalette() throws GeometryDataException {
+        final var chunk = flatTriangle();
+        skin(chunk, skinOf(JOINT_COUNT), 1, new short[]{1, 1, 1}, new float[]{0.0f, 1.0f, 1.0f});
+        chunk.setJointPalette(new int[]{3, 5});
+        final var chunks = List.of(chunk);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks).getFirst();
+
+        assertArrayEquals(new short[]{0, 1, 1}, result.getJointIndicesData());
+        assertArrayEquals(new float[]{1, 1, 1}, result.getJointWeightsData());
+    }
+
+    /**
+     * Joining and splitting does not modify the palette and influences of the input chunks.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunkHasPalette_doesNotModifyInput() throws GeometryDataException {
+        final var joints = new short[]{2, 1, 0, 2, 1, 0};
+        final var weights = new float[]{1, 3, 2, 2, 0, 4};
+        final var palette = new int[]{6, 1, 4};
+        final var chunk = flatTriangle();
+        skin(chunk, skinOf(JOINT_COUNT), INFLUENCES, joints.clone(), weights.clone());
+        chunk.setJointPalette(palette.clone());
+        final var chunks = List.of(chunk);
+
+        ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        assertArrayEquals(palette, chunk.getJointPalette());
         assertArrayEquals(joints, chunk.getJointIndicesData());
         assertArrayEquals(weights, chunk.getJointWeightsData());
     }

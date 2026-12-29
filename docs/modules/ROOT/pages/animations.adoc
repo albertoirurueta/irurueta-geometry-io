@@ -1,6 +1,6 @@
 = Scene Hierarchy and Animation
-:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, and a complete Java example.
-:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader
+:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, and a complete Java example.
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -26,11 +26,11 @@ into a time of the animation (`PlaybackMode`) and blends two poses (`ScenePose.b
 | Calls them once for each frame, and may also move nodes by itself.
 
 | Gives each chunk in the coordinates of its mesh, with its node and, for a skinned mesh, its skin, joint indices and
-joint weights.
+joint weights and, with a limit of joints, its joint palette.
 | Uploads each chunk once to the GPU.
 
-| Computes the joint matrices of a skin in a pose (`ScenePose.getJointMatrices`), and can apply them on the CPU
-(`ChunkSkinner`).
+| Computes the joint matrices of a skin or of a chunk in a pose (`ScenePose.getJointMatrices` and
+`getChunkJointMatrices`), and can apply them on the CPU (`ChunkSkinner`).
 | Deforms the vertices, typically in a vertex shader, see <<_skinned_meshes>>.
 
 | Computes the global matrix and the normal matrix of every node, the view and projection matrices of the cameras, and
@@ -73,6 +73,8 @@ classDiagram
         getScene() Scene
         getInfluencesPerVertex() int
         setInfluencesPerVertex(int)
+        getMaxJointsInChunk() int
+        setMaxJointsInChunk(int)
     }
     class Scene {
         getNodeCount() int
@@ -144,6 +146,7 @@ classDiagram
         getMaterialColor(int, Property, float[], int) boolean
         isGlobalVisible(int) boolean
         getJointMatrices(SceneSkin, float[], int)
+        getChunkJointMatrices(DataChunk, float[], int)
     }
     class DataChunk {
         getNode() SceneNode
@@ -151,6 +154,8 @@ classDiagram
         getJointIndicesData() short[]
         getJointWeightsData() float[]
         getInfluencesPerVertex() int
+        getJointPalette() int[]
+        getJointCount() int
     }
     class ChunkSkinner {
         skin(DataChunk, ScenePose, float[], int, float[], int)
@@ -284,13 +289,21 @@ with a weight for each one. With animated reading enabled, `GLTFReader` reads th
 
 | `getJointIndicesData()`
 | `short[]` with `getInfluencesPerVertex()` values for each vertex. They are *unsigned*
-(`Short.toUnsignedInt`) and are positions in the joints of the skin.
+(`Short.toUnsignedInt`) and are positions in the joints of the skin or, with a palette, in the palette.
 
 | `getJointWeightsData()`
 | `float[]` with the weight of each of those joints. The weights of a vertex add up to 1.
 
 | `getInfluencesPerVertex()`
 | 4 by default (`DataChunk.DEFAULT_INFLUENCES_PER_VERTEX`).
+
+| `getJointPalette()`
+| `int[]` with the joints of the skin that the joint indices refer to, or `null` (`isJointPaletteAvailable()`), which is
+the case unless a limit of joints is set, see <<_joint_palettes>>.
+
+| `getJointCount()`
+| Number of matrices that a shader needs for the chunk: the length of the palette, else the number of joints of the skin,
+else 0.
 |===
 
 The number of influences is chosen with the reader, before reading:
@@ -307,11 +320,98 @@ dropped. Negative weights and weights that are not finite count as 0, and a vert
 
 The vertices, normals and *bounding box* of a skinned chunk are those of its *bind shape*, in the space of the mesh. A
 deformed mesh can go far out of that box, so do not use it to cull a skinned chunk. A primitive divided because of
-`getMaxVerticesInChunk()` keeps the skin in every piece, and a vertex that two pieces share has the same joints and
-weights in both, so no gap appears between them.
+`getMaxVerticesInChunk()` keeps the skin in every piece, and a vertex that two pieces share has the same joints of the
+skin and weights in both (with palettes its indices can differ), so no gap appears between them.
 
-`applyTransform()` and `withTransformApplied()` remove the skin, the joint indices and the joint weights, because the
-vertices leave the space in which the skin works.
+`applyTransform()` and `withTransformApplied()` remove the skin, the joint indices, the joint weights and the joint
+palette, because the vertices leave the space in which the skin works.
+
+=== Joint palettes
+
+A shader receives the joint matrices as uniforms, and they are limited, so a large skeleton does not fit. The reader can
+limit the number of joints that each skinned chunk uses:
+
+[source,java]
+----
+animatable.setMaxJointsInChunk(30);   // before read(); throws LockedException while reading
+----
+
+The default is `AnimatableReader.UNLIMITED_JOINTS`. Then `getJointPalette()` is `null`, the joint indices are positions in
+the joints of the skin, and chunks are the same as without palettes.
+
+With a limit, *every* skinned chunk has a *palette*, also when the whole skin would have fitted, so a renderer has a single
+path and uploads only the matrices that are used:
+
+* the palette holds, in ascending order, the joints of the skin that have a weight over 0 in some vertex of the chunk, and
+is never longer than the limit;
+* each of its values is a position in the joints of the skin (not a node of the scene), and each joint index of the chunk
+is a position in the palette;
+* places with weight 0 have index 0, whichever joint the file had there;
+* the weights and the order of the influences of each vertex do not change, so the skinned positions are exactly those of
+a reading without a limit;
+* rigid chunks have no palette.
+
+[mermaid]
+....
+flowchart LR
+    I["Joint index of a vertex"] --> P["getJointPalette of its chunk"]
+    P --> J["Joint of the skin, SceneSkin.getJoint"]
+    J --> N["Node of the scene"]
+....
+
+A primitive that uses more joints than the limit is divided into several chunks, each with its own palette. This works
+together with the limit of vertices (`setMaxVerticesInChunk`): a chunk ends before the first triangle, line or point that
+would break either of them, and it holds whole primitives in the order of the file. Vertices shared by two chunks are
+repeated in both, with the same positions. So a limit of joints can give *more chunks, more draw calls and more repeated
+vertices*.
+
+The limit cannot be less than `3 * getInfluencesPerVertex()`, the joints that one triangle can use (12 with the default 4
+influences), whatever the primitives of the file. A lower value is an `IllegalArgumentException`, and so is a call to
+`setInfluencesPerVertex` that would leave the current limit under that minimum: to use more influences, raise the limit
+first. `UNLIMITED_JOINTS` removes the limit and is always valid.
+
+[WARNING]
+====
+The limit of joints does *not* bound memory by itself. `GLTFReader` has no limit of vertices by default, so also call
+`setMaxVerticesInChunk` (for example with 65535) to keep the heap bounded with large files.
+====
+
+A primitive that respects the limit of vertices is read in the heap and given its palette there. One that uses more joints
+than the limit is copied to a temporary file and divided from it, so it is read twice.
+
+==== Choosing the limit
+
+The uniforms of a vertex shader are counted in vectors. OpenGL ES 2.0 only guarantees 128 of them
+(`GL_MAX_VERTEX_UNIFORM_VECTORS`) and OpenGL ES 3.0 only 256, and devices can offer more. A `mat4` takes 4 vectors. An
+affine matrix, such as the joint matrices of glTF files, can be sent as its 3 rows, 3 vectors, and be rebuilt in the
+shader: row `r` of joint `j` is made of the values `16 * j + r`, `16 * j + 4 + r`, `16 * j + 8 + r` and `16 * j + 12 + r`
+of the matrices.
+
+Subtract the vectors of the other uniforms of the shader (the view and projection matrices alone take 8) and divide what
+is left by 4 or 3:
+
+[cols="2,1,1", options="header"]
+|===
+| Vertex uniform vectors, with 8 used by other uniforms | Joints with `mat4` | Joints with 3 rows
+
+| 128 (minimum of OpenGL ES 2.0)
+| 30
+| 40
+
+| 256 (minimum of OpenGL ES 3.0)
+| 62
+| 82
+|===
+
+[source,java]
+----
+// GL_MAX_VERTEX_UNIFORM_VECTORS of the device, obtained with glGetIntegerv
+final var otherUniformVectors = 8;   // view and projection
+animatable.setMaxJointsInChunk((maxVertexUniformVectors - otherUniformVectors) / 4);
+----
+
+A shader compiler can use some vectors of its own, so leave a margin if a shader at the limit fails to link. The size of
+the uniform array of the shader must be at least the limit.
 
 === Joint matrices
 
@@ -342,14 +442,17 @@ Upload the two arrays of a chunk as they are, next to its positions and normals:
 | `glVertexAttribPointer(location, 4, GL_FLOAT, false, 0, 0)`
 |===
 
-The joint matrices go in a uniform array, set for each frame with
-`glUniformMatrix4fv(location, skin.getJointCount(), false, matrices, 0)`. This shader expects the default 4 influences:
+The joint matrices go in a uniform array. For each frame and chunk, fill them with
+`pose.getChunkJointMatrices(chunk, matrices, 0)`, which writes `chunk.getJointCount()` matrices in the order of the
+palette of the chunk (or of the joints of the skin when it has none), and set them with
+`glUniformMatrix4fv(location, chunk.getJointCount(), false, matrices, 0)`. This shader expects the default 4 influences,
+and its 30 joints need a chunk limit of 30 (with the view and projection matrices it uses 128 uniform vectors):
 
 [source,glsl]
 ----
 #version 300 es
 
-const int MAX_JOINTS = 60;
+const int MAX_JOINTS = 30;
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -380,12 +483,10 @@ A matrix that cannot be inverted (for example with a scale of 0) has an undefine
 influences the shader needs other attributes: an attribute with fewer than 4 components is filled with `(0, 0, 0, 1)`,
 which would add a false weight of 1.
 
-[WARNING]
+[IMPORTANT]
 ====
-Uniforms are limited. OpenGL ES 3.0 only guarantees 256 uniform vectors for a vertex shader and each matrix takes 4, so a
-skeleton with many joints may not fit (query `GL_MAX_VERTEX_UNIFORM_VECTORS`). The library does not yet divide the joints of
-a chunk into smaller palettes: that is https://github.com/albertoirurueta/irurueta-geometry-io/issues/93[issue #93]. Until
-then, use a texture or a buffer for the matrices, or skin on the CPU.
+Uniforms are limited. Without a limit of joints, a skeleton with more joints than `MAX_JOINTS` does not fit: set the limit
+of <<_joint_palettes>>, use a texture or a buffer for the matrices, or skin on the CPU.
 ====
 
 === On the CPU
@@ -406,9 +507,11 @@ skinner.skin(chunk, pose, positions, 0, normals, 0);
 The results are in the space of the scene, so the node matrix must not be applied to them. Normals are transformed by the
 inverse transpose of the blended matrix and normalised; if that matrix has none, the normal of the chunk is copied. The
 chunk is not changed. The only memory that `skin` allocates, except to report an error, is an array of joint matrices that
-grows when a skin has more joints than any before. Instances are not thread safe. It throws `IllegalArgumentException`,
+grows when a chunk has more joints (`getJointCount()`) than any before. It works the same with and without a palette.
+Instances are not thread safe. It throws `IllegalArgumentException`,
 before writing anything, for a chunk without positions, joints, weights or skin, normals asked for a chunk without them, a
-skin of another scene, a joint that is not in the skin or an array that is too short.
+skin of another scene, a joint index that is not in the chunk, a palette value that is not a joint of the skin or an array
+that is too short.
 
 === Memory and speed of skinned meshes
 
@@ -444,6 +547,39 @@ vertices, 90 301 vertices in 2 chunks in order and 334 995 in 6 chunks in random
 
 `ChunkSkinner` took about 3.8 ms for positions and normals, and 1.8 ms for positions only, for one chunk of 65 535 vertices
 with 4 influences and a skin of 64 joints, in one thread.
+
+=== Memory and speed of joint palettes
+
+Measured with JDK 21 and `-Xmx200m` on generated `.glb` grids of 4 000 000 vertices and 7 996 002 triangles (about 8
+million, 272 MB) with normals, `uint32` indices, 4 influences per vertex and 100 joints on a lattice over the surface,
+`setMaxVerticesInChunk(65535)`, time of `read()` and of iterating all the chunks. In the 10 x 10 lattice a full row of faces
+uses 20 joints and in the 20 x 5 one 40:
+
+[cols="3,2,1,2,2", options="header"]
+|===
+| Faces, lattice and reading | Time (s) | Chunks | Triangles per chunk (average / minimum) | Peak heap (MB)
+
+| In order, 10 x 10, no limit | 0.85 | 63 | 126857 / 117601 | 98
+| In order, 10 x 10, limit 30 | 0.99 | 63 | 126857 / 117601 | 98
+| In order, 20 x 5, no limit | 0.84 | 63 | 126857 / 117601 | 98
+| In order, 20 x 5, limit 30 | 1.35 | 3002 | 2662 / 1054 | 121
+| Random order, 10 x 10, no limit | 13.4 to 13.9 | 364 | 21956 / 7649 | 141
+| Random order, 10 x 10, limit 30 | 113 | 923335 | 8.7 / 5 | 128
+| Random order, 20 x 5, no limit | 11.6 to 14.5 | 364 | 21956 / 7649 | 142
+| Random order, 20 x 5, limit 30 | 117 to 130 | 920789 | 8.7 / 6 | 128
+|===
+
+* *Without a limit* there is no measurable change compared with the version before palettes.
+* *Faces in order* (spatially coherent) make the limit cheap, but they can still give narrow chunks when a row of faces
+uses more joints than the limit: with the 20 x 5 lattice each chunk is at most one row of quads, and the chunks hold
+8 000 004 vertices instead of 4 124 000.
+* *Faces in random order* give about 920 000 chunks of under 10 triangles each, so as many draw calls, and the reading
+takes 113 to 130 s instead of 12 to 14 s. Reorder such a mesh (so that neighbouring faces are together) before using a
+limit of joints.
+
+A file of 32 490 000 vertices and 64 957 202 triangles (2.2 GB, lattice 20 x 5, faces in order) took about 6 s without a
+limit of joints (543 chunks, 98 MB of heap) and 15.5 to 16.3 s with a limit of 30 (8552 chunks of 7596 triangles on
+average, 126 MB of heap). It was not measured in random order.
 
 == Animations and channels
 
@@ -644,6 +780,9 @@ colours and camera parameters.
 
 | `getJointMatrices`
 | 16 `float` values for each joint of a skin, see <<_joint_matrices>>.
+
+| `getChunkJointMatrices`
+| 16 `float` values for each joint of a chunk, in the order of its palette, see <<_joint_palettes>>.
 |===
 
 The global matrix of a node goes from the space of the node to the space of the scene: the global matrix of its parent
@@ -792,6 +931,7 @@ import com.irurueta.geometry.io.AnimationSampler;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GLTFReader;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.LockedException;
 import com.irurueta.geometry.io.NotAvailableException;
 import com.irurueta.geometry.io.NotReadyException;
@@ -799,7 +939,6 @@ import com.irurueta.geometry.io.PlaybackMode;
 import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.SceneNode;
 import com.irurueta.geometry.io.ScenePose;
-import com.irurueta.geometry.io.SceneSkin;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -825,7 +964,8 @@ public final class AnimationExample {
         void drawSkinned(int mesh, float[] jointMatrices, int jointCount, float[] baseColor);
     }
 
-    private record Mesh(int handle, int node, int material, SceneSkin skin) {
+    /** A mesh uploaded to the GPU. joints is null for a rigid mesh. */
+    private record Mesh(int handle, int node, int material, DataChunk joints) {
     }
 
     /** An animation being played: its sampler, its own pose and when it started. */
@@ -836,6 +976,9 @@ public final class AnimationExample {
             sampler.sample(PlaybackMode.LOOP.toAnimationTime(now - start, duration), pose);
         }
     }
+
+    /** Size of the uniform array of joint matrices of the skinning shader. */
+    private static final int MAX_JOINTS = 30;
 
     /** Seconds taken to change from one animation to another. */
     private static final double FADE = 0.25;
@@ -858,7 +1001,7 @@ public final class AnimationExample {
 
     private float[] normals;
 
-    private float[] joints;
+    private final float[] joints = new float[16 * MAX_JOINTS];
 
     private final float[] view = new float[16];
 
@@ -877,6 +1020,9 @@ public final class AnimationExample {
             throws IOException, GeometryDataException, LockedException, NotReadyException, NotAvailableException {
         try (final var reader = new GLTFReader(file)) {
             reader.setAnimationEnabled(true);
+            // the limit of vertices bounds memory, the limit of joints makes chunks fit the shader
+            reader.setMaxVerticesInChunk(GeometryReader.MAX_VERTICES_16_BIT_INDICES);
+            reader.setMaxJointsInChunk(MAX_JOINTS);
             final var iterator = reader.read();
 
             // the scene is available before the first chunk
@@ -885,17 +1031,26 @@ public final class AnimationExample {
             blended = new ScenePose(scene);
             models = new float[16 * scene.getNodeCount()];
             normals = new float[9 * scene.getNodeCount()];
-            final var maxJoints = scene.getSkins().stream().mapToInt(SceneSkin::getJointCount).max().orElse(0);
-            joints = new float[16 * maxJoints];
             cameraNode = scene.getNodes().stream().filter(n -> n.getCamera() != null).findFirst().orElse(null);
 
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 // chunk.getTransform() is not used: the matrix of the pose replaces it
                 meshes.add(new Mesh(renderer.upload(chunk), chunk.getNode().getIndex(),
-                        scene.getMaterialIndex(chunk.getMaterial()), chunk.getSkin()));
+                        scene.getMaterialIndex(chunk.getMaterial()), jointsOf(chunk)));
             }
         }
+    }
+
+    /** Keeps only the skin and the palette of a chunk, not its arrays, which are already uploaded. */
+    private static DataChunk jointsOf(final DataChunk chunk) {
+        if (chunk.getSkin() == null) {
+            return null;
+        }
+        final var result = new DataChunk();
+        result.setSkin(chunk.getSkin());
+        result.setJointPalette(chunk.getJointPalette());
+        return result;
     }
 
     /** Starts an animation of the file, fading from the one that was playing. */
@@ -937,9 +1092,9 @@ public final class AnimationExample {
             } else {
                 pose.getMaterialColor(mesh.material(), AnimationChannel.Property.BASE_COLOR, baseColor, 0);
             }
-            if (mesh.skin() != null) {
-                pose.getJointMatrices(mesh.skin(), joints, 0);
-                renderer.drawSkinned(mesh.handle(), joints, mesh.skin().getJointCount(), baseColor);
+            if (mesh.joints() != null) {
+                pose.getChunkJointMatrices(mesh.joints(), joints, 0);
+                renderer.drawSkinned(mesh.handle(), joints, mesh.joints().getJointCount(), baseColor);
                 continue;
             }
             final var model = 16 * mesh.node();
@@ -995,8 +1150,8 @@ as separate surfaces, with a gap between them, see the limit of different transf
 
 Morph targets and lights of a file are not read. Animations, cameras, visibility and skins are read from glTF only, and
 animations only of the properties listed in xref:format-gltf.adoc#_animations[the glTF page]. No writer writes
-animations, cameras, visibility or skins, and the binary and JSON formats of the library do not store joints or weights.
-Joints are not yet divided into palettes per chunk (issue #93).
+animations, cameras, visibility or skins, and the binary and JSON formats of the library do not store joints, weights or
+joint palettes.
 
 == Related classes
 
