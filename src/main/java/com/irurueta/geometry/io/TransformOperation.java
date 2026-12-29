@@ -97,7 +97,8 @@ public final class TransformOperation {
      * @param name   name of the operation, or null.
      * @param values values that define the operation, with the length that corresponds to the type. They are kept
      *               by reference, in the order described in {@link #getValues()}.
-     * @throws IllegalArgumentException if the norm of the axis or of the quaternion is zero or not finite.
+     * @throws IllegalArgumentException if the norm of the axis is not finite, or that of the quaternion is zero or
+     *                                  not finite.
      */
     private TransformOperation(final Type type, final String name, final double[] values) {
         this.type = type;
@@ -124,13 +125,17 @@ public final class TransformOperation {
     /**
      * Creates a rotation around an axis that goes through the origin, following the right hand rule.
      *
+     * <p>
+     * An axis of zero is accepted and gives no rotation, which is also what an animated axis gives while it is zero:
+     * the angle is kept, so that animating the axis rotates by it.
+     *
      * @param name  name of the operation, or null.
      * @param x     x coordinate of the axis. The axis does not need to be normalised.
      * @param y     y coordinate of the axis.
      * @param z     z coordinate of the axis.
      * @param angle angle of the rotation in radians.
      * @return the operation.
-     * @throws IllegalArgumentException if the norm of the axis is zero or not finite.
+     * @throws IllegalArgumentException if the norm of the axis is not finite.
      */
     public static TransformOperation axisRotation(
             final String name, final double x, final double y, final double z, final double angle) {
@@ -500,16 +505,19 @@ public final class TransformOperation {
     }
 
     /**
-     * Checks that the axis or the quaternion of a rotation given by the user can be normalised.
+     * Checks the axis or the quaternion of a rotation given by the user. A quaternion must be one that can be
+     * normalised. An axis may also be zero, which gives no rotation.
      *
      * @param type   type of the operation.
      * @param values values that define it.
-     * @throws IllegalArgumentException if the operation is a rotation and the norm of its axis or quaternion is zero
-     *                                  or not finite.
+     * @throws IllegalArgumentException if the operation is a rotation and the norm of its axis is not finite, or
+     *                                  that of its quaternion is zero or not finite.
      */
     private static void checkRotationNorm(final Type type, final double[] values) {
         if (type == Type.AXIS_ROTATION) {
-            checkNorm(norm(values[0], values[1], values[2]), "axis");
+            if (!Double.isFinite(norm(values[0], values[1], values[2]))) {
+                throw new IllegalArgumentException("the norm of the axis must be finite");
+            }
         } else if (type == Type.QUATERNION_ROTATION) {
             checkNorm(quaternionNorm(values, 0), "quaternion");
         }

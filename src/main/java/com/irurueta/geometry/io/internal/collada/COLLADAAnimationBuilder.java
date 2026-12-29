@@ -555,11 +555,17 @@ final class COLLADAAnimationBuilder {
         }
         final var camera = model.getCameras().get(target.camera());
         final var element = target.element();
+        final var perspective = camera.type() == CameraType.PERSPECTIVE;
+        // a value of the other projection is not used by the camera
+        if (perspective ? Camera.XMAG.equals(element) || Camera.YMAG.equals(element)
+                : Camera.XFOV.equals(element) || Camera.YFOV.equals(element)) {
+            return;
+        }
         final var values = camera.values();
         final var bothFields = values.containsKey(Camera.XFOV) && values.containsKey(Camera.YFOV);
         final var fieldOfView = Camera.XFOV.equals(element) || Camera.YFOV.equals(element);
         final var aspectRatio = Camera.ASPECT_RATIO.equals(element);
-        if (camera.type() == CameraType.PERSPECTIVE ? bothFields && (fieldOfView || aspectRatio) : aspectRatio) {
+        if (perspective ? bothFields && (fieldOfView || aspectRatio) : aspectRatio) {
             throw new GeometryDataException(ANIMATION_PREFIX + channel.animation() + TARGET_PREFIX + channel.target()
                     + " animates the " + element + " of a camera, which cannot be represented");
         }

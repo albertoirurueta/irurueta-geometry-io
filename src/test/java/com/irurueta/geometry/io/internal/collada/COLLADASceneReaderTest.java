@@ -989,18 +989,32 @@ class COLLADASceneReaderTest {
     }
 
     /**
-     * Verifies that a rotation without axis is kept as a rotation of 0 around X, marked with its values.
+     * Verifies that a rotation whose axis is zero keeps its axis and its angle, and is marked with its values.
      *
      * @throws Exception if reading fails.
      */
     @Test
-    void read_whenRotationHasNullAxis_keepsMarkedRotationAroundX() throws Exception {
+    void read_whenRotationHasNullAxis_keepsMarkedRotationWithItsValues() throws Exception {
         final var node = readNode("<translate>1 0 0</translate><rotate sid=\"r\">0 0 0 90</rotate>", true);
 
-        assertArrayEquals(new double[]{1, 0, 0, 0}, node.operations().get(1).getValues(), 0.0);
+        assertArrayEquals(new double[]{0, 0, 0, Math.toRadians(ROTATION_ANGLE)},
+                node.operations().get(1).getValues(), 0.0);
         assertEquals("r", node.operations().get(1).getName());
         assertEquals(Set.of(1), node.nullRotations().keySet());
         assertArrayEquals(new double[]{0, 0, 0, ROTATION_ANGLE}, node.nullRotations().get(1), 0.0);
+    }
+
+    /**
+     * Verifies that a rotation whose axis is not finite is kept as a rotation of 0 around X, marked with its values.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenRotationHasInfiniteAxis_keepsMarkedRotationAroundX() throws Exception {
+        final var node = readNode("<rotate sid=\"r\">INF 0 0 90</rotate>", true);
+
+        assertArrayEquals(new double[]{1, 0, 0, 0}, node.operations().getFirst().getValues(), 0.0);
+        assertEquals(Set.of(0), node.nullRotations().keySet());
     }
 
     /**

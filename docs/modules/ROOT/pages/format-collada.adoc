@@ -123,8 +123,12 @@ one of `xmag` and `ymag`, animating it animates both half extents
 
 *Skipped*, without an error: targets that do not exist or that the scene does not model (lights, shininess, controllers, so skin
 and morph weights, textures and `extra`), nodes, materials and cameras that are not part of the scene, the alpha of colours,
-values of `transparent` that do not give the opacity, and a lone `.ANGLE` of a `rotate` whose axis is zero. A document without
+values of `transparent` that do not give the opacity, a value of a camera that belongs to the other projection (`xmag` or `ymag`
+of a `perspective`, `xfov` or `yfov` of an `orthographic`), and a lone `.ANGLE` of a `rotate` whose axis is zero. A document without
 any usable channel gives no animations.
+
+A `rotate` whose axis is zero does not rotate, and keeps its angle: a channel that animates its axis rotates by that angle as
+soon as the axis is not zero.
 
 *Rejected* with a `GeometryDataException`, and then `getScene()` is `null`:
 

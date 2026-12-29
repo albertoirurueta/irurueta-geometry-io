@@ -1464,8 +1464,8 @@ public final class COLLADASceneReader {
     /**
      * Creates the operation of a transformation element, with its angles in radians.
      * <p>
-     * A rotation whose axis cannot be normalised, which {@link TransformOperation} rejects, is a rotation of 0
-     * around X. A skew or a look-at with values that are not finite is the matrix of the static reading.
+     * A rotation whose axis is zero keeps its values, so that an animation of the axis rotates by its angle. One
+     * whose axis is not finite, which {@link TransformOperation} rejects, is a rotation of 0 around X. A skew or a look-at with values that are not finite is the matrix of the static reading.
      *
      * @param element name of the element.
      * @param sid     scoped identifier of the element, or null.
@@ -1478,7 +1478,7 @@ public final class COLLADASceneReader {
         return switch (element) {
             case TRANSLATE_ELEMENT -> TransformOperation.translation(sid, values[0], values[1], values[2]);
             case SCALE_ELEMENT -> TransformOperation.scale(sid, values[0], values[1], values[2]);
-            case ROTATE_ELEMENT -> hasAxis(values)
+            case ROTATE_ELEMENT -> hasFiniteAxis(values)
                     ? TransformOperation.axisRotation(sid, values[0], values[1], values[2],
                     Math.toRadians(values[VECTOR_VALUES]))
                     : TransformOperation.axisRotation(sid, 1.0, 0.0, 0.0, 0.0);
@@ -1515,6 +1515,16 @@ public final class COLLADASceneReader {
     private static boolean hasAxis(final double[] v) {
         final var length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         return length != 0.0 && Double.isFinite(length);
+    }
+
+    /**
+     * Checks whether the axis of a rotation is finite. It may be zero.
+     *
+     * @param v x, y and z of the axis.
+     * @return true if the length of the axis is finite.
+     */
+    private static boolean hasFiniteAxis(final double[] v) {
+        return Double.isFinite(Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
     }
 
     /**

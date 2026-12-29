@@ -17,9 +17,11 @@ package com.irurueta.geometry.io.internal.collada;
 
 import com.irurueta.geometry.io.Animation;
 import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationSampler;
 import com.irurueta.geometry.io.AnimationTarget;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.ScenePose;
 import com.irurueta.geometry.io.internal.core.XmlReaders;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -245,6 +247,34 @@ class COLLADAAnimationBuilderTest {
     }
 
     /**
+     * Verifies that animating the axis of a rotation without axis rotates by the angle of the document.
+     *
+     * @throws Exception if the animations cannot be built.
+     */
+    @Test
+    void build_whenAxisOfRotationWithoutAxisIsAnimated_rotatesByItsAngle() throws Exception {
+        final var scene = build(animation("a", "n/r.X", TIMES, "0 1", 1), "",
+                "<node id='n'><rotate sid='r'>0 0 0 90</rotate></node>");
+        final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+        final var pose = new ScenePose(scene);
+        final var start = new float[MATRIX_VALUES];
+        final var end = new float[MATRIX_VALUES];
+
+        sampler.sample(TIMES[0], pose);
+        pose.getLocalMatrix(0, start, 0);
+        sampler.sample(TIMES[1], pose);
+        pose.getLocalMatrix(0, end, 0);
+
+        assertAll(
+                // the axis is still zero
+                () -> assertArrayEquals(new float[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, start,
+                        (float) TOLERANCE),
+                // a quarter turn around X
+                () -> assertArrayEquals(new float[]{1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1}, end,
+                        (float) TOLERANCE));
+    }
+
+    /**
      * Verifies that an animation of a node gives one channel for each of its copies.
      *
      * @throws Exception if the animations cannot be built.
@@ -456,6 +486,25 @@ class COLLADAAnimationBuilderTest {
             final String optics, final String target) throws Exception {
         assertError("cannot be represented", animation("a", "cam/" + target, TIMES, "30 30", 1) + camera(optics),
                 "<node><instance_camera url='#cam'/></node>");
+    }
+
+    /**
+     * Verifies that a value that belongs to the other projection, which the camera does not use, is skipped.
+     *
+     * @param optics optics of the camera, whose value with SID {@code v} is animated.
+     * @throws Exception if the animations cannot be built.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "<orthographic><xmag>2</xmag><xfov sid='v'>40</xfov><znear>1</znear><zfar>10</zfar></orthographic>",
+        "<orthographic><xmag>2</xmag><yfov sid='v'>40</yfov><znear>1</znear><zfar>10</zfar></orthographic>",
+        "<perspective><yfov>40</yfov><xmag sid='v'>2</xmag><znear>1</znear></perspective>",
+        "<perspective><yfov>40</yfov><ymag sid='v'>2</ymag><znear>1</znear></perspective>"})
+    void build_whenCameraValueBelongsToTheOtherProjection_skipsIt(final String optics) throws Exception {
+        final var scene = build(animation("a", "cam/v", TIMES, "30 30", 1) + camera(optics), "",
+                "<node><instance_camera url='#cam'/></node>");
+
+        assertTrue(scene.getAnimations().isEmpty());
     }
 
     /**

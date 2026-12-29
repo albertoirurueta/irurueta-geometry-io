@@ -321,12 +321,23 @@ class TransformOperationTest {
     }
 
     /**
-     * An axis whose norm is zero or not finite is rejected.
+     * An axis of zero gives no rotation and keeps the angle.
+     */
+    @Test
+    void axisRotation_whenAxisIsZero_returnsIdentityAndKeepsValues() {
+        final var operation = TransformOperation.axisRotation(NAME, 0.0, 0.0, 0.0, Math.PI / 2.0);
+
+        assertArrayEquals(IDENTITY, matrixOf(operation));
+        assertArrayEquals(new double[]{0.0, 0.0, 0.0, Math.PI / 2.0}, operation.getValues());
+    }
+
+    /**
+     * An axis whose norm is not finite is rejected.
      *
      * @param x x coordinate of the axis.
      */
     @ParameterizedTest
-    @ValueSource(doubles = {0.0, Double.NaN, Double.POSITIVE_INFINITY})
+    @ValueSource(doubles = {Double.NaN, Double.POSITIVE_INFINITY})
     void axisRotation_whenInvalidAxis_throwsIllegalArgumentException(final double x) {
         assertThrows(IllegalArgumentException.class,
                 () -> TransformOperation.axisRotation(NAME, x, 0.0, 0.0, 1.0));
