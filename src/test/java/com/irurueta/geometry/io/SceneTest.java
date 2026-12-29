@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.irurueta.geometry.Transform4x4;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -32,6 +33,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -159,6 +161,21 @@ class SceneTest {
      * Other morph weights of a node with two morph targets.
      */
     private static final double[] OTHER_MORPH_WEIGHTS = {0.5, 0.75};
+
+    /**
+     * Transparency of a material.
+     */
+    private static final short TRANSPARENCY = 25;
+
+    /**
+     * Opacity of a material with {@link #TRANSPARENCY}.
+     */
+    private static final double OPACITY = 0.75;
+
+    /**
+     * Index of the node with operations of the builder with operations.
+     */
+    private static final int OPERATIONS_NODE = 0;
 
     /**
      * The builder returns consecutive indices.
@@ -646,10 +663,14 @@ class SceneTest {
      * @param property animated property.
      */
     @ParameterizedTest
-    @EnumSource(value = AnimationChannel.Property.class, mode = EnumSource.Mode.EXCLUDE, names = "MORPH_WEIGHTS")
+    @EnumSource(value = AnimationChannel.Property.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"MORPH_WEIGHTS", "OPERATION"})
     void addAnimation_whenTargetExists_addsAnimation(final AnimationChannel.Property property) {
         final var builder = createBuilderWithTargets();
-        final var animation = new Animation(null, List.of(createChannel(cameraTarget(property), property)));
+        // only a horizontal camera has a horizontal field of view
+        final var target = property == AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW
+                ? builder.addCamera(createHorizontalCamera()) : cameraTarget(property);
+        final var animation = new Animation(null, List.of(createChannel(target, property)));
 
         builder.addAnimation(animation);
 
@@ -662,7 +683,8 @@ class SceneTest {
      * @param property animated property.
      */
     @ParameterizedTest
-    @EnumSource(value = AnimationChannel.Property.class, mode = EnumSource.Mode.EXCLUDE, names = "MORPH_WEIGHTS")
+    @EnumSource(value = AnimationChannel.Property.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"MORPH_WEIGHTS", "OPERATION"})
     void addAnimation_whenTargetDoesNotExist_throwsIllegalArgumentException(
             final AnimationChannel.Property property) {
         final var builder = createBuilderWithTargets();
@@ -734,6 +756,109 @@ class SceneTest {
                 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
                 0.125, 0.25, 0.5, 0.75, 2.0, 3.0, 4.0, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.0, 0.0, 2.0}, colors);
         assertArrayEquals(new boolean[]{false, false, false, false, false, true, true, true, true, true}, available);
+    }
+
+    /**
+     * The opacity at rest is the complement of the transparency of a material, and 1 and not available without one.
+     */
+    @Test
+    void copyRestOpacities_whenMaterialHasTransparency_returnsItsOpacity() {
+        final var builder = new Scene.Builder();
+        final var material = new Material();
+        material.setTransparency(TRANSPARENCY);
+        builder.addMaterial(material);
+        builder.addMaterial(new Material());
+        final var scene = builder.build();
+        final var opacities = new double[2];
+        final var opacitiesAvailable = new boolean[2];
+        final var colors = new double[2 * Scene.MATERIAL_COLOR_VALUES];
+        final var available = new boolean[2 * Scene.MATERIAL_COLORS];
+
+        scene.copyRestOpacities(opacities, opacitiesAvailable);
+        scene.copyRestColors(colors, available);
+
+        assertArrayEquals(new double[]{OPACITY, 1.0}, opacities);
+        assertArrayEquals(new boolean[]{true, false}, opacitiesAvailable);
+        // the transparency does not change the base colour
+        assertEquals(1.0, colors[Scene.BASE_COLOR_OFFSET + 3]);
+        assertFalse(available[0]);
+    }
+
+    /**
+     * Horizontal cameras only have the horizontal field of view, and the other cameras do not have it.
+     *
+     * @param camera   index of a camera of the builder with targets, where 2 is a horizontal camera.
+     * @param property a property that the camera does not have.
+     */
+    @ParameterizedTest
+    @CsvSource({"2,VERTICAL_FIELD_OF_VIEW", "2,HALF_WIDTH", "2,HALF_HEIGHT", "0,HORIZONTAL_FIELD_OF_VIEW",
+        "1,HORIZONTAL_FIELD_OF_VIEW"})
+    void addAnimation_whenCameraDoesNotHaveTheFieldOfView_throwsIllegalArgumentException(
+            final int camera, final AnimationChannel.Property property) {
+        final var builder = createBuilderWithTargets();
+        builder.addCamera(createHorizontalCamera());
+        final var animation = new Animation(null, List.of(createChannel(camera, property)));
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addAnimation(animation));
+        assertEquals(List.of(), builder.build().getAnimations());
+    }
+
+    /**
+     * A horizontal camera has an aspect ratio and near and far planes, as other perspective cameras.
+     *
+     * @param property a property of perspective cameras of both types.
+     */
+    @ParameterizedTest
+    @EnumSource(value = AnimationChannel.Property.class, names = {"ASPECT_RATIO", "NEAR", "FAR"})
+    void addAnimation_whenHorizontalCameraHasProperty_addsAnimation(final AnimationChannel.Property property) {
+        final var builder = createBuilderWithTargets();
+        final var camera = builder.addCamera(createHorizontalCamera());
+        final var animation = new Animation(null, List.of(createChannel(camera, property)));
+
+        builder.addAnimation(animation);
+
+        assertEquals(List.of(animation), builder.build().getAnimations());
+    }
+
+    /**
+     * All the values of an operation, or its last one, can be animated, and a sampler accepts the animation.
+     *
+     * @param first first animated value.
+     * @param count number of animated values.
+     */
+    @ParameterizedTest
+    @CsvSource({"0,3", "2,1"})
+    void addAnimation_whenOperationHasTheValues_addsAnimation(final int first, final int count) {
+        final var builder = createBuilderWithOperations();
+        final var animation = createOperationAnimation(OPERATIONS_NODE, 0, first, count);
+
+        builder.addAnimation(animation);
+
+        final var scene = builder.build();
+        assertEquals(List.of(animation), scene.getAnimations());
+        assertSame(animation, new AnimationSampler(scene, animation).getAnimation());
+    }
+
+    /**
+     * Operations that do not exist, values that they do not have and nodes without operations are rejected, both by
+     * the builder and by a sampler.
+     *
+     * @param node      index of the node.
+     * @param operation position of the operation.
+     * @param first     first animated value.
+     * @param count     number of animated values.
+     */
+    @ParameterizedTest
+    @CsvSource({"0,1,0,1", "0,0,3,1", "0,0,2,2", "0,0,0,4", "1,0,0,1", "2,0,0,1", "3,0,0,1"})
+    void addAnimation_whenOperationTargetIsWrong_throwsIllegalArgumentException(
+            final int node, final int operation, final int first, final int count) {
+        final var builder = createBuilderWithOperations();
+        final var animation = createOperationAnimation(node, operation, first, count);
+        final var scene = builder.build();
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addAnimation(animation));
+        assertThrows(IllegalArgumentException.class, () -> new AnimationSampler(scene, animation));
+        assertEquals(List.of(), builder.build().getAnimations());
     }
 
     /**
@@ -1053,6 +1178,50 @@ class SceneTest {
     private static int cameraTarget(final AnimationChannel.Property property) {
         return property == AnimationChannel.Property.HALF_WIDTH
                 || property == AnimationChannel.Property.HALF_HEIGHT ? 1 : 0;
+    }
+
+    /**
+     * Creates a builder whose node {@link #OPERATIONS_NODE} has a list with one translation, followed by a node with
+     * a translation, rotation and scale, one with a matrix and one with an empty list of operations.
+     *
+     * @return the builder.
+     */
+    private static Scene.Builder createBuilderWithOperations() {
+        final var builder = new Scene.Builder();
+        final var translation = TransformOperation.translation(null, TRANSLATION_COMPONENT, TRANSLATION_COMPONENT,
+                TRANSLATION_COMPONENT);
+        builder.addNode(null, Scene.NO_PARENT, NodeTransform.ofOperations(List.of(translation)));
+        builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var matrix = new double[Transform4x4.MATRIX_LENGTH];
+        NodeTransform.IDENTITY.getMatrix(matrix, 0);
+        builder.addNode(null, Scene.NO_PARENT, NodeTransform.ofMatrix(matrix));
+        builder.addNode(null, Scene.NO_PARENT, NodeTransform.ofOperations(List.of()));
+        return builder;
+    }
+
+    /**
+     * Creates an animation with one channel of one keyframe of an operation.
+     *
+     * @param node      index of the node.
+     * @param operation position of the operation.
+     * @param first     first animated value.
+     * @param count     number of animated values.
+     * @return the animation.
+     */
+    private static Animation createOperationAnimation(final int node, final int operation, final int first,
+                                                      final int count) {
+        return new Animation(null, List.of(AnimationChannel.step(
+                AnimationTarget.ofOperation(node, operation, first, count), new double[]{KEYFRAME_TIME},
+                new double[count])));
+    }
+
+    /**
+     * Creates a horizontal perspective camera.
+     *
+     * @return the camera.
+     */
+    private static SceneCamera createHorizontalCamera() {
+        return SceneCamera.perspectiveHorizontal(null, FIELD_OF_VIEW, NEAR, FAR);
     }
 
     /**

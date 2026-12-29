@@ -23,12 +23,26 @@ import com.irurueta.geometry.io.AnimationChannel.Property;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests of {@link Animation}.
  */
 class AnimationTest {
+
+    /**
+     * Number of channels that would take too long to check in quadratic time.
+     */
+    private static final int MANY_CHANNELS = 200_000;
+
+    /**
+     * Time to check many channels, which is much more than needed.
+     */
+    private static final int MANY_CHANNELS_TIMEOUT_SECONDS = 30;
 
     /**
      * Name of the animation.
@@ -177,6 +191,111 @@ class AnimationTest {
     }
 
     /**
+     * Channels of different values of one colour or operation are accepted.
+     */
+    @Test
+    void constructor_whenRangesAreDisjoint_acceptsThem() {
+        final var channels = List.of(
+                partial(AnimationTarget.ofColor(Property.BASE_COLOR, NODE, 0, 1)),
+                partial(AnimationTarget.ofColor(Property.BASE_COLOR, NODE, 1, VALUE.length)),
+                partial(AnimationTarget.ofOperation(NODE, 0, 0, VALUE.length)),
+                partial(AnimationTarget.ofOperation(NODE, 0, VALUE.length, 1)),
+                partial(AnimationTarget.ofOperation(NODE, 1, 0, VALUE.length)),
+                partial(AnimationTarget.ofOperation(OTHER_NODE, 0, 0, VALUE.length)));
+
+        final var animation = new Animation(NAME, channels);
+
+        assertEquals(channels, animation.getChannels());
+    }
+
+    /**
+     * Channels that share a value of an operation are rejected.
+     */
+    @Test
+    void constructor_whenOperationRangesOverlap_throwsIllegalArgumentException() {
+        final var channels = List.of(
+                partial(AnimationTarget.ofOperation(NODE, 0, 0, VALUE.length)),
+                partial(AnimationTarget.ofOperation(NODE, 0, VALUE.length - 1, 1)));
+
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, channels));
+    }
+
+    /**
+     * A channel of a whole colour and another of one of its values are rejected.
+     */
+    @Test
+    void constructor_whenColorRangesOverlap_throwsIllegalArgumentException() {
+        final var channels = List.of(
+                partial(AnimationTarget.of(Property.DIFFUSE_COLOR, NODE)),
+                partial(AnimationTarget.ofColor(Property.DIFFUSE_COLOR, NODE, 1, 1)));
+
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, channels));
+    }
+
+    /**
+     * Two channels of the morph weights of a node are rejected.
+     */
+    @Test
+    void constructor_whenTwoChannelsAnimateMorphWeights_throwsIllegalArgumentException() {
+        final var channels = List.of(
+                AnimationChannel.step(NODE, Property.MORPH_WEIGHTS, new double[]{LAST_TIME}, VALUE),
+                AnimationChannel.step(NODE, Property.MORPH_WEIGHTS, new double[]{EARLIER_TIME}, VISIBLE));
+
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, channels));
+    }
+
+    /**
+     * A given duration is kept, even if keyframes go beyond it or start before 0.
+     */
+    @Test
+    void constructor_whenDurationIsGiven_keepsIt() {
+        final var channels = List.of(channel(NODE, Property.SCALE, -EARLIER_TIME),
+                channel(OTHER_NODE, Property.SCALE, LAST_TIME));
+
+        final var animation = new Animation(NAME, channels, EARLIER_TIME);
+
+        assertEquals(EARLIER_TIME, animation.getDuration());
+        assertEquals(channels, animation.getChannels());
+    }
+
+    /**
+     * A duration that is negative or not finite is rejected.
+     *
+     * @param duration wrong duration.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {-1.0, Double.NaN, Double.POSITIVE_INFINITY})
+    void constructor_whenDurationIsInvalid_throwsIllegalArgumentException(final double duration) {
+        final var channels = List.<AnimationChannel>of();
+
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, channels, duration));
+    }
+
+    /**
+     * A null list is rejected with a given duration too.
+     */
+    @Test
+    void constructor_whenListIsNullAndDurationIsGiven_throwsIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, null, LAST_TIME));
+    }
+
+    /**
+     * Many channels are checked in a time that is not quadratic.
+     */
+    @Test
+    @Timeout(MANY_CHANNELS_TIMEOUT_SECONDS)
+    void constructor_whenThereAreManyChannels_checksThemQuickly() {
+        final var channel = channel(NODE, Property.SCALE, LAST_TIME);
+        final var channels = IntStream.range(0, MANY_CHANNELS)
+                .mapToObj(node -> channel.withTarget(AnimationTarget.of(Property.SCALE, node)))
+                .toList();
+
+        final var animation = new Animation(NAME, channels);
+
+        assertEquals(MANY_CHANNELS, animation.getChannels().size());
+    }
+
+    /**
      * Creates a channel with one keyframe.
      *
      * @param node     index of the node.
@@ -186,5 +305,15 @@ class AnimationTest {
      */
     private static AnimationChannel channel(final int node, final Property property, final double time) {
         return AnimationChannel.step(node, property, new double[]{time}, VALUE);
+    }
+
+    /**
+     * Creates a channel with one keyframe whose values are all 0.
+     *
+     * @param target what the channel animates.
+     * @return the channel.
+     */
+    private static AnimationChannel partial(final AnimationTarget target) {
+        return AnimationChannel.step(target, new double[]{LAST_TIME}, new double[target.getComponentCount()]);
     }
 }

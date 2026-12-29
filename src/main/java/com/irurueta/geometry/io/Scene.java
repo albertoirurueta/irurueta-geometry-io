@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
 
 /**
@@ -32,7 +33,8 @@ import java.util.function.IntUnaryOperator;
  * <p>
  * Cameras are elements of the scene, which nodes refer to by index, and materials are the instances that the chunks of
  * the file share. Materials are mutable, so the scene keeps a copy of the colours that they have when it is built,
- * which are their rest colours. The scene never changes a material.
+ * which are their rest colours. It also keeps the rest opacity of each material, given by its transparency, which is
+ * independent of the alpha of its base colour. The scene never changes a material.
  * <p>
  * Skins are elements of the scene, whose joints and skeleton roots are nodes of the scene referred to by index.
  * <p>
@@ -106,6 +108,11 @@ public final class Scene {
     private static final double MAX_COLOR_COMPONENT = 255.0;
 
     /**
+     * Maximum value of the transparency of a material.
+     */
+    private static final double MAX_TRANSPARENCY = 100.0;
+
+    /**
      * Position of the opacity after that of the red component of the base colour.
      */
     private static final int ALPHA_POSITION = 3;
@@ -166,6 +173,16 @@ public final class Scene {
     private final boolean[] restColorsAvailable;
 
     /**
+     * Rest opacities of the materials, one value per material.
+     */
+    private final double[] restOpacities;
+
+    /**
+     * Whether each rest opacity is available, one value per material.
+     */
+    private final boolean[] restOpacitiesAvailable;
+
+    /**
      * Constructor.
      *
      * @param data    data of the nodes sorted by index, where each parent precedes its children.
@@ -179,6 +196,8 @@ public final class Scene {
         materialIndices = new IdentityHashMap<>(builder.materialIndices);
         restColors = new double[materials.size() * MATERIAL_COLOR_VALUES];
         restColorsAvailable = new boolean[materials.size() * MATERIAL_COLORS];
+        restOpacities = new double[materials.size()];
+        restOpacitiesAvailable = new boolean[materials.size()];
         for (var i = 0; i < materials.size(); i++) {
             loadRestColors(i);
         }
@@ -302,12 +321,17 @@ public final class Scene {
      * @param cameras           cameras sorted by index.
      * @param morphTargetCounts gives the number of morph targets of an existing node. It is only used for channels of
      *                          morph weights.
+     * @param restTransforms    gives the rest local transform of an existing node. It is only used for channels of
+     *                          operations.
      * @throws IllegalArgumentException if there is no node, material or camera with the index of the target, the
-     *                                  property belongs to the other type of camera, or the number of morph weights
-     *                                  of a channel is not the number of morph targets of its node.
+     *                                  property belongs to another type of camera, the number of morph weights of a
+     *                                  channel is not the number of morph targets of its node, or the rest transform
+     *                                  of the node of a channel of an operation is not a list of operations, does not
+     *                                  have that operation or the operation does not have the animated values.
      */
     static void checkTarget(final AnimationChannel channel, final int nodeCount, final int materialCount,
-                            final List<SceneCamera> cameras, final IntUnaryOperator morphTargetCounts) {
+                            final List<SceneCamera> cameras, final IntUnaryOperator morphTargetCounts,
+                            final IntFunction<NodeTransform> restTransforms) {
         final var property = channel.getProperty();
         final var target = channel.getTargetIndex();
         final var targetType = property.getTargetType();
@@ -325,6 +349,8 @@ public final class Scene {
         }
         if (property == AnimationChannel.Property.MORPH_WEIGHTS) {
             checkMorphWeightCount(channel, morphTargetCounts.applyAsInt(target));
+        } else if (property == AnimationChannel.Property.OPERATION) {
+            checkOperation(channel.getTarget(), restTransforms.apply(target));
         }
     }
 
@@ -341,6 +367,18 @@ public final class Scene {
     }
 
     /**
+     * Copies the rest opacities of all the materials, which are those that they had when this scene was built. An
+     * opacity that is not available, because the material has no transparency, is 1.
+     *
+     * @param opacities array of one value per material where the opacities are copied.
+     * @param available array of one value per material where their availability is copied.
+     */
+    void copyRestOpacities(final double[] opacities, final boolean[] available) {
+        System.arraycopy(restOpacities, 0, opacities, 0, restOpacities.length);
+        System.arraycopy(restOpacitiesAvailable, 0, available, 0, restOpacitiesAvailable.length);
+    }
+
+    /**
      * Indicates whether a camera has a property, according to its type.
      *
      * @param camera   the camera.
@@ -349,7 +387,9 @@ public final class Scene {
      */
     static boolean hasProperty(final SceneCamera camera, final AnimationChannel.Property property) {
         return switch (property) {
-            case VERTICAL_FIELD_OF_VIEW, ASPECT_RATIO -> camera.getType() == SceneCamera.Type.PERSPECTIVE;
+            case VERTICAL_FIELD_OF_VIEW -> camera.getType() == SceneCamera.Type.PERSPECTIVE && !camera.isHorizontal();
+            case HORIZONTAL_FIELD_OF_VIEW -> camera.isHorizontal();
+            case ASPECT_RATIO -> camera.getType() == SceneCamera.Type.PERSPECTIVE;
             case HALF_WIDTH, HALF_HEIGHT -> camera.getType() == SceneCamera.Type.ORTHOGRAPHIC;
             default -> true;
         };
@@ -370,7 +410,32 @@ public final class Scene {
     }
 
     /**
-     * Stores the colours that a material has now as its rest colours.
+     * Checks that the operation animated by a channel exists and has the animated values.
+     *
+     * @param target    target of a channel of an operation.
+     * @param transform rest local transform of the animated node.
+     * @throws IllegalArgumentException if the transform is not a list of operations, does not have the operation or
+     *                                  the operation does not have the animated values.
+     */
+    private static void checkOperation(final AnimationTarget target, final NodeTransform transform) {
+        final var node = target.getIndex();
+        if (transform.getType() != NodeTransform.Type.OPERATIONS) {
+            throw new IllegalArgumentException("the rest transform of node " + node + " is not a list of operations");
+        }
+        final var operations = transform.getOperations();
+        final var operation = target.getOperation();
+        if (operation >= operations.size()) {
+            throw new IllegalArgumentException("there is no operation " + operation + " in node " + node);
+        }
+        final var count = TransformOperation.getValueCount(operations.get(operation).getType());
+        if (target.getFirstComponent() + target.getComponentCount() > count) {
+            throw new IllegalArgumentException("the operation " + operation + " of node " + node + " has only "
+                    + count + " values");
+        }
+    }
+
+    /**
+     * Stores the colours and the opacity that a material has now as its rest ones.
      *
      * @param index index of the material.
      */
@@ -419,6 +484,11 @@ public final class Scene {
             storeByteColor(offset + SPECULAR_COLOR_OFFSET, material.getSpecularRedColor(),
                     material.getSpecularGreenColor(), material.getSpecularBlueColor());
         }
+
+
+        restOpacitiesAvailable[index] = material.isTransparencyAvailable();
+        restOpacities[index] = restOpacitiesAvailable[index]
+                ? 1.0 - material.getTransparency() / MAX_TRANSPARENCY : 1.0;
     }
 
     /**
@@ -504,9 +574,10 @@ public final class Scene {
          *                  already.
          * @return index of the new animation.
          * @throws IllegalArgumentException if the animation is null, one of its channels animates a node, material or
-         *                                  camera that has not been added, or a property of the other type of camera,
+         *                                  camera that has not been added, or a property of another type of camera,
          *                                  or a number of morph weights other than the number of morph targets of its
-         *                                  node.
+         *                                  node, or an operation or values of it that the local transform of its node
+         *                                  does not have.
          */
         public int addAnimation(final Animation animation) {
             if (animation == null) {
@@ -514,7 +585,7 @@ public final class Scene {
             }
             for (final var channel : animation.getChannels()) {
                 checkTarget(channel, data.size(), materials.size(), cameras,
-                        node -> data.get(node).morphWeights().length);
+                        node -> data.get(node).morphWeights().length, node -> data.get(node).localTransform());
             }
             final var index = animations.size();
             animations.add(animation);

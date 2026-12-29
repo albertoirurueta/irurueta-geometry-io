@@ -1,14 +1,14 @@
 = Scene Hierarchy and Animation
-:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, morph targets with a vertex shader or ChunkMorpher, and a complete Java example.
-:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS, morph targets, blend shapes, MorphTarget, morph weights, ChunkMorpher, GL_MAX_VERTEX_ATTRIBS
+:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationTarget, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, morph targets with a vertex shader or ChunkMorpher, and a complete Java example.
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, COLLADAReader, AnimationTarget, opacity, horizontal field of view, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS, morph targets, blend shapes, MorphTarget, morph weights, ChunkMorpher, GL_MAX_VERTEX_ATTRIBS
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
 A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials,
-the skins, the morph targets and the animations of the file. `GLTFReader` is the
-only one that does today, see xref:format-gltf.adoc[].
+the skins, the morph targets and the animations of the file. `GLTFReader` and `COLLADAReader` do, see
+xref:format-gltf.adoc[] and xref:format-collada.adoc[]. COLLADA skins and morph targets are not read yet.
 
 == What the library does and what the renderer does
 
@@ -122,6 +122,9 @@ classDiagram
         getName() String
         getNear() double
         getFar() double
+        isHorizontal() boolean
+        getHorizontalFieldOfView() double
+        getVerticalFieldOfView() double
     }
     class NodeTransform {
         getType() Type
@@ -143,6 +146,15 @@ classDiagram
         getInterpolation() Interpolation
         getTimes() double[]
         getValues() double[]
+        getComponentCount() int
+        getTarget() AnimationTarget
+        withTarget(AnimationTarget) AnimationChannel
+    }
+    class AnimationTarget {
+        getProperty() Property
+        getIndex() int
+        getOperation() int
+        getFirstComponent() int
         getComponentCount() int
     }
     class AnimationSampler {
@@ -181,6 +193,8 @@ classDiagram
         skin(DataChunk, ScenePose, float[], int, float[], int)
     }
     AnimatableReader <|.. GLTFReader
+    AnimatableReader <|.. COLLADAReader
+    AnimationChannel "1" --> "1" AnimationTarget
     AnimatableReader ..> Scene
     Scene "1" --> "0..*" SceneNode
     Scene "1" --> "0..*" Animation
@@ -222,7 +236,8 @@ nodes, joints of skins and morph weights, not with the number of vertices or fac
   (`addNode(name, parent, localTransform)`, with `Scene.NO_PARENT` for a root), its cameras and materials
   (`addCamera` and `addMaterial`, which return their index), the camera and visibility of its nodes (`setNodeCamera`, with
   `Scene.NO_CAMERA` to remove it, and `setNodeVisible`) and then its animations with `addAnimation`, which refuses a
-  channel of a node, material or camera that has not been added, or of a property of the other type of camera. Skins are
+  channel of a node, material or camera that has not been added, of a property of the other type of camera, or of an
+  operation that the node does not have. Skins are
   added with `addSkin`, which returns their index and needs the nodes of their joints and skeleton root. The rest
   weights of the morph targets of a node are set with `setNodeMorphWeights`, before the animations that change them. None
   of these changes a scene that was already built.
@@ -254,7 +269,7 @@ The local transform of a node, relative to its parent, is a `NodeTransform`, kep
 
 | `OPERATIONS`
 | `getOperations()`, a list of `TransformOperation` (`TRANSLATION`, `AXIS_ROTATION`, `QUATERNION_ROTATION`, `SCALE` or
-`MATRIX`, each with an optional name). The matrix is `op0 * op1 * ... * opN`, so *the last operation is the first one that
+`MATRIX`, `SKEW` or `LOOK_AT`, each with an optional name). The matrix is `op0 * op1 * ... * opN`, so *the last operation is the first one that
 acts on the points*, as in COLLADA and USD.
 |===
 
@@ -263,7 +278,11 @@ type gives its local matrix with `getMatrix(double[], int)`. New values can be a
 `switch` on them a `default`.
 
 glTF only produces `TRANSLATION_ROTATION_SCALE` and `MATRIX`; it stores a quaternion with the scalar *last*, and the
-reader reorders it.
+reader reorders it. COLLADA produces `OPERATIONS`.
+
+A `SKEW` has 7 values (the angle, the rotation axis and the translation axis), and a `LOOK_AT` 9 (the eye, the interest
+point and the up vector): it places an object at the eye, looking along its -Z axis towards the interest point. They are
+created with `TransformOperation.skew` and `lookAt`. Degenerate axes give the identity.
 
 == Chunks and their node
 
@@ -275,6 +294,9 @@ With animated reading enabled, a chunk of `GLTFReader` is different from the fla
   yet", as everywhere in the library, so writers and the simplifier still place the chunk correctly;
 * a mesh used by several nodes gives a chunk for each of them, and a primitive divided because it has more than
   `getMaxVerticesInChunk()` vertices keeps the node in every piece.
+
+`COLLADAReader` gives its chunks in the same way, with the `bind_shape_matrix` of a controller applied to the vertices,
+and without skins or morph targets (xref:format-collada.adoc#_animated_reading[animated reading of COLLADA]).
 
 `applyTransform()` transforms the data and clears the node, because the vertices are no longer in the space of the node.
 It also removes the <<_morph_targets,morph targets>> and the skin of the chunk.
@@ -816,12 +838,15 @@ and the disk used by temporary files were not measured, nor other numbers of tar
 == Animations and channels
 
 An `Animation` has a name (which can be `null`), a list of channels and a duration in seconds: the time of the last
-keyframe of its channels, or 0 when it has none. It goes from time 0 to its duration.
+keyframe of its channels, or 0 when it has none. It goes from time 0 to its duration. A duration can also be given,
+with `new Animation(name, channels, duration)` (finite and not negative), as for the clips of COLLADA; channels can
+then go beyond it or start before 0.
 
 An `AnimationChannel` animates *one property of one node, material or camera* of the scene (`getTargetIndex()`) through
 its keyframes. The property says what the target is (`Property.getTargetType()`, also given by `getTargetType()` of the
 channel): `NODE`, `MATERIAL` or `CAMERA`, so the index is that of a node, of a material or of a camera. Two channels of
-the same animation cannot animate the same property of the same target.
+the same animation cannot animate the same values: the same property and operation of the same target with overlapping
+ranges of values.
 
 [cols="1,2,4", options="header"]
 |===
@@ -847,6 +872,14 @@ the same animation cannot animate the same property of the same target.
 | `MORPH_WEIGHTS`
 | One weight for each morph target of the node, so it depends on the channel, see <<_morph_targets>>.
 
+| `NODE`
+| `OPERATION`
+| Some consecutive values of one operation of a transform of type `OPERATIONS` (up to 16), see <<_targets>>.
+
+| `MATERIAL`
+| `OPACITY`
+| 1: from 0 (transparent) to 1 (opaque). It does not change `BASE_COLOR`, nor the opposite.
+
 | `MATERIAL`
 | `BASE_COLOR`
 | 4: linear red, green, blue and opacity.
@@ -864,6 +897,10 @@ the same animation cannot animate the same property of the same target.
 | 1: radians, and width divided by height. Perspective cameras only.
 
 | `CAMERA`
+| `HORIZONTAL_FIELD_OF_VIEW`
+| 1: radians. Only perspective cameras defined by their horizontal field of view, which have no vertical one.
+
+| `CAMERA`
 | `HALF_WIDTH`, `HALF_HEIGHT`
 | 1: units of the scene. Orthographic cameras only.
 
@@ -879,6 +916,28 @@ give a `switch` on them a `default`.
 The keyframe times are in seconds, finite and strictly increasing, and there is at least one. The arrays of values hold
 one keyframe after another. They are copied when the channel is created, and the getters return copies of the values as
 they were given.
+
+=== Targets
+
+An `AnimationTarget` says what a channel changes, down to part of a value:
+
+* `AnimationTarget.of(property, index)`: a whole property;
+* `AnimationTarget.ofColor(property, material, firstComponent, componentCount)`: some components of a property of a
+  material;
+* `AnimationTarget.ofOperation(node, operation, firstComponent, componentCount)`: some values of the operation at
+  position `operation` of `NodeTransform.getOperations()`, in the order of `TransformOperation.getValues()`. Matrices are
+  column-major and angles in radians.
+
+Each factory of `AnimationChannel` has an overload that takes a target, `getTarget()` returns it and
+`withTarget(target)` makes a copy of a channel that shares its keyframes, for another target with the same number of
+values. Animating an operation keeps it exact between keyframes: a rotation from 0 to 360 degrees is at 180 in the middle.
+
+[source,java]
+----
+// the angle of the operation 1 of node 3, a rotation about an axis: its value of index 3
+final var channel = AnimationChannel.linear(AnimationTarget.ofOperation(3, 1, 3, 1),
+        new double[]{0.0, 2.0}, new double[]{0.0, 2.0 * Math.PI});
+----
 
 === Interpolations
 
@@ -940,13 +999,18 @@ materials and the animated parameters of the cameras. All the channels are evalu
   first or its last value; infinite times are allowed and `NaN` is an `IllegalArgumentException`.
 * *Only what has a channel is written*; everything else keeps the value that it has in the pose (global matrices still
   follow the ancestors).
+* A node with channels of operations is set as a matrix: the values of all its operations start at those of the rest
+  transform, the channels replace some of them, and the matrices are multiplied in order. A rotation whose axis or
+  quaternion has no valid norm is the identity. The same node cannot have channels of operations and of translation,
+  rotation or scale in one animation (`IllegalArgumentException`).
 * A node with a channel of translation, rotation or scale gets all three of them: the properties without a channel take
   the value of the rest transform of the scene, whatever the pose had before. A rest transform given as a matrix or as a
   list of operations is decomposed. If that is not possible (shear, or a scale of 0), all three properties need a channel,
   or the constructor throws `IllegalArgumentException`.
 * A channel of visibility or of morph weights does not touch the transform, which does not need to be decomposed.
   A channel of weights sets all the weights of its node.
-* A material only gets the colours that have a channel, and a camera only the parameters that have one.
+* A material only gets the colours and opacity that have a channel (and only the animated components of them), and a
+  camera only the parameters that have one.
 * A sampler never fails because of the values of a colour or a camera. If huge keyframes overflow while they are
   interpolated, an infinite colour value becomes the largest finite one, a colour value that is not a number becomes 0
   (morph weights are made finite in the same way),
@@ -1057,6 +1121,11 @@ throw `IllegalArgumentException` for values without a projection. It is not `Pin
 has neither clipping planes nor orthographic projection, and it is not related to the reconstruction cameras of
 `SfMReader`.
 
+A perspective camera can also be defined by its *horizontal* field of view, with `SceneCamera.perspectiveHorizontal`
+(with or without aspect ratio), as some COLLADA cameras are. `isHorizontal()` says so, `getHorizontalFieldOfView()` gives
+it (`NaN` otherwise) and `getVerticalFieldOfView()` is `2 * atan(tan(h / 2) / aspectRatio)`, or `NaN` without aspect
+ratio. It is animated with `HORIZONTAL_FIELD_OF_VIEW` instead of `VERTICAL_FIELD_OF_VIEW`.
+
 The *view matrix* is asked for a node and the *projection matrix* for a camera, because several nodes can share one
 camera:
 
@@ -1080,7 +1149,9 @@ precision, typically because it was given with `float` values, is decomposed wit
 Projection matrix::
 `getProjectionMatrix(camera, result, offset)` uses the aspect ratio of the camera (or its half width).
 `getProjectionMatrix(camera, aspectRatio, result, offset)` uses that of the viewport instead: it keeps the vertical field
-of view, or the half height, and changes the horizontal extent. The aspect ratio must be positive and finite. Depth goes
+of view, or the half height, and changes the horizontal extent. A horizontal camera without an aspect ratio of its own
+keeps the horizontal field of view instead, so that the vertical extent is what changes. The aspect ratio must be positive
+and finite. Depth goes
 from -1 to 1, as in OpenGL ES.
 
 No projection::
@@ -1102,6 +1173,9 @@ for `AMBIENT_COLOR`, `DIFFUSE_COLOR` and `SPECULAR_COLOR` (sRGB divided by 255).
 material nor the pose has that colour, and writes zeros, or opaque white for the base colour.
 `setMaterialColor(material, property, values, offset)` changes it in the pose and makes it available; values must be
 finite and are not clamped. The `Material` of the chunks is never changed.
+
+`OPACITY` is one value, 1 when not available. At rest it is `1 - transparency / 100` of a material that has a
+transparency. It is independent of the alpha of `BASE_COLOR`.
 
 The index of the material of a chunk is `scene.getMaterialIndex(chunk.getMaterial())`, -1 if it has none.
 
@@ -1373,10 +1447,12 @@ Memory::
 The scene, its animations and the poses are held in the heap. Keyframes take about twice their size in `double` values,
 whatever the size of the chunks. A pose holds 42 `double` values, two `int` and three `boolean` for each node, 2 `double`
 values for each morph target of each node, 6 `double`
-values for each camera and 16 `double` values and 5 `boolean` for each material, and the scene keeps the rest colours of
-each material, plus 32 `double` values to compute joint matrices. The scene keeps 16 `double` values for each joint of each
+values for each camera and 17 `double` values and 6 `boolean` for each material, and the scene keeps the rest colours and
+opacities of each material, plus 32 `double` values to compute joint matrices. The scene keeps 16 `double` values for each joint of each
 skin. The constructors allocate everything: evaluating samplers and poses again and again allocates nothing
 (except to report an error), and the time to sample depends on the number of channels, not on the size of the scene.
+A sampler also keeps, for each node with animated operations, the values of all its operations and 16 `double` values for
+the matrix of each one. Channels created with `withTarget` share their keyframes.
 
 Conversion::
 Writers still place each rigid chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each
@@ -1391,10 +1467,9 @@ as separate surfaces, with a gap between them, see the limit of different transf
 
 == Not read yet
 
-Lights of a file are not read. Animations, cameras, visibility, skins and morph targets are read from glTF only, and
-animations only of the properties listed in xref:format-gltf.adoc#_animations[the glTF page], whose
-xref:format-gltf.adoc#_supported_animation_features[table of animation features] says what is read, skipped and
-rejected. No writer writes
+Lights of a file are not read. Animations and cameras are read from glTF and COLLADA, and visibility, skins and morph
+targets from glTF only. The xref:format-gltf.adoc#_supported_animation_features[table of animation features of glTF] and
+the xref:format-collada.adoc#_animation_targets[targets of COLLADA] say what is read, skipped and rejected. No writer writes
 animations, cameras, visibility, skins or morph targets, and the binary and JSON formats of the library do not store joints, weights or
 joint palettes.
 
@@ -1435,6 +1510,14 @@ joint palettes.
 | `AnimationChannel`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationChannel.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationChannel.html[Javadoc]
+
+| `AnimationTarget`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationTarget.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationTarget.html[Javadoc]
+
+| `COLLADAReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/COLLADAReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/COLLADAReader.html[Javadoc]
 
 | `AnimationSampler`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationSampler.java[Source]

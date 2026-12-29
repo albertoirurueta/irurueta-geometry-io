@@ -406,6 +406,36 @@ class ScenePoseTest {
     private static final int MISSING_JOINT = 2;
 
     /**
+     * Index of the horizontal camera that has an aspect ratio.
+     */
+    private static final int OWN = 0;
+
+    /**
+     * Index of the horizontal camera without aspect ratio.
+     */
+    private static final int VIEWPORT = 1;
+
+    /**
+     * Horizontal field of view in radians whose half tangent is 1.
+     */
+    private static final double HORIZONTAL_FIELD_OF_VIEW = Math.PI / 2.0;
+
+    /**
+     * Transparency of a material.
+     */
+    private static final short TRANSPARENCY = 25;
+
+    /**
+     * Opacity of a material with {@link #TRANSPARENCY}.
+     */
+    private static final float OPACITY = 0.75f;
+
+    /**
+     * Position of the alpha component in the base colour.
+     */
+    private static final int ALPHA_COMPONENT = 3;
+
+    /**
      * The constructor rejects a null scene.
      */
     @Test
@@ -1341,6 +1371,251 @@ class ScenePoseTest {
     }
 
     /**
+     * The opacity of a new pose is the one of the transparency of the material, and 1 and not available without it.
+     */
+    @Test
+    void getMaterialColor_whenPoseIsNew_returnsRestOpacity() {
+        final var pose = new ScenePose(horizontalScene());
+
+        assertAll(
+                () -> assertColor(pose, COLORED, AnimationChannel.Property.OPACITY, true, OPACITY),
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.OPACITY, false, 1.0f));
+    }
+
+    /**
+     * Setting an opacity makes it available without changing the base colour, and reset restores it.
+     */
+    @Test
+    void setMaterialColor_whenOpacityIsSet_keepsBaseColorAndResetRestoresIt() {
+        final var pose = new ScenePose(horizontalScene());
+
+        pose.setMaterialColor(PLAIN, AnimationChannel.Property.OPACITY, shifted(new double[]{QUARTER}), OFFSET);
+
+        assertAll(
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.OPACITY, true, (float) QUARTER),
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.BASE_COLOR, false, 1.0f, 1.0f, 1.0f, 1.0f));
+
+        pose.reset();
+
+        assertColor(pose, PLAIN, AnimationChannel.Property.OPACITY, false, 1.0f);
+    }
+
+    /**
+     * Setting the base colour does not change the opacity.
+     */
+    @Test
+    void setMaterialColor_whenBaseColorIsSet_keepsOpacity() {
+        final var pose = new ScenePose(horizontalScene());
+
+        pose.setMaterialColor(COLORED, AnimationChannel.Property.BASE_COLOR, new double[RGBA], 0);
+
+        assertColor(pose, COLORED, AnimationChannel.Property.OPACITY, true, OPACITY);
+    }
+
+    /**
+     * Opacities are interpolated, and available if they are in any of the two poses.
+     */
+    @Test
+    void blend_whenPosesHaveOpacities_interpolatesThem() {
+        final var scene = horizontalScene();
+        final var a = new ScenePose(scene);
+        final var b = new ScenePose(scene);
+        b.setMaterialColor(COLORED, AnimationChannel.Property.OPACITY, new double[]{QUARTER}, 0);
+        b.setMaterialColor(PLAIN, AnimationChannel.Property.OPACITY, new double[]{0.0}, 0);
+
+        a.blend(a, b, HALF);
+
+        assertAll(
+                () -> assertColor(a, COLORED, AnimationChannel.Property.OPACITY, true, (float) HALF),
+                () -> assertColor(a, PLAIN, AnimationChannel.Property.OPACITY, true, (float) HALF));
+    }
+
+    /**
+     * Setting some values of a colour keeps the others and makes the colour available.
+     */
+    @Test
+    void setMaterialColorComponents_whenSomeValuesAreSet_keepsTheOthers() {
+        final var pose = new ScenePose(cameraScene());
+        final var values = shifted(new double[]{HALF, QUARTER});
+
+        pose.setMaterialColorComponents(COLORED, AnimationChannel.Property.BASE_COLOR, 1, 2, values, OFFSET);
+        pose.setMaterialColorComponents(PLAIN, AnimationChannel.Property.BASE_COLOR, ALPHA_COMPONENT, 1, values,
+                OFFSET);
+        pose.setMaterialColorComponents(PLAIN, AnimationChannel.Property.DIFFUSE_COLOR, 2, 1, values, OFFSET);
+
+        assertAll(
+                () -> assertColor(pose, COLORED, AnimationChannel.Property.BASE_COLOR, true, BASE_RED, (float) HALF,
+                        (float) QUARTER,
+                        BASE_ALPHA),
+                () -> assertColor(pose, COLORED, AnimationChannel.Property.EMISSIVE_COLOR, true, 1.0f, 2.0f,
+                        EMISSIVE_BLUE),
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.BASE_COLOR, true, 1.0f, 1.0f, 1.0f,
+                        (float) HALF),
+                () -> assertColor(pose, PLAIN, AnimationChannel.Property.DIFFUSE_COLOR, true, 0.0f, 0.0f,
+                        (float) HALF));
+    }
+
+    /**
+     * Invalid arguments of partial colours are rejected without changing the pose.
+     */
+    @Test
+    void setMaterialColorComponents_whenArgumentsAreInvalid_leavesPoseUnchanged() {
+        final var pose = new ScenePose(cameraScene());
+        final var values = new double[RGBA];
+        final var notFinite = new double[]{0.0, Double.NaN};
+        final var property = AnimationChannel.Property.DIFFUSE_COLOR;
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColorComponents(2, property, 0, 1, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColorComponents(PLAIN, null, 0, 1, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.setMaterialColorComponents(PLAIN,
+                        AnimationChannel.Property.NEAR, 0, 1, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColorComponents(PLAIN, property, -1, 1, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColorComponents(PLAIN, property, 0, 0, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColorComponents(PLAIN, property, 2, 2, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColorComponents(PLAIN, property, 0, 2, values, RGB)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColorComponents(PLAIN, property, 0, 2, null, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMaterialColorComponents(PLAIN, property, 0, 2, notFinite, 0)),
+                () -> assertColor(pose, PLAIN, property, false, 0.0f, 0.0f, 0.0f));
+    }
+
+    /**
+     * A horizontal camera with an aspect ratio keeps the vertical field of view that it gives in any viewport.
+     */
+    @Test
+    void getProjectionMatrix_whenHorizontalCameraHasAspectRatio_keepsVerticalFieldOfView() {
+        final var pose = new ScenePose(horizontalScene());
+        final var own = new float[LENGTH];
+        final var viewport = new float[LENGTH];
+
+        assertTrue(pose.getProjectionMatrix(OWN, own, 0));
+        assertTrue(pose.getProjectionMatrix(OWN, VIEWPORT_ASPECT_RATIO, viewport, 0));
+
+        assertAll(
+                () -> assertArrayEquals(finitePerspective(OWN_X, 2.0f), own, TOLERANCE),
+                () -> assertArrayEquals(finitePerspective(VIEWPORT_X, 2.0f), viewport, TOLERANCE),
+                () -> assertEquals(HORIZONTAL_FIELD_OF_VIEW,
+                        pose.getCameraParameter(OWN, AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW)));
+    }
+
+    /**
+     * A horizontal camera without aspect ratio keeps its horizontal field of view, and needs a viewport.
+     */
+    @Test
+    void getProjectionMatrix_whenHorizontalCameraHasNoAspectRatio_keepsHorizontalFieldOfView() {
+        final var pose = new ScenePose(horizontalScene());
+        final var result = untouched(LENGTH);
+
+        assertFalse(pose.getProjectionMatrix(VIEWPORT, result, 0));
+        assertArrayEquals(new float[LENGTH], result);
+        assertTrue(pose.getProjectionMatrix(VIEWPORT, VIEWPORT_ASPECT_RATIO, result, 0));
+
+        assertArrayEquals(finitePerspective(1.0f, (float) VIEWPORT_ASPECT_RATIO), result, TOLERANCE);
+    }
+
+    /**
+     * An aspect ratio set in the pose is treated as the one of the camera.
+     */
+    @Test
+    void getProjectionMatrix_whenAspectRatioIsSetToHorizontalCamera_keepsVerticalFieldOfView() {
+        final var pose = new ScenePose(horizontalScene());
+        final var result = new float[LENGTH];
+
+        pose.setCameraParameter(VIEWPORT, AnimationChannel.Property.ASPECT_RATIO, ASPECT_RATIO);
+        assertTrue(pose.getProjectionMatrix(VIEWPORT, VIEWPORT_ASPECT_RATIO, result, 0));
+
+        assertArrayEquals(finitePerspective(VIEWPORT_X, 2.0f), result, TOLERANCE);
+    }
+
+    /**
+     * An invalid horizontal field of view gives no projection, including one whose tangent is that of a valid one.
+     *
+     * @param value horizontal field of view.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, -1.0, Math.PI, 2.0 * Math.PI + 1.0, Double.POSITIVE_INFINITY,
+        Double.NEGATIVE_INFINITY})
+    void getProjectionMatrix_whenHorizontalFieldOfViewIsNotValid_returnsFalse(final double value) {
+        final var pose = new ScenePose(horizontalScene());
+        pose.setCameraParameter(OWN, AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW, value);
+        pose.setCameraParameter(VIEWPORT, AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW, value);
+        final var result = new float[LENGTH];
+
+        assertAll(
+                () -> assertFalse(pose.getProjectionMatrix(OWN, result, 0)),
+                () -> assertFalse(pose.getProjectionMatrix(OWN, VIEWPORT_ASPECT_RATIO, result, 0)),
+                () -> assertFalse(pose.getProjectionMatrix(VIEWPORT, VIEWPORT_ASPECT_RATIO, result, 0)),
+                () -> assertArrayEquals(new float[LENGTH], result));
+    }
+
+    /**
+     * An invalid aspect ratio gives no projection to a horizontal camera.
+     *
+     * @param value aspect ratio.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, -1.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void getProjectionMatrix_whenAspectRatioOfHorizontalCameraIsNotValid_returnsFalse(final double value) {
+        final var pose = new ScenePose(horizontalScene());
+        pose.setCameraParameter(OWN, AnimationChannel.Property.ASPECT_RATIO, value);
+        final var result = new float[LENGTH];
+
+        assertAll(
+                () -> assertFalse(pose.getProjectionMatrix(OWN, result, 0)),
+                () -> assertFalse(pose.getProjectionMatrix(OWN, VIEWPORT_ASPECT_RATIO, result, 0)),
+                () -> assertArrayEquals(new float[LENGTH], result));
+    }
+
+    /**
+     * A horizontal camera has no vertical field of view in a pose, and a vertical one has no horizontal one.
+     */
+    @Test
+    void setCameraParameter_whenFieldOfViewIsOfTheOtherType_throwsIllegalArgumentException() {
+        final var horizontal = new ScenePose(horizontalScene());
+        final var vertical = new ScenePose(cameraScene());
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> horizontal.setCameraParameter(OWN,
+                        AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW, FIELD_OF_VIEW)),
+                () -> assertThrows(IllegalArgumentException.class, () -> vertical.setCameraParameter(FINITE,
+                        AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW, FIELD_OF_VIEW)),
+                () -> assertThrows(IllegalArgumentException.class, () -> vertical.getCameraParameter(ORTHO,
+                        AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW)));
+    }
+
+    /**
+     * Using horizontal cameras, opacities and partial colours allocates no memory.
+     */
+    @Test
+    void getProjectionMatrix_whenHorizontalCamerasAreEvaluatedRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = horizontalScene();
+        final var pose = new ScenePose(scene);
+        final var other = new ScenePose(scene);
+        final var values = new double[RGBA];
+        final var result = new float[LENGTH];
+        final var threadId = Thread.currentThread().threadId();
+        useHorizontalCamerasRepeatedly(pose, WARM_UP, other, values, result);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        useHorizontalCamerasRepeatedly(pose, ITERATIONS, other, values, result);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
      * Invalid arguments of the colour methods are rejected without changing the pose.
      */
     @Test
@@ -2246,6 +2521,67 @@ class ScenePoseTest {
 
         assertEquals(available, pose.getMaterialColor(material, property, result, 0));
         assertArrayEquals(expected, result, TOLERANCE);
+    }
+
+    /**
+     * Creates a scene with two horizontal cameras, the first one with an aspect ratio, and two materials, the first
+     * one with a transparency.
+     *
+     * @return the scene.
+     */
+    private static Scene horizontalScene() {
+        final var builder = new Scene.Builder();
+        builder.addCamera(SceneCamera.perspectiveHorizontal("own", HORIZONTAL_FIELD_OF_VIEW, ASPECT_RATIO,
+                NEAR_PLANE, FINITE_FAR_PLANE));
+        builder.addCamera(SceneCamera.perspectiveHorizontal("viewport", HORIZONTAL_FIELD_OF_VIEW, NEAR_PLANE,
+                FINITE_FAR_PLANE));
+        final var transparent = new Material();
+        transparent.setTransparency(TRANSPARENCY);
+        builder.addMaterial(transparent);
+        builder.addMaterial(new Material());
+        return builder.build();
+    }
+
+    /**
+     * Creates the expected matrix of a perspective camera with the finite far plane.
+     *
+     * @param x value of row 0 of column 0.
+     * @param y value of row 1 of column 1.
+     * @return the values in column-major order.
+     */
+    private static float[] finitePerspective(final float x, final float y) {
+        return new float[]{
+            x, 0.0f, 0.0f, 0.0f,
+            0.0f, y, 0.0f, 0.0f,
+            0.0f, 0.0f, FINITE_DEPTH_SCALE, -1.0f,
+            0.0f, 0.0f, FINITE_DEPTH_OFFSET, 0.0f};
+    }
+
+    /**
+     * Calls the methods of horizontal cameras, opacities and partial colours.
+     *
+     * @param pose       pose of the horizontal scene.
+     * @param iterations number of times.
+     * @param other      pose blended with it.
+     * @param values     values of a colour.
+     * @param result     result of the matrices and colours.
+     */
+    private static void useHorizontalCamerasRepeatedly(
+            final ScenePose pose, final int iterations, final ScenePose other, final double[] values,
+            final float[] result) {
+        for (var i = 0; i < iterations; i++) {
+            pose.reset();
+            pose.setCameraParameter(OWN, AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW,
+                    HORIZONTAL_FIELD_OF_VIEW);
+            pose.getProjectionMatrix(OWN, result, 0);
+            pose.getProjectionMatrix(OWN, VIEWPORT_ASPECT_RATIO, result, 0);
+            pose.getProjectionMatrix(VIEWPORT, result, 0);
+            pose.getProjectionMatrix(VIEWPORT, VIEWPORT_ASPECT_RATIO, result, 0);
+            pose.setMaterialColor(COLORED, AnimationChannel.Property.OPACITY, values, 0);
+            pose.getMaterialColor(COLORED, AnimationChannel.Property.OPACITY, result, 0);
+            pose.setMaterialColorComponents(PLAIN, AnimationChannel.Property.BASE_COLOR, 1, 2, values, 0);
+            pose.blend(pose, other, HALF);
+        }
     }
 
     /**

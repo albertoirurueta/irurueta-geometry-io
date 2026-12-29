@@ -18,6 +18,10 @@ package com.irurueta.geometry.io.internal.collada;
 import com.irurueta.geometry.Quaternion;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Camera;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraType;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraValue;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Controller;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Effect;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Geometry;
@@ -49,13 +53,20 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 /**
- * Reads a COLLADA 1.4 or 1.5 document into a {@link StagedScene}, with the scene graph flattened. The document is read
+ * Reads a COLLADA 1.4 or 1.5 document into a {@link StagedScene}, with the scene graph flattened unless animated
+ * reading is enabled. The document is read
  * once with StAX, in the order it comes (the libraries can be in any order): the arrays of the geometries are staged in
  * temporary files with {@link MeshStager} as they are read, with {@link NumberTokenizer} so that no text of numbers
  * is held, and the rest (effects, materials, images, controllers and nodes) goes to a {@link COLLADAModel}, which is
  * small. Once the document has ended the nodes are flattened, composing the matrices with
  * {@link GLTFScene#multiply(double[], double[])}, and each instance of a geometry is added to the scene with its
  * transform, name and materials.
+ * <p>
+ * When animated reading is enabled the nodes are not flattened: {@link COLLADAHierarchy} builds a
+ * {@link com.irurueta.geometry.io.Scene} with a node for each visited node, whose transform is the list of its
+ * {@link TransformOperation}, named after their {@code sid}, and with the cameras and materials;
+ * {@link COLLADAAnimationParser} and {@link COLLADAAnimationBuilder} add the animations and clips; and each instance of
+ * a geometry is added with the index of its node and, for a controller, its bind shape as transform.
  * <ul>
  *     <li>Primitives: {@code triangles}, {@code polylist}, {@code polygons} ({@code ph} without its holes),
  *     {@code tristrips}, {@code trifans}, {@code lines} and {@code linestrips}. Every polygon is kept, and
@@ -73,7 +84,11 @@ import javax.xml.stream.XMLStreamReader;
  *     transform.</li>
  *     <li>Materials are built by {@link COLLADAMaterialBuilder}.</li>
  * </ul>
- * Animation, cameras, lights, physics, splines and morph targets are skipped. The depth of nodes
+ * Lights, physics, splines, skin weights and morph targets are skipped. Animations, animation clips and cameras are
+ * skipped without being parsed unless animated reading is enabled, so that a static reading does not fail because of
+ * them. In an animated reading, targets that do not exist or are not part of the scene are skipped, and unsupported
+ * interpolations, wrong keyframes, values animated twice, animations that cannot be represented and wrong cameras that
+ * are used are rejected (see {@link COLLADAAnimationBuilder} and {@link COLLADAHierarchy}). The depth of nodes
  * ({@link #MAX_NODE_DEPTH}) and the number of instances ({@link #MAX_INSTANCES}) have limits, so that a small file
  * cannot expand without end, and a cycle of {@code instance_node} is an error.
  * <p>
@@ -102,11 +117,6 @@ public final class COLLADASceneReader {
     static final int MAX_STRIDE = 65_536;
 
     /**
-     * Maximum length of a text that is held in memory, such as a name or an identifier.
-     */
-    static final int MAX_STRING_LENGTH = 1_048_576;
-
-    /**
      * Number of floats read at once from a staged source.
      */
     private static final int WINDOW_FLOATS = 16_384;
@@ -115,11 +125,6 @@ public final class COLLADASceneReader {
      * Number of integers read at once from a staged {@code vcount}.
      */
     private static final int WINDOW_INTS = 1024;
-
-    /**
-     * Size of the buffer of text.
-     */
-    private static final int TEXT_BUFFER_LENGTH = 8192;
 
     /**
      * Number of values of a matrix.
@@ -232,6 +237,36 @@ public final class COLLADASceneReader {
     private static final String TECHNIQUE_COMMON = "technique_common";
 
     /**
+     * Name of the matrix element of a node.
+     */
+    private static final String MATRIX_ELEMENT = "matrix";
+
+    /**
+     * Name of the translate element of a node.
+     */
+    private static final String TRANSLATE_ELEMENT = "translate";
+
+    /**
+     * Name of the rotate element of a node.
+     */
+    private static final String ROTATE_ELEMENT = "rotate";
+
+    /**
+     * Name of the scale element of a node.
+     */
+    private static final String SCALE_ELEMENT = "scale";
+
+    /**
+     * Name of the skew element of a node.
+     */
+    private static final String SKEW_ELEMENT = "skew";
+
+    /**
+     * Name of the lookat element of a node.
+     */
+    private static final String LOOKAT_ELEMENT = "lookat";
+
+    /**
      * Name of the {@code offset} element or attribute.
      */
     private static final String OFFSET = "offset";
@@ -250,6 +285,11 @@ public final class COLLADASceneReader {
      * Name of the attribute of an identifier.
      */
     private static final String ID = "id";
+
+    /**
+     * Name of the attribute of a scoped identifier.
+     */
+    private static final String SID = "sid";
 
     /**
      * Name of the attribute of a name.
@@ -292,6 +332,11 @@ public final class COLLADASceneReader {
     private static final String POSITION = "POSITION";
 
     /**
+     * Node of the instances of a static reading, which do not belong to any.
+     */
+    private static final int NO_NODE = -1;
+
+    /**
      * Identity matrix in column-major order.
      */
     private static final double[] IDENTITY = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -307,14 +352,24 @@ public final class COLLADASceneReader {
     private final MeshStager<String> stager;
 
     /**
-     * Buffer of text.
+     * True to keep what an animated reading needs.
      */
-    private final char[] textBuffer = new char[TEXT_BUFFER_LENGTH];
+    private final boolean animationEnabled;
 
     /**
      * Reader of the document.
      */
     private XMLStreamReader xml;
+
+    /**
+     * Helpers to read the elements of the document.
+     */
+    private COLLADAXml parser;
+
+    /**
+     * Parser of the animations and clips, or null if animated reading is not enabled.
+     */
+    private COLLADAAnimationParser animations;
 
     /**
      * Number of nodes and instances visited while flattening.
@@ -333,7 +388,20 @@ public final class COLLADASceneReader {
      * @throws IllegalArgumentException if the limit is not positive.
      */
     public COLLADASceneReader(final long maxBufferedInts) {
+        this(maxBufferedInts, false);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param maxBufferedInts  limit of the memory of the blocks of primitives of each mesh, in integers of 4 bytes.
+     * @param animationEnabled true to keep the hierarchy of the scene, with its cameras and animations, instead of
+     *                         flattening it. The staged meshes are the same in both cases.
+     * @throws IllegalArgumentException if the limit is not positive.
+     */
+    public COLLADASceneReader(final long maxBufferedInts, final boolean animationEnabled) {
         stager = new MeshStager<>(maxBufferedInts);
+        this.animationEnabled = animationEnabled;
     }
 
     /**
@@ -359,17 +427,25 @@ public final class COLLADASceneReader {
      *
      * @param in stream of the document. Its encoding is detected (UTF-8, UTF-16 and others declared by the document).
      *           It is not closed.
-     * @return scene with the staged meshes, which the caller must close.
+     * @return scene with the staged meshes, which the caller must close. In an animated reading it also has the
+     * hierarchy, to whose nodes its instances refer.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the document is not valid XML, is not COLLADA, has a DOCTYPE, refers to
-     *                               something that does not exist, has a cycle or exceeds a limit.
+     *                               something that does not exist, has a cycle or exceeds a limit, or if, in an animated
+     *                               reading, a camera or an animation is not valid or cannot be represented.
      */
     public StagedScene read(final InputStream in) throws IOException, GeometryDataException {
         final var scene = new StagedScene();
         try {
             xml = XmlReaders.newReader(in);
+            parser = new COLLADAXml(xml);
+            animations = animationEnabled ? new COLLADAAnimationParser(xml, parser) : null;
             parseDocument();
-            flatten(scene);
+            if (animationEnabled) {
+                stageHierarchy(scene);
+            } else {
+                flatten(scene);
+            }
             return scene;
         } catch (final XMLStreamException e) {
             abort(scene);
@@ -387,6 +463,15 @@ public final class COLLADASceneReader {
     }
 
     /**
+     * Gets the structure of the document, without its arrays.
+     *
+     * @return model, which is empty before reading.
+     */
+    COLLADAModel getModel() {
+        return model;
+    }
+
+    /**
      * Reads the whole document into the model.
      *
      * @throws XMLStreamException    if the XML is not valid.
@@ -401,7 +486,7 @@ public final class COLLADASceneReader {
         if (!found || !"COLLADA".equals(xml.getLocalName())) {
             throw new GeometryDataException("The document is not COLLADA");
         }
-        while (nextChild()) {
+        while (parser.nextChild()) {
             switch (xml.getLocalName()) {
                 case "asset" -> readAsset();
                 case "scene" -> readScene();
@@ -410,9 +495,12 @@ public final class COLLADASceneReader {
                 case "library_images" -> readLibrary("image", this::readImage);
                 case "library_controllers" -> readLibrary("controller", this::readController);
                 case "library_geometries" -> readLibrary(GEOMETRY, this::readGeometry);
+                case "library_cameras" -> readCameras();
+                case "library_animations" -> readAnimations();
+                case "library_animation_clips" -> readClips();
                 case "library_nodes" -> readLibrary(NODE, () -> readNode(0));
                 case "library_visual_scenes" -> readLibrary("visual_scene", this::readVisualScene);
-                default -> skip();
+                default -> parser.skip();
             }
         }
     }
@@ -428,13 +516,120 @@ public final class COLLADASceneReader {
      */
     private void readLibrary(final String child, final Handler handler)
             throws XMLStreamException, IOException, GeometryDataException {
-        while (nextChild()) {
+        while (parser.nextChild()) {
             if (child.equals(xml.getLocalName())) {
                 handler.read();
             } else {
-                skip();
+                parser.skip();
             }
         }
+    }
+
+    /**
+     * Reads the library of cameras, only when animated reading is enabled: a static reading does not use them, so
+     * that a wrong camera does not make it fail.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a number of a camera is malformed.
+     */
+    private void readCameras() throws XMLStreamException, IOException, GeometryDataException {
+        if (animationEnabled) {
+            readLibrary("camera", this::readCamera);
+        } else {
+            parser.skip();
+        }
+    }
+
+    /**
+     * Reads a library of animations, only when animated reading is enabled: a static reading does not parse it.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the library is not valid.
+     */
+    private void readAnimations() throws XMLStreamException, GeometryDataException {
+        if (animationEnabled) {
+            animations.readAnimations();
+        } else {
+            parser.skip();
+        }
+    }
+
+    /**
+     * Reads a library of animation clips, only when animated reading is enabled: a static reading does not parse it.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the library is not valid.
+     */
+    private void readClips() throws XMLStreamException, GeometryDataException {
+        if (animationEnabled) {
+            animations.readClips();
+        } else {
+            parser.skip();
+        }
+    }
+
+    /**
+     * Reads a camera: the first projection of the common technique of its optics, which is the same in COLLADA 1.4
+     * and 1.5. A camera without identifier or without projection is not kept.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a number is malformed.
+     */
+    private void readCamera() throws XMLStreamException, GeometryDataException {
+        final var id = xml.getAttributeValue(null, ID);
+        final var name = xml.getAttributeValue(null, NAME);
+        Camera camera = null;
+        while (parser.nextChild()) {
+            if (!"optics".equals(xml.getLocalName())) {
+                parser.skip();
+                continue;
+            }
+            while (parser.nextChild()) {
+                if (!TECHNIQUE_COMMON.equals(xml.getLocalName())) {
+                    parser.skip();
+                    continue;
+                }
+                while (parser.nextChild()) {
+                    final var type = switch (xml.getLocalName()) {
+                        case "perspective" -> CameraType.PERSPECTIVE;
+                        case "orthographic" -> CameraType.ORTHOGRAPHIC;
+                        default -> null;
+                    };
+                    if (type == null || camera != null) {
+                        parser.skip();
+                    } else {
+                        camera = new Camera(name, type, readProjection());
+                    }
+                }
+            }
+        }
+        if (id != null && camera != null) {
+            model.getCameras().put(id, camera);
+        }
+    }
+
+    /**
+     * Reads the values of the projection of a camera.
+     *
+     * @return values by the name of their element.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a number is malformed.
+     */
+    private Map<String, CameraValue> readProjection() throws XMLStreamException, GeometryDataException {
+        final var values = new HashMap<String, CameraValue>();
+        while (parser.nextChild()) {
+            final var element = xml.getLocalName();
+            switch (element) {
+                case Camera.XFOV, Camera.YFOV, Camera.XMAG, Camera.YMAG, Camera.ASPECT_RATIO, Camera.ZNEAR,
+                     Camera.ZFAR -> {
+                    final var sid = xml.getAttributeValue(null, SID);
+                    values.put(element, new CameraValue(parser.readNumbers(1, 1)[0], sid));
+                }
+                default -> parser.skip();
+            }
+        }
+        return values;
     }
 
     /**
@@ -444,22 +639,22 @@ public final class COLLADASceneReader {
      * @throws GeometryDataException if the document cannot be interpreted.
      */
     private void readAsset() throws XMLStreamException, GeometryDataException {
-        while (nextChild()) {
+        while (parser.nextChild()) {
             switch (xml.getLocalName()) {
                 case "unit" -> {
                     final var meter = xml.getAttributeValue(null, "meter");
                     if (meter != null) {
-                        model.setMetersPerUnit(parseDouble(meter));
+                        model.setMetersPerUnit(COLLADAXml.parseDouble(meter));
                     }
-                    skip();
+                    parser.skip();
                 }
                 case "up_axis" -> {
-                    final var text = readString().trim();
+                    final var text = parser.readString().trim();
                     if (!text.isEmpty()) {
                         model.setUpAxis(Character.toUpperCase(text.charAt(0)));
                     }
                 }
-                default -> skip();
+                default -> parser.skip();
             }
         }
     }
@@ -471,11 +666,11 @@ public final class COLLADASceneReader {
      * @throws GeometryDataException if the document cannot be interpreted.
      */
     private void readScene() throws XMLStreamException, GeometryDataException {
-        while (nextChild()) {
+        while (parser.nextChild()) {
             if ("instance_visual_scene".equals(xml.getLocalName())) {
-                model.setSceneId(reference(xml.getAttributeValue(null, URL)));
+                model.setSceneId(COLLADAXml.reference(xml.getAttributeValue(null, URL)));
             }
-            skip();
+            parser.skip();
         }
     }
 
@@ -489,11 +684,11 @@ public final class COLLADASceneReader {
     private void readVisualScene() throws XMLStreamException, IOException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         final var roots = new ArrayList<Node>();
-        while (nextChild()) {
+        while (parser.nextChild()) {
             if (NODE.equals(xml.getLocalName())) {
                 roots.add(readNode(0));
             } else {
-                skip();
+                parser.skip();
             }
         }
         if (id != null) {
@@ -511,11 +706,11 @@ public final class COLLADASceneReader {
     private void readEffect() throws XMLStreamException, IOException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         final var effect = new EffectBuilder();
-        while (nextChild()) {
+        while (parser.nextChild()) {
             switch (xml.getLocalName()) {
                 case NEW_PARAM -> readParam(effect.params);
                 case "profile_COMMON" -> readProfile(effect);
-                default -> skip();
+                default -> parser.skip();
             }
         }
         if (id != null) {
@@ -531,17 +726,17 @@ public final class COLLADASceneReader {
      * @throws GeometryDataException if the document cannot be interpreted.
      */
     private void readProfile(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
-        while (nextChild()) {
+        while (parser.nextChild()) {
             switch (xml.getLocalName()) {
                 case NEW_PARAM -> readParam(effect.params);
                 case "technique" -> {
                     if (effect.shaded) {
-                        skip();
+                        parser.skip();
                     } else {
                         readTechnique(effect);
                     }
                 }
-                default -> skip();
+                default -> parser.skip();
             }
         }
     }
@@ -554,14 +749,14 @@ public final class COLLADASceneReader {
      * @throws GeometryDataException if the document cannot be interpreted.
      */
     private void readTechnique(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
-        while (nextChild()) {
+        while (parser.nextChild()) {
             switch (xml.getLocalName()) {
                 case "phong", "blinn", "lambert", "constant" -> {
                     effect.shaded = true;
                     readShading(effect);
                 }
                 case NEW_PARAM -> readParam(effect.params);
-                default -> skip();
+                default -> parser.skip();
             }
         }
     }
@@ -574,7 +769,7 @@ public final class COLLADASceneReader {
      * @throws GeometryDataException if the document cannot be interpreted.
      */
     private void readShading(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
-        while (nextChild()) {
+        while (parser.nextChild()) {
             final var name = xml.getLocalName();
             switch (name) {
                 case COLLADAModel.AMBIENT, COLLADAModel.DIFFUSE, COLLADAModel.SPECULAR, COLLADAModel.EMISSION,
@@ -584,7 +779,7 @@ public final class COLLADASceneReader {
                     }
                     effect.properties.put(name, readProperty());
                 }
-                default -> skip();
+                default -> parser.skip();
             }
         }
     }
@@ -600,22 +795,29 @@ public final class COLLADASceneReader {
         float[] value = null;
         String texture = null;
         String param = null;
-        while (nextChild()) {
+        String sid = null;
+        while (parser.nextChild()) {
             switch (xml.getLocalName()) {
-                case "color" -> value = toFloats(readNumbers(VECTOR_VALUES, RGBA));
-                case FLOAT -> value = toFloats(readNumbers(1, 1));
+                case "color" -> {
+                    sid = xml.getAttributeValue(null, SID);
+                    value = toFloats(parser.readNumbers(VECTOR_VALUES, RGBA));
+                }
+                case FLOAT -> {
+                    sid = xml.getAttributeValue(null, SID);
+                    value = toFloats(parser.readNumbers(1, 1));
+                }
                 case TEXTURE -> {
                     texture = xml.getAttributeValue(null, TEXTURE);
-                    skip();
+                    parser.skip();
                 }
                 case PARAM -> {
                     param = xml.getAttributeValue(null, REF);
-                    skip();
+                    parser.skip();
                 }
-                default -> skip();
+                default -> parser.skip();
             }
         }
-        return new Property(value, texture, param);
+        return new Property(value, texture, param, sid);
     }
 
     /**
@@ -626,37 +828,37 @@ public final class COLLADASceneReader {
      * @throws GeometryDataException if the document cannot be interpreted.
      */
     private void readParam(final Map<String, Param> params) throws XMLStreamException, GeometryDataException {
-        final var sid = xml.getAttributeValue(null, "sid");
+        final var sid = xml.getAttributeValue(null, SID);
         float[] value = null;
         String surface = null;
         String sampler = null;
         String instanceImage = null;
-        while (nextChild()) {
+        while (parser.nextChild()) {
             final var name = xml.getLocalName();
             if (FLOAT.equals(name) || "float2".equals(name) || "float3".equals(name) || "float4".equals(name)) {
-                value = toFloats(readNumbers(1, RGBA));
+                value = toFloats(parser.readNumbers(1, RGBA));
             } else if ("surface".equals(name)) {
-                while (nextChild()) {
+                while (parser.nextChild()) {
                     if (INIT_FROM.equals(xml.getLocalName())) {
-                        surface = readString().trim();
+                        surface = parser.readString().trim();
                     } else {
-                        skip();
+                        parser.skip();
                     }
                 }
             } else if ("sampler2D".equals(name)) {
-                while (nextChild()) {
+                while (parser.nextChild()) {
                     final var child = xml.getLocalName();
                     if (SOURCE.equals(child)) {
-                        sampler = readString().trim();
+                        sampler = parser.readString().trim();
                     } else if ("instance_image".equals(child)) {
-                        instanceImage = reference(xml.getAttributeValue(null, URL));
-                        skip();
+                        instanceImage = COLLADAXml.reference(xml.getAttributeValue(null, URL));
+                        parser.skip();
                     } else {
-                        skip();
+                        parser.skip();
                     }
                 }
             } else {
-                skip();
+                parser.skip();
             }
         }
         if (sid != null) {
@@ -673,11 +875,11 @@ public final class COLLADASceneReader {
     private void readMaterial() throws XMLStreamException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         String effect = null;
-        while (nextChild()) {
+        while (parser.nextChild()) {
             if ("instance_effect".equals(xml.getLocalName())) {
-                effect = reference(xml.getAttributeValue(null, URL));
+                effect = COLLADAXml.reference(xml.getAttributeValue(null, URL));
             }
-            skip();
+            parser.skip();
         }
         if (id != null && effect != null) {
             model.getMaterialEffects().put(id, effect);
@@ -693,11 +895,11 @@ public final class COLLADASceneReader {
     private void readImage() throws XMLStreamException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         String path = null;
-        while (nextChild()) {
+        while (parser.nextChild()) {
             if (INIT_FROM.equals(xml.getLocalName())) {
                 path = readInitFrom();
             } else {
-                skip();
+                parser.skip();
             }
         }
         if (id != null && path != null && !path.isEmpty()) {
@@ -722,12 +924,12 @@ public final class COLLADASceneReader {
             }
             if (event == XMLStreamConstants.START_ELEMENT) {
                 if (REF.equals(xml.getLocalName())) {
-                    result.append(readString());
+                    result.append(parser.readString());
                 } else {
-                    skip();
+                    parser.skip();
                 }
-            } else if (isText(event)) {
-                appendText(result);
+            } else if (COLLADAXml.isText(event)) {
+                parser.appendText(result);
             }
         }
         return result.toString().trim();
@@ -742,21 +944,21 @@ public final class COLLADASceneReader {
     private void readController() throws XMLStreamException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         Controller controller = null;
-        while (nextChild()) {
+        while (parser.nextChild()) {
             final var name = xml.getLocalName();
             if ("skin".equals(name) || "morph".equals(name)) {
-                final var source = reference(xml.getAttributeValue(null, SOURCE));
+                final var source = COLLADAXml.reference(xml.getAttributeValue(null, SOURCE));
                 double[] bindShape = null;
-                while (nextChild()) {
+                while (parser.nextChild()) {
                     if ("bind_shape_matrix".equals(xml.getLocalName())) {
-                        bindShape = fromRows(readNumbers(MATRIX_VALUES, MATRIX_VALUES));
+                        bindShape = fromRows(parser.readNumbers(MATRIX_VALUES, MATRIX_VALUES));
                     } else {
-                        skip();
+                        parser.skip();
                     }
                 }
                 controller = new Controller(source, bindShape);
             } else {
-                skip();
+                parser.skip();
             }
         }
         if (id != null && controller != null) {
@@ -780,32 +982,55 @@ public final class COLLADASceneReader {
         final var id = xml.getAttributeValue(null, ID);
         final var name = xml.getAttributeValue(null, NAME);
         var matrix = IDENTITY;
+        final var operations = new ArrayList<TransformOperation>();
+        final var nullRotations = new HashMap<Integer, double[]>();
         final var instances = new ArrayList<NodeInstance>();
+        final var cameras = new ArrayList<String>();
         final var children = new ArrayList<Node>();
-        while (nextChild()) {
-            switch (xml.getLocalName()) {
-                case "matrix" -> matrix = GLTFScene.multiply(matrix,
-                        fromRows(readNumbers(MATRIX_VALUES, MATRIX_VALUES)));
-                case "translate" -> matrix = GLTFScene.multiply(matrix,
-                        translation(readNumbers(VECTOR_VALUES, VECTOR_VALUES)));
-                case "rotate" -> matrix = GLTFScene.multiply(matrix,
-                        rotation(readNumbers(ROTATE_VALUES, ROTATE_VALUES)));
-                case "scale" -> matrix = GLTFScene.multiply(matrix, scale(readNumbers(VECTOR_VALUES, VECTOR_VALUES)));
-                case "skew" -> matrix = GLTFScene.multiply(matrix, skew(readNumbers(SKEW_VALUES, SKEW_VALUES)));
-                case "lookat" -> matrix = GLTFScene.multiply(matrix, lookAt(readNumbers(LOOKAT_VALUES,
-                        LOOKAT_VALUES)));
+        while (parser.nextChild()) {
+            final var element = xml.getLocalName();
+            switch (element) {
+                case MATRIX_ELEMENT, TRANSLATE_ELEMENT, ROTATE_ELEMENT, SCALE_ELEMENT, SKEW_ELEMENT, LOOKAT_ELEMENT -> {
+                    final var sid = xml.getAttributeValue(null, SID);
+                    final var count = valueCount(element);
+                    final var values = parser.readNumbers(count, count);
+                    final var local = localMatrix(element, values);
+                    matrix = GLTFScene.multiply(matrix, local);
+                    if (animationEnabled) {
+                        if (ROTATE_ELEMENT.equals(element) && !hasAxis(values)) {
+                            nullRotations.put(operations.size(), values);
+                        }
+                        operations.add(operation(element, sid, values, local));
+                    }
+                }
                 case NODE -> children.add(readNode(depth + 1));
                 case "instance_geometry" -> instances.add(readInstance(InstanceKind.GEOMETRY));
                 case "instance_controller" -> instances.add(readInstance(InstanceKind.CONTROLLER));
                 case "instance_node" -> instances.add(readInstance(InstanceKind.NODE));
-                default -> skip();
+                case "instance_camera" -> readCameraInstance(cameras);
+                default -> parser.skip();
             }
         }
-        final var node = new Node(id, name, matrix, instances, children);
+        final var node = new Node(id, name, matrix, operations, nullRotations, instances, cameras, children);
         if (id != null) {
             model.getNodes().put(id, node);
         }
         return node;
+    }
+
+    /**
+     * Reads the instance of a camera in a node. It is only kept when animated reading is enabled, and one that does
+     * not refer to a camera of this document is ignored, as in a static reading.
+     *
+     * @param cameras identifiers of the cameras of the node.
+     * @throws XMLStreamException if the XML is not valid.
+     */
+    private void readCameraInstance(final List<String> cameras) throws XMLStreamException {
+        final var url = xml.getAttributeValue(null, URL);
+        if (animationEnabled && url != null && url.trim().startsWith("#")) {
+            cameras.add(url.trim().substring(1));
+        }
+        parser.skip();
     }
 
     /**
@@ -817,16 +1042,16 @@ public final class COLLADASceneReader {
      * @throws GeometryDataException if the document cannot be interpreted.
      */
     private NodeInstance readInstance(final InstanceKind kind) throws XMLStreamException, GeometryDataException {
-        final var target = reference(xml.getAttributeValue(null, URL));
+        final var target = COLLADAXml.reference(xml.getAttributeValue(null, URL));
         if (target == null) {
             throw new GeometryDataException("An instance has no url");
         }
         final var bindings = new HashMap<String, String>();
-        while (nextChild()) {
+        while (parser.nextChild()) {
             if ("bind_material".equals(xml.getLocalName())) {
                 readBindMaterial(bindings);
             } else {
-                skip();
+                parser.skip();
             }
         }
         return new NodeInstance(kind, target, bindings);
@@ -840,20 +1065,20 @@ public final class COLLADASceneReader {
      * @throws GeometryDataException if the document cannot be interpreted.
      */
     private void readBindMaterial(final Map<String, String> bindings) throws XMLStreamException, GeometryDataException {
-        while (nextChild()) {
+        while (parser.nextChild()) {
             if (TECHNIQUE_COMMON.equals(xml.getLocalName())) {
-                while (nextChild()) {
+                while (parser.nextChild()) {
                     if ("instance_material".equals(xml.getLocalName())) {
                         final var symbol = xml.getAttributeValue(null, "symbol");
-                        final var target = reference(xml.getAttributeValue(null, "target"));
+                        final var target = COLLADAXml.reference(xml.getAttributeValue(null, "target"));
                         if (symbol != null && target != null) {
                             bindings.put(symbol, target);
                         }
                     }
-                    skip();
+                    parser.skip();
                 }
             } else {
-                skip();
+                parser.skip();
             }
         }
     }
@@ -871,13 +1096,13 @@ public final class COLLADASceneReader {
         final var meshes = new ArrayList<StagedMesh<String>>();
         final var key = id != null ? id : "\u0000" + anonymousGeometries++;
         model.getGeometries().put(key, new Geometry(attribute != null ? attribute : id, meshes));
-        while (nextChild()) {
+        while (parser.nextChild()) {
             if ("mesh".equals(xml.getLocalName())) {
                 try (var context = new MeshContext(meshes)) {
                     context.read();
                 }
             } else {
-                skip();
+                parser.skip();
             }
         }
     }
@@ -895,8 +1120,9 @@ public final class COLLADASceneReader {
         visits = 0;
         final var sceneId = model.getSceneId();
         if (sceneId == null) {
+            final var flattening = new Flattening(scene, builder, used);
             for (final var geometry : model.getGeometries().values()) {
-                addGeometry(scene, builder, used, geometry, null, null, Map.of());
+                addGeometry(flattening, geometry, null, null, Map.of(), NO_NODE);
             }
         } else {
             final var roots = model.getVisualScenes().get(sceneId);
@@ -907,6 +1133,40 @@ public final class COLLADASceneReader {
                 visit(new Flattening(scene, builder, used), root, IDENTITY, 0, new HashSet<>());
             }
         }
+        closeUnused(used);
+    }
+
+    /**
+     * Builds the hierarchy of the scene, with its cameras, materials and animations, and stages the instances of its
+     * geometries with their nodes.
+     *
+     * @param scene scene to be filled.
+     * @throws GeometryDataException if a reference does not exist, there is a cycle, a limit is exceeded, or a camera
+     *                               or an animation is not valid.
+     * @throws IOException           if an I/O error occurs.
+     */
+    private void stageHierarchy(final StagedScene scene) throws GeometryDataException, IOException {
+        final var builder = new COLLADAMaterialBuilder(model);
+        final var used = new IdentityHashMap<StagedMesh<String>, Boolean>();
+        final var hierarchy = COLLADAHierarchy.build(model, builder);
+        COLLADAAnimationBuilder.build(animations, model, hierarchy);
+        // the instances refer to the nodes, so the scene is set before the chunks are built
+        scene.setScene(hierarchy.getSceneBuilder().build());
+        final var flattening = new Flattening(scene, builder, used);
+        for (final var placement : hierarchy.getPlacements()) {
+            addGeometry(flattening, placement.geometry(), placement.bindShape(), placement.name(),
+                    placement.bindings(), placement.node());
+        }
+        closeUnused(used);
+    }
+
+    /**
+     * Deletes the temporary files of the meshes that are not part of the scene.
+     *
+     * @param used meshes that are part of the scene.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void closeUnused(final Map<StagedMesh<String>, Boolean> used) throws IOException {
         for (final var geometry : model.getGeometries().values()) {
             for (final var mesh : geometry.meshes()) {
                 if (!used.containsKey(mesh)) {
@@ -945,8 +1205,7 @@ public final class COLLADASceneReader {
                     if (geometry == null) {
                         throw missing(GEOMETRY, instance.target());
                     }
-                    addGeometry(flattening.scene, flattening.builder, flattening.used, geometry, world, node.name(),
-                            instance.bindings());
+                    addGeometry(flattening, geometry, world, node.name(), instance.bindings(), NO_NODE);
                 }
                 case CONTROLLER -> {
                     countVisit();
@@ -1000,39 +1259,35 @@ public final class COLLADASceneReader {
         if (geometry == null) {
             throw missing(GEOMETRY, id);
         }
-        addGeometry(flattening.scene, flattening.builder, flattening.used, geometry, matrix, nodeName,
-                instance.bindings());
+        addGeometry(flattening, geometry, matrix, nodeName, instance.bindings(), NO_NODE);
     }
 
     /**
      * Adds the meshes of an instance of a geometry to the scene.
      *
-     * @param scene     scene.
-     * @param builder   builder of materials.
-     * @param used      meshes that are part of the scene.
-     * @param geometry  geometry.
-     * @param transform transform of the instance, or null.
-     * @param nodeName  name of the node, or null.
-     * @param bindings  identifiers of the materials by symbol.
+     * @param flattening scene being filled.
+     * @param geometry   geometry.
+     * @param transform  matrix that is applied to the data, or null.
+     * @param nodeName   name of the node, or null.
+     * @param bindings   identifiers of the materials by symbol.
+     * @param node       index of the node of the instance in the hierarchy, or -1 if it has none.
      */
-    private static void addGeometry(final StagedScene scene, final COLLADAMaterialBuilder builder,
-                                    final Map<StagedMesh<String>, Boolean> used, final Geometry geometry,
-                                    final double[] transform, final String nodeName,
-                                    final Map<String, String> bindings) {
+    private static void addGeometry(final Flattening flattening, final Geometry geometry, final double[] transform,
+                                    final String nodeName, final Map<String, String> bindings, final int node) {
         final var resolved = new HashMap<String, Material>();
         for (final var binding : bindings.entrySet()) {
-            final var material = builder.build(binding.getValue());
+            final var material = flattening.builder.build(binding.getValue());
             if (material != null) {
                 resolved.put(binding.getKey(), material);
                 if (material.getDiffuseTextureMap() != null) {
-                    scene.addTextureMaterial(material);
+                    flattening.scene.addTextureMaterial(material);
                 }
             }
         }
         final var name = nodeName != null ? nodeName : geometry.name();
         for (final var mesh : geometry.meshes()) {
-            scene.add(mesh, transform, name, resolved::get);
-            used.put(mesh, Boolean.TRUE);
+            flattening.scene.add(mesh, transform, name, resolved::get, node);
+            flattening.used.put(mesh, Boolean.TRUE);
         }
     }
 
@@ -1045,161 +1300,6 @@ public final class COLLADASceneReader {
         if (++visits > MAX_INSTANCES) {
             throw new GeometryDataException("There are more than " + MAX_INSTANCES + " nodes and instances");
         }
-    }
-
-    /**
-     * Moves to the next child element of the current element.
-     *
-     * @return true if the reader is at the start of a child, false if it is at the end of the current element.
-     * @throws XMLStreamException if the XML is not valid.
-     */
-    private boolean nextChild() throws XMLStreamException {
-        while (xml.hasNext()) {
-            final var event = xml.next();
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                return true;
-            }
-            if (event == XMLStreamConstants.END_ELEMENT) {
-                return false;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Skips the current element, up to its end.
-     *
-     * @throws XMLStreamException if the XML is not valid.
-     */
-    private void skip() throws XMLStreamException {
-        var depth = 1;
-        while (depth > 0 && xml.hasNext()) {
-            final var event = xml.next();
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                depth++;
-            } else if (event == XMLStreamConstants.END_ELEMENT) {
-                depth--;
-            }
-        }
-    }
-
-    /**
-     * Checks whether an event has text.
-     *
-     * @param event event.
-     * @return true if it is characters, CDATA or white space.
-     */
-    private static boolean isText(final int event) {
-        return event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA
-                || event == XMLStreamConstants.SPACE;
-    }
-
-    /**
-     * Feeds the text of the current element to a tokenizer, up to its end. Child elements are skipped.
-     *
-     * @param tokenizer tokenizer.
-     * @throws XMLStreamException    if the XML is not valid.
-     * @throws GeometryDataException if a number is malformed.
-     */
-    private void readText(final NumberTokenizer tokenizer) throws XMLStreamException, GeometryDataException {
-        while (xml.hasNext()) {
-            final var event = xml.next();
-            if (event == XMLStreamConstants.END_ELEMENT) {
-                break;
-            }
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                skip();
-            } else if (isText(event)) {
-                final var length = xml.getTextLength();
-                var start = 0;
-                while (start < length) {
-                    final var n = xml.getTextCharacters(start, textBuffer, 0, Math.min(TEXT_BUFFER_LENGTH,
-                            length - start));
-                    tokenizer.accept(textBuffer, 0, n);
-                    start += n;
-                }
-            }
-        }
-        tokenizer.end();
-    }
-
-    /**
-     * Appends the text of the current event to a builder.
-     *
-     * @param builder builder.
-     * @throws GeometryDataException if the text becomes too long.
-     */
-    private void appendText(final StringBuilder builder) throws GeometryDataException {
-        if (builder.length() + xml.getTextLength() > MAX_STRING_LENGTH) {
-            throw new GeometryDataException("A text is longer than " + MAX_STRING_LENGTH + " characters");
-        }
-        builder.append(xml.getText());
-    }
-
-    /**
-     * Reads the text of the current element, up to its end. Child elements are skipped.
-     *
-     * @return text.
-     * @throws XMLStreamException    if the XML is not valid.
-     * @throws GeometryDataException if the text is too long.
-     */
-    private String readString() throws XMLStreamException, GeometryDataException {
-        final var result = new StringBuilder();
-        while (xml.hasNext()) {
-            final var event = xml.next();
-            if (event == XMLStreamConstants.END_ELEMENT) {
-                break;
-            }
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                skip();
-            } else if (isText(event)) {
-                appendText(result);
-            }
-        }
-        return result.toString();
-    }
-
-    /**
-     * Reads the numbers of the current element, up to its end.
-     *
-     * @param min minimum number of values.
-     * @param max maximum number of values.
-     * @return the values.
-     * @throws XMLStreamException    if the XML is not valid.
-     * @throws GeometryDataException if there are too few or too many values, or they are malformed.
-     */
-    private double[] readNumbers(final int min, final int max) throws XMLStreamException, GeometryDataException {
-        final var sink = new NumbersSink(max);
-        readText(new NumberTokenizer(sink, false));
-        if (sink.count < min) {
-            throw new GeometryDataException("Expected " + min + " numbers in <" + xml.getLocalName() + "> but found "
-                    + sink.count);
-        }
-        return Arrays.copyOf(sink.values, sink.count);
-    }
-
-    /**
-     * Reads an integer attribute.
-     *
-     * @param name         name of the attribute.
-     * @param defaultValue value if there is no attribute.
-     * @return value.
-     * @throws GeometryDataException if the value is not a non-negative integer.
-     */
-    private int intAttribute(final String name, final int defaultValue) throws GeometryDataException {
-        final var value = xml.getAttributeValue(null, name);
-        if (value == null) {
-            return defaultValue;
-        }
-        try {
-            final var result = Integer.parseInt(value.trim());
-            if (result >= 0) {
-                return result;
-            }
-        } catch (final NumberFormatException ignored) {
-            // reported below
-        }
-        throw new GeometryDataException("Invalid " + name + ": " + value);
     }
 
     /**
@@ -1223,43 +1323,6 @@ public final class COLLADASceneReader {
                 // nothing can be done
             }
         }
-    }
-
-    /**
-     * Gets the identifier of a reference to an element of the document.
-     *
-     * @param url value such as {@code #id}, or null.
-     * @return identifier without {@code #}, or null if there is no reference.
-     * @throws GeometryDataException if the reference is to another document.
-     */
-    private static String reference(final String url) throws GeometryDataException {
-        if (url == null || url.isBlank()) {
-            return null;
-        }
-        final var trimmed = url.trim();
-        if (trimmed.charAt(0) != '#') {
-            throw new GeometryDataException("References to other documents are not supported: " + trimmed);
-        }
-        return trimmed.substring(1);
-    }
-
-    /**
-     * Parses a number.
-     *
-     * @param text text.
-     * @return value.
-     * @throws GeometryDataException if it is not a finite number.
-     */
-    private static double parseDouble(final String text) throws GeometryDataException {
-        try {
-            final var value = Double.parseDouble(text.trim());
-            if (Double.isFinite(value)) {
-                return value;
-            }
-        } catch (final NumberFormatException ignored) {
-            // reported below
-        }
-        throw new GeometryDataException("Invalid number: " + text);
     }
 
     /**
@@ -1365,40 +1428,128 @@ public final class COLLADASceneReader {
     }
 
     /**
-     * Creates the matrix of a {@code lookat}: it moves the eye to the origin looking along -Z, with Y up.
+     * Gets the number of values of a transformation element.
+     *
+     * @param element name of the element.
+     * @return number of values.
+     */
+    private static int valueCount(final String element) {
+        return switch (element) {
+            case MATRIX_ELEMENT -> MATRIX_VALUES;
+            case ROTATE_ELEMENT -> ROTATE_VALUES;
+            case SKEW_ELEMENT -> SKEW_VALUES;
+            case LOOKAT_ELEMENT -> LOOKAT_VALUES;
+            default -> VECTOR_VALUES;
+        };
+    }
+
+    /**
+     * Computes the matrix of a transformation element.
+     *
+     * @param element name of the element.
+     * @param values  values of the element.
+     * @return matrix in column-major order.
+     */
+    private static double[] localMatrix(final String element, final double[] values) {
+        return switch (element) {
+            case MATRIX_ELEMENT -> fromRows(values);
+            case TRANSLATE_ELEMENT -> translation(values);
+            case ROTATE_ELEMENT -> rotation(values);
+            case SCALE_ELEMENT -> scale(values);
+            case SKEW_ELEMENT -> skew(values);
+            default -> lookAt(values);
+        };
+    }
+
+    /**
+     * Creates the operation of a transformation element, with its angles in radians.
+     * <p>
+     * A rotation whose axis is zero keeps its values, so that an animation of the axis rotates by its angle. One
+     * whose axis is not finite, which {@link TransformOperation} rejects, is a rotation of 0 around X. A skew or a look-at with values that are not finite is the matrix of the static reading.
+     *
+     * @param element name of the element.
+     * @param sid     scoped identifier of the element, or null.
+     * @param values  values of the element.
+     * @param matrix  matrix of the element in column-major order.
+     * @return operation.
+     */
+    private static TransformOperation operation(final String element, final String sid, final double[] values,
+                                                final double[] matrix) {
+        return switch (element) {
+            case TRANSLATE_ELEMENT -> TransformOperation.translation(sid, values[0], values[1], values[2]);
+            case SCALE_ELEMENT -> TransformOperation.scale(sid, values[0], values[1], values[2]);
+            case ROTATE_ELEMENT -> hasFiniteAxis(values)
+                    ? TransformOperation.axisRotation(sid, values[0], values[1], values[2],
+                    Math.toRadians(values[VECTOR_VALUES]))
+                    : TransformOperation.axisRotation(sid, 1.0, 0.0, 0.0, 0.0);
+            case SKEW_ELEMENT -> isFinite(values)
+                    ? TransformOperation.skew(sid, Math.toRadians(values[0]),
+                    Arrays.copyOfRange(values, 1, 1 + VECTOR_VALUES),
+                    Arrays.copyOfRange(values, 1 + VECTOR_VALUES, SKEW_VALUES))
+                    : TransformOperation.matrix(sid, matrix);
+            case LOOKAT_ELEMENT -> isFinite(values)
+                    ? lookAtOperation(sid, values) : TransformOperation.matrix(sid, matrix);
+            default -> TransformOperation.matrix(sid, matrix);
+        };
+    }
+
+    /**
+     * Creates the operation of a {@code lookat}.
+     *
+     * @param sid scoped identifier, or null.
+     * @param v   position of the eye, the point of interest and the up vector, all finite.
+     * @return operation.
+     */
+    private static TransformOperation lookAtOperation(final String sid, final double[] v) {
+        return TransformOperation.lookAt(sid, Arrays.copyOfRange(v, 0, VECTOR_VALUES),
+                Arrays.copyOfRange(v, VECTOR_VALUES, 2 * VECTOR_VALUES),
+                Arrays.copyOfRange(v, 2 * VECTOR_VALUES, LOOKAT_VALUES));
+    }
+
+    /**
+     * Checks whether the axis of a {@code rotate} can be normalised.
+     *
+     * @param v x, y and z of the axis, and angle.
+     * @return true if the length of the axis is finite and not zero.
+     */
+    private static boolean hasAxis(final double[] v) {
+        final var length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        return length != 0.0 && Double.isFinite(length);
+    }
+
+    /**
+     * Checks whether the axis of a rotation is finite. It may be zero.
+     *
+     * @param v x, y and z of the axis.
+     * @return true if the length of the axis is finite.
+     */
+    private static boolean hasFiniteAxis(final double[] v) {
+        return Double.isFinite(Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+    }
+
+    /**
+     * Checks whether all values are finite.
+     *
+     * @param values values.
+     * @return true if none is infinite or NaN.
+     */
+    private static boolean isFinite(final double[] values) {
+        return Arrays.stream(values).allMatch(Double::isFinite);
+    }
+
+    /**
+     * Creates the matrix of a {@code lookat}: it places an object at the eye, looking along its -Z axis towards the
+     * point of interest with +Y up, so that the inverse of the matrix is the viewing matrix.
      *
      * @param v position of the eye, the point of interest and the up vector.
-     * @return matrix in column-major order. It is the identity if the vectors are degenerate.
+     * @return matrix in column-major order. It is the identity if the vectors are degenerate or not finite.
      */
     private static double[] lookAt(final double[] v) {
-        final var direction = normalize(v[VECTOR_VALUES] - v[0], v[VECTOR_VALUES + 1] - v[1],
-                v[VECTOR_VALUES + 2] - v[2]);
-        if (direction == null) {
-            return IDENTITY.clone();
+        final var result = IDENTITY.clone();
+        if (isFinite(v)) {
+            lookAtOperation(null, v).getMatrix(result, 0);
         }
-        final var up = new double[]{v[2 * VECTOR_VALUES], v[2 * VECTOR_VALUES + 1], v[2 * VECTOR_VALUES + 2]};
-        final var right = normalize(direction[1] * up[2] - direction[2] * up[1],
-                direction[2] * up[0] - direction[0] * up[2], direction[0] * up[1] - direction[1] * up[0]);
-        if (right == null) {
-            return IDENTITY.clone();
-        }
-        final var actualUp = new double[]{right[1] * direction[2] - right[2] * direction[1],
-                right[2] * direction[0] - right[0] * direction[2], right[0] * direction[1] - right[1] * direction[0]};
-        final var rows = new double[MATRIX_VALUES];
-        for (var i = 0; i < VECTOR_VALUES; i++) {
-            rows[i] = right[i];
-            rows[MATRIX_SIZE + i] = actualUp[i];
-            rows[2 * MATRIX_SIZE + i] = -direction[i];
-        }
-        for (var row = 0; row < VECTOR_VALUES; row++) {
-            var sum = 0.0;
-            for (var i = 0; i < VECTOR_VALUES; i++) {
-                sum += rows[row * MATRIX_SIZE + i] * v[i];
-            }
-            rows[row * MATRIX_SIZE + VECTOR_VALUES] = -sum;
-        }
-        rows[MATRIX_VALUES - 1] = 1.0;
-        return fromRows(rows);
+        return result;
     }
 
     /**
@@ -1606,54 +1757,6 @@ public final class COLLADASceneReader {
          * True once a shading model has been read.
          */
         private boolean shaded;
-    }
-
-    /**
-     * Collects the numbers of a small element.
-     */
-    private static final class NumbersSink implements NumberTokenizer.Sink {
-
-        /**
-         * Values.
-         */
-        private final double[] values;
-
-        /**
-         * Number of values received.
-         */
-        private int count;
-
-        /**
-         * Constructor.
-         *
-         * @param capacity maximum number of values.
-         */
-        NumbersSink(final int capacity) {
-            values = new double[capacity];
-        }
-
-        @Override
-        public void onLong(final long value) throws GeometryDataException {
-            add(value);
-        }
-
-        @Override
-        public void onDouble(final double value) throws GeometryDataException {
-            add(value);
-        }
-
-        /**
-         * Adds a value.
-         *
-         * @param value value.
-         * @throws GeometryDataException if there are too many values.
-         */
-        private void add(final double value) throws GeometryDataException {
-            if (count == values.length) {
-                throw new GeometryDataException("Too many numbers: at most " + values.length + " are expected");
-            }
-            values[count++] = value;
-        }
     }
 
     /**
@@ -1878,7 +1981,7 @@ public final class COLLADASceneReader {
          * @throws GeometryDataException if the mesh cannot be interpreted.
          */
         void read() throws XMLStreamException, IOException, GeometryDataException {
-            while (nextChild()) {
+            while (parser.nextChild()) {
                 final var name = xml.getLocalName();
                 final var kind = PrimitiveKind.of(name);
                 if (SOURCE.equals(name)) {
@@ -1888,7 +1991,7 @@ public final class COLLADASceneReader {
                 } else if (kind != null) {
                     new PrimitiveReader(this, kind, xml.getAttributeValue(null, MATERIAL)).read();
                 } else {
-                    skip();
+                    parser.skip();
                 }
             }
             finishActive();
@@ -1982,15 +2085,15 @@ public final class COLLADASceneReader {
          */
         Input readInput() throws GeometryDataException {
             final var semantic = xml.getAttributeValue(null, "semantic");
-            final var source = reference(xml.getAttributeValue(null, SOURCE));
+            final var source = COLLADAXml.reference(xml.getAttributeValue(null, SOURCE));
             if (semantic == null || source == null) {
                 throw new GeometryDataException("An input needs semantic and source");
             }
-            final var offset = intAttribute(OFFSET, 0);
+            final var offset = parser.intAttribute(OFFSET, 0);
             if (offset > MAX_INPUT_OFFSET) {
                 throw new GeometryDataException("Input offset " + offset + " is greater than " + MAX_INPUT_OFFSET);
             }
-            return new Input(semantic, source, offset, intAttribute("set", 0));
+            return new Input(semantic, source, offset, parser.intAttribute("set", 0));
         }
 
         /**
@@ -2003,11 +2106,11 @@ public final class COLLADASceneReader {
         private void readSource() throws XMLStreamException, IOException, GeometryDataException {
             final var data = new SourceData(xml.getAttributeValue(null, ID));
             allSources.add(data);
-            while (nextChild()) {
+            while (parser.nextChild()) {
                 switch (xml.getLocalName()) {
                     case "float_array" -> readFloatArray(data);
                     case TECHNIQUE_COMMON -> readAccessor(data);
-                    default -> skip();
+                    default -> parser.skip();
                 }
             }
             if (data.id != null) {
@@ -2031,7 +2134,7 @@ public final class COLLADASceneReader {
             data.staging = new ChunkStaging();
             data.staging.begin();
             final var sink = new FloatSink(data.staging);
-            readText(new NumberTokenizer(sink, false));
+            parser.readText(new NumberTokenizer(sink, false));
             data.staging.end();
             data.floatCount = sink.count;
         }
@@ -2044,24 +2147,24 @@ public final class COLLADASceneReader {
          * @throws GeometryDataException if the accessor is not valid.
          */
         private void readAccessor(final SourceData data) throws XMLStreamException, GeometryDataException {
-            while (nextChild()) {
+            while (parser.nextChild()) {
                 if ("accessor".equals(xml.getLocalName())) {
-                    data.count = intAttribute("count", 0);
-                    data.offset = intAttribute(OFFSET, 0);
-                    data.stride = intAttribute("stride", 1);
+                    data.count = parser.intAttribute("count", 0);
+                    data.offset = parser.intAttribute(OFFSET, 0);
+                    data.stride = parser.intAttribute("stride", 1);
                     if (data.stride < 1 || data.stride > MAX_STRIDE) {
                         throw new GeometryDataException("Invalid stride: " + data.stride);
                     }
                     var params = 0;
-                    while (nextChild()) {
+                    while (parser.nextChild()) {
                         if (PARAM.equals(xml.getLocalName())) {
                             params++;
                         }
-                        skip();
+                        parser.skip();
                     }
                     data.components = params > 0 ? params : data.stride;
                 } else {
-                    skip();
+                    parser.skip();
                 }
             }
         }
@@ -2075,11 +2178,11 @@ public final class COLLADASceneReader {
         private void readVertices() throws XMLStreamException, GeometryDataException {
             final var id = xml.getAttributeValue(null, ID);
             final var inputs = new ArrayList<Input>();
-            while (nextChild()) {
+            while (parser.nextChild()) {
                 if (INPUT.equals(xml.getLocalName())) {
                     inputs.add(readInput());
                 }
-                skip();
+                parser.skip();
             }
             if (id != null) {
                 vertices.put(id, inputs);
@@ -2188,16 +2291,16 @@ public final class COLLADASceneReader {
          */
         void read() throws XMLStreamException, IOException, GeometryDataException {
             try {
-                while (nextChild()) {
+                while (parser.nextChild()) {
                     switch (xml.getLocalName()) {
                         case INPUT -> {
                             inputs.add(context.readInput());
-                            skip();
+                            parser.skip();
                         }
                         case "vcount" -> readVcount();
                         case P -> readIndices();
                         case "ph" -> readHole();
-                        default -> skip();
+                        default -> parser.skip();
                     }
                 }
             } finally {
@@ -2225,7 +2328,7 @@ public final class COLLADASceneReader {
                 vcountTotal++;
             });
             vcountTotal = 0;
-            readText(new NumberTokenizer(sink, false));
+            parser.readText(new NumberTokenizer(sink, false));
             vcount.end();
         }
 
@@ -2237,11 +2340,11 @@ public final class COLLADASceneReader {
          * @throws GeometryDataException if the element cannot be interpreted.
          */
         private void readHole() throws XMLStreamException, IOException, GeometryDataException {
-            while (nextChild()) {
+            while (parser.nextChild()) {
                 if (P.equals(xml.getLocalName())) {
                     readIndices();
                 } else {
-                    skip();
+                    parser.skip();
                 }
             }
         }
@@ -2260,7 +2363,7 @@ public final class COLLADASceneReader {
             context.activate(layout);
             final var primitives = new PrimitiveSink();
             try {
-                readText(new NumberTokenizer(new IndexSink(primitives), false));
+                parser.readText(new NumberTokenizer(new IndexSink(primitives), false));
                 primitives.end();
             } finally {
                 primitives.close();

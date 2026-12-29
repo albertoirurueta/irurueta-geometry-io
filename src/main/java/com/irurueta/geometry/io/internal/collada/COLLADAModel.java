@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.collada;
 
+import com.irurueta.geometry.io.TransformOperation;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
 import com.irurueta.geometry.io.internal.core.StagedScene;
 import java.util.HashMap;
@@ -24,7 +25,7 @@ import java.util.Map;
 
 /**
  * Structure of a COLLADA document, without its arrays: units, the scene that is used, the libraries of effects,
- * materials, images and controllers, the geometries (whose arrays are staged in temporary files, see
+ * materials, images, controllers and cameras, the geometries (whose arrays are staged in temporary files, see
  * {@link StagedMesh}) and the nodes. It is filled by {@link COLLADASceneReader}, whatever the order of the libraries
  * of the document, and read by it and by {@link COLLADAMaterialBuilder} once the document has been read.
  * <p>
@@ -101,6 +102,11 @@ final class COLLADAModel {
      * Root nodes of each visual scene, by identifier of the scene.
      */
     private final Map<String, List<Node>> visualScenes = new HashMap<>();
+
+    /**
+     * Cameras by identifier, only filled when animated reading is enabled.
+     */
+    private final Map<String, Camera> cameras = new HashMap<>();
 
     /**
      * Size of a unit in meters.
@@ -242,6 +248,15 @@ final class COLLADAModel {
     }
 
     /**
+     * Gets the cameras.
+     *
+     * @return cameras by identifier (modifiable).
+     */
+    Map<String, Camera> getCameras() {
+        return cameras;
+    }
+
+    /**
      * Closes the staged meshes of all the geometries. It can be called any number of times.
      */
     void closeGeometries() {
@@ -274,13 +289,41 @@ final class COLLADAModel {
     }
 
     /**
+     * Type of projection of a camera.
+     */
+    enum CameraType {
+
+        /**
+         * {@code perspective}.
+         */
+        PERSPECTIVE,
+
+        /**
+         * {@code orthographic}.
+         */
+        ORTHOGRAPHIC
+    }
+
+    /**
      * Value of a shading property of an effect.
      *
      * @param value   numbers of {@code color} (3 or 4 values) or {@code float} (1 value), or null.
      * @param texture value of the {@code texture} attribute of a {@code texture} element, or null.
      * @param param   value of the {@code ref} attribute of a {@code param} element, or null.
+     * @param sid     value of the {@code sid} attribute of the {@code color} or {@code float} element, or null.
      */
-    record Property(float[] value, String texture, String param) {
+    record Property(float[] value, String texture, String param, String sid) {
+
+        /**
+         * Creates a property without scoped identifier.
+         *
+         * @param value   numbers, or null.
+         * @param texture value of the {@code texture} attribute, or null.
+         * @param param   value of the {@code ref} attribute, or null.
+         */
+        Property(final float[] value, final String texture, final String param) {
+            this(value, texture, param, null);
+        }
     }
 
     /**
@@ -337,12 +380,91 @@ final class COLLADAModel {
     /**
      * Node of the scene graph.
      *
-     * @param id        identifier, or null.
-     * @param name      name, or null.
-     * @param matrix    local matrix in column-major order, composed from its transformations in order.
-     * @param instances instances.
-     * @param children  child nodes.
+     * @param id            identifier, or null.
+     * @param name          name, or null.
+     * @param matrix        local matrix in column-major order, composed from its transformations in order.
+     * @param operations    transformations in order, named after their {@code sid}, with angles in radians. It is
+     *                      empty unless animated reading is enabled.
+     * @param nullRotations values as read (axis and angle in degrees) of the {@code rotate} elements whose axis
+     *                      cannot be normalised, by their position in {@code operations}, where they are a rotation of
+     *                      0 around X.
+     * @param instances     instances of geometries, controllers and nodes.
+     * @param cameras       identifiers of the instanced cameras. It is empty unless animated reading is enabled.
+     * @param children      child nodes.
      */
-    record Node(String id, String name, double[] matrix, List<NodeInstance> instances, List<Node> children) {
+    record Node(String id, String name, double[] matrix, List<TransformOperation> operations,
+                Map<Integer, double[]> nullRotations, List<NodeInstance> instances, List<String> cameras,
+                List<Node> children) {
+
+        /**
+         * Copies the collections of what is only kept for an animated reading.
+         */
+        Node {
+            operations = List.copyOf(operations);
+            nullRotations = Map.copyOf(nullRotations);
+            cameras = List.copyOf(cameras);
+        }
+    }
+
+    /**
+     * Value of a parameter of a camera.
+     *
+     * @param value number, as read: angles are in degrees.
+     * @param sid   value of the {@code sid} attribute, or null.
+     */
+    record CameraValue(double value, String sid) {
+    }
+
+    /**
+     * Camera. Its values are not checked.
+     *
+     * @param name   name, or null.
+     * @param type   type of projection.
+     * @param values values that the projection has, by the name of their element: {@link #XFOV}, {@link #YFOV},
+     *               {@link #XMAG}, {@link #YMAG}, {@link #ASPECT_RATIO}, {@link #ZNEAR} and {@link #ZFAR}.
+     */
+    record Camera(String name, CameraType type, Map<String, CameraValue> values) {
+
+        /**
+         * Name of the element of the horizontal field of view.
+         */
+        static final String XFOV = "xfov";
+
+        /**
+         * Name of the element of the vertical field of view.
+         */
+        static final String YFOV = "yfov";
+
+        /**
+         * Name of the element of the horizontal magnification.
+         */
+        static final String XMAG = "xmag";
+
+        /**
+         * Name of the element of the vertical magnification.
+         */
+        static final String YMAG = "ymag";
+
+        /**
+         * Name of the element of the aspect ratio.
+         */
+        static final String ASPECT_RATIO = "aspect_ratio";
+
+        /**
+         * Name of the element of the near plane.
+         */
+        static final String ZNEAR = "znear";
+
+        /**
+         * Name of the element of the far plane.
+         */
+        static final String ZFAR = "zfar";
+
+        /**
+         * Copies the values.
+         */
+        Camera {
+            values = Map.copyOf(values);
+        }
     }
 }

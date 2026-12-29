@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- COLLADA animation: `COLLADAReader` is an `AnimatableReader`. With animated reading enabled it gives the node hierarchy
+  with each local transform as its list of operations, node animations and animation clips, cameras and animated material
+  colours and opacity; an unsupported interpolation or an animation that cannot be represented then fails to read. Skin and
+  morph controllers are not read yet. Without opting in, chunks are the same as before, except for `lookat`. No new
+  dependency.
+- Animated operations and partial values: new type `AnimationTarget`, `AnimationChannel.getTarget()`, `withTarget()` and
+  factory overloads that take a target, `AnimationChannel.Property.OPERATION`, `OPACITY` and `HORIZONTAL_FIELD_OF_VIEW`,
+  `TransformOperation.Type.SKEW` and `LOOK_AT` with `skew()` and `lookAt()`, `SceneCamera.perspectiveHorizontal()`,
+  `isHorizontal()` and `getHorizontalFieldOfView()`, and `Animation` with an explicit duration.
 - Morph targets: new types `MorphTarget` and `ChunkMorpher` (CPU morphing of positions and normals),
   `DataChunk.getMorphTargets()`, `setMorphTargets()` and `areMorphTargetsAvailable()`,
   `Scene.Builder.setNodeMorphWeights()`, `SceneNode.getMorphTargetCount()` and `getMorphWeights()`,
@@ -328,6 +337,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `COLLADAReader` places a node with a `<lookat>` with the matrix from camera to parent. It used the inverse matrix, so
+  static and animated results of files with a `lookat` change.
 - `GLTFReader` did not recognise the fallback buffer nor the required extension of `KHR_meshopt_compression` as
   meshopt compression; errors now name the meshopt extension that the file uses.
 - `GLTFReader` rejected every accessor in a meshopt fallback buffer (`EXT_meshopt_compression` too). It now rejects

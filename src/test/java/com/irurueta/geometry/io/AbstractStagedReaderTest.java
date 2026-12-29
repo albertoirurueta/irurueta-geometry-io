@@ -110,6 +110,36 @@ class AbstractStagedReaderTest {
     private static final String MESH_NAME = "mesh";
 
     /**
+     * Name of the node of an instance.
+     */
+    private static final String NODE_NAME = "node";
+
+    /**
+     * Translation in x of the parent node.
+     */
+    private static final double PARENT_TRANSLATION = 2.0;
+
+    /**
+     * Translation in y of the child node.
+     */
+    private static final double CHILD_TRANSLATION = 3.0;
+
+    /**
+     * Translation in x of the bind shape.
+     */
+    private static final double BIND_TRANSLATION = TRANSLATION;
+
+    /**
+     * Index of the column of the translation in a column-major matrix.
+     */
+    private static final int TRANSLATION_COLUMN = 3;
+
+    /**
+     * Tolerance of matrix comparisons.
+     */
+    private static final double MATRIX_DELTA = 1e-12;
+
+    /**
      * Temporary folder.
      */
     @TempDir
@@ -458,6 +488,86 @@ class AbstractStagedReaderTest {
     }
 
     /**
+     * Checks that an instance with a node applies its bind shape to the data and gives the node and its global rest
+     * matrix to the chunk, while an instance without node in the same scene keeps its behaviour.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenInstanceWithNode_appliesBindShapeAndSetsNodeAndGlobalTransform() throws Exception {
+        final var nodes = hierarchy();
+        final var scene = new StagedScene();
+        scene.setScene(nodes);
+        scene.add(triangle(), translation(), MESH_NAME, null, 1);
+        scene.add(triangle(), translation(), MESH_NAME, null);
+        final var reader = createReader(null, scene);
+
+        final var iterator = reader.read();
+        final var withNode = iterator.next();
+        final var withoutNode = iterator.next();
+
+        assertArrayEquals(new float[]{10, 0, 0, 11, 0, 0, 10, 1, 0}, withNode.getVerticesCoordinatesData());
+        assertSame(nodes.getNode(1), withNode.getNode());
+        assertEquals(PARENT_TRANSLATION, translationOf(withNode, 0), MATRIX_DELTA);
+        assertEquals(CHILD_TRANSLATION, translationOf(withNode, 1), MATRIX_DELTA);
+        assertArrayEquals(new float[]{10, 0, 0, 11, 0, 0, 10, 1, 0}, withoutNode.getVerticesCoordinatesData());
+        assertNull(withoutNode.getNode());
+        assertNull(withoutNode.getTransform());
+    }
+
+    /**
+     * Checks that an instance with a node and without bind shape keeps the data of the mesh, and that a node at the
+     * origin gives no transform.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenNodeWithIdentityGlobalMatrix_setsNodeAndNoTransform() throws Exception {
+        final var builder = new Scene.Builder();
+        builder.addNode(NODE_NAME, -1, NodeTransform.IDENTITY);
+        final var nodes = builder.build();
+        final var scene = new StagedScene();
+        scene.setScene(nodes);
+        scene.add(triangle(), null, null, null, 0);
+        final var reader = createReader(null, scene);
+
+        final var chunk = reader.read().next();
+
+        assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0}, chunk.getVerticesCoordinatesData());
+        assertSame(nodes.getNode(0), chunk.getNode());
+        assertNull(chunk.getTransform());
+    }
+
+    /**
+     * Checks that all the chunks of an instance with a node that is divided refer to the node and have its global
+     * rest matrix, with the bind shape applied to their data.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenInstanceWithNodeIsDivided_setsNodeAndTransformInAllChunks() throws Exception {
+        final var nodes = hierarchy();
+        final var scene = new StagedScene();
+        scene.setScene(nodes);
+        scene.add(square(), translation(), null, null, 1);
+        final var reader = createReader(null, scene);
+        reader.setMaxVerticesInChunk(TRIANGLE_CORNERS);
+
+        final var iterator = reader.read();
+        final var chunks = new ArrayList<DataChunk>();
+        while (iterator.hasNext()) {
+            chunks.add(iterator.next());
+        }
+
+        assertEquals(2, chunks.size());
+        for (final var chunk : chunks) {
+            assertSame(nodes.getNode(1), chunk.getNode());
+            assertEquals(CHILD_TRANSLATION, translationOf(chunk, 1), MATRIX_DELTA);
+            assertEquals((float) BIND_TRANSLATION, chunk.getVerticesCoordinatesData()[0]);
+        }
+    }
+
+    /**
      * Creates a mocked reader that stages the given scene.
      *
      * @param listener listener, or null.
@@ -501,6 +611,34 @@ class AbstractStagedReaderTest {
         final var scene = new StagedScene();
         scene.add(triangle(), transform, name, null);
         return scene;
+    }
+
+    /**
+     * Creates a hierarchy with a translated node and a translated child of it.
+     *
+     * @return scene with two nodes.
+     */
+    private static Scene hierarchy() {
+        final var builder = new Scene.Builder();
+        final var parent = builder.addNode(NODE_NAME, -1, NodeTransform.ofTranslationRotationScale(
+                new double[]{PARENT_TRANSLATION, 0.0, 0.0}, null, null));
+        builder.addNode(NODE_NAME, parent, NodeTransform.ofTranslationRotationScale(
+                new double[]{0.0, CHILD_TRANSLATION, 0.0}, null, null));
+        return builder.build();
+    }
+
+    /**
+     * Gets a component of the translation of the transform of a chunk. The matrix of a projective transformation is
+     * defined up to scale, so it is divided by its last element.
+     *
+     * @param chunk chunk with a transform.
+     * @param axis  index of the component.
+     * @return translation along the axis.
+     */
+    private static double translationOf(final DataChunk chunk, final int axis) {
+        final var matrix = chunk.getTransform().asMatrix();
+        return matrix.getElementAt(axis, TRANSLATION_COLUMN)
+                / matrix.getElementAt(TRANSLATION_COLUMN, TRANSLATION_COLUMN);
     }
 
     /**

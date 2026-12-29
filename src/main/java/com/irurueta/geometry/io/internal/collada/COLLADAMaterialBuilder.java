@@ -176,6 +176,46 @@ final class COLLADAMaterialBuilder {
     }
 
     /**
+     * Gets the color of a property.
+     *
+     * @param effect effect.
+     * @param name   name of the property.
+     * @return 4 values (red, green, blue and alpha), or null if the property is not a color.
+     */
+    static float[] colorOf(final Effect effect, final String name) {
+        final var value = valueOf(effect, effect.properties().get(name));
+        if (value == null || value.length < RGB_COMPONENTS) {
+            return null;
+        }
+        final var result = new float[RGBA_COMPONENTS];
+        result[ALPHA] = 1.0f;
+        System.arraycopy(value, 0, result, 0, Math.min(value.length, RGBA_COMPONENTS));
+        return result;
+    }
+
+    /**
+     * Gets the number of a property.
+     *
+     * @param effect effect.
+     * @param name   name of the property.
+     * @return value, or null if the property is not a number.
+     */
+    static Float floatOf(final Effect effect, final String name) {
+        final var value = valueOf(effect, effect.properties().get(name));
+        return value != null && value.length == 1 ? value[0] : null;
+    }
+
+    /**
+     * Gets the luminance of a color, which with {@link #RGB_ZERO} gives its amount of transparency.
+     *
+     * @param color color with at least red, green and blue.
+     * @return luminance.
+     */
+    static float luminance(final float[] color) {
+        return LUMA_RED * color[0] + LUMA_GREEN * color[1] + LUMA_BLUE * color[2];
+    }
+
+    /**
      * Creates the material of an effect.
      *
      * @param effect effect.
@@ -232,44 +272,13 @@ final class COLLADAMaterialBuilder {
         final var amount = transparency != null ? transparency : 1.0f;
         final float opacity;
         if (RGB_ZERO.equals(effect.opaque())) {
-            final var luminance = transparent == null ? 0.0f : LUMA_RED * transparent[0]
-                    + LUMA_GREEN * transparent[1] + LUMA_BLUE * transparent[2];
+            final var luminance = transparent == null ? 0.0f : luminance(transparent);
             opacity = 1.0f - luminance * amount;
         } else {
             final var alpha = transparent == null ? 1.0f : transparent[ALPHA];
             opacity = alpha * amount;
         }
         return Math.round(Math.max(0.0f, Math.min(1.0f, 1.0f - opacity)) * PERCENT);
-    }
-
-    /**
-     * Gets the color of a property.
-     *
-     * @param effect effect.
-     * @param name   name of the property.
-     * @return 4 values (red, green, blue and alpha), or null if the property is not a color.
-     */
-    private static float[] colorOf(final Effect effect, final String name) {
-        final var value = valueOf(effect, effect.properties().get(name));
-        if (value == null || value.length < RGB_COMPONENTS) {
-            return null;
-        }
-        final var result = new float[RGBA_COMPONENTS];
-        result[ALPHA] = 1.0f;
-        System.arraycopy(value, 0, result, 0, Math.min(value.length, RGBA_COMPONENTS));
-        return result;
-    }
-
-    /**
-     * Gets the number of a property.
-     *
-     * @param effect effect.
-     * @param name   name of the property.
-     * @return value, or null if the property is not a number.
-     */
-    private static Float floatOf(final Effect effect, final String name) {
-        final var value = valueOf(effect, effect.properties().get(name));
-        return value != null && value.length == 1 ? value[0] : null;
     }
 
     /**
