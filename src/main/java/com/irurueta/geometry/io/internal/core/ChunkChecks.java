@@ -17,7 +17,9 @@ package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
+import java.util.List;
 
 /**
  * Checks that the arrays of a {@link DataChunk} are consistent, so that writers can trust their lengths and indices.
@@ -55,7 +57,8 @@ public final class ChunkChecks {
      *                               are not valid for the primitive type, only one of the joint indices and weights is
      *                               present, a value of the joint palette is not a joint of the skin, or a joint index
      *                               is not lower than the length of the joint palette or, without a palette, than the
-     *                               number of joints of the skin.
+     *                               number of joints of the skin, or an array of deltas of a morph target does not
+     *                               have 3 values per vertex.
      */
     public static int check(final DataChunk chunk) throws GeometryDataException {
         final var indices = chunk.getIndicesData();
@@ -74,6 +77,7 @@ public final class ChunkChecks {
                     "vertex attribute " + extra.getName());
         }
         checkInfluences(chunk, vertexCount);
+        checkMorphTargets(chunk.getMorphTargets(), vertexCount);
         checkIndices(indices, vertexCount, primitiveType.verticesPerPrimitive());
         return vertexCount;
     }
@@ -205,6 +209,24 @@ public final class ChunkChecks {
             checkJoints(joints, palette.length, "length of the joint palette");
         } else if (skin != null) {
             checkJoints(joints, skin.getJointCount(), "number of joints");
+        }
+    }
+
+    /**
+     * Checks that every array of deltas of the morph targets has 3 values per vertex.
+     *
+     * @param targets     morph targets of the chunk.
+     * @param vertexCount number of vertices.
+     * @throws GeometryDataException if the length of an array of deltas does not match the vertices.
+     */
+    private static void checkMorphTargets(final List<MorphTarget> targets, final int vertexCount)
+            throws GeometryDataException {
+        for (var i = 0; i < targets.size(); i++) {
+            final var target = targets.get(i);
+            final var targetName = "morph target " + i
+                    + (target.getName() != null ? " (" + target.getName() + ")" : "");
+            checkLength(target.getPositionDeltas(), vertexCount, XYZ, "position deltas of " + targetName);
+            checkLength(target.getNormalDeltas(), vertexCount, XYZ, "normal deltas of " + targetName);
         }
     }
 

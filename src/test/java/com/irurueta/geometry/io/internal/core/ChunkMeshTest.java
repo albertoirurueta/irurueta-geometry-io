@@ -20,6 +20,7 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Scene;
@@ -174,6 +175,36 @@ class ChunkMeshTest {
      * Weight of each of the joints of a vertex tied between three of them.
      */
     private static final float TIED_WEIGHT = 0.25f;
+
+    /**
+     * Name of the first morph target.
+     */
+    private static final String FIRST_TARGET = "smile";
+
+    /**
+     * Name of the second morph target.
+     */
+    private static final String SECOND_TARGET = "blink";
+
+    /**
+     * Default weight of a morph target.
+     */
+    private static final double DEFAULT_WEIGHT = 0.75;
+
+    /**
+     * Number of values of the deltas of a square.
+     */
+    private static final int QUAD_DELTA_VALUES = 12;
+
+    /**
+     * Number of values of the deltas of a triangle.
+     */
+    private static final int TRIANGLE_DELTA_VALUES = 9;
+
+    /**
+     * Extra components of a vertex with position and normal deltas of one morph target and one joint weight.
+     */
+    private static final int MORPHED_SKINNED_COMPONENTS = 7;
 
     /**
      * Indexed triangles with a non degenerate transformation can be simplified.
@@ -945,6 +976,189 @@ class ChunkMeshTest {
     }
 
     /**
+     * Each delta of a morph target uses three components of the extra attributes, before the joint weights.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void join_whenChunkHasMorphTargets_packsDeltasBeforeJointWeights() throws GeometryDataException {
+        final var chunk = flatTriangle();
+        chunk.setMorphTargets(List.of(new MorphTarget(FIRST_TARGET, DEFAULT_WEIGHT,
+                floatSequence(TRIANGLE_DELTA_VALUES, 1.0f), floatSequence(TRIANGLE_DELTA_VALUES, 11.0f))));
+        skin(chunk, skinOf(JOINT_COUNT), 1, new short[]{2, 2, 2}, new float[]{1, 1, 1});
+
+        final var mesh = ChunkMesh.join(List.of(chunk));
+
+        assertEquals(MORPHED_SKINNED_COMPONENTS, mesh.getExtraAttributeComponents());
+        assertArrayEquals(new float[]{1, 2, 3, 11, 12, 13, 1, 4, 5, 6, 14, 15, 16, 1, 7, 8, 9, 17, 18, 19, 1},
+                mesh.getExtraAttributes());
+    }
+
+    /**
+     * Morph targets come back with their names, default weights and deltas, with and without indices.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunksHaveMorphTargets_returnsSameDeltas() throws GeometryDataException {
+        final var indexed = quad(0.0f);
+        indexed.setColorData(sequence(QUAD_RGB_VALUES));
+        indexed.addVertexAttribute(new VertexAttribute(ATTRIBUTE, 1, floatSequence(4, 3.0f)));
+        indexed.setMorphTargets(List.of(
+                new MorphTarget(FIRST_TARGET, DEFAULT_WEIGHT, floatSequence(QUAD_DELTA_VALUES, 1.0f),
+                        floatSequence(QUAD_DELTA_VALUES, 2.0f)),
+                new MorphTarget(SECOND_TARGET, 0.0, floatSequence(QUAD_DELTA_VALUES, 3.0f), null)));
+        final var flat = flatTriangle();
+        flat.setMorphTargets(List.of(new MorphTarget(null, 1.0, floatSequence(TRIANGLE_DELTA_VALUES, 4.0f),
+                floatSequence(TRIANGLE_DELTA_VALUES, 5.0f))));
+        final var chunks = List.of(indexed, flat);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        for (var i = 0; i < chunks.size(); i++) {
+            assertChunkEquals(chunks.get(i), result.get(i), 0.0f);
+            assertMorphTargetsEqual(chunks.get(i), result.get(i));
+        }
+    }
+
+    /**
+     * Deltas are not transformed, also for reflections, which reverse the winding.
+     *
+     * @throws AlgebraException      never happens.
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenMorphedChunksAreReflected_returnsSameDeltas() throws AlgebraException, GeometryDataException {
+        final var indexed = quad(0.0f);
+        indexed.setTransform(reflection());
+        indexed.setMorphTargets(List.of(new MorphTarget(FIRST_TARGET, DEFAULT_WEIGHT,
+                floatSequence(QUAD_DELTA_VALUES, 1.0f), floatSequence(QUAD_DELTA_VALUES, 2.0f))));
+        final var flat = flatTriangle();
+        flat.setTransform(reflection());
+        flat.setMorphTargets(List.of(new MorphTarget(SECOND_TARGET, DEFAULT_WEIGHT,
+                floatSequence(TRIANGLE_DELTA_VALUES, 3.0f), null)));
+        final var chunks = List.of(indexed, flat);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        for (var i = 0; i < chunks.size(); i++) {
+            assertChunkEquals(chunks.get(i), result.get(i), TOLERANCE);
+            assertMorphTargetsEqual(chunks.get(i), result.get(i));
+        }
+    }
+
+    /**
+     * Morph targets and influences of a skinned chunk are both kept.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenMorphedChunkIsSkinned_returnsSameDeltasAndInfluences() throws GeometryDataException {
+        final var chunk = quad(0.0f);
+        chunk.setMorphTargets(List.of(new MorphTarget(FIRST_TARGET, DEFAULT_WEIGHT, null,
+                floatSequence(QUAD_DELTA_VALUES, 1.0f))));
+        skin(chunk, skinOf(JOINT_COUNT), 1, new short[]{3, 2, 1, 0}, new float[]{1, 1, 1, 1});
+        final var chunks = List.of(chunk);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        assertMorphTargetsEqual(chunk, result.getFirst());
+        assertInfluencesEqual(chunk, result.getFirst());
+    }
+
+    /**
+     * Chunks with different numbers of targets, or none, keep their own.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunksHaveDifferentTargets_keepsTheTargetsOfEachChunk() throws GeometryDataException {
+        final var first = quad(0.0f);
+        first.setMorphTargets(List.of(
+                new MorphTarget(FIRST_TARGET, DEFAULT_WEIGHT, floatSequence(QUAD_DELTA_VALUES, 1.0f), null),
+                new MorphTarget(SECOND_TARGET, 0.0, floatSequence(QUAD_DELTA_VALUES, 2.0f), null)));
+        final var plain = quad(1.0f);
+        final var last = quad(2.0f);
+        last.setFloatColorData(floatSequence(QUAD_RGB_VALUES, FLOAT_COLOR_START));
+        last.setMorphTargets(List.of(new MorphTarget(SECOND_TARGET, 1.0, null,
+                floatSequence(QUAD_DELTA_VALUES, 3.0f))));
+        final var chunks = List.of(first, plain, last);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks);
+
+        for (var i = 0; i < chunks.size(); i++) {
+            assertChunkEquals(chunks.get(i), result.get(i), 0.0f);
+            assertMorphTargetsEqual(chunks.get(i), result.get(i));
+        }
+    }
+
+    /**
+     * A target without deltas stays without them and uses no extra attributes.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenTargetHasNoDeltas_keepsNullArrays() throws GeometryDataException {
+        final var chunk = quad(0.0f);
+        chunk.setMorphTargets(List.of(new MorphTarget(FIRST_TARGET, DEFAULT_WEIGHT, null, null)));
+        final var chunks = List.of(chunk);
+        final var mesh = ChunkMesh.join(chunks);
+
+        final var result = ChunkMesh.split(mesh, chunks);
+
+        assertFalse(mesh.areExtraAttributesAvailable());
+        assertMorphTargetsEqual(chunk, result.getFirst());
+    }
+
+    /**
+     * A chunk that loses all its triangles keeps its targets, with empty deltas.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenMorphedChunkLosesItsTriangles_returnsEmptyDeltas() throws GeometryDataException {
+        final var chunk = quad(0.0f);
+        chunk.setMorphTargets(List.of(new MorphTarget(FIRST_TARGET, DEFAULT_WEIGHT,
+                floatSequence(QUAD_DELTA_VALUES, 1.0f), null)));
+        final var chunks = List.of(chunk);
+        final var joined = ChunkMesh.join(chunks);
+        final var mesh = new TriangleMesh3D(joined.getCoordinates(), new int[0], null, null, 0, null, null);
+        mesh.setExtraAttributes(joined.getExtraAttributes(), joined.getExtraAttributeComponents());
+
+        final var result = ChunkMesh.split(mesh, chunks).getFirst().getMorphTargets().getFirst();
+
+        assertEquals(FIRST_TARGET, result.getName());
+        assertEquals(0, result.getPositionDeltas().length);
+        assertNull(result.getNormalDeltas());
+    }
+
+    /**
+     * Splitting creates new targets and arrays and does not modify the input.
+     *
+     * @throws AlgebraException      never happens.
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void split_whenChunkHasMorphTargets_doesNotModifyInput() throws AlgebraException, GeometryDataException {
+        final var positions = floatSequence(QUAD_DELTA_VALUES, 1.0f);
+        final var normals = floatSequence(QUAD_DELTA_VALUES, 2.0f);
+        final var target = new MorphTarget(FIRST_TARGET, DEFAULT_WEIGHT, positions.clone(), normals.clone());
+        final var chunk = quad(0.0f);
+        chunk.setTransform(reflection());
+        chunk.setMorphTargets(List.of(target));
+        final var chunks = List.of(chunk);
+
+        final var result = ChunkMesh.split(ChunkMesh.join(chunks), chunks).getFirst().getMorphTargets().getFirst();
+
+        assertSame(target, chunk.getMorphTargets().getFirst());
+        assertArrayEquals(positions, target.getPositionDeltas());
+        assertArrayEquals(normals, target.getNormalDeltas());
+        assertNotSame(target, result);
+        assertNotSame(target.getPositionDeltas(), result.getPositionDeltas());
+        assertNotSame(target.getNormalDeltas(), result.getNormalDeltas());
+    }
+
+    /**
      * Creates an indexed square of side 1 made of two triangles.
      *
      * @param x minimum x coordinate.
@@ -1112,5 +1326,23 @@ class ChunkMeshTest {
         assertEquals(expected.getInfluencesPerVertex(), actual.getInfluencesPerVertex());
         assertArrayEquals(expected.getJointIndicesData(), actual.getJointIndicesData());
         assertArrayEquals(expected.getJointWeightsData(), actual.getJointWeightsData());
+    }
+
+    /**
+     * Checks that two chunks have the same morph targets.
+     *
+     * @param expected expected chunk.
+     * @param actual   actual chunk.
+     */
+    private static void assertMorphTargetsEqual(final DataChunk expected, final DataChunk actual) {
+        assertEquals(expected.getMorphTargets().size(), actual.getMorphTargets().size());
+        for (var i = 0; i < expected.getMorphTargets().size(); i++) {
+            final var target = expected.getMorphTargets().get(i);
+            final var other = actual.getMorphTargets().get(i);
+            assertEquals(target.getName(), other.getName());
+            assertEquals(target.getDefaultWeight(), other.getDefaultWeight());
+            assertArrayEquals(target.getPositionDeltas(), other.getPositionDeltas());
+            assertArrayEquals(target.getNormalDeltas(), other.getNormalDeltas());
+        }
     }
 }

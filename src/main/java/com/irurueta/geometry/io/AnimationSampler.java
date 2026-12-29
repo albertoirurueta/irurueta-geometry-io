@@ -20,7 +20,8 @@ import java.util.LinkedHashMap;
 
 /**
  * Plays an {@link Animation} of a {@link Scene}: it evaluates the channels at a time in seconds and writes the result
- * into a {@link ScenePose}: transforms and visibility of nodes, colours of materials and parameters of cameras.
+ * into a {@link ScenePose}: transforms, visibility and morph target weights of nodes, colours of materials and
+ * parameters of cameras.
  * <p>
  * Only what has a channel is written, so everything else keeps the value that it has in the pose.
  * <ul>
@@ -28,7 +29,8 @@ import java.util.LinkedHashMap;
  * take the value of the rest transform of the scene, whatever the pose had. A rest transform given as a matrix or as
  * a list of operations is decomposed into those three properties. Global matrices of the descendants of a node change
  * when it moves.</li>
- * <li>A channel of the visibility of a node does not touch its transform, which does not need to be decomposed.</li>
+ * <li>A channel of the visibility or of the morph target weights of a node does not touch its transform, which does
+ * not need to be decomposed. A channel of weights sets the weights of all the morph targets of its node.</li>
  * <li>A material only gets the colours that have a channel, and a camera only the parameters that have one.</li>
  * </ul>
  * <p>
@@ -36,7 +38,7 @@ import java.util.LinkedHashMap;
  * {@link ScenePose#getProjectionMatrix(int, float[], int)}. A sampler never fails because of the values of a colour
  * or of a camera: if the interpolation of huge keyframes overflows, an infinite colour value is replaced by the
  * largest finite one, and a colour value that is not a number by 0, while a camera parameter that is not a number is
- * set to negative infinity, which gives no projection.
+ * set to negative infinity, which gives no projection. Morph target weights are made finite as colour values are.
  * <p>
  * Because what has no channel is not written, call {@link ScenePose#reset()} before using a pose with the sampler of
  * another animation. Otherwise whatever only the previous animation changes stays as it left it.
@@ -131,7 +133,8 @@ public final class AnimationSampler {
      * @param scene     scene that is animated.
      * @param animation animation to play.
      * @throws IllegalArgumentException if an argument is null, a channel animates a node, material or camera that the
-     *                                  scene does not have or a property of the other type of camera, or the rest
+     *                                  scene does not have, a property of the other type of camera or a number of
+     *                                  morph weights that is not the number of morph targets of its node, or the rest
      *                                  transform of a node cannot be decomposed into a translation, a rotation and a
      *                                  scale (for example, because it has shear or a scale is 0), some of these three
      *                                  properties have a channel and some do not.
@@ -154,7 +157,8 @@ public final class AnimationSampler {
         var otherCount = 0;
         for (var i = 0; i < count; i++) {
             final var channel = channels.get(i);
-            Scene.checkTarget(channel, scene.getNodeCount(), scene.getMaterials().size(), scene.getCameras());
+            Scene.checkTarget(channel, scene.getNodeCount(), scene.getMaterials().size(), scene.getCameras(),
+                    node -> scene.getNode(node).getMorphTargetCount());
             final var property = channel.getProperty();
             final var offset = transformOffsetOf(property);
             if (offset == NOT_TRANSFORM) {
@@ -176,9 +180,10 @@ public final class AnimationSampler {
             final var property = channel.getProperty();
             if (transformOffsetOf(property) == NOT_TRANSFORM) {
                 positions[i] = length;
-                outputs[output] = new Output(channel.getTargetIndex(), property, length);
+                final var componentCount = channel.getComponentCount();
+                outputs[output] = new Output(channel.getTargetIndex(), property, length, componentCount);
                 output++;
-                length += property.getComponentCount();
+                length += componentCount;
             }
         }
 
@@ -242,9 +247,9 @@ public final class AnimationSampler {
      *
      * @param channel index of the channel in {@link Animation#getChannels()}.
      * @param time    time of the animation in seconds. Infinite values are allowed.
-     * @param result  array where the {@link AnimationChannel.Property#getComponentCount()} values of the property of
-     *                the channel are written: for example, (x, y, z) for a translation or a scale, or (a, b, c, d),
-     *                scalar first, for a rotation.
+     * @param result  array where the {@link AnimationChannel#getComponentCount()} values of the channel are written:
+     *                for example, (x, y, z) for a translation or a scale, (a, b, c, d), scalar first, for a rotation,
+     *                or one weight for each morph target.
      * @param offset  position of the array where the first value is written.
      * @throws IllegalArgumentException if there is no channel with the given index, the time is NaN, the array is
      *                                  null or the values do not fit in it. Nothing is written in that case.
@@ -254,7 +259,7 @@ public final class AnimationSampler {
             throw new IllegalArgumentException("there is no channel with index " + channel);
         }
         checkTime(time);
-        final var length = animation.getChannels().get(channel).getProperty().getComponentCount();
+        final var length = animation.getChannels().get(channel).getComponentCount();
         if (result == null || offset < 0 || offset > result.length - length) {
             throw new IllegalArgumentException(length + " values do not fit in the result at offset " + offset);
         }
@@ -271,12 +276,16 @@ public final class AnimationSampler {
         final var property = output.property();
         final var position = output.position();
         switch (property.getTargetType()) {
-            case NODE -> pose.setLocalVisible(output.target(), values[position] != 0.0);
-            case MATERIAL -> {
-                final var end = position + property.getComponentCount();
-                for (var i = position; i < end; i++) {
-                    values[i] = toFinite(values[i]);
+            case NODE -> {
+                if (property == AnimationChannel.Property.VISIBILITY) {
+                    pose.setLocalVisible(output.target(), values[position] != 0.0);
+                } else {
+                    makeFinite(position, output.length());
+                    pose.setMorphWeights(output.target(), values, position);
                 }
+            }
+            case MATERIAL -> {
+                makeFinite(position, output.length());
                 pose.setMaterialColor(output.target(), property, values, position);
             }
             // a camera
@@ -285,6 +294,19 @@ public final class AnimationSampler {
                 pose.setCameraParameter(output.target(), property,
                         Double.isNaN(value) ? Double.NEGATIVE_INFINITY : value);
             }
+        }
+    }
+
+    /**
+     * Replaces the values of a range of {@link #values} that are not finite.
+     *
+     * @param position position of the first value.
+     * @param length   number of values.
+     */
+    private void makeFinite(final int position, final int length) {
+        final var end = position + length;
+        for (var i = position; i < end; i++) {
+            values[i] = toFinite(values[i]);
         }
     }
 
@@ -355,7 +377,8 @@ public final class AnimationSampler {
      * @param target   index of the node, material or camera.
      * @param property animated property.
      * @param position position of the value of the channel in {@link #values}.
+     * @param length   number of values of the channel.
      */
-    private record Output(int target, AnimationChannel.Property property, int position) {
+    private record Output(int target, AnimationChannel.Property property, int position, int length) {
     }
 }

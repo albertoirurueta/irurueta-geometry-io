@@ -146,6 +146,21 @@ class SceneTest {
     private static final int MISSING_NODE = 2;
 
     /**
+     * A number of morph targets larger than the number of weights of the test channels.
+     */
+    private static final int MORE_TARGETS = 3;
+
+    /**
+     * Morph weights of a node with two morph targets.
+     */
+    private static final double[] MORPH_WEIGHTS = {0.25, -1.5};
+
+    /**
+     * Other morph weights of a node with two morph targets.
+     */
+    private static final double[] OTHER_MORPH_WEIGHTS = {0.5, 0.75};
+
+    /**
      * The builder returns consecutive indices.
      */
     @Test
@@ -631,7 +646,7 @@ class SceneTest {
      * @param property animated property.
      */
     @ParameterizedTest
-    @EnumSource(AnimationChannel.Property.class)
+    @EnumSource(value = AnimationChannel.Property.class, mode = EnumSource.Mode.EXCLUDE, names = "MORPH_WEIGHTS")
     void addAnimation_whenTargetExists_addsAnimation(final AnimationChannel.Property property) {
         final var builder = createBuilderWithTargets();
         final var animation = new Animation(null, List.of(createChannel(cameraTarget(property), property)));
@@ -647,7 +662,7 @@ class SceneTest {
      * @param property animated property.
      */
     @ParameterizedTest
-    @EnumSource(AnimationChannel.Property.class)
+    @EnumSource(value = AnimationChannel.Property.class, mode = EnumSource.Mode.EXCLUDE, names = "MORPH_WEIGHTS")
     void addAnimation_whenTargetDoesNotExist_throwsIllegalArgumentException(
             final AnimationChannel.Property property) {
         final var builder = createBuilderWithTargets();
@@ -827,6 +842,194 @@ class SceneTest {
     }
 
     /**
+     * A node has no morph targets unless its weights are set.
+     */
+    @Test
+    void setNodeMorphWeights_whenNotCalled_nodeHasNoMorphTargets() {
+        final var node = createBuilderWithTargets().build().getNode(0);
+
+        assertEquals(0, node.getMorphTargetCount());
+        assertArrayEquals(new double[0], node.getMorphWeights());
+    }
+
+    /**
+     * Weights are copied when they are set and when they are got.
+     */
+    @Test
+    void setNodeMorphWeights_whenArraysAreChanged_keepsWeights() {
+        final var builder = createBuilderWithTargets();
+        final var weights = MORPH_WEIGHTS.clone();
+        builder.setNodeMorphWeights(0, weights);
+        weights[0] = 1.0;
+        final var node = builder.build().getNode(0);
+
+        node.getMorphWeights()[1] = 1.0;
+
+        assertEquals(MORPH_WEIGHTS.length, node.getMorphTargetCount());
+        assertArrayEquals(MORPH_WEIGHTS, node.getMorphWeights());
+    }
+
+    /**
+     * Null and empty weights remove the morph targets of a node.
+     */
+    @Test
+    void setNodeMorphWeights_whenNullOrEmpty_removesMorphTargets() {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        builder.setNodeMorphWeights(0, null);
+        final var first = builder.build();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        builder.setNodeMorphWeights(0, new double[0]);
+        final var second = builder.build();
+
+        assertEquals(0, first.getNode(0).getMorphTargetCount());
+        assertEquals(0, second.getNode(0).getMorphTargetCount());
+    }
+
+    /**
+     * Setting weights again does not change the scenes already built.
+     */
+    @Test
+    void build_whenMorphWeightsChangeAfterBuilding_keepsPreviousWeights() {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        final var first = builder.build();
+        builder.setNodeMorphWeights(0, OTHER_MORPH_WEIGHTS);
+        final var second = builder.build();
+
+        assertArrayEquals(MORPH_WEIGHTS, first.getNode(0).getMorphWeights());
+        assertArrayEquals(OTHER_MORPH_WEIGHTS, second.getNode(0).getMorphWeights());
+    }
+
+    /**
+     * Weights of a node that has not been added are rejected.
+     *
+     * @param node index of a node that does not exist.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {-1, MISSING_NODE, Integer.MAX_VALUE})
+    void setNodeMorphWeights_whenNodeIsNotAdded_throwsIllegalArgumentException(final int node) {
+        final var builder = createBuilderWithTargets();
+
+        assertThrows(IllegalArgumentException.class, () -> builder.setNodeMorphWeights(node, MORPH_WEIGHTS));
+    }
+
+    /**
+     * A weight that is not finite is rejected and the previous weights are kept.
+     *
+     * @param weight a value that is not finite.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void setNodeMorphWeights_whenWeightIsNotFinite_throwsIllegalArgumentException(final double weight) {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        final var weights = new double[]{0.0, weight};
+
+        assertThrows(IllegalArgumentException.class, () -> builder.setNodeMorphWeights(0, weights));
+        assertArrayEquals(MORPH_WEIGHTS, builder.build().getNode(0).getMorphWeights());
+    }
+
+    /**
+     * Setting the camera or the visibility of a node keeps its weights, and setting its weights keeps its camera and
+     * visibility.
+     */
+    @Test
+    void setNodeMorphWeights_whenCameraAndVisibilityAreSet_keepsAll() {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        builder.setNodeCamera(0, 1);
+        builder.setNodeVisible(0, false);
+        final var first = builder.build().getNode(0);
+        builder.setNodeMorphWeights(0, OTHER_MORPH_WEIGHTS);
+        final var second = builder.build().getNode(0);
+
+        assertArrayEquals(MORPH_WEIGHTS, first.getMorphWeights());
+        assertEquals(1, second.getCameraIndex());
+        assertFalse(second.isVisible());
+        assertArrayEquals(OTHER_MORPH_WEIGHTS, second.getMorphWeights());
+    }
+
+    /**
+     * A channel with one weight per morph target of its node is accepted.
+     */
+    @Test
+    void addAnimation_whenMorphWeightsMatchTargets_addsAnimation() {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        final var animation = createMorphAnimation(0, MORPH_WEIGHTS.length);
+
+        builder.addAnimation(animation);
+
+        assertEquals(List.of(animation), builder.build().getAnimations());
+    }
+
+    /**
+     * A channel with a number of weights other than the number of morph targets of its node is rejected, also for a
+     * node without morph targets.
+     *
+     * @param targets number of morph targets of the node.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, MORE_TARGETS})
+    void addAnimation_whenMorphWeightsDoNotMatchTargets_throwsIllegalArgumentException(final int targets) {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, new double[targets]);
+        final var animation = createMorphAnimation(0, MORPH_WEIGHTS.length);
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addAnimation(animation));
+        assertEquals(List.of(), builder.build().getAnimations());
+    }
+
+    /**
+     * A channel of weights of a node that has not been added is rejected.
+     */
+    @Test
+    void addAnimation_whenMorphNodeIsNotAdded_throwsIllegalArgumentException() {
+        final var builder = createBuilderWithTargets();
+        final var animation = createMorphAnimation(MISSING_NODE, MORPH_WEIGHTS.length);
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addAnimation(animation));
+        assertEquals(List.of(), builder.build().getAnimations());
+    }
+
+    /**
+     * The number of weights of an animated node cannot be changed, and the previous weights are kept.
+     *
+     * @param targets new number of morph targets of the node.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, MORE_TARGETS})
+    void setNodeMorphWeights_whenAnimatedCountChanges_throwsIllegalArgumentException(final int targets) {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        builder.addAnimation(createMorphAnimation(0, MORPH_WEIGHTS.length));
+        final var weights = new double[targets];
+
+        assertThrows(IllegalArgumentException.class, () -> builder.setNodeMorphWeights(0, weights));
+        assertArrayEquals(MORPH_WEIGHTS, builder.build().getNode(0).getMorphWeights());
+    }
+
+    /**
+     * The values of the weights of an animated node can be changed, and so can the weights of other nodes.
+     */
+    @Test
+    void setNodeMorphWeights_whenAnimatedCountIsKept_setsWeights() {
+        final var builder = createBuilderWithTargets();
+        final var other = builder.addNode(null, 0, NodeTransform.IDENTITY);
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        builder.addAnimation(createAnimation(null, 0));
+        builder.addAnimation(createMorphAnimation(0, MORPH_WEIGHTS.length));
+
+        builder.setNodeMorphWeights(0, OTHER_MORPH_WEIGHTS);
+        builder.setNodeMorphWeights(other, new double[1]);
+        final var scene = builder.build();
+
+        assertArrayEquals(OTHER_MORPH_WEIGHTS, scene.getNode(0).getMorphWeights());
+        assertEquals(1, scene.getNode(other).getMorphTargetCount());
+    }
+
+    /**
      * Creates a builder with one node, one material, a perspective camera (index 0) and an orthographic one
      * (index 1). There is nothing with index 2.
      *
@@ -929,5 +1132,17 @@ class SceneTest {
         final var values = new double[property.getComponentCount()];
         Arrays.fill(values, 1.0);
         return AnimationChannel.step(target, property, new double[]{KEYFRAME_TIME}, values);
+    }
+
+    /**
+     * Creates an animation with one channel of morph weights of one keyframe.
+     *
+     * @param node    index of the animated node.
+     * @param targets number of weights.
+     * @return the animation.
+     */
+    private static Animation createMorphAnimation(final int node, final int targets) {
+        return new Animation(null, List.of(AnimationChannel.step(node, AnimationChannel.Property.MORPH_WEIGHTS,
+                new double[]{KEYFRAME_TIME}, new double[targets])));
     }
 }

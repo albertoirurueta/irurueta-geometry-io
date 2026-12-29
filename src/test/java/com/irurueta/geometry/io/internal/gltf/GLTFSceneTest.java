@@ -137,6 +137,21 @@ class GLTFSceneTest {
     private static final int SECOND_CAMERA = 1;
 
     /**
+     * Morph weights of the first node of the document in the tests of morph weights.
+     */
+    private static final double[] FIRST_WEIGHTS = {0.25, 0.5};
+
+    /**
+     * Morph weights of the node of the document that is not reached.
+     */
+    private static final double[] UNREACHED_WEIGHTS = {0.75};
+
+    /**
+     * Morph weights of the third node of the document in the tests of morph weights.
+     */
+    private static final double[] THIRD_WEIGHTS = {1.0, -1.0, 2.0};
+
+    /**
      * Number of random cases.
      */
     private static final int TIMES = 100;
@@ -960,6 +975,128 @@ class GLTFSceneTest {
         assertEquals(List.of(skin), result.scene().getSkins());
         assertEquals(List.of(animation), result.scene().getAnimations());
         assertEquals(CAMERAS, result.scene().getCameras());
+    }
+
+    /**
+     * Checks that the weights of each node of the document go to its node of the scene, ignoring those of nodes that
+     * are not reached, and that the rest of the scene is kept.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withMorphWeights_whenNodes_mapsWeightsThroughSceneNodes() throws GeometryDataException {
+        final var hierarchy = reversedHierarchy();
+
+        final var result = hierarchy.withMorphWeights(Arrays.asList(FIRST_WEIGHTS, UNREACHED_WEIGHTS, THIRD_WEIGHTS));
+
+        final var scene = result.scene();
+        assertEquals(hierarchy.scene().getNodeCount(), scene.getNodeCount());
+        assertArrayEquals(THIRD_WEIGHTS, scene.getNode(0).getMorphWeights());
+        assertArrayEquals(FIRST_WEIGHTS, scene.getNode(1).getMorphWeights());
+        assertArrayEquals(hierarchy.sceneNodes(), result.sceneNodes());
+        assertEquals(0, hierarchy.scene().getNode(0).getMorphTargetCount());
+    }
+
+    /**
+     * Checks that a null element leaves its node without morph targets, replacing the weights it had.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withMorphWeights_whenElementIsNull_removesWeightsOfTheNode() throws GeometryDataException {
+        final var hierarchy = reversedHierarchy()
+                .withMorphWeights(Arrays.asList(FIRST_WEIGHTS, null, THIRD_WEIGHTS));
+
+        final var result = hierarchy.withMorphWeights(Arrays.asList(FIRST_WEIGHTS, null, null));
+
+        assertEquals(0, result.scene().getNode(0).getMorphTargetCount());
+        assertArrayEquals(FIRST_WEIGHTS, result.scene().getNode(1).getMorphWeights());
+    }
+
+    /**
+     * Checks that without nodes the weights are given by mesh.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withMorphWeights_whenNoNodes_setsWeightsByMesh() throws GeometryDataException {
+        final var hierarchy = GLTFScene.hierarchy(List.of(),
+                List.of(new GLTFScene.Mesh(MESH_NAME, 1), new GLTFScene.Mesh(ROOT_NAME, 1)), List.of(),
+                GLTFScene.NONE);
+
+        final var result = hierarchy.withMorphWeights(Arrays.asList(null, FIRST_WEIGHTS));
+
+        assertEquals(0, result.scene().getNode(0).getMorphTargetCount());
+        assertArrayEquals(FIRST_WEIGHTS, result.scene().getNode(1).getMorphWeights());
+    }
+
+    /**
+     * Checks that adding contents, skins and animations, also of morph weights, keeps the weights.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withMorphWeights_whenContentsSkinsAndAnimationsAreAddedAfter_keepsWeights() throws GeometryDataException {
+        final var animation = new Animation(ROOT_NAME, List.of(AnimationChannel.step(
+                0, AnimationChannel.Property.MORPH_WEIGHTS, new double[]{0.0}, THIRD_WEIGHTS)));
+        final var skin = new SceneSkin(null, new int[]{1}, null, 0);
+
+        final var result = reversedHierarchy()
+                .withMorphWeights(Arrays.asList(FIRST_WEIGHTS, null, THIRD_WEIGHTS))
+                .withContents(CAMERAS, List.of(), List.of())
+                .withSkins(List.of(skin))
+                .withAnimations(List.of(animation));
+
+        final var scene = result.scene();
+        assertArrayEquals(THIRD_WEIGHTS, scene.getNode(0).getMorphWeights());
+        assertArrayEquals(FIRST_WEIGHTS, scene.getNode(1).getMorphWeights());
+        assertEquals(List.of(skin), scene.getSkins());
+        assertEquals(List.of(animation), scene.getAnimations());
+        assertEquals(CAMERAS, scene.getCameras());
+    }
+
+    /**
+     * Checks that setting the weights keeps the contents, skins and animations that the scene had.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withMorphWeights_whenSceneHasContentsSkinsAndAnimations_keepsThem() throws GeometryDataException {
+        final var animation = new Animation(ROOT_NAME, List.of(AnimationChannel.step(
+                0, AnimationChannel.Property.TRANSLATION, new double[]{0.0}, TRANSLATION_X)));
+        final var skin = new SceneSkin(null, new int[]{1}, null, 0);
+        final var material = new Material();
+
+        final var result = reversedHierarchy()
+                .withContents(CAMERAS, List.of(), List.of(material))
+                .withSkins(List.of(skin))
+                .withAnimations(List.of(animation))
+                .withMorphWeights(Arrays.asList(FIRST_WEIGHTS, null, null));
+
+        final var scene = result.scene();
+        assertArrayEquals(FIRST_WEIGHTS, scene.getNode(1).getMorphWeights());
+        assertEquals(CAMERAS, scene.getCameras());
+        assertEquals(0, scene.getMaterialIndex(material));
+        assertEquals(List.of(skin), scene.getSkins());
+        assertEquals(List.of(animation), scene.getAnimations());
+    }
+
+    /**
+     * Checks that a number of weights different from the one an animation of the scene animates is rejected.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void withMorphWeights_whenAnimationHasAnotherCount_throwsIllegalArgumentException()
+            throws GeometryDataException {
+        final var animation = new Animation(ROOT_NAME, List.of(AnimationChannel.step(
+                0, AnimationChannel.Property.MORPH_WEIGHTS, new double[]{0.0}, THIRD_WEIGHTS)));
+        final var hierarchy = reversedHierarchy()
+                .withMorphWeights(Arrays.asList(null, null, THIRD_WEIGHTS))
+                .withAnimations(List.of(animation));
+        final var weights = Arrays.asList(null, null, FIRST_WEIGHTS);
+
+        assertThrows(IllegalArgumentException.class, () -> hierarchy.withMorphWeights(weights));
     }
 
     /**

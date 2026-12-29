@@ -20,12 +20,14 @@ import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -195,6 +197,11 @@ public final class ChunkSplitter {
     private StoredArray weights;
 
     /**
+     * Morph targets of the vertices, never null.
+     */
+    private List<StoredMorphTarget> morphTargets = List.of();
+
+    /**
      * Joint palette of the chunk being built, or null if the joints are not limited.
      */
     private JointPalette palette;
@@ -330,6 +337,17 @@ public final class ChunkSplitter {
      */
     public void setMaxJoints(final int newMaxJoints) {
         palette = new JointPalette(newMaxJoints);
+    }
+
+    /**
+     * Sets the morph targets of the vertices, in the order of the weights of the node. Each chunk has the deltas of
+     * its vertices for every target, so its size grows with its number of vertices times the number of targets.
+     *
+     * @param newMorphTargets morph targets, or null for none.
+     * @throws NullPointerException if the list has a null element.
+     */
+    public void setMorphTargets(final List<StoredMorphTarget> newMorphTargets) {
+        morphTargets = newMorphTargets == null ? List.of() : List.copyOf(newMorphTargets);
     }
 
     /**
@@ -773,8 +791,8 @@ public final class ChunkSplitter {
     }
 
     /**
-     * Reads the second texture coordinates, the float colours, the joints and weights and the extra attributes of the
-     * chunk being built, when the stored chunk has them.
+     * Reads the second texture coordinates, the float colours, the joints and weights, the extra attributes and the
+     * morph targets of the chunk being built, when the stored chunk has them.
      *
      * @param chunk chunk to be updated.
      * @throws IOException           if an I/O error occurs.
@@ -806,6 +824,26 @@ public final class ChunkSplitter {
             final var array = extra.array();
             chunk.addVertexAttribute(new VertexAttribute(extra.name(), array.components(), readFloats(array)));
         }
+        if (!morphTargets.isEmpty()) {
+            chunk.setMorphTargets(readMorphTargets());
+        }
+    }
+
+    /**
+     * Reads the deltas of the morph targets for the vertices of the chunk being built.
+     *
+     * @return morph targets of the chunk, in the order in which they were set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
+     */
+    private List<MorphTarget> readMorphTargets() throws IOException, GeometryDataException {
+        final var result = new ArrayList<MorphTarget>(morphTargets.size());
+        for (final var target : morphTargets) {
+            final var positions = target.positions() != null ? readFloats(target.positions()) : null;
+            final var normals = target.normals() != null ? readFloats(target.normals()) : null;
+            result.add(new MorphTarget(target.name(), target.defaultWeight(), positions, normals));
+        }
+        return result;
     }
 
     /**
@@ -1022,6 +1060,17 @@ public final class ChunkSplitter {
         public StoredChunk {
             extras = List.copyOf(extras);
         }
+    }
+
+    /**
+     * Location of the arrays of deltas of a morph target of a stored chunk. Arrays have 3 floats for each vertex.
+     *
+     * @param name          name of the target, or null.
+     * @param defaultWeight weight of the target in the rest pose, which must be finite.
+     * @param positions     location of the deltas of the positions, or null.
+     * @param normals       location of the deltas of the normals, or null.
+     */
+    public record StoredMorphTarget(String name, double defaultWeight, StoredArray positions, StoredArray normals) {
     }
 
     /**

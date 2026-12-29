@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntUnaryOperator;
 
 /**
  * Hierarchy of the nodes of a 3D file, with its animations, cameras, materials and skins.
@@ -35,9 +36,14 @@ import java.util.Map;
  * <p>
  * Skins are elements of the scene, whose joints and skeleton roots are nodes of the scene referred to by index.
  * <p>
- * A scene is held in the heap, so its memory grows with the number of nodes, cameras, materials and joints of skins
- * and with the number of keyframes of its animations, but not with the number of vertices or faces of the file, which
- * are still read in chunks.
+ * A node whose mesh has morph targets has one rest weight per target. Weights belong to the node, not to the mesh. The
+ * deltas of the targets are not part of the scene: each chunk has those of its vertices (see
+ * {@link DataChunk#getMorphTargets()}), so their memory grows with the vertices of a chunk times its targets. What is
+ * read and skipped, and which errors there are, is documented by each reader.
+ * <p>
+ * A scene is held in the heap, so its memory grows with the number of nodes, cameras, materials, joints of skins and
+ * morph weights, and with the number of keyframes of its animations, but not with the number of vertices or faces of
+ * the file, which are still read in chunks.
  * <p>
  * Instances are created with a {@link Builder} and are immutable, hence they can be shared by several threads, except
  * that the materials that {@link #getMaterials()} returns must not be changed while other threads read them.
@@ -108,6 +114,11 @@ public final class Scene {
      * End of the message of the error reported for an index that refers to something that has not been added.
      */
     private static final String NOT_ADDED = " has not been added";
+
+    /**
+     * Morph weights of a node without morph targets.
+     */
+    private static final double[] NO_MORPH_WEIGHTS = {};
 
     /**
      * Nodes sorted by index.
@@ -285,15 +296,18 @@ public final class Scene {
     /**
      * Checks that the target of a channel exists and has the property of the channel.
      *
-     * @param channel       channel to check.
-     * @param nodeCount     number of nodes.
-     * @param materialCount number of materials.
-     * @param cameras       cameras sorted by index.
-     * @throws IllegalArgumentException if there is no node, material or camera with the index of the target, or the
-     *                                  property belongs to the other type of camera.
+     * @param channel           channel to check.
+     * @param nodeCount         number of nodes.
+     * @param materialCount     number of materials.
+     * @param cameras           cameras sorted by index.
+     * @param morphTargetCounts gives the number of morph targets of an existing node. It is only used for channels of
+     *                          morph weights.
+     * @throws IllegalArgumentException if there is no node, material or camera with the index of the target, the
+     *                                  property belongs to the other type of camera, or the number of morph weights
+     *                                  of a channel is not the number of morph targets of its node.
      */
     static void checkTarget(final AnimationChannel channel, final int nodeCount, final int materialCount,
-                            final List<SceneCamera> cameras) {
+                            final List<SceneCamera> cameras, final IntUnaryOperator morphTargetCounts) {
         final var property = channel.getProperty();
         final var target = channel.getTargetIndex();
         final var targetType = property.getTargetType();
@@ -308,6 +322,9 @@ public final class Scene {
         }
         if (targetType == AnimationChannel.TargetType.CAMERA && !hasProperty(cameras.get(target), property)) {
             throw new IllegalArgumentException("the camera " + target + " does not have the property " + property);
+        }
+        if (property == AnimationChannel.Property.MORPH_WEIGHTS) {
+            checkMorphWeightCount(channel, morphTargetCounts.applyAsInt(target));
         }
     }
 
@@ -336,6 +353,20 @@ public final class Scene {
             case HALF_WIDTH, HALF_HEIGHT -> camera.getType() == SceneCamera.Type.ORTHOGRAPHIC;
             default -> true;
         };
+    }
+
+    /**
+     * Checks that a channel of morph weights has one weight per morph target of its node.
+     *
+     * @param channel          channel of morph weights.
+     * @param morphTargetCount number of morph targets of the animated node.
+     * @throws IllegalArgumentException if the numbers differ.
+     */
+    private static void checkMorphWeightCount(final AnimationChannel channel, final int morphTargetCount) {
+        if (channel.getComponentCount() != morphTargetCount) {
+            throw new IllegalArgumentException("the node " + channel.getTargetIndex() + " has " + morphTargetCount
+                    + " morph targets, but a channel animates " + channel.getComponentCount() + " morph weights");
+        }
     }
 
     /**
@@ -407,7 +438,7 @@ public final class Scene {
     /**
      * Builds a {@link Scene} by adding its nodes, each one after its parent, its cameras, its materials, its skins,
      * each one after the nodes of its joints and of its skeleton root, and its animations, each one after the nodes,
-     * materials and cameras that it animates.
+     * materials and cameras that it animates and after the morph weights of those nodes are set.
      * <p>
      * A builder is not safe for several threads. It can still be used after {@link #build()}, which does not change
      * the scenes already built.
@@ -462,7 +493,7 @@ public final class Scene {
             if (localTransform == null) {
                 throw new IllegalArgumentException("localTransform must not be null");
             }
-            data.add(new NodeData(name, parent, localTransform, NO_CAMERA, true));
+            data.add(new NodeData(name, parent, localTransform, NO_CAMERA, true, NO_MORPH_WEIGHTS));
             return index;
         }
 
@@ -473,14 +504,17 @@ public final class Scene {
          *                  already.
          * @return index of the new animation.
          * @throws IllegalArgumentException if the animation is null, one of its channels animates a node, material or
-         *                                  camera that has not been added, or a property of the other type of camera.
+         *                                  camera that has not been added, or a property of the other type of camera,
+         *                                  or a number of morph weights other than the number of morph targets of its
+         *                                  node.
          */
         public int addAnimation(final Animation animation) {
             if (animation == null) {
                 throw new IllegalArgumentException("animation must not be null");
             }
             for (final var channel : animation.getChannels()) {
-                checkTarget(channel, data.size(), materials.size(), cameras);
+                checkTarget(channel, data.size(), materials.size(), cameras,
+                        node -> data.get(node).morphWeights().length);
             }
             final var index = animations.size();
             animations.add(animation);
@@ -562,7 +596,7 @@ public final class Scene {
                 throw new IllegalArgumentException("camera " + camera + NOT_ADDED);
             }
             data.set(node, new NodeData(nodeData.name(), nodeData.parent(), nodeData.localTransform(), camera,
-                    nodeData.visible()));
+                    nodeData.visible(), nodeData.morphWeights()));
         }
 
         /**
@@ -575,7 +609,35 @@ public final class Scene {
         public void setNodeVisible(final int node, final boolean visible) {
             final var nodeData = getNodeData(node);
             data.set(node, new NodeData(nodeData.name(), nodeData.parent(), nodeData.localTransform(),
-                    nodeData.camera(), visible));
+                    nodeData.camera(), visible, nodeData.morphWeights()));
+        }
+
+        /**
+         * Sets the morph weights of a node in the rest pose, one per morph target of its mesh.
+         *
+         * @param node    index of the node.
+         * @param weights weights, or null or empty if the node has no morph targets. It is copied.
+         * @throws IllegalArgumentException if the node has not been added, a weight is not finite, or an animation
+         *                                  added already animates a different number of weights of the node.
+         */
+        public void setNodeMorphWeights(final int node, final double[] weights) {
+            final var nodeData = getNodeData(node);
+            final var copy = weights == null || weights.length == 0 ? NO_MORPH_WEIGHTS : weights.clone();
+            for (final var weight : copy) {
+                if (!Double.isFinite(weight)) {
+                    throw new IllegalArgumentException("morph weights must be finite");
+                }
+            }
+            for (final var animation : animations) {
+                for (final var channel : animation.getChannels()) {
+                    if (channel.getProperty() == AnimationChannel.Property.MORPH_WEIGHTS
+                            && channel.getTargetIndex() == node) {
+                        checkMorphWeightCount(channel, copy.length);
+                    }
+                }
+            }
+            data.set(node, new NodeData(nodeData.name(), nodeData.parent(), nodeData.localTransform(),
+                    nodeData.camera(), nodeData.visible(), copy));
         }
 
         /**
@@ -610,7 +672,10 @@ public final class Scene {
      * @param localTransform local transform of the node.
      * @param camera         index of the camera of the node, or {@link Scene#NO_CAMERA}.
      * @param visible        visibility of the node in the rest pose.
+     * @param morphWeights   morph weights of the node in the rest pose, empty if it has no morph targets. The array is
+     *                       never changed.
      */
-    record NodeData(String name, int parent, NodeTransform localTransform, int camera, boolean visible) {
+    record NodeData(String name, int parent, NodeTransform localTransform, int camera, boolean visible,
+                    double[] morphWeights) {
     }
 }

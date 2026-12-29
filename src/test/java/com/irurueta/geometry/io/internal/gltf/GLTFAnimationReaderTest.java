@@ -29,6 +29,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -252,6 +253,36 @@ class GLTFAnimationReaderTest {
      * Pointer to the field of view of the first camera.
      */
     private static final String FIELD_OF_VIEW_POINTER = "/cameras/0/perspective/yfov";
+
+    /**
+     * Number of morph targets of the node of the tests of morph weights.
+     */
+    private static final int TARGETS = 2;
+
+    /**
+     * Number of morph targets with which the keyframes need more than one block to be read.
+     */
+    private static final int MANY_TARGETS = 3;
+
+    /**
+     * Number of morph weight keyframes that, with several targets, need more than one block.
+     */
+    private static final int MANY_WEIGHT_KEYFRAMES = 1500;
+
+    /**
+     * Morph weights of two keyframes of two targets.
+     */
+    private static final float[] WEIGHTS = {0.0f, 0.25f, 0.5f, 1.0f};
+
+    /**
+     * Outputs of a cubic spline of two keyframes of two targets.
+     */
+    private static final float[] CUBIC_WEIGHTS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+
+    /**
+     * Path of the channels of morph weights.
+     */
+    private static final String WEIGHTS_PATH = "weights";
 
     /**
      * Temporary folder.
@@ -636,6 +667,205 @@ class GLTFAnimationReaderTest {
     @Test
     void read_whenPathIsWeights_skipsChannel() throws Exception {
         assertSkipped(channel(0, 0, "weights"));
+    }
+
+    /**
+     * Checks morph weights with step interpolation.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenStepWeights_returnsStepChannel() throws Exception {
+        final var channel = weightsChannel("STEP", floats(SCALAR, WEIGHTS));
+
+        assertEquals(AnimationChannel.Property.MORPH_WEIGHTS, channel.getProperty());
+        assertEquals(AnimationChannel.Interpolation.STEP, channel.getInterpolation());
+        assertEquals(TARGETS, channel.getComponentCount());
+        assertArrayEquals(doubles(TIMES), channel.getTimes());
+        assertArrayEquals(doubles(WEIGHTS), channel.getValues());
+    }
+
+    /**
+     * Checks morph weights with linear interpolation.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenLinearWeights_returnsLinearChannel() throws Exception {
+        final var channel = weightsChannel("LINEAR", floats(SCALAR, WEIGHTS));
+
+        assertEquals(AnimationChannel.Interpolation.LINEAR, channel.getInterpolation());
+        assertEquals(TARGETS, channel.getComponentCount());
+        assertArrayEquals(doubles(WEIGHTS), channel.getValues());
+    }
+
+    /**
+     * Checks that each keyframe of a cubic spline of morph weights has all the incoming tangents, all the values and
+     * all the outgoing tangents.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenCubicSplineWeights_splitsTangentsAndValues() throws Exception {
+        final var channel = weightsChannel("CUBICSPLINE", floats(SCALAR, CUBIC_WEIGHTS));
+
+        assertEquals(AnimationChannel.Interpolation.CUBICSPLINE, channel.getInterpolation());
+        assertEquals(TARGETS, channel.getComponentCount());
+        assertArrayEquals(new double[]{1, 2, 7, 8}, channel.getInTangents());
+        assertArrayEquals(new double[]{3, 4, 9, 10}, channel.getValues());
+        assertArrayEquals(new double[]{5, 6, 11, 12}, channel.getOutTangents());
+    }
+
+    /**
+     * Checks that morph weights that need several blocks are read.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenManyWeights_readsAllOfThem() throws Exception {
+        final var times = new float[MANY_WEIGHT_KEYFRAMES];
+        for (var i = 0; i < times.length; i++) {
+            times[i] = i;
+        }
+        final var output = new float[MANY_WEIGHT_KEYFRAMES * MANY_TARGETS * 3];
+        for (var i = 0; i < output.length; i++) {
+            output[i] = i;
+        }
+        nodes.add(PLAIN_NODE);
+        animations.add("{\"samplers\":[" + sampler(floats(SCALAR, times), floats(SCALAR, output), "CUBICSPLINE")
+                + "],\"channels\":[" + channel(0, 0, WEIGHTS_PATH) + "]}");
+
+        final var channel = readMorphed(MANY_TARGETS).get(0).getChannels().get(0);
+
+        assertEquals(MANY_WEIGHT_KEYFRAMES, channel.getKeyframeCount());
+        final var last = MANY_WEIGHT_KEYFRAMES * MANY_TARGETS - 1;
+        assertEquals(output.length - 2 * MANY_TARGETS - 1, channel.getInTangents()[last]);
+        assertEquals(output.length - MANY_TARGETS - 1, channel.getValues()[last]);
+        assertEquals(output.length - 1, channel.getOutTangents()[last]);
+    }
+
+    /**
+     * Checks morph weights of normalised signed bytes.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenWeightsAreNormalizedByte_returnsValues() throws Exception {
+        assertNormalizedWeights(BYTE, bytes(0, MAX_BYTE, -MAX_BYTE, 0), -1.0);
+    }
+
+    /**
+     * Checks morph weights of normalised unsigned bytes.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenWeightsAreNormalizedUnsignedByte_returnsValues() throws Exception {
+        assertNormalizedWeights(UBYTE, bytes(0, MAX_UBYTE, MAX_UBYTE, 0), 1.0);
+    }
+
+    /**
+     * Checks morph weights of normalised signed shorts.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenWeightsAreNormalizedShort_returnsValues() throws Exception {
+        assertNormalizedWeights(SHORT, shorts(0, MAX_SHORT, -MAX_SHORT, 0), -1.0);
+    }
+
+    /**
+     * Checks morph weights of normalised unsigned shorts.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenWeightsAreNormalizedUnsignedShort_returnsValues() throws Exception {
+        assertNormalizedWeights(USHORT, shorts(0, MAX_USHORT, MAX_USHORT, 0), 1.0);
+    }
+
+    /**
+     * Checks that morph weights of vectors are rejected.
+     */
+    @Test
+    void read_whenWeightsAreNotScalar_throwsGeometryDataException() {
+        final var output = floats(VEC4, WEIGHTS);
+
+        final var e = assertWeightsError(output);
+
+        assertTrue(e.getMessage().startsWith("animations[0].channels[0]: "), e.getMessage());
+        assertTrue(e.getMessage().contains(SCALAR), e.getMessage());
+    }
+
+    /**
+     * Checks that a number of morph weights other than one for each keyframe and target is rejected.
+     */
+    @Test
+    void read_whenWeightCountDiffers_throwsGeometryDataException() {
+        final var output = floats(SCALAR, TIMES);
+
+        final var e = assertWeightsError(output);
+
+        assertTrue(e.getMessage().startsWith("animations[0].channels[0]: "), e.getMessage());
+    }
+
+    /**
+     * Checks that morph weights of integers that are not normalised are rejected.
+     */
+    @Test
+    void read_whenWeightsAreNotNormalized_throwsGeometryDataException() {
+        final var output = accessor(view(bytes(0, 1, 1, 0)), UBYTE, SCALAR, WEIGHTS.length, false);
+
+        final var e = assertWeightsError(output);
+
+        assertEquals("animations[0].channels[0]: The accessor " + output
+                + " has a component type that is not valid for morph weights", e.getMessage());
+    }
+
+    /**
+     * Checks that morph weights of unsigned integers are rejected.
+     */
+    @Test
+    void read_whenWeightsAreUnsignedInt_throwsGeometryDataException() {
+        final var output = accessor(view(new byte[WEIGHTS.length * Integer.BYTES]), UINT, SCALAR, WEIGHTS.length,
+                true);
+
+        final var e = assertWeightsError(output);
+
+        assertEquals("animations[0].channels[0]: The accessor " + output
+                + " has a component type that is not valid for morph weights", e.getMessage());
+    }
+
+    /**
+     * Checks that two channels cannot animate the morph weights of a node.
+     */
+    @Test
+    void read_whenWeightsAreAnimatedTwice_throwsGeometryDataException() {
+        nodes.add(PLAIN_NODE);
+        animations.add(animation(floats(SCALAR, TIMES), floats(SCALAR, WEIGHTS),
+                channel(0, 0, WEIGHTS_PATH) + "," + channel(0, 0, WEIGHTS_PATH)));
+
+        final var e = assertThrows(GeometryDataException.class, () -> readMorphed(TARGETS));
+
+        assertEquals("animations[0].channels[1]: another channel animates the weights of node 0", e.getMessage());
+    }
+
+    /**
+     * Checks that the morph weights of a sheared node can be animated, and that nodes without targets are skipped.
+     *
+     * @throws Exception if the files cannot be read.
+     */
+    @Test
+    void read_whenOnlyOneNodeHasTargets_readsItsWeights() throws Exception {
+        nodes.add(SHEARED_NODE);
+        nodes.add(PLAIN_NODE);
+        animations.add(animation(floats(SCALAR, TIMES), floats(SCALAR, WEIGHTS),
+                channel(0, 1, WEIGHTS_PATH) + "," + channel(0, 0, WEIGHTS_PATH)));
+
+        final var channels = readMorphed(TARGETS).get(0).getChannels();
+
+        assertEquals(1, channels.size());
+        assertEquals(0, channels.get(0).getTargetIndex());
     }
 
     /**
@@ -1217,6 +1447,67 @@ class GLTFAnimationReaderTest {
         final var channel = singleChannel("rotation", "LINEAR", floats(SCALAR, TIMES), values);
 
         assertArrayEquals(new double[]{1, 0, 0, 0, 0, 0, 0, z}, channel.getValues(), TOLERANCE);
+    }
+
+    /**
+     * Checks that morph weights of normalised integers are read.
+     *
+     * @param componentType component type.
+     * @param bytes         two keyframes of two weights: 0 and 1, and then z and 0.
+     * @param z             first weight of the second keyframe.
+     * @throws Exception if the files cannot be read.
+     */
+    private void assertNormalizedWeights(final int componentType, final byte[] bytes, final double z)
+            throws Exception {
+        final var values = accessor(view(bytes), componentType, SCALAR, WEIGHTS.length, true);
+
+        final var channel = weightsChannel("LINEAR", values);
+
+        assertArrayEquals(new double[]{0, 1, z, 0}, channel.getValues(), TOLERANCE);
+    }
+
+    /**
+     * Checks that reading the morph weights of two keyframes and two targets fails.
+     *
+     * @param output accessor of the values.
+     * @return the exception.
+     */
+    private GeometryDataException assertWeightsError(final int output) {
+        nodes.add(PLAIN_NODE);
+        animations.add(animation(floats(SCALAR, TIMES), output, channel(0, 0, WEIGHTS_PATH)));
+
+        return assertThrows(GeometryDataException.class, () -> readMorphed(TARGETS));
+    }
+
+    /**
+     * Reads the only channel of morph weights of an animation of one node with two targets and two keyframes.
+     *
+     * @param interpolation interpolation of its sampler.
+     * @param output        accessor of the values.
+     * @return channel.
+     * @throws Exception if the files cannot be read.
+     */
+    private AnimationChannel weightsChannel(final String interpolation, final int output) throws Exception {
+        nodes.add(PLAIN_NODE);
+        animations.add("{\"samplers\":[" + sampler(floats(SCALAR, TIMES), output, interpolation)
+                + "],\"channels\":[" + channel(0, 0, WEIGHTS_PATH) + "]}");
+        return readMorphed(TARGETS).get(0).getChannels().get(0);
+    }
+
+    /**
+     * Writes the document with all its nodes as roots, gives morph targets to the first node and reads its
+     * animations.
+     *
+     * @param targets number of morph targets of the first node.
+     * @return animations.
+     * @throws IOException           if the files cannot be read.
+     * @throws GeometryDataException if the document is not valid.
+     */
+    private List<Animation> readMorphed(final int targets) throws IOException, GeometryDataException {
+        final var document = open();
+        final var weights = new ArrayList<double[]>(Collections.nCopies(nodes.size(), null));
+        weights.set(0, new double[targets]);
+        return new GLTFAnimationReader(document, buffers, hierarchy(document).withMorphWeights(weights)).read();
     }
 
     /**

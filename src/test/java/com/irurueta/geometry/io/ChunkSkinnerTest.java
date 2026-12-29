@@ -29,6 +29,7 @@ import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -160,6 +161,21 @@ class ChunkSkinnerTest {
      * Joint palette of a skin with 5 joints, in an order other than that of the skin.
      */
     private static final int[] PALETTE = {3, 0, 4, 1, 2};
+
+    /**
+     * Weight of the morph target of the hand computed cases.
+     */
+    private static final double MORPH_WEIGHT = 2.0;
+
+    /**
+     * Number of morph targets of the chunks with random data.
+     */
+    private static final int RANDOM_TARGETS = 3;
+
+    /**
+     * Limit of random morph weights.
+     */
+    private static final double WEIGHT_LIMIT = 1.5;
 
     /**
      * In the pose in which the mesh was bound, positions and normals are those of the chunk.
@@ -730,6 +746,205 @@ class ChunkSkinnerTest {
     }
 
     /**
+     * A chunk with morph targets is morphed in the space of the mesh and then skinned.
+     */
+    @Test
+    void skin_whenChunkHasMorphTargets_morphsAndThenSkins() {
+        final var scene = morphScene(1, NodeTransform.ofTranslationRotationScale(new double[]{1.0, 2.0, 3.0},
+                new double[]{1.0, 0.0, 0.0, 1.0}, null));
+        final var chunk = morphChunk(scene);
+        final var positions = new float[SIZE];
+        final var normals = new float[SIZE];
+
+        new ChunkSkinner().skin(chunk, new ScenePose(scene), positions, 0, normals, 0);
+
+        final var norm = Math.sqrt(5.0);
+        assertAll(
+                () -> assertArrayEquals(new float[]{1.0f, 5.0f, 3.0f}, positions, TOLERANCE),
+                () -> assertArrayEquals(new float[]{0.0f, (float) (1.0 / norm), (float) (2.0 / norm)}, normals,
+                        TOLERANCE));
+    }
+
+    /**
+     * Morphing the result of skinning gives other positions, so that the order matters.
+     */
+    @Test
+    void skin_whenChunkHasMorphTargets_differsFromMorphingAfterSkinning() {
+        final var scene = morphScene(1, NodeTransform.ofTranslationRotationScale(new double[]{1.0, 2.0, 3.0},
+                new double[]{1.0, 0.0, 0.0, 1.0}, null));
+        final var chunk = morphChunk(scene);
+        final var skinned = chunk(scene, chunk.getVerticesCoordinatesData(), null, 1, new short[]{0},
+                new float[]{1.0f});
+        final var pose = new ScenePose(scene);
+        final var positions = new float[SIZE];
+        final var morphedBefore = new float[SIZE];
+        final var morphedAfter = new float[SIZE];
+
+        new ChunkSkinner().skin(chunk, pose, morphedBefore, 0, null, 0);
+        new ChunkSkinner().skin(skinned, pose, positions, 0, null, 0);
+        skinned.setVerticesCoordinatesData(positions);
+        skinned.setNode(chunk.getNode());
+        skinned.setMorphTargets(chunk.getMorphTargets());
+        new ChunkMorpher().morph(skinned, pose, morphedAfter, 0, null, 0);
+
+        assertAll(
+                () -> assertArrayEquals(new float[]{1.0f, 5.0f, 3.0f}, morphedBefore, TOLERANCE),
+                () -> assertArrayEquals(new float[]{3.0f, 3.0f, 3.0f}, morphedAfter, TOLERANCE));
+    }
+
+    /**
+     * Positions and normals are those of the computations of a shader that morphs and then skins, made with only the
+     * public API.
+     *
+     * @throws AlgebraException never.
+     */
+    @Test
+    void skin_whenMorphWeightsAndPoseAreRandom_givesSameResultsAsAShader() throws AlgebraException {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var scene = morphScene(RANDOM_TARGETS, randomTransform(randomizer),
+                randomTransform(randomizer), randomTransform(randomizer));
+        final var chunk = randomChunk(scene, randomizer, ROWS);
+        final var length = chunk.getVerticesCoordinatesData().length;
+        final var targets = new ArrayList<MorphTarget>();
+        for (var i = 0; i < RANDOM_TARGETS; i++) {
+            targets.add(new MorphTarget(null, 0.0, randomValues(randomizer, length),
+                    randomValues(randomizer, length)));
+        }
+        chunk.setMorphTargets(targets);
+        chunk.setNode(scene.getNode(0));
+        final var pose = new ScenePose(scene);
+        final var weights = new double[RANDOM_TARGETS];
+        for (var i = 0; i < RANDOM_TARGETS; i++) {
+            weights[i] = randomizer.nextDouble(-WEIGHT_LIMIT, WEIGHT_LIMIT);
+        }
+        pose.setMorphWeights(0, weights, 0);
+        final var expectedPositions = new float[length];
+        final var expectedNormals = new float[length];
+        shader(morphedByShader(chunk, pose), pose, expectedPositions, expectedNormals);
+        final var positions = new float[length];
+        final var normals = new float[length];
+
+        new ChunkSkinner().skin(chunk, pose, positions, 0, normals, 0);
+
+        assertAll(
+                () -> assertArrayEquals(expectedPositions, positions, TOLERANCE),
+                () -> assertArrayEquals(expectedNormals, normals, TOLERANCE));
+    }
+
+    /**
+     * With morph targets, the arrays of the chunk can also be the destination.
+     */
+    @Test
+    void skin_whenMorphedChunkIsSkinnedInPlace_overwritesBaseShape() {
+        final var scene = morphScene(1, translation(1.0, 0.0, 0.0));
+        final var chunk = morphChunk(scene);
+
+        new ChunkSkinner().skin(chunk, new ScenePose(scene), chunk.getVerticesCoordinatesData(), 0,
+                chunk.getNormalsData(), 0);
+
+        final var norm = Math.sqrt(5.0);
+        assertAll(
+                () -> assertArrayEquals(new float[]{4.0f, 0.0f, 0.0f}, chunk.getVerticesCoordinatesData(),
+                        TOLERANCE),
+                () -> assertArrayEquals(new float[]{(float) (1.0 / norm), 0.0f, (float) (2.0 / norm)},
+                        chunk.getNormalsData(), TOLERANCE));
+    }
+
+    /**
+     * A vertex whose matrix cannot be inverted keeps the morphed normal.
+     */
+    @Test
+    void skin_whenMorphedChunkHasZeroScale_copiesMorphedNormal() {
+        final var scene = morphScene(1, NodeTransform.ofTranslationRotationScale(null, null,
+                new double[]{0.0, 1.0, 1.0}));
+        final var chunk = morphChunk(scene);
+        final var normals = new float[SIZE];
+
+        new ChunkSkinner().skin(chunk, new ScenePose(scene), new float[SIZE], 0, normals, 0);
+
+        final var norm = Math.sqrt(5.0);
+        assertArrayEquals(new float[]{(float) (1.0 / norm), 0.0f, (float) (2.0 / norm)}, normals, TOLERANCE);
+    }
+
+    /**
+     * A chunk without targets does not use its node, and targets with weight 0 give exactly the same results.
+     */
+    @Test
+    void skin_whenTargetsDoNotChangeTheChunk_givesExactlySameResults() {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var scene = morphScene(1, randomTransform(randomizer), randomTransform(randomizer));
+        final var chunk = randomChunk(scene, randomizer, ROWS);
+        final var length = chunk.getVerticesCoordinatesData().length;
+        final var pose = new ScenePose(scene);
+        final var skinner = new ChunkSkinner();
+        final var expectedPositions = new float[length];
+        final var expectedNormals = new float[length];
+        skinner.skin(chunk, pose, expectedPositions, 0, expectedNormals, 0);
+        chunk.setNode(scene.getNode(0));
+        chunk.setMorphTargets(List.of(new MorphTarget(null, 0.0, randomValues(randomizer, length),
+                randomValues(randomizer, length))));
+        pose.setMorphWeights(0, new double[1], 0);
+        final var positions = new float[length];
+        final var normals = new float[length];
+
+        skinner.skin(chunk, pose, positions, 0, normals, 0);
+
+        assertAll(
+                () -> assertArrayEquals(expectedPositions, positions),
+                () -> assertArrayEquals(expectedNormals, normals));
+    }
+
+    /**
+     * A chunk with targets needs a node of the scene with as many weights, and a delta for each vertex.
+     */
+    @Test
+    void skin_whenMorphDataIsNotValid_throwsIllegalArgumentException() {
+        final var scene = morphScene(1, NodeTransform.IDENTITY, NodeTransform.IDENTITY);
+        final var withoutNode = morphChunk(scene);
+        withoutNode.setNode(null);
+        final var otherScene = morphChunk(scene);
+        otherScene.setNode(morphScene(1, NodeTransform.IDENTITY).getNode(0));
+        final var otherCount = morphChunk(scene);
+        otherCount.setNode(scene.getNode(1));
+        final var shortDeltas = morphChunk(scene);
+        shortDeltas.setMorphTargets(List.of(new MorphTarget(null, 0.0, new float[0], null)));
+        final var pose = new ScenePose(scene);
+        final var skinner = new ChunkSkinner();
+        final var positions = untouched(SIZE);
+
+        for (final var chunk : Arrays.asList(withoutNode, otherScene, otherCount, shortDeltas)) {
+            assertThrows(IllegalArgumentException.class, () -> skinner.skin(chunk, pose, positions, 0, null, 0));
+        }
+
+        assertArrayEquals(untouched(SIZE), positions);
+    }
+
+    /**
+     * After the first call, skinning a chunk with morph targets allocates no memory.
+     */
+    @Test
+    void skin_whenMorphedChunkIsSkinnedRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = morphScene(1, translation(1.0, 0.0, 0.0));
+        final var chunk = morphChunk(scene);
+        final var pose = new ScenePose(scene);
+        final var skinner = new ChunkSkinner();
+        final var positions = new float[SIZE];
+        final var normals = new float[SIZE];
+        final var threadId = Thread.currentThread().threadId();
+        skinRepeatedly(skinner, chunk, pose, positions, normals, WARM_UP);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        skinRepeatedly(skinner, chunk, pose, positions, normals, ITERATIONS);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
      * Skins a chunk several times.
      *
      * @param skinner    skinner.
@@ -804,6 +1019,87 @@ class ChunkSkinnerTest {
         }
         builder.addSkin(new SceneSkin("skin", joints, null, SceneSkin.NO_SKELETON_ROOT));
         return builder.build();
+    }
+
+    /**
+     * Creates a scene like {@link #scene(NodeTransform...)} whose first node also has morph targets with weight
+     * {@link #MORPH_WEIGHT}.
+     *
+     * @param targets    number of morph targets of the first node.
+     * @param transforms transforms of the nodes.
+     * @return the scene.
+     */
+    private static Scene morphScene(final int targets, final NodeTransform... transforms) {
+        final var builder = new Scene.Builder();
+        final var joints = new int[transforms.length];
+        for (var i = 0; i < transforms.length; i++) {
+            joints[i] = builder.addNode("joint" + i, Scene.NO_PARENT, transforms[i]);
+        }
+        builder.addSkin(new SceneSkin("skin", joints, null, SceneSkin.NO_SKELETON_ROOT));
+        final var weights = new double[targets];
+        Arrays.fill(weights, MORPH_WEIGHT);
+        builder.setNodeMorphWeights(0, weights);
+        return builder.build();
+    }
+
+    /**
+     * Creates a skinned chunk of one vertex with a morph target, whose node is the first one of the scene.
+     *
+     * @param scene scene with one morph target on its first node.
+     * @return the chunk.
+     */
+    private static DataChunk morphChunk(final Scene scene) {
+        final var chunk = chunk(scene, new float[]{1.0f, 0.0f, 0.0f}, new float[]{1.0f, 0.0f, 0.0f}, 1,
+                new short[]{0}, new float[]{1.0f});
+        chunk.setMorphTargets(List.of(new MorphTarget("target", 0.0, new float[]{1.0f, 0.0f, 0.0f},
+                new float[]{0.0f, 0.0f, 1.0f})));
+        chunk.setNode(scene.getNode(0));
+        return chunk;
+    }
+
+    /**
+     * Creates random values.
+     *
+     * @param randomizer source of random values.
+     * @param length     number of values.
+     * @return the values.
+     */
+    private static float[] randomValues(final UniformRandomizer randomizer, final int length) {
+        final var result = new float[length];
+        for (var i = 0; i < length; i++) {
+            result[i] = (float) randomizer.nextDouble(-RANDOM_LIMIT, RANDOM_LIMIT);
+        }
+        return result;
+    }
+
+    /**
+     * Morphs a chunk as a vertex shader does, with only the public API.
+     *
+     * @param chunk chunk with normals, targets and a node.
+     * @param pose  pose.
+     * @return a chunk with the morphed positions and normals and the skin data of the given one.
+     */
+    private static DataChunk morphedByShader(final DataChunk chunk, final ScenePose pose) {
+        final var node = chunk.getNode().getIndex();
+        final var weights = new float[pose.getMorphTargetCount(node)];
+        pose.getMorphWeights(node, weights, 0);
+        final var positions = chunk.getVerticesCoordinatesData().clone();
+        final var normals = chunk.getNormalsData().clone();
+        for (var i = 0; i < positions.length; i++) {
+            for (var target = 0; target < weights.length; target++) {
+                final var morphTarget = chunk.getMorphTargets().get(target);
+                positions[i] += weights[target] * morphTarget.getPositionDeltas()[i];
+                normals[i] += weights[target] * morphTarget.getNormalDeltas()[i];
+            }
+        }
+        final var result = new DataChunk();
+        result.setVerticesCoordinatesData(positions);
+        result.setNormalsData(normals);
+        result.setSkin(chunk.getSkin());
+        result.setInfluencesPerVertex(chunk.getInfluencesPerVertex());
+        result.setJointIndicesData(chunk.getJointIndicesData());
+        result.setJointWeightsData(chunk.getJointWeightsData());
+        return result;
     }
 
     /**

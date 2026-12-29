@@ -17,9 +17,11 @@ package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.VertexAttribute;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -85,6 +87,11 @@ class ChunkChecksTest {
      */
     private static final String MISSING_INFLUENCES_MESSAGE =
             "Joint indices and joint weights must be both present or both absent";
+
+    /**
+     * Name of a morph target.
+     */
+    private static final String TARGET_NAME = "smile";
 
     /**
      * Verifies that a chunk without data has no vertices.
@@ -487,6 +494,48 @@ class ChunkChecksTest {
 
         final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("Joint 0 is not lower than the length of the joint palette 0", ex.getMessage());
+    }
+
+    /**
+     * Verifies that morph targets with deltas of every vertex, or without deltas, are accepted.
+     *
+     * @throws GeometryDataException never happens.
+     */
+    @Test
+    void check_whenMorphTargetsMatch_returnsVertexCount() throws GeometryDataException {
+        final var chunk = fullChunk();
+        chunk.setMorphTargets(List.of(
+                new MorphTarget(TARGET_NAME, 0.0, new float[VERTICES * 3], new float[VERTICES * 3]),
+                new MorphTarget(null, 0.0, null, null)));
+
+        assertEquals(VERTICES, ChunkChecks.check(chunk));
+    }
+
+    /**
+     * Verifies the check of the length of the position deltas, naming the target.
+     */
+    @Test
+    void check_whenPositionDeltasDoNotMatch_throwsGeometryDataException() {
+        final var chunk = fullChunk();
+        chunk.setMorphTargets(List.of(new MorphTarget(TARGET_NAME, 0.0, new float[ONE_NORMAL_LENGTH], null)));
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("The length of the position deltas of morph target 0 (" + TARGET_NAME
+                + ") is not 3 times the number of vertices", ex.getMessage());
+    }
+
+    /**
+     * Verifies the check of the length of the normal deltas of a target without name.
+     */
+    @Test
+    void check_whenNormalDeltasDoNotMatch_throwsGeometryDataException() {
+        final var chunk = fullChunk();
+        chunk.setMorphTargets(List.of(new MorphTarget(null, 0.0, null, null),
+                new MorphTarget(null, 0.0, null, new float[ONE_NORMAL_LENGTH])));
+
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
+        assertEquals("The length of the normal deltas of morph target 1 is not 3 times the number of vertices",
+                ex.getMessage());
     }
 
     /**

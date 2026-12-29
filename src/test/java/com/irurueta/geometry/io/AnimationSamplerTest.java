@@ -327,6 +327,41 @@ class AnimationSamplerTest {
     private static final int VISIBILITY_ARRAY_LENGTH = 3;
 
     /**
+     * Morph weights of the first keyframe, more than the values of any other property.
+     */
+    private static final double[] FIRST_WEIGHTS = {0.0, 1.0, -0.5, 0.25, 2.0};
+
+    /**
+     * Morph weights of the last keyframe.
+     */
+    private static final double[] LAST_WEIGHTS = {1.0, -1.0, 1.5, 0.75, 4.0};
+
+    /**
+     * Morph weights of the node in the scene.
+     */
+    private static final double[] REST_WEIGHTS = {0.5, 0.5, 0.5, 0.5, 0.5};
+
+    /**
+     * Length of the array that receives morph weights, longer than needed.
+     */
+    private static final int WEIGHTS_ARRAY_LENGTH = 7;
+
+    /**
+     * Number of weights smaller than the number of targets.
+     */
+    private static final int FEWER_WEIGHTS = 1;
+
+    /**
+     * Number of weights one less than the number of targets.
+     */
+    private static final int ONE_WEIGHT_SHORT = 4;
+
+    /**
+     * Number of weights one more than the number of targets.
+     */
+    private static final int ONE_WEIGHT_EXTRA = 6;
+
+    /**
      * The constructor rejects null arguments.
      */
     @Test
@@ -1046,6 +1081,188 @@ class AnimationSamplerTest {
     }
 
     /**
+     * Morph weights follow their interpolation and hold their ends.
+     *
+     * @param interpolation interpolation of the channel.
+     */
+    @ParameterizedTest
+    @EnumSource(Interpolation.class)
+    void sample_whenChannelIsMorphWeights_interpolatesEveryWeight(final Interpolation interpolation) {
+        final var scene = morphScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(weightsChannel(interpolation)));
+        final var pose = new ScenePose(scene);
+
+        assertAll(
+                () -> assertWeights(sampler, pose, BEFORE, 0.0),
+                () -> assertWeights(sampler, pose, FIRST_TIME, 0.0),
+                () -> assertWeights(sampler, pose, QUARTER_TIME, quarterWeight(interpolation)),
+                () -> assertWeights(sampler, pose, MIDDLE_TIME, middleWeight(interpolation)),
+                () -> assertWeights(sampler, pose, LAST_TIME, 1.0),
+                () -> assertWeights(sampler, pose, AFTER, 1.0));
+    }
+
+    /**
+     * Infinite times give the morph weights of the first and last keyframes.
+     *
+     * @param interpolation interpolation of the channel.
+     */
+    @ParameterizedTest
+    @EnumSource(Interpolation.class)
+    void sample_whenTimeOfMorphWeightsIsInfinite_holdsTheEndWeights(final Interpolation interpolation) {
+        final var scene = morphScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(weightsChannel(interpolation)));
+        final var pose = new ScenePose(scene);
+
+        assertAll(
+                () -> assertWeights(sampler, pose, Double.POSITIVE_INFINITY, 1.0),
+                () -> assertWeights(sampler, pose, Double.NEGATIVE_INFINITY, 0.0));
+    }
+
+    /**
+     * The transform, visibility and morph weights of one node are written each by its channel.
+     */
+    @Test
+    void sample_whenNodeHasTransformVisibilityAndMorphWeights_writesEach() {
+        final var scene = morphScene(restTransform());
+        final var sampler = new AnimationSampler(scene, new Animation(null, List.of(
+                weightsChannel(Interpolation.LINEAR), visibilityChannel(),
+                channel(0, Property.TRANSLATION, Interpolation.LINEAR))));
+        final var pose = new ScenePose(scene);
+
+        assertAll(
+                () -> assertWeights(sampler, pose, MIDDLE_TIME, MIDDLE_FRACTION),
+                () -> assertTrue(pose.isLocalVisible(0)),
+                () -> assertArrayEquals(matrix(new double[]{1.0, 2.0, 3.0}, Math.PI / 2.0, REST_SCALE),
+                        local(pose, 0), TOLERANCE),
+                () -> assertWeights(sampler, pose, LAST_TIME, 1.0),
+                () -> assertFalse(pose.isLocalVisible(0)));
+    }
+
+    /**
+     * A channel of morph weights keeps the transform and visibility that the node has in the pose, even if its
+     * transform cannot be decomposed.
+     */
+    @Test
+    void sample_whenNodeHasOnlyMorphWeights_keepsItsTransformAndVisibility() {
+        final var scene = morphScene(NodeTransform.ofMatrix(shearMatrix()));
+        final var sampler = new AnimationSampler(scene, animationOf(weightsChannel(Interpolation.LINEAR)));
+        final var pose = new ScenePose(scene);
+        pose.setLocalVisible(0, false);
+        final var expected = local(pose, 0);
+
+        sampler.sample(LAST_TIME, pose);
+
+        assertAll(
+                () -> assertFalse(pose.isLocalVisible(0)),
+                () -> assertArrayEquals(expected, local(pose, 0), TOLERANCE));
+    }
+
+    /**
+     * One channel of morph weights writes one value per target at the offset.
+     */
+    @Test
+    void sampleChannel_whenChannelIsMorphWeights_writesOnlyItsValues() {
+        final var scene = morphScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(weightsChannel(Interpolation.LINEAR)));
+        final var result = new double[WEIGHTS_ARRAY_LENGTH];
+        Arrays.fill(result, SHEAR);
+
+        sampler.sampleChannel(0, MIDDLE_TIME, result, 1);
+
+        assertArrayEquals(new double[]{SHEAR, 0.5, 0.0, 0.5, 0.5, 3.0, SHEAR}, result, TOLERANCE);
+    }
+
+    /**
+     * Morph weights that do not fit in the result are rejected and nothing is written.
+     */
+    @Test
+    void sampleChannel_whenMorphWeightsDoNotFit_writesNothing() {
+        final var scene = morphScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(weightsChannel(Interpolation.LINEAR)));
+        final var result = new double[FIRST_WEIGHTS.length];
+
+        assertThrows(IllegalArgumentException.class, () -> sampler.sampleChannel(0, MIDDLE_TIME, result, 1));
+
+        assertArrayEquals(new double[FIRST_WEIGHTS.length], result);
+    }
+
+    /**
+     * Channels whose number of weights is not the number of targets of the node are rejected.
+     *
+     * @param count number of weights of the channel.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {FEWER_WEIGHTS, ONE_WEIGHT_SHORT, ONE_WEIGHT_EXTRA})
+    void constructor_whenWeightCountIsNotTargetCount_throwsIllegalArgumentException(final int count) {
+        final var scene = morphScene(restTransform());
+        final var animation = animationOf(AnimationChannel.step(0, Property.MORPH_WEIGHTS, TIMES,
+                new double[TIMES.length * count]));
+
+        assertThrows(IllegalArgumentException.class, () -> new AnimationSampler(scene, animation));
+    }
+
+    /**
+     * A channel of morph weights of a node without morph targets is rejected.
+     */
+    @Test
+    void constructor_whenNodeHasNoMorphTargets_throwsIllegalArgumentException() {
+        final var scene = singleNodeScene(restTransform());
+        final var animation = animationOf(weightsChannel(Interpolation.LINEAR));
+
+        assertThrows(IllegalArgumentException.class, () -> new AnimationSampler(scene, animation));
+    }
+
+    /**
+     * Huge morph weights whose interpolation overflows are made finite.
+     */
+    @Test
+    void sample_whenMorphWeightsOverflow_setsNumbers() {
+        final var scene = morphScene(restTransform());
+        final var count = FIRST_WEIGHTS.length;
+        final var values = new double[TIMES.length * count];
+        Arrays.fill(values, Double.MAX_VALUE);
+        final var outTangents = new double[values.length];
+        Arrays.fill(outTangents, 0, count, Double.MAX_VALUE);
+        final var inTangents = new double[values.length];
+        Arrays.fill(inTangents, count, values.length, -Double.MAX_VALUE);
+        final var sampler = new AnimationSampler(scene, animationOf(AnimationChannel.cubicSpline(0,
+                Property.MORPH_WEIGHTS, TIMES, values, inTangents, outTangents)));
+        final var pose = new ScenePose(scene);
+        final var weights = new float[count];
+
+        sampler.sample(MIDDLE_TIME, pose);
+
+        pose.getMorphWeights(0, weights, 0);
+        for (final var weight : weights) {
+            assertFalse(Float.isNaN(weight));
+        }
+    }
+
+    /**
+     * Sampling morph weights allocates no memory.
+     */
+    @Test
+    void sample_whenMorphWeightsAreSampledRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = morphScene(restTransform());
+        final var sampler = new AnimationSampler(scene, animationOf(weightsChannel(Interpolation.LINEAR)));
+        final var pose = new ScenePose(scene);
+        final var value = new double[FIRST_WEIGHTS.length];
+        final var result = new float[FIRST_WEIGHTS.length];
+        final var threadId = Thread.currentThread().threadId();
+        sampleWeights(sampler, WARM_UP, pose, value, result);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        sampleWeights(sampler, ITERATIONS, pose, value, result);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
      * Samples an animation at many times and collects the global matrices.
      *
      * @param scene     the scene.
@@ -1620,5 +1837,101 @@ class AnimationSamplerTest {
         final var result = new float[LENGTH];
         pose.getLocalMatrix(node, result, 0);
         return result;
+    }
+
+    /**
+     * Creates a scene with one node that has morph targets.
+     *
+     * @param transform rest transform of the node.
+     * @return the scene.
+     */
+    private static Scene morphScene(final NodeTransform transform) {
+        final var builder = new Scene.Builder();
+        builder.addNode("node", Scene.NO_PARENT, transform);
+        builder.setNodeMorphWeights(0, REST_WEIGHTS);
+        return builder.build();
+    }
+
+    /**
+     * Creates a channel of the morph weights of the first node, whose cubic forms have flat ends.
+     *
+     * @param interpolation interpolation.
+     * @return the channel.
+     */
+    private static AnimationChannel weightsChannel(final Interpolation interpolation) {
+        final var values = Arrays.copyOf(FIRST_WEIGHTS, TIMES.length * FIRST_WEIGHTS.length);
+        System.arraycopy(LAST_WEIGHTS, 0, values, FIRST_WEIGHTS.length, LAST_WEIGHTS.length);
+        final var zeros = new double[values.length];
+        return switch (interpolation) {
+            case STEP -> AnimationChannel.step(0, Property.MORPH_WEIGHTS, TIMES, values);
+            case LINEAR -> AnimationChannel.linear(0, Property.MORPH_WEIGHTS, TIMES, values);
+            case CUBICSPLINE -> AnimationChannel.cubicSpline(0, Property.MORPH_WEIGHTS, TIMES, values, zeros, zeros);
+            case HERMITE -> AnimationChannel.hermite(0, Property.MORPH_WEIGHTS, TIMES, values, zeros, zeros);
+            case BEZIER -> AnimationChannel.bezier(0, Property.MORPH_WEIGHTS, TIMES, values, START_CONTROL_TIMES,
+                    FIRST_WEIGHTS, END_CONTROL_TIMES, LAST_WEIGHTS);
+        };
+    }
+
+    /**
+     * Gets the fraction of the way to the last weights at a quarter of the segment.
+     *
+     * @param interpolation interpolation.
+     * @return the fraction.
+     */
+    private static double quarterWeight(final Interpolation interpolation) {
+        return switch (interpolation) {
+            case STEP -> 0.0;
+            case LINEAR -> QUARTER_FRACTION;
+            case CUBICSPLINE, HERMITE, BEZIER -> CUBIC_QUARTER_WEIGHT;
+        };
+    }
+
+    /**
+     * Gets the fraction of the way to the last weights at the middle of the segment.
+     *
+     * @param interpolation interpolation.
+     * @return the fraction.
+     */
+    private static double middleWeight(final Interpolation interpolation) {
+        return interpolation == Interpolation.STEP ? 0.0 : MIDDLE_FRACTION;
+    }
+
+    /**
+     * Samples at a time and checks the morph weights of the first node.
+     *
+     * @param sampler  the sampler.
+     * @param pose     the pose.
+     * @param time     time to sample.
+     * @param fraction expected fraction of the way from the first weights to the last ones.
+     */
+    private static void assertWeights(final AnimationSampler sampler, final ScenePose pose, final double time,
+                                      final double fraction) {
+        sampler.sample(time, pose);
+        final var expected = new float[FIRST_WEIGHTS.length];
+        for (var i = 0; i < expected.length; i++) {
+            expected[i] = (float) (FIRST_WEIGHTS[i] + fraction * (LAST_WEIGHTS[i] - FIRST_WEIGHTS[i]));
+        }
+        final var actual = new float[FIRST_WEIGHTS.length];
+        pose.getMorphWeights(0, actual, 0);
+        assertArrayEquals(expected, actual, TOLERANCE);
+    }
+
+    /**
+     * Samples morph weights repeatedly into a pose and into an array.
+     *
+     * @param sampler    the sampler.
+     * @param iterations number of samples.
+     * @param pose       the pose.
+     * @param value      receives the values of the channel.
+     * @param result     receives the weights of the pose.
+     */
+    private static void sampleWeights(final AnimationSampler sampler, final int iterations, final ScenePose pose,
+                                      final double[] value, final float[] result) {
+        for (var i = 0; i < iterations; i++) {
+            final var time = (i % TIME_STEPS) * TIME_STEP;
+            sampler.sample(time, pose);
+            sampler.sampleChannel(0, time, value, 0);
+            pose.getMorphWeights(0, result, 0);
+        }
     }
 }

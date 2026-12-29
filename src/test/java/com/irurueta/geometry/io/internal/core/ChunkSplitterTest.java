@@ -24,6 +24,7 @@ import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter.StoredArray;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter.StoredAttribute;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter.StoredChunk;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter.StoredMorphTarget;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -31,8 +32,10 @@ import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
 import java.util.TreeSet;
@@ -258,6 +261,26 @@ class ChunkSplitterTest {
      * Seed of the random order of the faces.
      */
     private static final long SEED = 93L;
+
+    /**
+     * Names of the morph targets: with both arrays, without normals, without positions and without any array.
+     */
+    private static final String[] TARGET_NAMES = {"both", "positions", "normals", null};
+
+    /**
+     * Default weights of the morph targets.
+     */
+    private static final double[] TARGET_WEIGHTS = {0.0, 0.25, -0.5, 1.5};
+
+    /**
+     * Morph targets that have deltas of positions.
+     */
+    private static final boolean[] TARGET_HAS_POSITIONS = {true, true, false, false};
+
+    /**
+     * Morph targets that have deltas of normals.
+     */
+    private static final boolean[] TARGET_HAS_NORMALS = {true, false, true, false};
 
     /**
      * Folder where files are created.
@@ -758,6 +781,116 @@ class ChunkSplitterTest {
     }
 
     /**
+     * Checks that pieces of an indexed chunk have the deltas of every morph target for each of their vertices, and
+     * that targets keep their name, default weight and missing arrays.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenIndexedChunkHasMorphTargets_returnsDeltasOfEachVertex() throws Exception {
+        final var indices = stripIndices();
+        final var file = writeSkinFile(SKIN_VERTICES, indices);
+        final var deltas = new ArrayList<float[]>();
+        final var targets = appendMorphTargets(file, SKIN_VERTICES, deltas);
+
+        final var pieces = splitMorphed(file, SKIN_VERTICES, indices.length, targets);
+
+        assertTrue(pieces.size() > 1);
+        assertMorphPieces(pieces, indices, targets, deltas);
+    }
+
+    /**
+     * Checks that pieces of a chunk without indices have the deltas of every morph target for their vertices.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenChunkWithoutIndicesHasMorphTargets_returnsDeltasOfEachVertex() throws Exception {
+        final var file = writeSkinFile(SKIN_UNINDEXED_VERTICES, new int[0]);
+        final var deltas = new ArrayList<float[]>();
+        final var targets = appendMorphTargets(file, SKIN_UNINDEXED_VERTICES, deltas);
+
+        final var pieces = splitMorphed(file, SKIN_UNINDEXED_VERTICES, 0, targets);
+
+        assertTrue(pieces.size() > 1);
+        assertMorphPieces(pieces, sequence(SKIN_UNINDEXED_VERTICES), targets, deltas);
+    }
+
+    /**
+     * Checks that morph targets follow their vertices when triangles refer to them in any order and the chunk also
+     * has influences and a limit of joints.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFacesAreInRandomOrderWithMorphTargetsAndJointLimit_returnsDeltasAndPalettes() throws Exception {
+        final var indices = shuffledStripIndices();
+        final var file = writeSkinFile(SKIN_VERTICES, indices);
+        final var deltas = new ArrayList<float[]>();
+        final var targets = appendMorphTargets(file, SKIN_VERTICES, deltas);
+        final var pieces = new ArrayList<DataChunk>();
+
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = skinSplitter(fileAccess, SKIN_VERTICES, indices.length, LARGE_VERTEX_LIMIT);
+            splitter.setMaxJoints(MAX_JOINTS);
+            splitter.setMorphTargets(targets);
+            while (splitter.hasNext()) {
+                pieces.add(splitter.next());
+            }
+        }
+
+        assertTrue(pieces.size() > 1);
+        assertSkinPieces(pieces, indices, MAX_JOINTS);
+        assertMorphPieces(pieces, indices, targets, deltas);
+    }
+
+    /**
+     * Checks that the deltas of a vertex shared by several pieces are equal bit by bit in all of them.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenVertexIsSharedByPieces_returnsSameDeltaBitsInEach() throws Exception {
+        final var indices = shuffledStripIndices();
+        final var file = writeSkinFile(SKIN_VERTICES, indices);
+        final var targets = appendMorphTargets(file, SKIN_VERTICES, new ArrayList<>());
+
+        final var pieces = splitMorphed(file, SKIN_VERTICES, indices.length, targets);
+
+        final var seen = new HashMap<Integer, int[]>();
+        var shared = 0;
+        for (final var piece : pieces) {
+            final var positions = piece.getVerticesCoordinatesData();
+            for (var j = 0; j < positions.length / XYZ; j++) {
+                final var bits = deltaBits(piece, j);
+                final var previous = seen.putIfAbsent((int) (positions[j * XYZ] / POSITION_FACTOR), bits);
+                if (previous != null) {
+                    assertArrayEquals(previous, bits);
+                    shared++;
+                }
+            }
+        }
+        assertTrue(shared > 0);
+    }
+
+    /**
+     * Checks that pieces have no morph targets when they are set to null.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMorphTargetsAreNull_returnsPiecesWithoutThem() throws Exception {
+        final var file = writeSkinFile(SKIN_UNINDEXED_VERTICES, new int[0]);
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = new ChunkSplitter(fileAccess, skinStoredChunk(SKIN_UNINDEXED_VERTICES, 0),
+                    SMALL_VERTEX_LIMIT);
+            splitter.setMorphTargets(null);
+
+            assertTrue(splitter.next().getMorphTargets().isEmpty());
+        }
+    }
+
+    /**
      * Checks the arrays of a piece of the stored chunk that has every array, which hold values that depend on the
      * stored vertex of each vertex of the piece.
      *
@@ -1209,5 +1342,175 @@ class ChunkSplitterTest {
             }
         }
         assertArrayEquals(indices, corners.stream().mapToInt(Integer::intValue).toArray());
+    }
+
+    /**
+     * Creates the indices of the strip of triangles of {@link #stripIndices()} with its triangles in random order.
+     *
+     * @return indices of the triangles.
+     */
+    private static int[] shuffledStripIndices() {
+        final var result = stripIndices();
+        final var random = new Random(SEED);
+        for (var i = SKIN_TRIANGLES - 1; i > 0; i--) {
+            final var other = random.nextInt(i + 1);
+            for (var k = 0; k < XYZ; k++) {
+                final var value = result[i * XYZ + k];
+                result[i * XYZ + k] = result[other * XYZ + k];
+                result[other * XYZ + k] = value;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Appends random deltas of morph targets to a file.
+     *
+     * @param file        file to be extended.
+     * @param vertexCount number of vertices.
+     * @param deltas      list where the appended arrays are added, in the order of the targets, positions first.
+     * @return description of the morph targets.
+     * @throws IOException if the file cannot be written.
+     */
+    private static List<StoredMorphTarget> appendMorphTargets(
+            final File file, final int vertexCount, final List<float[]> deltas) throws IOException {
+        final var random = new Random(SEED);
+        final var result = new ArrayList<StoredMorphTarget>();
+        for (var t = 0; t < TARGET_NAMES.length; t++) {
+            final var positions = TARGET_HAS_POSITIONS[t] ? appendDeltas(file, vertexCount, random, deltas) : null;
+            final var normals = TARGET_HAS_NORMALS[t] ? appendDeltas(file, vertexCount, random, deltas) : null;
+            result.add(new StoredMorphTarget(TARGET_NAMES[t], TARGET_WEIGHTS[t], positions, normals));
+        }
+        return result;
+    }
+
+    /**
+     * Appends an array of random deltas to a file.
+     *
+     * @param file        file to be extended.
+     * @param vertexCount number of vertices.
+     * @param random      source of the values.
+     * @param deltas      list where the appended array is added.
+     * @return location of the array.
+     * @throws IOException if the file cannot be written.
+     */
+    private static StoredArray appendDeltas(
+            final File file, final int vertexCount, final Random random, final List<float[]> deltas)
+            throws IOException {
+        final var values = new float[vertexCount * XYZ];
+        final var buffer = ByteBuffer.allocate(values.length * Float.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        for (var i = 0; i < values.length; i++) {
+            values[i] = random.nextFloat();
+            buffer.putFloat(values[i]);
+        }
+        final var offset = file.length();
+        Files.write(file.toPath(), buffer.array(), StandardOpenOption.APPEND);
+        deltas.add(values);
+        return new StoredArray(offset, Float.BYTES, XYZ, values.length);
+    }
+
+    /**
+     * Splits the chunk of a file written by {@link #writeSkinFile(int, int[])} with morph targets.
+     *
+     * @param file        file to be read.
+     * @param vertexCount number of vertices.
+     * @param indexCount  number of indices.
+     * @param targets     description of the morph targets.
+     * @return every piece.
+     * @throws Exception if the file cannot be split.
+     */
+    private static List<DataChunk> splitMorphed(
+            final File file, final int vertexCount, final int indexCount, final List<StoredMorphTarget> targets)
+            throws Exception {
+        final var result = new ArrayList<DataChunk>();
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = new ChunkSplitter(fileAccess, skinStoredChunk(vertexCount, indexCount),
+                    SMALL_VERTEX_LIMIT);
+            splitter.setMorphTargets(targets);
+            while (splitter.hasNext()) {
+                result.add(splitter.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Checks that pieces hold, in order, every vertex referred to by the stored indices, with the morph targets of
+     * the stored chunk and the deltas of their vertices.
+     *
+     * @param pieces  pieces of the split chunk.
+     * @param indices stored vertex of each corner of the primitives.
+     * @param targets description of the morph targets.
+     * @param deltas  stored arrays of deltas, in the order of the targets, positions first.
+     */
+    private static void assertMorphPieces(
+            final List<DataChunk> pieces, final int[] indices, final List<StoredMorphTarget> targets,
+            final List<float[]> deltas) {
+        final var corners = new ArrayList<Integer>();
+        for (final var piece : pieces) {
+            final var positions = piece.getVerticesCoordinatesData();
+            final var count = positions.length / XYZ;
+            final var morphTargets = piece.getMorphTargets();
+            assertEquals(targets.size(), morphTargets.size());
+            var array = 0;
+            for (var t = 0; t < targets.size(); t++) {
+                final var target = morphTargets.get(t);
+                assertEquals(targets.get(t).name(), target.getName());
+                assertEquals(targets.get(t).defaultWeight(), target.getDefaultWeight());
+                if (targets.get(t).positions() != null) {
+                    assertVertexDeltas(positions, deltas.get(array++), target.getPositionDeltas());
+                } else {
+                    assertNull(target.getPositionDeltas());
+                }
+                if (targets.get(t).normals() != null) {
+                    assertVertexDeltas(positions, deltas.get(array++), target.getNormalDeltas());
+                } else {
+                    assertNull(target.getNormalDeltas());
+                }
+            }
+            final var pieceIndices = piece.getIndicesData() != null ? piece.getIndicesData() : sequence(count);
+            for (final var index : pieceIndices) {
+                corners.add((int) (positions[index * XYZ] / POSITION_FACTOR));
+            }
+        }
+        assertArrayEquals(indices, corners.stream().mapToInt(Integer::intValue).toArray());
+    }
+
+    /**
+     * Checks that an array of deltas of a piece has the stored deltas of each of its vertices.
+     *
+     * @param positions positions of the piece.
+     * @param stored    deltas of the stored chunk.
+     * @param values    deltas of the piece.
+     */
+    private static void assertVertexDeltas(final float[] positions, final float[] stored, final float[] values) {
+        assertEquals(positions.length, values.length);
+        for (var j = 0; j < positions.length / XYZ; j++) {
+            final var vertex = (int) (positions[j * XYZ] / POSITION_FACTOR);
+            for (var c = 0; c < XYZ; c++) {
+                assertEquals(stored[vertex * XYZ + c], values[j * XYZ + c]);
+            }
+        }
+    }
+
+    /**
+     * Gets the bits of every delta of a vertex of a piece.
+     *
+     * @param piece  piece of the split chunk.
+     * @param vertex vertex of the piece.
+     * @return bits of the deltas of every target that has them.
+     */
+    private static int[] deltaBits(final DataChunk piece, final int vertex) {
+        final var result = new ArrayList<Integer>();
+        for (final var target : piece.getMorphTargets()) {
+            for (final var values : Arrays.asList(target.getPositionDeltas(), target.getNormalDeltas())) {
+                if (values != null) {
+                    for (var c = 0; c < XYZ; c++) {
+                        result.add(Float.floatToRawIntBits(values[vertex * XYZ + c]));
+                    }
+                }
+            }
+        }
+        return result.stream().mapToInt(Integer::intValue).toArray();
     }
 }

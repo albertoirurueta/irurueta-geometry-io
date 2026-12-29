@@ -40,14 +40,20 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * {@code CUBICSPLINE} interpolations. Times are in seconds. Quaternions, which glTF stores as x, y, z, w, are given as
  * (a, b, c, d), scalar first. Angles are in radians. The tangents of {@code CUBICSPLINE} are derivatives per second.
  * <p>
+ * The weights of the morph targets of a node (path {@code weights}) can also be animated with those interpolations, if
+ * the node has morph targets in the given hierarchy. Their output accessor is {@code SCALAR} and has one element for
+ * each keyframe and target (and three times as many with {@code CUBICSPLINE}, where each keyframe has all the incoming
+ * tangents, then all the values and then all the outgoing tangents). It has floats or normalised bytes or shorts.
+ * <p>
  * The channels with the path {@code pointer} of {@code KHR_animation_pointer} can animate those properties, the
  * visibility of a node, the base and emissive colours of a material and the values of a camera. Their node is ignored.
  * Their values can have integer components, normalised or not, except the visibility, which needs unsigned bytes (any
  * value but 0 is visible) and {@code STEP}. Emissive colours are multiplied by the emissive strength of the material.
  * <p>
  * Channels with the path of a node but without a node or whose node is not reached by the scene, channels with the path
- * {@code weights}, and channels with the path {@code pointer} that have no pointer or whose pointer is not supported,
- * are skipped, and their data is not read.
+ * {@code weights} of a node without morph targets, and channels with the path {@code pointer} that have no pointer or
+ * whose pointer is not supported (such as those to the weights of a node or a mesh), are skipped, and their data is not
+ * read.
  * <p>
  * Keyframes are held in the heap. Instances are not thread safe.
  */
@@ -187,7 +193,8 @@ public final class GLTFAnimationReader {
                 if (channel.pointer() != null) {
                     target = resolver.resolve(channel.pointer());
                 }
-            } else if (channel.node() >= 0 && !PATH_WEIGHTS.equals(path) && sceneNodes[channel.node()] >= 0) {
+            } else if (channel.node() >= 0 && sceneNodes[channel.node()] >= 0
+                    && (!KEY_WEIGHTS.equals(path) || morphTargetCount(sceneNodes[channel.node()]) > 0)) {
                 target = new GLTFPointerResolver.Target(propertyOf(path, owner), sceneNodes[channel.node()],
                         NO_FACTOR);
             }
@@ -302,7 +309,8 @@ public final class GLTFAnimationReader {
      * @param keyframes           number of keyframes.
      * @param elementsPerKeyframe number of elements of the accessor for each keyframe.
      * @return one array for each element of a keyframe, with the values of all the keyframes multiplied by the factor
-     * of the target. Quaternions are (a, b, c, d), and visibilities are 0 or 1.
+     * of the target. Quaternions are (a, b, c, d), visibilities are 0 or 1, and morph weights have one value for each
+     * morph target of the node.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the accessor is not valid.
      */
@@ -312,43 +320,59 @@ public final class GLTFAnimationReader {
         final var property = target.property();
         final var rotation = property == AnimationChannel.Property.ROTATION;
         final var visibility = property == AnimationChannel.Property.VISIBILITY;
+        final var weights = property == AnimationChannel.Property.MORPH_WEIGHTS;
         final var accessor = document.getAccessors().get(index);
         final var valid = pointer ? isValidPointerComponentType(accessor, visibility)
-                : isValidComponentType(accessor, rotation);
+                : isValidComponentType(accessor, rotation || weights);
         if (!valid) {
             final String values;
             if (pointer) {
                 values = visibility ? "visibility" : "pointers";
+            } else if (weights) {
+                values = "morph weights";
             } else {
                 values = rotation ? "rotations" : "translations and scales";
             }
             throw new GeometryDataException(ACCESSOR + index + " has a component type that is not valid for "
                     + values);
         }
-        final var components = property.getComponentCount();
-        final var elements = (long) keyframes * elementsPerKeyframe;
-        final var reader = accessors.open(index, typeOf(components), elements);
+        final var components = weights ? morphTargetCount(target.index()) : property.getComponentCount();
+        // each weight is an element of the accessor, whereas the other values are one element for each keyframe
+        final var accessorComponents = weights ? 1 : components;
+        final var length = arrayLength(keyframes, components);
+        final var elements = (long) elementsPerKeyframe * (length / accessorComponents);
+        final var reader = accessors.open(index, typeOf(accessorComponents), elements);
 
-        final var result = new double[elementsPerKeyframe][arrayLength(keyframes, components)];
-        final var block = new float[(int) Math.min(elements, BLOCK_SIZE) * components];
+        final var result = new double[elementsPerKeyframe][length];
+        final var block = new float[(int) Math.min(elements, BLOCK_SIZE) * accessorComponents];
         // glTF stores quaternions as x, y, z, w, and the scalar part goes first in the model
         final var shift = rotation ? 1 : 0;
         final var factor = target.factor();
         for (var start = 0L; start < elements; start += BLOCK_SIZE) {
             final var n = (int) Math.min(BLOCK_SIZE, elements - start);
             reader.readFloats(start, n, block, 0);
-            for (var i = 0; i < n; i++) {
-                final var element = start + i;
-                final var values = result[(int) (element % elementsPerKeyframe)];
-                final var offset = (int) (element / elementsPerKeyframe) * components;
-                for (var c = 0; c < components; c++) {
-                    final var value = block[i * components + c];
-                    final var converted = visibility && value != 0.0f ? 1.0 : value * factor;
-                    values[offset + (c + shift) % components] = converted;
-                }
+            for (var i = 0; i < n * accessorComponents; i++) {
+                // position of the value among all those of the accessor
+                final var position = start * accessorComponents + i;
+                final var group = position / components;
+                final var values = result[(int) (group % elementsPerKeyframe)];
+                final var offset = (int) (group / elementsPerKeyframe) * components;
+                final var value = block[i];
+                final var converted = visibility && value != 0.0f ? 1.0 : value * factor;
+                values[offset + (int) ((position + shift) % components)] = converted;
             }
         }
         return result;
+    }
+
+    /**
+     * Gets the number of morph targets of a node.
+     *
+     * @param node index of the node in the scene.
+     * @return number of morph targets, 0 if it has none.
+     */
+    private int morphTargetCount(final int node) {
+        return hierarchy.scene().getNode(node).getMorphTargetCount();
     }
 
     /**
@@ -392,23 +416,25 @@ public final class GLTFAnimationReader {
             case KEY_TRANSLATION -> AnimationChannel.Property.TRANSLATION;
             case KEY_ROTATION -> AnimationChannel.Property.ROTATION;
             case KEY_SCALE -> AnimationChannel.Property.SCALE;
+            case KEY_WEIGHTS -> AnimationChannel.Property.MORPH_WEIGHTS;
             default -> throw new GeometryDataException(owner + ": path " + path + " is not supported");
         };
     }
 
     /**
      * Indicates whether the values of an output accessor can have its component type: floats, or also normalised
-     * bytes and shorts for rotations.
+     * bytes and shorts for rotations and morph weights.
      *
-     * @param accessor accessor.
-     * @param rotation whether the values are rotations.
+     * @param accessor          accessor.
+     * @param normalizedAllowed whether the values are rotations or morph weights.
      * @return true if it is valid.
      */
-    private static boolean isValidComponentType(final GLTFDocument.Accessor accessor, final boolean rotation) {
+    private static boolean isValidComponentType(final GLTFDocument.Accessor accessor,
+                                                final boolean normalizedAllowed) {
         return switch (accessor.componentType()) {
             case COMPONENT_TYPE_FLOAT -> true;
             case COMPONENT_TYPE_BYTE, COMPONENT_TYPE_UNSIGNED_BYTE, COMPONENT_TYPE_SHORT,
-                    COMPONENT_TYPE_UNSIGNED_SHORT -> rotation && accessor.normalized();
+                    COMPONENT_TYPE_UNSIGNED_SHORT -> normalizedAllowed && accessor.normalized();
             default -> false;
         };
     }

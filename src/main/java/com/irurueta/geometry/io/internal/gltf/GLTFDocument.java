@@ -37,8 +37,9 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * meshes, nodes and scenes) as the immutable records declared here, which are read in any order of keys and ignoring
  * the keys that are unknown. Animations are not parsed when the file is opened, only when {@link #readAnimations()} is
  * called, so that a file with wrong animations can still be read as a static one. The same happens with cameras
- * ({@link #readCameras()}), with skins ({@link #readSkins()}) and with the camera, the visibility and the skin of the
- * nodes ({@link #readNodeAttributes()}). The binary data is never read nor
+ * ({@link #readCameras()}), with skins ({@link #readSkins()}), with the camera, the visibility, the skin and the morph
+ * weights of the nodes ({@link #readNodeAttributes()}) and with the morph targets of the meshes
+ * ({@link #readMeshMorphs()}). The binary data is never read nor
  * kept: the contents of the BIN chunk are given as a range of the file access ({@link #getBinaryChunkStart()},
  * {@link #getBinaryChunkLength()}), external files are only named, and the position of a {@code data:} URI is kept
  * ({@link Buffer#dataUriPosition()},
@@ -70,7 +71,7 @@ public final class GLTFDocument {
 
     /**
      * Nesting of the object that contains a member of the root object, used to resume parsing at the position of the
-     * animations, the cameras, the skins or the nodes.
+     * animations, the cameras, the skins, the nodes or the meshes.
      */
     private static final int ROOT_MEMBER_DEPTH = 1;
 
@@ -311,6 +312,11 @@ public final class GLTFDocument {
     private long nodesPosition = -1;
 
     /**
+     * Position of the value of the meshes, or -1 if there are none.
+     */
+    private long meshesPosition = -1;
+
+    /**
      * Version of the asset, or null if it is absent.
      */
     private String version;
@@ -512,7 +518,8 @@ public final class GLTFDocument {
     }
 
     /**
-     * Parses the camera, the visibility and the skin of each node, which are not parsed when the file is opened. It
+     * Parses the camera, the visibility, the skin and the morph weights of each node, which are not parsed when the
+     * file is opened. It
      * moves the file access, and every call parses them again.
      *
      * @return attributes of each node in the order of the file, or an empty list if there are no nodes.
@@ -533,6 +540,32 @@ public final class GLTFDocument {
             throw new GeometryDataException("The nodes are repeated");
         }
         return Collections.unmodifiableList(attributes);
+    }
+
+    /**
+     * Parses the morph targets of the meshes, their default weights and their names, which are not parsed when the file
+     * is opened. It moves the file access, and every call parses them again.
+     * <p>
+     * The indices of the accessors of the targets are checked. The names are the {@code targetNames} of the
+     * {@code extras} of a mesh, which are free data: they are ignored, never rejected, if they are not an array of
+     * strings. Neither the number of targets of each primitive nor the number of weights or names is checked.
+     *
+     * @return morph data of each mesh in the order of the file, or an empty list if there are no meshes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the morph data is not valid, an accessor is out of range or the meshes are
+     *                               repeated.
+     */
+    public List<MeshMorphs> readMeshMorphs() throws IOException, GeometryDataException {
+        final var morphs = new ArrayList<MeshMorphs>();
+        if (meshesPosition >= 0) {
+            final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
+            parser.seek(meshesPosition, ROOT_MEMBER_DEPTH);
+            parseArray(parser, morphs, this::parseMeshMorphs);
+        }
+        if (morphs.size() != meshes.size()) {
+            throw new GeometryDataException("The meshes are repeated");
+        }
+        return Collections.unmodifiableList(morphs);
     }
 
     /**
@@ -706,7 +739,10 @@ public final class GLTFDocument {
                 case KEY_SAMPLERS -> parseArray(parser, samplers, (p, i) -> parseSampler(p));
                 case KEY_TEXTURES -> parseArray(parser, textures, (p, i) -> parseTexture(p));
                 case KEY_MATERIALS -> parseArray(parser, materials, this::parseMaterial);
-                case KEY_MESHES -> parseArray(parser, meshes, this::parseMesh);
+                case KEY_MESHES -> {
+                    meshesPosition = parser.getPosition();
+                    parseArray(parser, meshes, this::parseMesh);
+                }
                 case KEY_NODES -> {
                     nodesPosition = parser.getPosition();
                     parseArray(parser, nodes, (p, i) -> parseNode(p));
@@ -1387,6 +1423,157 @@ public final class GLTFDocument {
     }
 
     /**
+     * Parses the morph data of a mesh.
+     *
+     * @param parser parser positioned at the value.
+     * @param index  index of the element.
+     * @return morph data of the mesh.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or an accessor is out of range.
+     */
+    private MeshMorphs parseMeshMorphs(final JsonParser parser, final int index)
+            throws IOException, GeometryDataException {
+        final var targets = new ArrayList<List<Map<String, Integer>>>();
+        List<Double> weights = null;
+        List<String> targetNames = null;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            switch (parser.nextName()) {
+                case KEY_WEIGHTS -> weights = parseWeights(parser);
+                case KEY_EXTRAS -> targetNames = parseExtrasTargetNames(parser);
+                case KEY_PRIMITIVES -> parseArray(parser, targets, (p, i) -> parsePrimitiveTargets(p, index, i));
+                default -> parser.skipValue();
+            }
+        }
+        parser.endObject();
+        return new MeshMorphs(weights, targetNames, targets);
+    }
+
+    /**
+     * Parses the morph targets of a primitive.
+     *
+     * @param parser parser positioned at the primitive.
+     * @param mesh   index of the mesh.
+     * @param index  index of the primitive in the mesh.
+     * @return attributes of each target, or an empty list if the primitive has no targets.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or an accessor is out of range.
+     */
+    private List<Map<String, Integer>> parsePrimitiveTargets(final JsonParser parser, final int mesh, final int index)
+            throws IOException, GeometryDataException {
+        final var targets = new ArrayList<Map<String, Integer>>();
+        parser.beginObject();
+        while (parser.hasNext()) {
+            if (KEY_TARGETS.equals(parser.nextName())) {
+                targets.clear();
+                parseArray(parser, targets, (p, i) -> parseTargetAttributes(p,
+                        field(primitiveAt(mesh, index), at(KEY_TARGETS, i))));
+            } else {
+                parser.skipValue();
+            }
+        }
+        parser.endObject();
+        return targets;
+    }
+
+    /**
+     * Parses the attributes of a morph target.
+     *
+     * @param parser parser positioned at the value.
+     * @param owner  description of the target.
+     * @return accessor of each attribute.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or an accessor is out of range.
+     */
+    private Map<String, Integer> parseTargetAttributes(final JsonParser parser, final String owner)
+            throws IOException, GeometryDataException {
+        final var attributes = new HashMap<String, Integer>();
+        parser.beginObject();
+        while (parser.hasNext()) {
+            final var attribute = parser.nextName();
+            final var accessor = parser.nextInt();
+            checkIndex(field(owner, attribute), accessor, accessors.size());
+            attributes.put(attribute, accessor);
+        }
+        parser.endObject();
+        return attributes;
+    }
+
+    /**
+     * Parses the names of the morph targets of the {@code extras} of a mesh, which can be any JSON value.
+     *
+     * @param parser parser positioned at the value of {@code extras}.
+     * @return names, or null if {@code extras} is not an object or has no {@code targetNames} that is an array of
+     * strings.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static List<String> parseExtrasTargetNames(final JsonParser parser)
+            throws IOException, GeometryDataException {
+        if (parser.peek() != JsonParser.Token.BEGIN_OBJECT) {
+            parser.skipValue();
+            return null;
+        }
+        List<String> targetNames = null;
+        parser.beginObject();
+        while (parser.hasNext()) {
+            if (KEY_TARGET_NAMES.equals(parser.nextName())) {
+                targetNames = parseTargetNames(parser);
+            } else {
+                parser.skipValue();
+            }
+        }
+        parser.endObject();
+        return targetNames;
+    }
+
+    /**
+     * Parses the names of the morph targets, which can be any JSON value.
+     *
+     * @param parser parser positioned at the value.
+     * @return names, or null if the value is not an array of strings.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
+     */
+    private static List<String> parseTargetNames(final JsonParser parser) throws IOException, GeometryDataException {
+        if (parser.peek() != JsonParser.Token.BEGIN_ARRAY) {
+            parser.skipValue();
+            return null;
+        }
+        final var names = new ArrayList<String>();
+        var valid = true;
+        parser.beginArray();
+        while (parser.hasNext()) {
+            if (parser.peek() == JsonParser.Token.STRING) {
+                names.add(parser.nextString());
+            } else {
+                valid = false;
+                parser.skipValue();
+            }
+        }
+        parser.endArray();
+        return valid ? names : null;
+    }
+
+    /**
+     * Parses the weights of morph targets, of which there can be any number.
+     *
+     * @param parser parser positioned at the value.
+     * @return weights.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an array of numbers.
+     */
+    private static List<Double> parseWeights(final JsonParser parser) throws IOException, GeometryDataException {
+        final var weights = new ArrayList<Double>();
+        parser.beginArray();
+        while (parser.hasNext()) {
+            weights.add(parser.nextDouble());
+        }
+        parser.endArray();
+        return weights;
+    }
+
+    /**
      * Parses a node.
      *
      * @param parser parser positioned at the value.
@@ -1625,6 +1812,7 @@ public final class GLTFDocument {
         var camera = -1;
         var skin = -1;
         var visible = true;
+        List<Double> weights = null;
         parser.beginObject();
         while (parser.hasNext()) {
             switch (parser.nextName()) {
@@ -1637,11 +1825,12 @@ public final class GLTFDocument {
                     checkIndex(field(at(KEY_NODES, index), KEY_SKIN), skin, skinCount);
                 }
                 case KEY_EXTENSIONS -> visible = parseNodeExtensions(parser);
+                case KEY_WEIGHTS -> weights = parseWeights(parser);
                 default -> parser.skipValue();
             }
         }
         parser.endObject();
-        return new NodeAttributes(camera, visible, skin);
+        return new NodeAttributes(camera, visible, skin, weights);
     }
 
     /**
@@ -2392,16 +2581,57 @@ public final class GLTFDocument {
     }
 
     /**
-     * Attributes of a node that only matter when it is animated, it holds a camera or its mesh is skinned.
+     * Morph data of a mesh.
+     *
+     * @param weights     default weights of the morph targets, or null if absent. They are copied.
+     * @param targetNames names of the morph targets, or null if absent or not an array of strings. They are copied.
+     * @param targets     for each primitive, the accessor (in range) of each attribute of each of its targets, which
+     *                    is an empty list for a primitive without targets. It is copied.
+     */
+    public record MeshMorphs(List<Double> weights, List<String> targetNames,
+                             List<List<Map<String, Integer>>> targets) {
+
+        /**
+         * Constructor. Collections are copied.
+         */
+        public MeshMorphs {
+            weights = weights != null ? List.copyOf(weights) : null;
+            targetNames = targetNames != null ? List.copyOf(targetNames) : null;
+            targets = targets.stream().map(primitive -> primitive.stream().map(Map::copyOf).toList()).toList();
+        }
+    }
+
+    /**
+     * Attributes of a node that only matter when it is animated, it holds a camera or its mesh is skinned or has morph
+     * targets.
      *
      * @param camera  index of the camera, which is valid, or -1 if absent.
      * @param visible false if {@code KHR_node_visibility} hides the node (default true).
      * @param skin    index of the skin, which is in range, or -1 if absent.
+     * @param weights weights of the morph targets of the mesh of the node, or null if absent. They are copied.
      */
-    public record NodeAttributes(int camera, boolean visible, int skin) {
+    public record NodeAttributes(int camera, boolean visible, int skin, List<Double> weights) {
 
         /**
-         * Constructor of the attributes of a node without skin.
+         * Constructor. Collections are copied.
+         */
+        public NodeAttributes {
+            weights = weights != null ? List.copyOf(weights) : null;
+        }
+
+        /**
+         * Constructor of the attributes of a node without morph weights.
+         *
+         * @param camera  index of the camera, or -1.
+         * @param visible false if the node is hidden.
+         * @param skin    index of the skin, or -1.
+         */
+        public NodeAttributes(final int camera, final boolean visible, final int skin) {
+            this(camera, visible, skin, null);
+        }
+
+        /**
+         * Constructor of the attributes of a node without skin nor morph weights.
          *
          * @param camera  index of the camera, or -1.
          * @param visible false if the node is hidden.

@@ -18,6 +18,8 @@ package com.irurueta.geometry.io;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.internal.core.TestTransformations;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -1244,6 +1246,150 @@ class DataChunkTest {
 
         assertSame(chunk, result);
         assertSame(palette, result.getJointPalette());
+    }
+
+    /**
+     * Verifies that a new chunk has no morph targets.
+     */
+    @Test
+    void constructor_whenDefault_hasNoMorphTargets() {
+        final var chunk = new DataChunk();
+
+        assertTrue(chunk.getMorphTargets().isEmpty());
+        assertFalse(chunk.areMorphTargetsAvailable());
+    }
+
+    /**
+     * Verifies that the list of morph targets is copied, keeping its order.
+     */
+    @Test
+    void setMorphTargets_whenTargets_copiesList() {
+        final var first = morphTarget();
+        final var second = morphTarget();
+        final var targets = new ArrayList<>(List.of(first, second));
+        final var chunk = new DataChunk();
+
+        chunk.setMorphTargets(targets);
+        targets.clear();
+
+        assertEquals(List.of(first, second), chunk.getMorphTargets());
+        assertTrue(chunk.areMorphTargetsAvailable());
+    }
+
+    /**
+     * Verifies that the list of morph targets cannot be modified.
+     */
+    @Test
+    void getMorphTargets_whenModified_throwsUnsupportedOperationException() {
+        final var chunk = new DataChunk();
+        chunk.setMorphTargets(new ArrayList<>(List.of(morphTarget())));
+        final var targets = chunk.getMorphTargets();
+        final var target = morphTarget();
+
+        assertThrows(UnsupportedOperationException.class, () -> targets.add(target));
+    }
+
+    /**
+     * Verifies that null removes the morph targets.
+     */
+    @Test
+    void setMorphTargets_whenNull_removesTargets() {
+        final var chunk = morphedChunk();
+
+        chunk.setMorphTargets(null);
+
+        assertTrue(chunk.getMorphTargets().isEmpty());
+        assertFalse(chunk.areMorphTargetsAvailable());
+    }
+
+    /**
+     * Verifies that a null target is rejected and the previous ones are kept.
+     */
+    @Test
+    void setMorphTargets_whenNullElement_throwsIllegalArgumentException() {
+        final var chunk = morphedChunk();
+        final var previous = chunk.getMorphTargets();
+        final var targets = Arrays.asList(morphTarget(), null);
+
+        assertThrows(IllegalArgumentException.class, () -> chunk.setMorphTargets(targets));
+        assertEquals(previous, chunk.getMorphTargets());
+    }
+
+    /**
+     * Verifies that applying a transform removes the morph targets.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenMorphTargetsAndTransform_removesTargets() throws AlgebraException {
+        final var chunk = morphedChunk();
+        chunk.setTransform(reflection());
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.areMorphTargetsAvailable());
+    }
+
+    /**
+     * Verifies that morph targets are removed also without a transform.
+     */
+    @Test
+    void applyTransform_whenMorphTargetsWithoutTransform_removesTargets() {
+        final var chunk = morphedChunk();
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.areMorphTargetsAvailable());
+    }
+
+    /**
+     * Verifies that the transformed copy has no morph targets and the original keeps them.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void withTransformApplied_whenMorphTargetsAndTransform_returnsCopyWithoutTargets() throws AlgebraException {
+        final var chunk = morphedChunk();
+        final var targets = chunk.getMorphTargets();
+        chunk.setTransform(reflection());
+
+        final var result = chunk.withTransformApplied();
+
+        assertFalse(result.areMorphTargetsAvailable());
+        assertEquals(targets, chunk.getMorphTargets());
+    }
+
+    /**
+     * Verifies that without a transform the same chunk keeps its morph targets.
+     */
+    @Test
+    void withTransformApplied_whenMorphTargetsWithoutTransform_returnsSameChunkWithTargets() {
+        final var chunk = morphedChunk();
+
+        final var result = chunk.withTransformApplied();
+
+        assertSame(chunk, result);
+        assertTrue(result.areMorphTargetsAvailable());
+    }
+
+    /**
+     * Creates a morph target without deltas.
+     *
+     * @return a new morph target.
+     */
+    private static MorphTarget morphTarget() {
+        return new MorphTarget(null, 0.0, null, null);
+    }
+
+    /**
+     * Creates a triangle chunk with a morph target.
+     *
+     * @return a new chunk.
+     */
+    private static DataChunk morphedChunk() {
+        final var chunk = triangleChunk();
+        chunk.setMorphTargets(List.of(morphTarget()));
+        return chunk;
     }
 
     /**

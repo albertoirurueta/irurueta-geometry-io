@@ -1,6 +1,6 @@
 = glTF Format
-:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their animations, cameras, node visibility and skins, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
-:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, skins, skinning, JOINTS_0, WEIGHTS_0, inverseBindMatrices, Draco, meshopt, PBR
+:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their animations, cameras, node visibility, skins and morph targets, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
+:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, skins, skinning, JOINTS_0, WEIGHTS_0, inverseBindMatrices, morph targets, targets, morph weights, targetNames, Draco, meshopt, PBR
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -226,7 +226,7 @@ animated reading the data stays in the coordinates of the mesh and the matrix is
 lines and triangles. Primitives without indices use the vertices in order. Every index is checked against the vertices.
 `POSITION`, `NORMAL` (normalised; a zero or non-finite normal becomes +Z), `TEXCOORD_0`, `TEXCOORD_1`, `COLOR_0`
 and the attributes that start with `_` (which lose the underscore) are read, and `JOINTS_n` and `WEIGHTS_n` with animated
-reading (see <<_skins>>). Other attributes (`TANGENT`, `TEXCOORD_2`...) are ignored. Non-finite values are replaced by valid ones and reported by the writer as lost
+reading (see <<_skins>>), as are morph targets (see <<_morph_targets>>). Other attributes (`TANGENT`, `TEXCOORD_2`...) are ignored. Non-finite values are replaced by valid ones and reported by the writer as lost
 data.
 * *Accessors.* Every component type, normalised or not, `byteStride` (interleaved data), sparse accessors (indices strictly
 increasing) and accessors without `bufferView` (zeros) are read by blocks. All the counts and ranges are checked with `long`
@@ -258,8 +258,8 @@ so a file with a wrong animation is still read as a static one.
 | glTF | What is read
 
 | Paths
-| `translation`, `rotation` and `scale` of a node, and `pointer` (`KHR_animation_pointer`, see
-<<_animation_pointers>>).
+| `translation`, `rotation`, `scale` and `weights` (<<_morph_targets>>) of a node, and `pointer`
+(`KHR_animation_pointer`, see <<_animation_pointers>>).
 
 | Interpolations
 | `LINEAR` (the default, spherical for rotations), `STEP` and `CUBICSPLINE`, whose tangents are per second.
@@ -270,7 +270,9 @@ so a file with a wrong animation is still read as a static one.
 | Output (values)
 | `VEC3` of `FLOAT` for translation and scale. `VEC4` of `FLOAT`, or of normalised `BYTE`, `UNSIGNED_BYTE`, `SHORT` or
 `UNSIGNED_SHORT`, for rotation. As many elements as the input, or three times as many with `CUBICSPLINE` (in-tangent, value
-and out-tangent of each keyframe).
+and out-tangent of each keyframe). `SCALAR` of `FLOAT`, or of normalised `BYTE`, `UNSIGNED_BYTE`, `SHORT` or
+`UNSIGNED_SHORT`, for `weights`, with one element for each keyframe and target (three times as many with `CUBICSPLINE`,
+where each keyframe has all the in-tangents, then all the values and then all the out-tangents).
 
 | Accessors
 | As for meshes: sparse accessors, `byteStride` and accessors without `bufferView`, in a `.glb`, a data URI or an external
@@ -282,7 +284,7 @@ file.
 
 *Skipped channels.* These are left out without an error, and their data is not read:
 
-* the path `weights` (morph targets are not read);
+* the path `weights` of a node without morph targets;
 * the path `pointer` without a pointer, or with a pointer that is not supported (see <<_animation_pointers>>);
 * a channel of a node path without a node, or whose node is not reached by the scene that is read.
 
@@ -300,7 +302,7 @@ shortest path, which differs from a strict evaluation of the glTF formula.
 `getMaxVerticesInChunk()` is.
 
 `GLTFWriter` does not write animations: converting an animated file keeps the meshes and loses its animations, cameras,
-visibility, skins and hierarchy.
+visibility, skins, morph targets and hierarchy.
 
 ==== Animation pointers
 
@@ -337,7 +339,8 @@ The glTF specification leaves the others undefined, so they are *skipped* and th
 | Skipped | Example
 
 | Any other property
-| A single component (`.../baseColorFactor/3`), `metallicFactor`, texture transforms, `weights`, `extras`.
+| A single component (`.../baseColorFactor/3`), `metallicFactor`, texture transforms, `weights` of a node or a mesh
+(node weights are animated with the path `weights`), `extras`.
 
 | Index that is not valid
 | Out of range, with leading zeros, negative or too large.
@@ -436,6 +439,47 @@ ignored: the joint matrices replace it. A static reading applies it to the bind 
 
 `GLTFWriter` does not write skins, `JOINTS_n` or `WEIGHTS_n`, and does not report them as lost.
 
+=== Morph targets
+
+With `setAnimationEnabled(true)` the chunks also have their morph targets (`DataChunk.getMorphTargets()`) and each node of
+the scene its rest weights. How to use them is in xref:animations.adoc#_morph_targets[morph targets]. A static reading
+does not parse `targets`, `weights` nor `extras`, so it returns the base shape, also when the weights of the file are not
+zero, and a file where they are wrong is still read.
+
+[cols="2,3", options="header"]
+|===
+| glTF | What is read
+
+| `targets` of a primitive
+| `POSITION` and `NORMAL` deltas, as `VEC3` accessors with an element for each vertex, kept as they are (not normalised),
+also quantised or sparse. Normal deltas are ignored in a primitive without `NORMAL`.
+
+| `weights` of a node and of a mesh
+| The rest weights of the node: those of the node, else those of its mesh, else zeros. They are also the default weights
+of the targets of its chunks.
+
+| `extras.targetNames` of a mesh
+| The names of the targets, only when it is an array with one string for each target. Otherwise the targets have no name.
+
+| Channels with the path `weights`
+| Animations of all the weights of a node, see <<_animations>>.
+|===
+
+*Skipped*, without an error: `TANGENT` and any other attribute of a target; a target without `POSITION` nor `NORMAL` is
+kept without deltas, so that the weights keep their positions; and `KHR_animation_pointer` pointers to the weights of a
+node or a mesh.
+
+*Errors* (`GeometryDataException`):
+
+* from `read()`: primitives of a mesh with different numbers of targets, or a mesh or a node whose weights are not one finite
+value for each target (only for the meshes that the scene reaches); and an attribute of a target that refers to an
+accessor that does not exist;
+* from `next()`: an accessor of deltas that is not valid, for instance one that is not a `VEC3` with an element for each
+vertex, or a position delta that is not finite. A normal delta that is not finite becomes 0, and normals are reported as
+repaired.
+
+`GLTFWriter` does not write morph targets, and does not report them as lost: a morphed chunk is written in its base shape.
+
 === Detection
 
 `GeometryReader.create(File)` recognises glTF (`GeometryFormat.GLTF`, the last constant of the
@@ -524,14 +568,14 @@ coordinates other than 0 or 1, or whose texture has no image, is ignored.
 * *Compression.* Files that require `KHR_draco_mesh_compression` or `EXT_meshopt_compression` are *rejected* with a clear
 `GeometryDataException` that names the extension (for example `The file requires Draco compressed data: KHR_draco_mesh_compression
 compression is not supported`). Decompressors would need a library, which is not added.
-* *Not read and not written:* morph target animations, animation pointers other than the supported ones (see
-<<_animation_pointers>>), morph targets, lights, `TANGENT`, `TEXCOORD_2` and above, and
-`extras`. Any other extension in `extensionsRequired` is rejected by name; `KHR_node_visibility` and
+* *Not read and not written:* animation pointers other than the supported ones (see
+<<_animation_pointers>>), lights, `TANGENT` (of meshes and of morph targets), `TEXCOORD_2` and above, and
+`extras` other than the `targetNames` of a mesh. Any other extension in `extensionsRequired` is rejected by name; `KHR_node_visibility` and
 `KHR_animation_pointer` are accepted also when animated reading is disabled.
-* *Not written:* cameras, node visibility, pointer animations and skins (with `JOINTS_n` and `WEIGHTS_n`) are read but
-`GLTFWriter` does not write them.
+* *Not written:* cameras, node visibility, pointer animations, skins (with `JOINTS_n` and `WEIGHTS_n`) and morph targets
+(with their weights) are read but `GLTFWriter` does not write them.
 * *Node hierarchy and animations when writing.* Both can be read (see xref:animations.adoc[]), but `GLTFWriter` writes one
-node for each chunk, without parents, and no animations, cameras, visibility or skins.
+node for each chunk, without parents, and no animations, cameras, visibility, skins or morph targets.
 * *glTF 1.0* (and a `minVersion` over 2.0) is rejected.
 * Remote buffers and images are never downloaded.
 

@@ -29,12 +29,15 @@ import com.irurueta.geometry.Transform4x4;
  * ({@code Transform4x4.normalMatrix}), after which it is normalised. The results are in the space of the scene: the
  * matrix of the node of the chunk must not be applied to them.
  * <p>
+ * A chunk with morph targets ({@link DataChunk#getMorphTargets()}) is first morphed with the weights that its node has
+ * in the pose, as {@link ChunkMorpher} does, and then skinned. A chunk without targets does not need a node.
+ * <p>
  * The weighted sum of matrices is computed here because {@code com.irurueta.geometry.Transform4x4} of
  * irurueta-geometry has no weighted sum of matrices and no operation that uses a different matrix for each point.
  * <p>
- * The only memory that {@link #skin} allocates, except to report an error, is the array of joint matrices, which is
- * kept by the instance and grows when a chunk has more joints ({@link DataChunk#getJointCount()}) than any chunk
- * before.
+ * The only memory that {@link #skin} allocates, except to report an error, is kept by the instance in arrays that only
+ * grow: that of the joint matrices, when a chunk has more joints ({@link DataChunk#getJointCount()}) than any chunk
+ * before, and those of the weights of morph targets, when a chunk has more targets than any chunk before.
  * <p>
  * Instances are not safe for several threads: use one instance, and one pose, for each thread. The chunk and the scene
  * can be shared by all of them.
@@ -50,6 +53,16 @@ public final class ChunkSkinner {
      * Number of values of a column of a 4 x 4 matrix.
      */
     private static final int COLUMN_LENGTH = 4;
+
+    /**
+     * Morphs each vertex before it is skinned.
+     */
+    private final ChunkMorpher morpher = new ChunkMorpher();
+
+    /**
+     * Scratch array with the morphed position or normal of a vertex, in the space of the mesh.
+     */
+    private final double[] vector = new double[VECTOR_LENGTH];
 
     /**
      * Scratch array with the weighted sum of the joint matrices of a vertex, in column-major order. It goes from the
@@ -80,15 +93,18 @@ public final class ChunkSkinner {
      * are in the space of the scene, while the positions and normals of the chunk are those of the bind shape, in the
      * space of the mesh.
      * <p>
+     * A chunk with morph targets is morphed with the weights of its node before being skinned.
+     * <p>
      * A vertex whose weighted matrix has no inverse transpose (for example, because a scale is 0) keeps the normal of
-     * the chunk, which is copied as it is. A normal of length 0 is not normalised. A joint with a weight of 0 is
-     * ignored.
+     * the chunk, morphed if it has targets, which is copied as it is. A normal of length 0 is not normalised. A joint
+     * with a weight of 0 is ignored.
      * <p>
      * The chunk is not changed, unless its own arrays are given as destination, which is only advisable if the caller
      * accepts losing the bind shape: the chunk cannot be skinned again afterwards. In that case the offset must be 0.
      * Otherwise destinations must not overlap the arrays of the chunk, nor each other.
      *
-     * @param chunk           chunk with positions, joint indices, joint weights and a skin of the scene of the pose.
+     * @param chunk           chunk with positions, joint indices, joint weights and a skin of the scene of the pose, and
+     *                        a node of that scene if it has morph targets.
      * @param pose            pose that deforms the chunk.
      * @param positions       array where the (x, y, z) positions of all the vertices are stored consecutively.
      * @param positionsOffset position of the first value in the array of positions.
@@ -100,8 +116,11 @@ public final class ChunkSkinner {
      *                                  the chunk is too short for its vertices; the skin is not one of the scene of the
      *                                  pose; a joint index with a weight other than 0 is not a joint of the chunk, that
      *                                  is, it is not lower than {@link DataChunk#getJointCount()}; a value of the joint
-     *                                  palette is not a joint of the skin; or a destination array is null (positions)
-     *                                  or too short. Nothing is written in that case.
+     *                                  palette is not a joint of the skin; the chunk has morph targets and its node is
+     *                                  null, is not one of the scene of the pose or does not have as many weights as
+     *                                  the chunk has targets; an array of deltas of a target is too short; or a
+     *                                  destination array is null (positions) or too short. Nothing is written in that
+     *                                  case.
      */
     public void skin(final DataChunk chunk, final ScenePose pose, final float[] positions, final int positionsOffset,
                      final float[] normals, final int normalsOffset) {
@@ -117,15 +136,17 @@ public final class ChunkSkinner {
         if (normals != null) {
             ScenePose.checkResult(normals, normalsOffset, length);
         }
+        morpher.load(chunk, pose, normals != null);
         loadJointMatrices(chunk, pose);
 
-        final var chunkNormals = chunk.getNormalsData();
         for (var vertex = 0; vertex < vertices; vertex++) {
             blend(chunk, vertex);
             final var position = vertex * VECTOR_LENGTH;
-            transformPosition(coords, position, positions, positionsOffset + position);
+            morpher.readPosition(chunk, position, vector);
+            transformPosition(positions, positionsOffset + position);
             if (normals != null) {
-                transformNormal(chunkNormals, position, normals, normalsOffset + position);
+                morpher.readNormal(chunk, position, vector);
+                transformNormal(normals, normalsOffset + position);
             }
         }
     }
@@ -184,18 +205,16 @@ public final class ChunkSkinner {
     }
 
     /**
-     * Applies {@link #blendedMatrix} to a position, taking it from the space of the mesh to the space of the scene.
+     * Applies {@link #blendedMatrix} to the position in {@link #vector}, taking it from the space of the mesh to the
+     * space of the scene.
      *
-     * @param source       positions of the chunk.
-     * @param sourceOffset position of the first value to read.
-     * @param result       array where the position is stored, which can be the source.
+     * @param result       array where the position is stored.
      * @param resultOffset position of the first value to write.
      */
-    private void transformPosition(final float[] source, final int sourceOffset, final float[] result,
-                                   final int resultOffset) {
-        final double x = source[sourceOffset];
-        final double y = source[sourceOffset + 1];
-        final double z = source[sourceOffset + 2];
+    private void transformPosition(final float[] result, final int resultOffset) {
+        final var x = vector[0];
+        final var y = vector[1];
+        final var z = vector[2];
         for (var row = 0; row < VECTOR_LENGTH; row++) {
             result[resultOffset + row] = (float) (blendedMatrix[row] * x
                     + blendedMatrix[COLUMN_LENGTH + row] * y
@@ -205,23 +224,23 @@ public final class ChunkSkinner {
     }
 
     /**
-     * Applies the inverse transpose of {@link #blendedMatrix} to a normal and normalises it, taking it from the space
-     * of the mesh to the space of the scene. The normal is copied if that matrix does not exist.
+     * Applies the inverse transpose of {@link #blendedMatrix} to the normal in {@link #vector} and normalises it,
+     * taking it from the space of the mesh to the space of the scene. The normal is copied if that matrix does not
+     * exist.
      *
-     * @param source       normals of the chunk.
-     * @param sourceOffset position of the first value to read.
-     * @param result       array where the normal is stored, which can be the source.
+     * @param result       array where the normal is stored.
      * @param resultOffset position of the first value to write.
      */
-    private void transformNormal(final float[] source, final int sourceOffset, final float[] result,
-                                 final int resultOffset) {
+    private void transformNormal(final float[] result, final int resultOffset) {
         if (!Transform4x4.normalMatrix(blendedMatrix, 0, normalMatrix, 0)) {
-            System.arraycopy(source, sourceOffset, result, resultOffset, VECTOR_LENGTH);
+            for (var i = 0; i < VECTOR_LENGTH; i++) {
+                result[resultOffset + i] = (float) vector[i];
+            }
             return;
         }
-        final double x = source[sourceOffset];
-        final double y = source[sourceOffset + 1];
-        final double z = source[sourceOffset + 2];
+        final var x = vector[0];
+        final var y = vector[1];
+        final var z = vector[2];
         final var resultX = normalMatrix[0] * x + normalMatrix[VECTOR_LENGTH] * y
                 + normalMatrix[2 * VECTOR_LENGTH] * z;
         final var resultY = normalMatrix[1] * x + normalMatrix[VECTOR_LENGTH + 1] * y

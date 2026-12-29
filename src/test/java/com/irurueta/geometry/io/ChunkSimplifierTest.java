@@ -777,6 +777,69 @@ class ChunkSimplifierTest {
     }
 
     /**
+     * A morphed surface in two chunks, rigid or skinned, is simplified keeping its morph targets, with a delta for
+     * each vertex and without opening the border between the chunks when every target has a weight of 1.
+     *
+     * @param skinned whether the surface is also skinned.
+     * @throws GeometryDataException never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void simplify_whenMorphedSurfaceInTwoChunks_keepsTargetsWithoutGaps(final boolean skinned)
+            throws GeometryDataException {
+        final var builder = new Scene.Builder();
+        final var joints = new int[SKIN_JOINTS];
+        for (var i = 0; i < SKIN_JOINTS; i++) {
+            joints[i] = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        }
+        final var meshNode = builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.setNodeMorphWeights(meshNode, new double[]{1.0, 1.0});
+        final var skin = new SceneSkin(null, joints, null, SceneSkin.NO_SKELETON_ROOT);
+        builder.addSkin(skin);
+        final var scene = builder.build();
+        final var chunks = new ArrayList<DataChunk>();
+        for (final var x : new float[]{0.0f, BORDER_X}) {
+            final var chunk = skinned ? skinnedGrid(skin, x) : grid(x, BORDER_X);
+            chunk.setNode(scene.getNode(meshNode));
+            chunk.setMorphTargets(morphTargets(chunk.getVerticesCoordinatesData()));
+            chunks.add(chunk);
+        }
+
+        final var result = ratioSimplifier().simplify(chunks);
+
+        assertEquals(chunks.size(), result.size());
+        final var borders = new ArrayList<Set<String>>();
+        final var pose = new ScenePose(scene);
+        for (var i = 0; i < result.size(); i++) {
+            final var chunk = result.get(i);
+            assertTrue(triangles(chunk) > 0);
+            assertTrue(triangles(chunk) < triangles(chunks.get(i)));
+            final var length = chunk.getVerticesCoordinatesData().length;
+            assertEquals(chunks.get(i).getMorphTargets().size(), chunk.getMorphTargets().size());
+            for (final var target : chunk.getMorphTargets()) {
+                assertEquals(length, target.getPositionDeltas().length);
+            }
+
+            final var morphed = new float[length];
+            if (skinned) {
+                new ChunkSkinner().skin(chunk, pose, morphed, 0, null, 0);
+            } else {
+                new ChunkMorpher().morph(chunk, pose, morphed, 0, null, 0);
+            }
+            final var bind = chunk.getVerticesCoordinatesData();
+            final var border = new HashSet<String>();
+            for (var v = 0; v < length; v += XYZ) {
+                if (Math.abs(bind[v] - BORDER_X) <= TOLERANCE) {
+                    border.add(Arrays.toString(Arrays.copyOfRange(morphed, v, v + XYZ)));
+                }
+            }
+            borders.add(border);
+        }
+        assertFalse(borders.getFirst().isEmpty());
+        assertEquals(borders.getFirst(), borders.getLast());
+    }
+
+    /**
      * Creates a simplifier with the target ratio of the tests.
      *
      * @return a new simplifier.
@@ -1042,5 +1105,24 @@ class ChunkSimplifierTest {
             assertFalse(first.isEmpty());
             assertEquals(first, skinnedBorder(result.getLast(), skinner, pose), "at " + angle);
         }
+    }
+    /**
+     * Creates two morph targets whose position deltas only depend on the position of each vertex, so that chunks that
+     * share a border have the same deltas on it.
+     *
+     * @param coords positions of the vertices.
+     * @return morph targets.
+     */
+    private static List<MorphTarget> morphTargets(final float[] coords) {
+        final var first = new float[coords.length];
+        final var second = new float[coords.length];
+        for (var i = 0; i < coords.length; i += XYZ) {
+            final var x = coords[i];
+            final var y = coords[i + 1];
+            first[i + 2] = x * (1.0f - x) * y;
+            second[i] = y / CELLS;
+            second[i + 2] = x * x;
+        }
+        return List.of(new MorphTarget(null, 0.0, first, null), new MorphTarget(null, 0.0, second, null));
     }
 }

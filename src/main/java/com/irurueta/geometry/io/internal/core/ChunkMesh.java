@@ -17,6 +17,7 @@ package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.mesh.TriangleMesh3D;
@@ -32,6 +33,16 @@ import java.util.List;
  * whose value is the position of the chunk in the list. Colours, both sets of texture coordinates and the vertex
  * attributes are packed in the extra attributes of the mesh. Each chunk has its own layout of them, so chunks can
  * have different attributes: values are never mixed between groups, and unused components are zero.
+ * <p>
+ * <b>Morph targets.</b> The position deltas and normal deltas of each morph target of a chunk are packed in the extra
+ * attributes too, after the vertex attributes and before the joint weights, so a simplification of the mesh
+ * interpolates them linearly along each collapsed edge, as any other attribute (interpolated normal deltas are not
+ * normalised). The chunks that are returned have new {@link MorphTarget} instances with the same names, default weights
+ * and order, with arrays for the same deltas that their source had (a null array stays null). Deltas are not
+ * transformed with the chunk: they stay in the space of its mesh, as the coordinates of the chunks that are returned.
+ * Coordinates of the mesh are those of the base shape, which is where a simplification of the mesh measures its error.
+ * The extra attributes of the mesh, and hence the heap, grow with the number of vertices times the number of targets
+ * of one chunk times 3 values (positions only or normals only) or 6 values (both).
  * <p>
  * <b>Skinned chunks.</b> A chunk with joint indices and weights adds one extra component for each joint of its skin
  * that it uses with a positive weight, in ascending order of joint of the skin, which holds the weight of that joint
@@ -175,11 +186,11 @@ public final class ChunkMesh {
      * group.
      * <p>
      * Each new chunk is in the local coordinates of its source, has only the attributes its source has (with the same
-     * storage type and components), and keeps its material, name, primitive type, colour components, transformation,
-     * skin, joint palette and number of influences per vertex. A source with indices results in a chunk with indices,
-     * whose vertices keep the order they have in the mesh; vertices not used by any triangle are dropped. A source
-     * without indices results in a chunk without them, with three vertices per triangle. A group without triangles
-     * results in a chunk with empty arrays.
+     * storage type and components) and the morph targets of its source, and keeps its material, name, primitive type,
+     * colour components, transformation, skin, joint palette and number of influences per vertex. A source with
+     * indices results in a chunk with indices, whose vertices keep the order they have in the mesh; vertices not used
+     * by any triangle are dropped. A source without indices results in a chunk without them, with three vertices per
+     * triangle. A group without triangles results in a chunk with empty arrays.
      *
      * @param mesh   mesh to be split. No vertex can be used by triangles of different groups.
      * @param chunks the chunks that were joined, in the same order.
@@ -319,8 +330,8 @@ public final class ChunkMesh {
     }
 
     /**
-     * Gets the number of values per vertex that the colours, texture coordinates and vertex attributes of a chunk use
-     * in the extra attributes of a mesh.
+     * Gets the number of values per vertex that the colours, texture coordinates, vertex attributes and morph targets
+     * of a chunk use in the extra attributes of a mesh.
      *
      * @param chunk chunk.
      * @return number of components.
@@ -341,6 +352,14 @@ public final class ChunkMesh {
         }
         for (final var attribute : chunk.getVertexAttributes()) {
             result += attribute.getComponents();
+        }
+        for (final var target : chunk.getMorphTargets()) {
+            if (target.getPositionDeltas() != null) {
+                result += XYZ;
+            }
+            if (target.getNormalDeltas() != null) {
+                result += XYZ;
+            }
         }
         return result;
     }
@@ -436,8 +455,8 @@ public final class ChunkMesh {
     }
 
     /**
-     * Packs the colours, texture coordinates, vertex attributes and joint weights of a chunk into the extra attributes
-     * of the mesh.
+     * Packs the colours, texture coordinates, vertex attributes, morph target deltas and joint weights of a chunk into
+     * the extra attributes of the mesh.
      *
      * @param chunk  chunk.
      * @param joints joints of the skin used by the chunk, in ascending order.
@@ -464,6 +483,10 @@ public final class ChunkMesh {
         offset = pack(chunk.getSecondTextureCoordinatesData(), UV, count, offset, stride, extra);
         for (final var attribute : chunk.getVertexAttributes()) {
             offset = pack(attribute.getValues(), attribute.getComponents(), count, offset, stride, extra);
+        }
+        for (final var target : chunk.getMorphTargets()) {
+            offset = pack(target.getPositionDeltas(), XYZ, count, offset, stride, extra);
+            offset = pack(target.getNormalDeltas(), XYZ, count, offset, stride, extra);
         }
         if (joints.length > 0) {
             packInfluences(chunk, joints, count, offset, stride, extra);
@@ -601,8 +624,8 @@ public final class ChunkMesh {
     }
 
     /**
-     * Sets the colours, texture coordinates, vertex attributes, joint indices and joint weights of a new chunk, in the
-     * order used by {@link #joinExtra}.
+     * Sets the colours, texture coordinates, vertex attributes, morph targets, joint indices and joint weights of a new
+     * chunk, in the order used by {@link #joinExtra}.
      *
      * @param source    source chunk.
      * @param selection mesh vertices of the new chunk.
@@ -641,11 +664,44 @@ public final class ChunkMesh {
                     unpack(extra, stride, offset, size, selection)));
             offset += size;
         }
+        offset = splitMorphTargets(source, selection, extra, stride, offset, chunk);
         if (source.isJointIndicesDataAvailable()) {
             final var joints = usedJoints(source);
             splitInfluences(candidateIndices(joints, source.getJointPalette()), selection, extra, stride, offset,
                     chunk);
         }
+    }
+
+    /**
+     * Sets the morph targets of a new chunk from the deltas in the extra attributes of the mesh.
+     *
+     * @param source    source chunk.
+     * @param selection mesh vertices of the new chunk.
+     * @param extra     extra attributes of the mesh, or null if there are none.
+     * @param stride    number of components of the extra attributes.
+     * @param offset    position of the first delta within the components of a vertex.
+     * @param chunk     new chunk.
+     * @return position of the first component after the deltas.
+     */
+    private static int splitMorphTargets(final DataChunk source, final int[] selection, final float[] extra,
+                                         final int stride, final int offset, final DataChunk chunk) {
+        var next = offset;
+        final var result = new ArrayList<MorphTarget>(source.getMorphTargets().size());
+        for (final var target : source.getMorphTargets()) {
+            float[] positions = null;
+            if (target.getPositionDeltas() != null) {
+                positions = unpack(extra, stride, next, XYZ, selection);
+                next += XYZ;
+            }
+            float[] normals = null;
+            if (target.getNormalDeltas() != null) {
+                normals = unpack(extra, stride, next, XYZ, selection);
+                next += XYZ;
+            }
+            result.add(new MorphTarget(target.getName(), target.getDefaultWeight(), positions, normals));
+        }
+        chunk.setMorphTargets(result);
+        return next;
     }
 
     /**

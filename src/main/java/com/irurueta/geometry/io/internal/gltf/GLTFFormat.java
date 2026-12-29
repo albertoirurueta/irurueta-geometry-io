@@ -607,6 +607,23 @@ public final class GLTFFormat {
     static final String KEY_EXTRAS = "extras";
 
     /**
+     * JSON key {@code targets}, the morph targets of a primitive.
+     */
+    static final String KEY_TARGETS = "targets";
+
+    /**
+     * JSON key {@code weights}, the weights of the morph targets of a mesh or a node, which is also their animation
+     * path. The paths of translation, rotation and scale are {@link #KEY_TRANSLATION}, {@link #KEY_ROTATION} and
+     * {@link #KEY_SCALE}.
+     */
+    static final String KEY_WEIGHTS = "weights";
+
+    /**
+     * JSON key {@code targetNames} of the {@code extras} of a mesh, the names of its morph targets.
+     */
+    static final String KEY_TARGET_NAMES = "targetNames";
+
+    /**
      * JSON key {@code pbrMetallicRoughness}.
      */
     static final String KEY_PBR_METALLIC_ROUGHNESS = "pbrMetallicRoughness";
@@ -821,12 +838,6 @@ public final class GLTFFormat {
      * the set.
      */
     static final String ATTRIBUTE_WEIGHTS_PREFIX = "WEIGHTS_";
-
-    /**
-     * Animation path of the weights of morph targets. The paths of translation, rotation and scale are
-     * {@link #KEY_TRANSLATION}, {@link #KEY_ROTATION} and {@link #KEY_SCALE}.
-     */
-    static final String PATH_WEIGHTS = "weights";
 
     /**
      * Animation path of {@code KHR_animation_pointer}, which is also the JSON key of its pointer.

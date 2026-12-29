@@ -1,13 +1,13 @@
 = Scene Hierarchy and Animation
-:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, and a complete Java example.
-:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS
+:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, morph targets with a vertex shader or ChunkMorpher, and a complete Java example.
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS, morph targets, blend shapes, MorphTarget, morph weights, ChunkMorpher, GL_MAX_VERTEX_ATTRIBS
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
 A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials,
-the skins and the animations of the file. `GLTFReader` is the
+the skins, the morph targets and the animations of the file. `GLTFReader` is the
 only one that does today, see xref:format-gltf.adoc[].
 
 == What the library does and what the renderer does
@@ -32,6 +32,10 @@ joint weights and, with a limit of joints, its joint palette.
 | Computes the joint matrices of a skin or of a chunk in a pose (`ScenePose.getJointMatrices` and
 `getChunkJointMatrices`), and can apply them on the CPU (`ChunkSkinner`).
 | Deforms the vertices, typically in a vertex shader, see <<_skinned_meshes>>.
+
+| Gives each chunk with the deltas of its morph targets and, in the pose, the weights of each node. It can apply them on
+the CPU (`ChunkMorpher`).
+| Adds the weighted deltas to the base shape, before skinning, see <<_morph_targets>>.
 
 | Computes the global matrix and the normal matrix of every node, the view and projection matrices of the cameras, and
 the current colours and visibility (`ScenePose`).
@@ -76,6 +80,16 @@ classDiagram
         getMaxJointsInChunk() int
         setMaxJointsInChunk(int)
     }
+    class MorphTarget {
+        getName() String
+        getDefaultWeight() double
+        getPositionDeltas() float[]
+        getNormalDeltas() float[]
+    }
+    class ChunkMorpher {
+        morph(DataChunk, ScenePose, float[], int, float[], int)
+        morph(DataChunk, float[], float[], int, float[], int)
+    }
     class Scene {
         getNodeCount() int
         getNode(int) SceneNode
@@ -100,6 +114,8 @@ classDiagram
         getCameraIndex() int
         getCamera() SceneCamera
         isVisible() boolean
+        getMorphTargetCount() int
+        getMorphWeights() double[]
     }
     class SceneCamera {
         getType() Type
@@ -127,6 +143,7 @@ classDiagram
         getInterpolation() Interpolation
         getTimes() double[]
         getValues() double[]
+        getComponentCount() int
     }
     class AnimationSampler {
         sample(double, ScenePose)
@@ -147,6 +164,8 @@ classDiagram
         isGlobalVisible(int) boolean
         getJointMatrices(SceneSkin, float[], int)
         getChunkJointMatrices(DataChunk, float[], int)
+        setMorphWeights(int, double[], int)
+        getMorphWeights(int, float[], int)
     }
     class DataChunk {
         getNode() SceneNode
@@ -156,6 +175,7 @@ classDiagram
         getInfluencesPerVertex() int
         getJointPalette() int[]
         getJointCount() int
+        getMorphTargets() List
     }
     class ChunkSkinner {
         skin(DataChunk, ScenePose, float[], int, float[], int)
@@ -180,12 +200,15 @@ classDiagram
     DataChunk --> "0..1" SceneSkin
     ChunkSkinner ..> DataChunk : reads
     ChunkSkinner ..> ScenePose : reads
+    DataChunk "1" --> "0..*" MorphTarget
+    ChunkMorpher ..> DataChunk : reads
+    ChunkMorpher ..> ScenePose : reads
 ....
 
 == Scene and nodes
 
 A `Scene` is immutable and can be shared by several threads. It is held in the heap: its size grows with the number of
-nodes and joints of skins, not with the number of vertices or faces, which are still read in chunks.
+nodes, joints of skins and morph weights, not with the number of vertices or faces, which are still read in chunks.
 
 * Nodes are numbered from 0 to `getNodeCount() - 1`, and *a parent always has a lower index than its children*.
   `getNodes()` gives them all and `getRootNodes()` those without a parent.
@@ -200,8 +223,9 @@ nodes and joints of skins, not with the number of vertices or faces, which are s
   (`addCamera` and `addMaterial`, which return their index), the camera and visibility of its nodes (`setNodeCamera`, with
   `Scene.NO_CAMERA` to remove it, and `setNodeVisible`) and then its animations with `addAnimation`, which refuses a
   channel of a node, material or camera that has not been added, or of a property of the other type of camera. Skins are
-  added with `addSkin`, which returns their index and needs the nodes of their joints and skeleton root. None of
-  these changes a scene that was already built.
+  added with `addSkin`, which returns their index and needs the nodes of their joints and skeleton root. The rest
+  weights of the morph targets of a node are set with `setNodeMorphWeights`, before the animations that change them. None
+  of these changes a scene that was already built.
 * A node has a camera (`getCameraIndex()`, -1 if none, and `getCamera()`) and its own visibility in the rest pose
   (`isVisible()`, true by default, without its ancestors).
 * `getCameras()` and `getMaterials()` give unmodifiable lists in order of addition; for a file, in the order of the file.
@@ -253,6 +277,7 @@ With animated reading enabled, a chunk of `GLTFReader` is different from the fla
   `getMaxVerticesInChunk()` vertices keeps the node in every piece.
 
 `applyTransform()` transforms the data and clears the node, because the vertices are no longer in the space of the node.
+It also removes the <<_morph_targets,morph targets>> and the skin of the chunk.
 
 [WARNING]
 ====
@@ -504,14 +529,16 @@ final var normals = new float[positions.length];                 // or null, not
 skinner.skin(chunk, pose, positions, 0, normals, 0);
 ----
 
-The results are in the space of the scene, so the node matrix must not be applied to them. Normals are transformed by the
+The results are in the space of the scene, so the node matrix must not be applied to them. A chunk with
+<<_morph_targets,morph targets>> is first morphed with the weights of its node in the pose, so do not morph it again. Normals are transformed by the
 inverse transpose of the blended matrix and normalised; if that matrix has none, the normal of the chunk is copied. The
-chunk is not changed. The only memory that `skin` allocates, except to report an error, is an array of joint matrices that
-grows when a chunk has more joints (`getJointCount()`) than any before. It works the same with and without a palette.
+chunk is not changed. The only memory that `skin` allocates, except to report an error, is kept in arrays that only grow:
+that of the joint matrices, when a chunk has more joints (`getJointCount()`) than any before, and those of the morph
+weights, when a chunk has more targets than any before. It works the same with and without a palette.
 Instances are not thread safe. It throws `IllegalArgumentException`,
 before writing anything, for a chunk without positions, joints, weights or skin, normals asked for a chunk without them, a
-skin of another scene, a joint index that is not in the chunk, a palette value that is not a joint of the skin or an array
-that is too short.
+skin of another scene, a joint index that is not in the chunk, a palette value that is not a joint of the skin, a morphed
+chunk whose node is missing, is not of the scene or has another number of weights, or an array that is too short.
 
 === Memory and speed of skinned meshes
 
@@ -581,6 +608,211 @@ A file of 32 490 000 vertices and 64 957 202 triangles (2.2 GB, lattice 20 x 5, 
 limit of joints (543 chunks, 98 MB of heap) and 15.5 to 16.3 s with a limit of 30 (8552 chunks of 7596 triangles on
 average, 126 MB of heap). It was not measured in random order.
 
+== Morph targets
+
+A morph target (also called blend shape or shape key) is another shape of a mesh, stored as the difference (*delta*)
+between that shape and the base one. Each target has a weight, and animating the weights deforms the mesh, for example
+to move a face. With animated reading enabled, `GLTFReader` reads the targets of the file
+(xref:format-gltf.adoc#_morph_targets[morph targets of glTF]). With animated reading disabled they are ignored, weights
+included, and chunks have the base shape.
+
+The formulas are:
+
+`position = base + sum(weight[i] * delta[i])`
+
+and the same for normals, which are normalised afterwards. Morphing is applied *before* skinning.
+
+=== Targets of a chunk
+
+`DataChunk.getMorphTargets()` gives an unmodifiable list of `MorphTarget`, empty by default
+(`areMorphTargetsAvailable()`). The position `i` in the list is that of the weight `i` of the node. Each target has:
+
+[cols="2,3", options="header"]
+|===
+| `MorphTarget` | Content
+
+| `getName()`
+| Name of the target, or `null`.
+
+| `getDefaultWeight()`
+| Weight of the target in the rest pose of the node of the chunk, finite.
+
+| `getPositionDeltas()`
+| `float[]`, x, y, z for each vertex of the chunk, or `null` if the target does not move positions.
+
+| `getNormalDeltas()`
+| `float[]`, x, y, z for each vertex, or `null` if it does not change normals.
+|===
+
+The arrays are kept by reference, as in `DataChunk`, so they can be uploaded as they are. The vertices, normals and
+*bounding box* of a chunk are those of the *base shape*, so a morphed shape can go out of the box. A primitive divided
+because of `getMaxVerticesInChunk()` or of a limit of joints keeps its targets in every piece, and a vertex that two
+pieces share has the same deltas in both. `applyTransform()` and `withTransformApplied()` remove the targets, because the
+deltas are in the space of the mesh. `setMorphTargets` replaces them by code.
+
+=== Weights of a node
+
+Weights belong to the *node*, not to the mesh: two nodes that place the same mesh can have different weights, and each
+one gives its own chunks. `SceneNode.getMorphTargetCount()` is the number of targets of a node (0 if it has none) and
+`SceneNode.getMorphWeights()` a copy of its rest weights. A `ScenePose` holds the current ones:
+
+* `getMorphTargetCount(node)`;
+* `setMorphWeights(node, weights, offset)` sets one finite value for each target. They are not clamped, and they can be
+negative or over 1;
+* `getMorphWeights(node, result, offset)` writes them as finite `float` values, ready for `glUniform1fv`;
+* `reset()` restores the rest weights and `blend` interpolates them linearly. Changing them does not invalidate the
+matrices.
+
+=== Animating weights
+
+A channel with `Property.MORPH_WEIGHTS` animates all the weights of a node at once. The number of values of each keyframe
+is the number of targets, so it depends on the channel: `AnimationChannel.getComponentCount()` gives it, while
+`Property.getComponentCount()` returns 0 for this property. It must be the number of values divided by the number of
+keyframes, exactly and at least 1, and it must be the number of targets of the node (`Scene.Builder.addAnimation` and the
+`AnimationSampler` constructor throw `IllegalArgumentException` otherwise). Every interpolation is accepted.
+`AnimationSampler.sample` writes the weights into the pose, without touching the transform of the node.
+
+[source,java]
+----
+final var sampler = new AnimationSampler(scene, scene.getAnimations().get(0));
+final var pose = new ScenePose(scene);
+final var weights = new float[2];   // the number of targets of the node
+
+// for each frame
+sampler.sample(PlaybackMode.LOOP.toAnimationTime(elapsedSeconds, sampler.getAnimation().getDuration()), pose);
+pose.getMorphWeights(chunk.getNode().getIndex(), weights, 0);
+----
+
+=== Morphing in a vertex shader
+
+[mermaid]
+....
+flowchart LR
+    B["Base positions and normals of the chunk"] --> M["Add the deltas of the targets times their weights"]
+    W["ScenePose.getMorphWeights of the node"] --> M
+    M --> Q{"Skinned chunk?"}
+    Q -->|Yes| J["Joint matrices"]
+    Q -->|No| N["Matrix of the node"]
+....
+
+Upload the deltas of each target as vertex attributes and the weights as uniforms. This shader morphs a rigid chunk with
+2 targets that move positions and normals:
+
+[source,glsl]
+----
+#version 300 es
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec3 positionDelta0;
+layout(location = 3) in vec3 normalDelta0;
+layout(location = 4) in vec3 positionDelta1;
+layout(location = 5) in vec3 normalDelta1;
+
+uniform float morphWeights[2];
+uniform mat4 model;
+uniform mat3 normalMatrix;
+uniform mat4 view;
+uniform mat4 projection;
+
+out vec3 worldNormal;
+
+void main() {
+    vec3 morphedPosition = position + morphWeights[0] * positionDelta0 + morphWeights[1] * positionDelta1;
+    vec3 morphedNormal = normalize(normal + morphWeights[0] * normalDelta0 + morphWeights[1] * normalDelta1);
+
+    worldNormal = normalize(normalMatrix * morphedNormal);
+    gl_Position = projection * view * model * vec4(morphedPosition, 1.0);
+}
+----
+
+For a skinned chunk, do the same with `morphedPosition` and `morphedNormal` and then apply the blended joint matrix of
+<<_in_a_vertex_shader>> instead of `model`. When a target has a `null` array of deltas, leave its attribute disabled:
+unless the application has changed its current value, it is read as (0, 0, 0).
+
+=== How many targets a shader can apply
+
+Vertex attributes are limited. OpenGL ES 2.0 only guarantees 8 (`GL_MAX_VERTEX_ATTRIBS`) and OpenGL ES 3.0 only 16, and
+devices can offer more. A target takes 2 attributes (position and normal deltas), or 1 with positions only. With a
+position and a normal for each vertex, plus joints and weights for a skinned chunk:
+
+[cols="3,1,1,1,1", options="header"]
+|===
+| Guaranteed attributes | Rigid, positions and normals | Rigid, positions only | Skinned, positions and normals | Skinned, positions only
+
+| 8 (OpenGL ES 2.0)
+| 3
+| 6
+| 2
+| 4
+
+| 16 (OpenGL ES 3.0)
+| 7
+| 14
+| 6
+| 12
+|===
+
+Each other attribute of the shader (texture coordinates, colours...) leaves one less, and the array of weights also uses
+uniforms, which the joint matrices need too. When a chunk has more targets than the shader takes:
+
+* upload for each frame only the targets with the largest weights (the result is exact only while no other target has a
+weight other than 0);
+* with OpenGL ES 3.0, put the deltas in a texture or a buffer and fetch them with `gl_VertexID`;
+* morph on the CPU, and upload the positions and normals.
+
+=== Morphing on the CPU
+
+`ChunkMorpher` applies the targets to the positions and, optionally, the normals of a chunk:
+
+[source,java]
+----
+final var morpher = new ChunkMorpher();                          // one for each thread
+final var positions = new float[chunk.getVerticesCoordinatesData().length];
+final var normals = new float[positions.length];                 // or null, not to compute them
+
+morpher.morph(chunk, pose, positions, 0, normals, 0);            // with the weights of the node in the pose
+morpher.morph(chunk, new float[] {0.5f, 0.0f}, positions, 0, normals, 0);   // or with weights of your own
+----
+
+The results are in the space of the *mesh*, so the matrix of the node still applies to them. Targets with a weight of 0 are
+skipped. Normals are normalised, except those of length 0, and are copied as they are when no active target changes them.
+A chunk without targets gives a copy of its data and needs no node. The only memory that `morph` allocates, except to
+report an error, is kept in arrays that only grow. Instances are not thread safe. It throws `IllegalArgumentException`,
+before writing anything, for a chunk without positions, a number of weights other than that of the targets, a node that is
+missing, is not of the scene or has another number of weights, or an array that is too short.
+
+For a skinned chunk use `ChunkSkinner` alone: it morphs and then skins.
+
+=== Memory and speed of morph targets
+
+The deltas are held in the heap with their chunk: each chunk adds 12 bytes per vertex and target (positions only or
+normals only), or 24 bytes (both). So a chunk of 65535 vertices with 2 targets of both takes about 3 MB more. Set
+`setMaxVerticesInChunk` to bound memory: without it, a whole primitive and all its deltas are in one chunk. A primitive
+over the limit is copied to a temporary file, deltas included, and divided from it.
+
+Measured with JDK 21 and `-Xmx200m`, chunks of 65535 vertices and a warm file cache, on a generated `.glb` of 2.21 GB: a
+grid of 4800 x 4800 vertices with normals, 46060802 triangles, 2 targets with position and normal deltas (half of the file)
+and a channel of weights. The previous version is the one without morph targets, which ignored them.
+
+[cols="3,2,1,2", options="header"]
+|===
+| Reading | Time (s) | Peak heap | Chunks / vertices
+
+| Static, faces in order, previous version and now | 2.0 to 2.1 | 96 MB | 380 / 24859200
+| Static, faces in random order, previous version | 112.8 | 112 MB | 2107 / 138018736
+| Static, faces in random order, now | 113.3 | 111 MB | 2107 / 138018736
+| Animated, faces in order, previous version (targets ignored) | 2.0 | not recorded | 380 / 24859200
+| Animated, faces in order, with targets | 3.7 | 99 MB | 380 / 24859200
+| Animated, faces in random order, previous version (targets ignored) | 114.2 | not recorded | 2107 / 138018736
+| Animated, faces in random order, with targets | 323.9 | 200 MB | 2107 / 138018736
+|===
+
+A static reading does not change. Reading the targets costs most with faces in random order, where it took about 2.8 times
+longer; that reading also completes with `-Xmx128m` (peak heap 123 MB). Each row of the random order and of the animated
+reading is a single run, and the static reading in order is 3 runs. The speed of morphing on the CPU, the writing of files
+and the disk used by temporary files were not measured, nor other numbers of targets.
+
 == Animations and channels
 
 An `Animation` has a name (which can be `null`), a list of channels and a duration in seconds: the time of the last
@@ -593,7 +825,7 @@ the same animation cannot animate the same property of the same target.
 
 [cols="1,2,4", options="header"]
 |===
-| Target | `Property` | Values of each keyframe (`getComponentCount()`)
+| Target | `Property` | Values of each keyframe (`AnimationChannel.getComponentCount()`)
 
 | `NODE`
 | `TRANSLATION`
@@ -610,6 +842,10 @@ the same animation cannot animate the same property of the same target.
 | `NODE`
 | `VISIBILITY`
 | 1: 1 visible, 0 hidden. Only `STEP`, and any other value or interpolation is an `IllegalArgumentException`.
+
+| `NODE`
+| `MORPH_WEIGHTS`
+| One weight for each morph target of the node, so it depends on the channel, see <<_morph_targets>>.
 
 | `MATERIAL`
 | `BASE_COLOR`
@@ -697,7 +933,7 @@ final var animation = new Animation("slide", List.of(channel));
 == Sampler
 
 An `AnimationSampler` plays one animation of one scene. `sample(time, pose)` evaluates the channels at a time in seconds
-and writes into a pose of that scene the transforms and visibility of the animated nodes, the animated colours of the
+and writes into a pose of that scene the transforms, visibility and morph weights of the animated nodes, the animated colours of the
 materials and the animated parameters of the cameras. All the channels are evaluated before the pose changes.
 
 * Times can be given in any order: the result only depends on the time. Times outside the keyframes of a channel give its
@@ -708,10 +944,12 @@ materials and the animated parameters of the cameras. All the channels are evalu
   the value of the rest transform of the scene, whatever the pose had before. A rest transform given as a matrix or as a
   list of operations is decomposed. If that is not possible (shear, or a scale of 0), all three properties need a channel,
   or the constructor throws `IllegalArgumentException`.
-* A visibility channel does not touch the transform, which does not need to be decomposed.
+* A channel of visibility or of morph weights does not touch the transform, which does not need to be decomposed.
+  A channel of weights sets all the weights of its node.
 * A material only gets the colours that have a channel, and a camera only the parameters that have one.
 * A sampler never fails because of the values of a colour or a camera. If huge keyframes overflow while they are
-  interpolated, an infinite colour value becomes the largest finite one, a colour value that is not a number becomes 0,
+  interpolated, an infinite colour value becomes the largest finite one, a colour value that is not a number becomes 0
+  (morph weights are made finite in the same way),
   and a camera parameter that is not a number becomes negative infinity, which gives no projection.
 * Call `pose.reset()` before using a pose with the sampler of another animation. Otherwise whatever only the previous
   animation changes stays as it left it.
@@ -739,8 +977,8 @@ or not finite are an `IllegalArgumentException`. With `LOOP` the elapsed time `d
 
 == Pose
 
-A `ScenePose` holds the local transform and the visibility of each node, the colours of each material and the parameters
-of each camera at a given moment. A new pose is the rest pose of its scene.
+A `ScenePose` holds the local transform, the visibility and the morph weights of each node, the colours of each material
+and the parameters of each camera at a given moment. A new pose is the rest pose of its scene.
 Changing a pose changes neither the scene nor other poses of the same scene.
 
 [cols="2,3", options="header"]
@@ -758,7 +996,10 @@ Changing a pose changes neither the scene nor other poses of the same scene.
 
 | `resetLocalTransform(node)`, `reset()`
 | `resetLocalTransform` restores the rest transform of one node; `reset` restores everything: transforms, visibility,
-colours and camera parameters.
+colours, camera parameters and morph weights.
+
+| `setMorphWeights`, `getMorphWeights`, `getMorphTargetCount`
+| See <<_morph_targets>>.
 
 | `setLocalVisible`, `isLocalVisible`, `isGlobalVisible`
 | See <<_visibility>>.
@@ -882,7 +1123,7 @@ changed.
 * Otherwise translations and scales are interpolated linearly, and rotations spherically along the shortest arc.
 * A node set as a matrix or as a list of operations is decomposed. If that is not possible in one of the two poses, the 16
   values of the two local matrices are interpolated linearly instead.
-* Colours and camera parameters are interpolated linearly. A colour is available if it is in either of the two poses.
+* Colours, camera parameters and morph weights are interpolated linearly. A colour is available if it is in either of the two poses.
 * Visibility, and a camera parameter that is not finite in either pose (an infinite far plane or a missing aspect ratio),
   come from the nearest pose: `a` for a factor below 0.5 and `b` from 0.5.
 * Poses of another `Scene`, and factors that are `NaN` or outside [0, 1], are an `IllegalArgumentException`.
@@ -1130,7 +1371,8 @@ each channel was last evaluated and a pose computes its matrices lazily, so use 
 
 Memory::
 The scene, its animations and the poses are held in the heap. Keyframes take about twice their size in `double` values,
-whatever the size of the chunks. A pose holds 42 `double` values, one `int` and three `boolean` for each node, 6 `double`
+whatever the size of the chunks. A pose holds 42 `double` values, two `int` and three `boolean` for each node, 2 `double`
+values for each morph target of each node, 6 `double`
 values for each camera and 16 `double` values and 5 `boolean` for each material, and the scene keeps the rest colours of
 each material, plus 32 `double` values to compute joint matrices. The scene keeps 16 `double` values for each joint of each
 skin. The constructors allocate everything: evaluating samplers and poses again and again allocates nothing
@@ -1138,7 +1380,8 @@ skin. The constructors allocate everything: evaluating samplers and poses again 
 
 Conversion::
 Writers still place each rigid chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each
-chunk is written as before. They do not write skins either, and `getLostFeatures()` does not report it: a skinned chunk
+chunk is written as before. They do not write morph targets: a morphed chunk is written in its base shape, whatever its
+default weights. They do not write skins either, and `getLostFeatures()` does not report it: a skinned chunk
 read with animated reading is written as its bind shape placed by the transform of its node, which glTF says to ignore for
 skinned meshes. A static reading applies the transform of the node to a skinned mesh, as for any other mesh. With a `ChunkSimplifier` (xref:simplification.adoc[]) the simplified mesh can differ from the one of a
 flattened reading: the simplifier transforms the coordinates of the mesh in `double`, while a flattened reading gives it
@@ -1148,9 +1391,9 @@ as separate surfaces, with a gap between them, see the limit of different transf
 
 == Not read yet
 
-Morph targets and lights of a file are not read. Animations, cameras, visibility and skins are read from glTF only, and
+Lights of a file are not read. Animations, cameras, visibility, skins and morph targets are read from glTF only, and
 animations only of the properties listed in xref:format-gltf.adoc#_animations[the glTF page]. No writer writes
-animations, cameras, visibility or skins, and the binary and JSON formats of the library do not store joints, weights or
+animations, cameras, visibility, skins or morph targets, and the binary and JSON formats of the library do not store joints, weights or
 joint palettes.
 
 == Related classes
@@ -1210,6 +1453,14 @@ joint palettes.
 | `ChunkSkinner`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ChunkSkinner.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ChunkSkinner.html[Javadoc]
+
+| `MorphTarget`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/MorphTarget.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/MorphTarget.html[Javadoc]
+
+| `ChunkMorpher`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ChunkMorpher.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ChunkMorpher.html[Javadoc]
 
 | `DataChunk`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]

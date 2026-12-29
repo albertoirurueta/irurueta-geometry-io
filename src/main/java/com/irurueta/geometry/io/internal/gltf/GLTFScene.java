@@ -39,8 +39,8 @@ import java.util.Objects;
  * <p>
  * This class is independent of the JSON document: it works on the small input description of its nested records
  * ({@link Node}, {@link Mesh}), which {@code GLTFDocument} adapts from the parsed JSON. Only the fields needed to
- * describe the hierarchy are present. The cameras, materials, node attributes and skins that {@link Hierarchy} adds
- * to its scene are read separately.
+ * describe the hierarchy are present. The cameras, materials, node attributes, skins and morph weights that
+ * {@link Hierarchy} adds to its scene are read separately.
  * <p>
  * The traversal is iterative (an explicit stack), so the depth of the hierarchy is not limited by the call stack.
  * Instances and scene nodes are returned in depth-first pre-order, following the order of the root nodes and of the
@@ -500,8 +500,9 @@ public final class GLTFScene {
 
         /**
          * Gets this hierarchy with cameras, materials, and the camera and visibility of its nodes in its scene. A scene
-         * is immutable, so it is built again with the same nodes, skins and animations. The scene of this hierarchy
-         * must not have cameras nor materials, so that their indices in the new scene are those of the document.
+         * is immutable, so it is built again with the same nodes, morph weights, skins and animations. The scene of
+         * this hierarchy must not have cameras nor materials, so that their indices in the new scene are those of the
+         * document.
          *
          * @param cameras    cameras of the asset, in the order of the document.
          * @param attributes attributes of the nodes of the asset, in the order of the document; empty when the asset
@@ -532,7 +533,7 @@ public final class GLTFScene {
 
         /**
          * Gets this hierarchy with animations in its scene, which replace the ones it had. A scene is immutable, so it
-         * is built again with the same nodes, cameras, materials and skins.
+         * is built again with the same nodes, morph weights, cameras, materials and skins.
          *
          * @param animations animations, whose channels use indices of nodes, materials or cameras of the scene.
          * @return hierarchy with the new scene and the same positions of the nodes.
@@ -546,7 +547,7 @@ public final class GLTFScene {
 
         /**
          * Gets this hierarchy with skins in its scene, which replace the ones it had. A scene is immutable, so it is
-         * built again with the same nodes, cameras, materials and animations.
+         * built again with the same nodes, morph weights, cameras, materials and animations.
          *
          * @param skins skins, whose joints and roots are indices of nodes of the scene. Null elements are ignored, so
          *              that the list can have one element for each skin of the document, as
@@ -557,6 +558,29 @@ public final class GLTFScene {
         public Hierarchy withSkins(final List<SceneSkin> skins) {
             final var builder = copyWithoutSkins();
             skins.stream().filter(Objects::nonNull).forEach(builder::addSkin);
+            scene.getAnimations().forEach(builder::addAnimation);
+            return new Hierarchy(builder.build(), sceneNodes);
+        }
+
+        /**
+         * Gets this hierarchy with the morph weights of its nodes in its scene, which replace the ones they had. A
+         * scene is immutable, so it is built again with the same nodes, cameras, materials, skins and animations.
+         *
+         * @param weights for each element of {@link #sceneNodes()}, the weights of its node in the rest pose, or null
+         *                if it has no morph targets. Those of nodes that are not reached are ignored.
+         * @return hierarchy with the new scene and the same positions of the nodes.
+         * @throws IllegalArgumentException if a weight of a reached node is not finite, or an animation of the scene
+         *                                  animates a different number of weights of a node.
+         */
+        public Hierarchy withMorphWeights(final List<double[]> weights) {
+            final var builder = copyScene();
+            for (var i = 0; i < weights.size(); i++) {
+                final var index = sceneNodes[i];
+                if (index != NONE) {
+                    builder.setNodeMorphWeights(index, weights.get(i));
+                }
+            }
+            // animations go last, so that they are checked against the new number of weights
             scene.getAnimations().forEach(builder::addAnimation);
             return new Hierarchy(builder.build(), sceneNodes);
         }
@@ -574,8 +598,8 @@ public final class GLTFScene {
         }
 
         /**
-         * Creates a builder with a copy of the nodes, cameras and materials of the scene, keeping their indices.
-         * Skins and animations are not copied.
+         * Creates a builder with a copy of the nodes (with their morph weights), cameras and materials of the scene,
+         * keeping their indices. Skins and animations are not copied.
          *
          * @return builder.
          */
@@ -590,6 +614,7 @@ public final class GLTFScene {
                         parent == null ? Scene.NO_PARENT : parent.getIndex(), node.getLocalTransform());
                 builder.setNodeCamera(index, node.getCameraIndex());
                 builder.setNodeVisible(index, node.isVisible());
+                builder.setNodeMorphWeights(index, node.getMorphWeights());
             }
             return builder;
         }
