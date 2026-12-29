@@ -1,6 +1,6 @@
 = Mesh simplification
 :description: How to reduce the number of triangles of a mesh with ChunkSimplifier, on a list of chunks or while converting a file with GeometryWriter.setSimplifier, with its options, what is kept and its limits of memory and face order.
-:keywords: mesh simplification, decimation, ChunkSimplifier, setSimplifier, reduce triangles, level of detail, quadric error metric, edge collapse, crease angle, UNLIMITED_VERTICES, skinned mesh, joint weights
+:keywords: mesh simplification, decimation, ChunkSimplifier, setSimplifier, reduce triangles, level of detail, quadric error metric, edge collapse, crease angle, UNLIMITED_VERTICES, skinned mesh, joint weights, morph targets
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -132,6 +132,18 @@ with different transformations that touch in the bind shape are simplified as on
 error is a distance in the space of the mesh. Writers do not write skins, so to use a simplified skinned mesh call
 `simplify` on the chunks of an animated reading, not `setSimplifier`.
 
+=== Morphed chunks
+
+A chunk with morph targets (xref:animations.adoc#_morph_targets[morph targets]) keeps them, with the same names, default
+weights and order, and with position and normal deltas for the same targets as before. The deltas are given to the
+simplifier with each vertex and are interpolated linearly, like any other attribute, when an edge collapses (interpolated
+normal deltas are not normalised). They stay in the space of the mesh of their chunk.
+
+The targets are not applied: the surface is simplified, and its error is measured, in the base shape. So the error of a
+morphed shape can be larger than the one requested, and a detail that only a target gives to a flat area of the base shape
+can be lost. Writers do not write morph targets, so to use a simplified morphed mesh call `simplify` on the chunks of an
+animated reading, not `setSimplifier`.
+
 == Limits
 
 === Interpolated attributes
@@ -179,6 +191,10 @@ of vertices multiplied by the number of joints used by one chunk (the chunk that
 if the chunks were read with one). For example, 1 million
 vertices and 64 joints are at least 256 MB for that array alone. The figures below are of rigid meshes; skinned ones were
 not measured.
+
+Morphed chunks also need more: 3 `float` values (position or normal deltas only) or 6 (both) for each vertex and target of
+one chunk, so the heap grows with the number of vertices multiplied by the number of targets. For example, 1 million
+vertices with 10 targets of both are at least 240 MB of deltas. Morphed meshes were not measured either.
 
 Measured with a ratio of 0.1, from binary PLY to PLY, on a generated grid surface with a normal for each vertex, with
 JDK 21 on 10 cores and 32 GB. The smallest heap is the smallest `-Xmx` tried that works:

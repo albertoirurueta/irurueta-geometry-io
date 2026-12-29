@@ -25,9 +25,13 @@ import java.util.Objects;
  * them. The type of the target follows from the property: see {@link Property#getTargetType()}.
  * <p>
  * Times are in seconds and must be finite and strictly increasing. Values are packed keyframe after keyframe, with
- * {@link Property#getComponentCount()} values each, in the units described by each {@link Property}. For example,
+ * {@link #getComponentCount()} values each, in the units described by each {@link Property}. For example,
  * translations and scales are (x, y, z), and rotations are quaternions (a, b, c, d), scalar first, whose norm must be
  * finite and not zero. Angles are in radians. Only rotations are treated as quaternions.
+ * <p>
+ * The number of values of a keyframe follows from the property, except for the weights of the morph targets of a node
+ * ({@link Property#MORPH_WEIGHTS}), where it is the number of values divided by the number of keyframes: one weight
+ * for each morph target, in the order of the targets. That division must be exact and give at least one weight.
  * <p>
  * The visibility of a node is 0 or 1 and can only be held until the next keyframe ({@link Interpolation#STEP}).
  * Cubic and B&eacute;zier interpolations of colours and of camera values can go out of the range of the keyframes:
@@ -51,6 +55,11 @@ public final class AnimationChannel {
      * Name of the outgoing tangents in messages.
      */
     private static final String OUT_TANGENTS = "outTangents";
+
+    /**
+     * Number of values of a property whose number of values depends on the channel.
+     */
+    private static final int CHANNEL_DEPENDENT_COMPONENTS = 0;
 
     /**
      * Number of values of a visibility or of a value of a camera.
@@ -83,6 +92,11 @@ public final class AnimationChannel {
     private final Property property;
 
     /**
+     * Number of values of each keyframe.
+     */
+    private final int componentCount;
+
+    /**
      * Interpolation between keyframes.
      */
     private final Interpolation interpolation;
@@ -107,26 +121,29 @@ public final class AnimationChannel {
      *
      * @param target        index of the target in the scene.
      * @param property      animated property.
+     * @param components    number of values of each keyframe.
      * @param interpolation interpolation between keyframes.
      * @param keyframes     keyframes owned by this instance.
      * @param trackData     keyframes given to the track, whose tangents are per second.
      * @throws IllegalArgumentException if the track rejects the keyframes, or the property is a visibility and the
      *                                  interpolation is not {@link Interpolation#STEP} or a value is not 0 or 1.
      */
-    private AnimationChannel(final int target, final Property property, final Interpolation interpolation,
-                             final Keyframes keyframes, final Keyframes trackData) {
+    private AnimationChannel(final int target, final Property property, final int components,
+                             final Interpolation interpolation, final Keyframes keyframes,
+                             final Keyframes trackData) {
         if (property == Property.VISIBILITY) {
             checkVisibility(interpolation, keyframes.values());
         }
         targetIndex = target;
         this.property = property;
+        componentCount = components;
         this.interpolation = interpolation;
         this.keyframes = keyframes;
         if (property == Property.ROTATION) {
             vectorTrack = null;
             rotationTrack = createTrack(KeyframeType.QUATERNION, interpolation, trackData);
         } else {
-            vectorTrack = createTrack(KeyframeType.vector(property.getComponentCount()), interpolation, trackData);
+            vectorTrack = createTrack(KeyframeType.vector(components), interpolation, trackData);
             rotationTrack = null;
         }
     }
@@ -141,15 +158,16 @@ public final class AnimationChannel {
      * @param values   values of the keyframes. It is copied.
      * @return the channel.
      * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
-     *                                  times are not finite and strictly increasing, the number of values is wrong,
+     *                                  times are not finite and strictly increasing, the number of values is wrong
+     *                                  (for morph weights, not a positive multiple of the number of keyframes),
      *                                  a value is not finite, a quaternion is zero, or a
      *                                  visibility is not 0 or 1 or is not held with {@link Interpolation#STEP}.
      */
     public static AnimationChannel step(final int target, final Property property, final double[] times,
                                         final double[] values) {
-        checkCommon(target, property, times, values);
+        final var components = checkCommon(target, property, times, values);
         final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, null, null, null, null);
-        return new AnimationChannel(target, property, Interpolation.STEP, keyframes, keyframes);
+        return new AnimationChannel(target, property, components, Interpolation.STEP, keyframes, keyframes);
     }
 
     /**
@@ -163,15 +181,16 @@ public final class AnimationChannel {
      * @param values   values of the keyframes. It is copied.
      * @return the channel.
      * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
-     *                                  times are not finite and strictly increasing, the number of values is wrong,
+     *                                  times are not finite and strictly increasing, the number of values is wrong
+     *                                  (for morph weights, not a positive multiple of the number of keyframes),
      *                                  a value is not finite, a quaternion is zero, or a
      *                                  visibility is not 0 or 1 or is not held with {@link Interpolation#STEP}.
      */
     public static AnimationChannel linear(final int target, final Property property, final double[] times,
                                           final double[] values) {
-        checkCommon(target, property, times, values);
+        final var components = checkCommon(target, property, times, values);
         final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, null, null, null, null);
-        return new AnimationChannel(target, property, Interpolation.LINEAR, keyframes, keyframes);
+        return new AnimationChannel(target, property, components, Interpolation.LINEAR, keyframes, keyframes);
     }
 
     /**
@@ -188,18 +207,19 @@ public final class AnimationChannel {
      * @return the channel.
      * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
      *                                  times are not finite and strictly increasing, the number of values or
-     *                                  tangents is wrong, a value or a tangent is not finite, a quaternion is
-     *                                  zero or the property is a visibility.
+     *                                  tangents is wrong (for morph weights, the number of values is not a positive
+     *                                  multiple of the number of keyframes), a value or a tangent is not finite, a
+     *                                  quaternion is zero or the property is a visibility.
      */
     public static AnimationChannel cubicSpline(final int target, final Property property, final double[] times,
                                                final double[] values, final double[] inTangents,
                                                final double[] outTangents) {
-        checkCommon(target, property, times, values);
+        final var components = checkCommon(target, property, times, values);
         checkFinite(inTangents, IN_TANGENTS);
         checkFinite(outTangents, OUT_TANGENTS);
         final var keyframes = new Keyframes(times.clone(), values.clone(), inTangents.clone(), outTangents.clone(),
                 null, null, null, null);
-        return new AnimationChannel(target, property, Interpolation.CUBICSPLINE, keyframes, keyframes);
+        return new AnimationChannel(target, property, components, Interpolation.CUBICSPLINE, keyframes, keyframes);
     }
 
     /**
@@ -218,17 +238,17 @@ public final class AnimationChannel {
      * @return the channel.
      * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
      *                                  times are not finite and strictly increasing, the number of values or
-     *                                  tangents is wrong, a value or a tangent is not finite, a tangent divided by
-     *                                  the length of its segment is not finite, a quaternion is zero or the
-     *                                  property is a visibility.
+     *                                  tangents is wrong (for morph weights, the number of values is not a positive
+     *                                  multiple of the number of keyframes), a value or a tangent is not finite, a
+     *                                  tangent divided by the length of its segment is not finite, a quaternion is
+     *                                  zero or the property is a visibility.
      */
     public static AnimationChannel hermite(final int target, final Property property, final double[] times,
                                            final double[] values, final double[] inTangents,
                                            final double[] outTangents) {
-        checkCommon(target, property, times, values);
+        final var components = checkCommon(target, property, times, values);
         checkFinite(inTangents, IN_TANGENTS);
         checkFinite(outTangents, OUT_TANGENTS);
-        final var components = property.getComponentCount();
         final var length = (long) times.length * components;
         checkLength(inTangents, length, IN_TANGENTS);
         checkLength(outTangents, length, OUT_TANGENTS);
@@ -247,7 +267,8 @@ public final class AnimationChannel {
         final var keyframes = new Keyframes(times.clone(), values.clone(), inTangents.clone(), outTangents.clone(),
                 null, null, null, null);
         final var trackData = new Keyframes(times, values, inPerSecond, outPerSecond, null, null, null, null);
-        final var result = new AnimationChannel(target, property, Interpolation.HERMITE, keyframes, trackData);
+        final var result = new AnimationChannel(target, property, components, Interpolation.HERMITE, keyframes,
+                trackData);
         // checked after the track has rejected wrong times, which also produce values that are not finite
         checkFinite(inPerSecond, "inTangents divided by the length of their segments");
         checkFinite(outPerSecond, "outTangents divided by the length of their segments");
@@ -272,8 +293,9 @@ public final class AnimationChannel {
      * @return the channel.
      * @throws IllegalArgumentException if the target is negative, an argument is null, there are no keyframes, the
      *                                  times are not finite and strictly increasing, the number of values or
-     *                                  control points is wrong, a value or control point is not finite, a
-     *                                  quaternion is zero or the property is a visibility.
+     *                                  control points is wrong (for morph weights, the number of values is not a
+     *                                  positive multiple of the number of keyframes), a value or control point is
+     *                                  not finite, a quaternion is zero or the property is a visibility.
      */
     // eight parameters, as KeyframeTrack.bezier: a segment needs the time and the value of its two control points
     @SuppressWarnings("checkstyle:ParameterNumber")
@@ -281,14 +303,14 @@ public final class AnimationChannel {
                                           final double[] values, final double[] startControlTimes,
                                           final double[] startControlValues, final double[] endControlTimes,
                                           final double[] endControlValues) {
-        checkCommon(target, property, times, values);
+        final var components = checkCommon(target, property, times, values);
         checkFinite(startControlTimes, "startControlTimes");
         checkFinite(startControlValues, "startControlValues");
         checkFinite(endControlTimes, "endControlTimes");
         checkFinite(endControlValues, "endControlValues");
         final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, startControlTimes.clone(),
                 startControlValues.clone(), endControlTimes.clone(), endControlValues.clone());
-        return new AnimationChannel(target, property, Interpolation.BEZIER, keyframes, keyframes);
+        return new AnimationChannel(target, property, components, Interpolation.BEZIER, keyframes, keyframes);
     }
 
     /**
@@ -316,6 +338,16 @@ public final class AnimationChannel {
      */
     public Property getProperty() {
         return property;
+    }
+
+    /**
+     * Gets the number of values of each keyframe: that of the property or, for morph weights, the number of values
+     * divided by the number of keyframes.
+     *
+     * @return number of values of each keyframe, at least one.
+     */
+    public int getComponentCount() {
+        return componentCount;
     }
 
     /**
@@ -445,9 +477,12 @@ public final class AnimationChannel {
      * @param property animated property.
      * @param times    times of the keyframes.
      * @param values   values of the keyframes.
-     * @throws IllegalArgumentException if the target is negative or an argument is null.
+     * @return number of values of each keyframe.
+     * @throws IllegalArgumentException if the target is negative, an argument is null, a value is not finite, or the
+     *                                  property is morph weights and the number of values is not a positive multiple
+     *                                  of the number of keyframes.
      */
-    private static void checkCommon(final int target, final Property property, final double[] times,
+    private static int checkCommon(final int target, final Property property, final double[] times,
                                     final double[] values) {
         if (target < 0) {
             throw new IllegalArgumentException("target must not be negative: " + target);
@@ -456,6 +491,24 @@ public final class AnimationChannel {
         checkNotNull(times, "times");
         // the track does not reject values that are not finite
         checkFinite(values, "values");
+        return property == Property.MORPH_WEIGHTS ? countWeights(times, values) : property.getComponentCount();
+    }
+
+    /**
+     * Gets the number of morph weights of each keyframe.
+     *
+     * @param times  times of the keyframes.
+     * @param values weights of the keyframes.
+     * @return number of weights of each keyframe.
+     * @throws IllegalArgumentException if there are no keyframes or no values, or the number of values is not a
+     *                                  multiple of the number of keyframes.
+     */
+    private static int countWeights(final double[] times, final double[] values) {
+        if (times.length == 0 || values.length == 0 || values.length % times.length != 0) {
+            throw new IllegalArgumentException("the number of values of morph weights (" + values.length
+                    + ") must be a positive multiple of the number of keyframes (" + times.length + ")");
+        }
+        return values.length / times.length;
     }
 
     /**
@@ -656,7 +709,13 @@ public final class AnimationChannel {
         /**
          * Distance to the far clipping plane of a camera, in the units of the scene.
          */
-        FAR(TargetType.CAMERA, SCALAR_COMPONENTS);
+        FAR(TargetType.CAMERA, SCALAR_COMPONENTS),
+
+        /**
+         * Weights of the morph targets of a node, one for each target, without unit. Values are not clamped. Their
+         * number depends on the channel: see {@link AnimationChannel#getComponentCount()}.
+         */
+        MORPH_WEIGHTS(TargetType.NODE, CHANNEL_DEPENDENT_COMPONENTS);
 
         /**
          * Type of the target that has the property.
@@ -664,7 +723,7 @@ public final class AnimationChannel {
         private final TargetType targetType;
 
         /**
-         * Number of values of the property.
+         * Number of values of the property, or 0 if it depends on the channel.
          */
         private final int componentCount;
 
@@ -672,7 +731,7 @@ public final class AnimationChannel {
          * Constructor.
          *
          * @param targetType     type of the target that has the property.
-         * @param componentCount number of values of the property.
+         * @param componentCount number of values of the property, or 0 if it depends on the channel.
          */
         Property(final TargetType targetType, final int componentCount) {
             this.targetType = targetType;
@@ -692,7 +751,8 @@ public final class AnimationChannel {
          * Gets the number of values of the property.
          *
          * @return number of values: 4 for rotations and base colours, 3 for translations, scales and the other
-         * colours, and 1 for visibilities and values of cameras.
+         * colours, 1 for visibilities and values of cameras, and 0 for morph weights, whose number depends on the
+         * channel (see {@link AnimationChannel#getComponentCount()}).
          */
         public int getComponentCount() {
             return componentCount;
@@ -763,7 +823,7 @@ public final class AnimationChannel {
         private Evaluator(final AnimationChannel channel) {
             if (channel.rotationTrack == null) {
                 vectorEvaluator = channel.vectorTrack.createEvaluator();
-                vector = new double[channel.property.getComponentCount()];
+                vector = new double[channel.componentCount];
                 rotationEvaluator = null;
                 rotation = null;
             } else {
@@ -778,8 +838,8 @@ public final class AnimationChannel {
          * Evaluates the channel.
          *
          * @param time   time in seconds. Infinite values are allowed.
-         * @param result array where the {@link Property#getComponentCount()} values of the property are written, which
-         *               are (a, b, c, d), scalar first, for a rotation.
+         * @param result array where the {@link AnimationChannel#getComponentCount()} values of the channel are
+         *               written, which are (a, b, c, d), scalar first, for a rotation.
          * @param offset position of the array where the first value is written.
          * @throws IllegalArgumentException  if the time is NaN.
          * @throws IndexOutOfBoundsException if the values do not fit in the array at the offset.

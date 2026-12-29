@@ -198,6 +198,16 @@ class AnimationChannelTest {
     private static final double HALF_VISIBLE = 0.5;
 
     /**
+     * Numbers of morph targets of the tested channels of weights: one and several, more than a quaternion has.
+     */
+    private static final int SEVERAL_TARGETS = 7;
+
+    /**
+     * Number of values that is not a multiple of the number of keyframes of {@link #TIMES}.
+     */
+    private static final int ODD_LENGTH = 3;
+
+    /**
      * The getters return the definition of a linear channel, without tangents or control points.
      */
     @Test
@@ -263,7 +273,7 @@ class AnimationChannelTest {
      * @param property property.
      */
     @ParameterizedTest
-    @EnumSource(Property.class)
+    @EnumSource(value = Property.class, mode = EnumSource.Mode.EXCLUDE, names = "MORPH_WEIGHTS")
     void getTargetType_whenChannelAnimatesAProperty_returnsTheTargetOfTheProperty(final Property property) {
         // a zero quaternion is not valid
         final var values = property == Property.ROTATION ? IDENTITY : new double[property.getComponentCount()];
@@ -653,6 +663,80 @@ class AnimationChannelTest {
     }
 
     /**
+     * A channel of a property other than morph weights has the number of values of its property.
+     *
+     * @param property property.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Property.class, mode = EnumSource.Mode.EXCLUDE, names = "MORPH_WEIGHTS")
+    void getComponentCount_whenChannelIsNotOfMorphWeights_returnsThatOfTheProperty(final Property property) {
+        final var values = property == Property.ROTATION ? IDENTITY : new double[property.getComponentCount()];
+
+        final var channel = AnimationChannel.step(NODE, property, new double[]{0.0}, values);
+
+        assertEquals(property.getComponentCount(), channel.getComponentCount());
+    }
+
+    /**
+     * A channel of morph weights has one value per target, and every interpolation interpolates each one on its own.
+     *
+     * @param targets       number of morph targets.
+     * @param interpolation interpolation.
+     */
+    @ParameterizedTest
+    @MethodSource("targetCountsAndInterpolations")
+    void evaluate_whenChannelIsOfMorphWeights_interpolatesEveryWeight(
+            final int targets, final Interpolation interpolation) {
+        final var values = twoKeyframes(targets, START_VALUE, END_VALUE);
+        // tangents and control points of a straight line
+        final var perSecond = filled(2 * targets, (END_VALUE - START_VALUE) / (TIMES[1] - TIMES[0]));
+        final var perSegment = filled(2 * targets, END_VALUE - START_VALUE);
+        final var third = (END_VALUE - START_VALUE) / VECTOR_LENGTH;
+        final var property = Property.MORPH_WEIGHTS;
+        final var channel = switch (interpolation) {
+            case STEP -> AnimationChannel.step(NODE, property, TIMES, values);
+            case LINEAR -> AnimationChannel.linear(NODE, property, TIMES, values);
+            case CUBICSPLINE -> AnimationChannel.cubicSpline(NODE, property, TIMES, values, perSecond, perSecond);
+            case HERMITE -> AnimationChannel.hermite(NODE, property, TIMES, values, perSegment, perSegment);
+            case BEZIER -> AnimationChannel.bezier(NODE, property, TIMES, values,
+                    new double[]{TIMES[0] + (TIMES[1] - TIMES[0]) / VECTOR_LENGTH},
+                    filled(targets, START_VALUE + third),
+                    new double[]{TIMES[1] - (TIMES[1] - TIMES[0]) / VECTOR_LENGTH},
+                    filled(targets, END_VALUE - third));
+        };
+        final var middle = interpolation == Interpolation.STEP ? START_VALUE : HALF_VALUE;
+
+        assertEquals(TargetType.NODE, channel.getTargetType());
+        assertEquals(targets, channel.getComponentCount());
+        assertArrayEquals(values, channel.getValues());
+        assertHeldEnds(channel, TIMES, filled(targets, START_VALUE), filled(targets, END_VALUE));
+        assertValue(filled(targets, middle), channel, MIDDLE_TIME);
+    }
+
+    /**
+     * Weights out of the range from 0 to 1 are not clamped, and each one keeps its place.
+     */
+    @Test
+    void evaluate_whenMorphWeightsAreOutOfRange_doesNotClampThem() {
+        final var values = new double[]{-1.0, 2.0, 3.0, -4.0};
+
+        final var channel = AnimationChannel.linear(NODE, Property.MORPH_WEIGHTS, TIMES, values);
+
+        assertValue(new double[]{1.0, -1.0}, channel, MIDDLE_TIME);
+    }
+
+    /**
+     * Calls of the factories of morph weights with a number of values that does not fit the keyframes.
+     *
+     * @param factory call with an invalid number of values.
+     */
+    @ParameterizedTest
+    @MethodSource("invalidMorphWeights")
+    void factory_whenNumberOfMorphWeightsIsWrong_throwsIllegalArgumentException(final Executable factory) {
+        assertThrows(IllegalArgumentException.class, factory);
+    }
+
+    /**
      * Every invalid argument of the factories is rejected.
      *
      * @param factory call with an invalid argument.
@@ -746,7 +830,43 @@ class AnimationChannelTest {
                 Arguments.of(Property.HALF_WIDTH, TargetType.CAMERA, SCALAR_LENGTH),
                 Arguments.of(Property.HALF_HEIGHT, TargetType.CAMERA, SCALAR_LENGTH),
                 Arguments.of(Property.NEAR, TargetType.CAMERA, SCALAR_LENGTH),
-                Arguments.of(Property.FAR, TargetType.CAMERA, SCALAR_LENGTH));
+                Arguments.of(Property.FAR, TargetType.CAMERA, SCALAR_LENGTH),
+                Arguments.of(Property.MORPH_WEIGHTS, TargetType.NODE, 0));
+    }
+
+    /**
+     * Calls of every factory with morph weights that are not a positive multiple of the number of keyframes, or
+     * without keyframes.
+     *
+     * @return the calls.
+     */
+    private static Stream<Arguments> invalidMorphWeights() {
+        final var p = Property.MORPH_WEIGHTS;
+        final var none = new double[0];
+        final var odd = new double[ODD_LENGTH];
+        final var fewer = new double[TIMES.length - 1];
+        return Stream.of(none, fewer, odd)
+                .flatMap(values -> Stream.<Executable>of(
+                        () -> AnimationChannel.step(NODE, p, TIMES, values),
+                        () -> AnimationChannel.linear(NODE, p, TIMES, values),
+                        () -> AnimationChannel.cubicSpline(NODE, p, TIMES, values, values, values),
+                        () -> AnimationChannel.hermite(NODE, p, TIMES, values, values, values),
+                        () -> AnimationChannel.bezier(NODE, p, TIMES, values, START_CONTROL_TIMES, values,
+                                END_CONTROL_TIMES, values),
+                        () -> AnimationChannel.step(NODE, p, none, values),
+                        () -> AnimationChannel.hermite(NODE, p, none, values, values, values)))
+                .map(Arguments::of);
+    }
+
+    /**
+     * One and several morph targets with every interpolation.
+     *
+     * @return the cases.
+     */
+    private static Stream<Arguments> targetCountsAndInterpolations() {
+        return Stream.of(SCALAR_LENGTH, SEVERAL_TARGETS)
+                .flatMap(targets -> Stream.of(Interpolation.values())
+                        .map(interpolation -> Arguments.of(targets, interpolation)));
     }
 
     /**

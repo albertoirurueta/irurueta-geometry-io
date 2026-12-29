@@ -20,6 +20,7 @@ import com.irurueta.geometry.io.internal.core.ChunkTransformer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Class containing a piece of 3D data read from a file.
@@ -210,6 +211,11 @@ public class DataChunk {
      * Joints of the skin that the joint indices refer to, or null.
      */
     private int[] jointPalette;
+
+    /**
+     * Morph targets of the vertices, in the order of the weights of the node. Never null.
+     */
+    private List<MorphTarget> morphTargets = List.of();
 
     /**
      * Default Constructor.
@@ -988,6 +994,45 @@ public class DataChunk {
     }
 
     /**
+     * Returns the morph targets of the vertices of this chunk, in the order of the weights of its node. The list is
+     * empty by default and cannot be modified. The size of a chunk grows with its number of vertices times its number
+     * of targets. The bounding box of a chunk is that of its base shape, so a morphed shape can exceed it.
+     *
+     * @return unmodifiable list of morph targets, empty if there are none.
+     */
+    public List<MorphTarget> getMorphTargets() {
+        return morphTargets;
+    }
+
+    /**
+     * Sets the morph targets of the vertices of this chunk, in the order of the weights of its node. The list is
+     * copied, but the arrays of each target are kept by reference. The size of a chunk grows with its number of
+     * vertices times its number of targets. The bounding box of a chunk is that of its base shape and is not changed.
+     *
+     * @param newMorphTargets morph targets, or null for none.
+     * @throws IllegalArgumentException if the list has a null element.
+     */
+    public void setMorphTargets(final List<MorphTarget> newMorphTargets) {
+        if (newMorphTargets == null) {
+            morphTargets = List.of();
+            return;
+        }
+        if (newMorphTargets.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("morph targets must not be null");
+        }
+        morphTargets = List.copyOf(newMorphTargets);
+    }
+
+    /**
+     * Indicates if the chunk has morph targets.
+     *
+     * @return true if there is at least one morph target, false otherwise.
+     */
+    public boolean areMorphTargetsAvailable() {
+        return !morphTargets.isEmpty();
+    }
+
+    /**
      * Applies the node transformation to the data of this chunk, for readers
      * that flatten a hierarchy. Coordinates and normals are transformed in
      * place (arrays are modified, not replaced), the bounding box is computed
@@ -1002,7 +1047,8 @@ public class DataChunk {
      * the vertices are no longer in the space of the node. For the same reason the
      * skin, the joint indices, the joint weights and the joint palette are always removed: the
      * matrices of the skin start at the space of the mesh. The number of
-     * influences per vertex is kept.
+     * influences per vertex is kept. The morph targets are also always removed,
+     * because their deltas are in the space of the mesh.
      */
     public void applyTransform() {
         node = null;
@@ -1010,6 +1056,7 @@ public class DataChunk {
         jointIndices = null;
         jointWeights = null;
         jointPalette = null;
+        morphTargets = List.of();
         if (transform == null) {
             return;
         }
@@ -1037,8 +1084,8 @@ public class DataChunk {
      * Gets a chunk with the node transformation applied, without modifying this one. Without a transform this chunk
      * is returned. Otherwise a new chunk shares the arrays that the transformation does not change and has copies of
      * those that {@link #applyTransform()} modifies: coordinates, normals, indices and, for triangles without
-     * indices, every per-vertex array. The new chunk has no node, skin, joint indices, joint weights or joint
-     * palette, while this chunk keeps its own.
+     * indices, every per-vertex array. The new chunk has no node, skin, joint indices, joint weights, joint
+     * palette or morph targets, while this chunk keeps its own.
      *
      * @return this chunk if it has no transform, or a new chunk with the transform applied.
      */

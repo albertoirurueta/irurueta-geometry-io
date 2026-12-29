@@ -22,7 +22,8 @@ import java.util.Arrays;
 
 /**
  * Pose of a {@link Scene}: the local transform and the visibility that each node has at a given moment, the
- * parameters of its cameras and the colours of its materials, and the matrices that result from them.
+ * parameters of its cameras, the colours of its materials and the weights of the morph targets of its nodes, and the
+ * matrices that result from them.
  * <p>
  * A new pose is the rest pose, that is, every node, camera and material has the values defined in the scene.
  * Changing a pose changes neither its scene, its materials nor other poses of the same scene.
@@ -45,12 +46,13 @@ import java.util.Arrays;
  * not exist gives {@code false} and zeros, so that a frame never fails because of the contents of a file.
  * <p>
  * Two poses of the same scene can be blended into a pose with {@link #blend(ScenePose, ScenePose, double)}. For
- * that, a pose keeps the translation, rotation and scale of each node besides its matrices. Colours and parameters
- * of cameras are interpolated linearly, and visibility is the one of the nearest pose.
+ * that, a pose keeps the translation, rotation and scale of each node besides its matrices. Colours, parameters
+ * of cameras and morph weights are interpolated linearly, and visibility is the one of the nearest pose.
  * <p>
  * All arrays are created by the constructor, and no other method allocates memory, except to report an error. A
- * pose holds in the heap 42 {@code double} values, one {@code int} and three {@code boolean} values for each node,
- * 6 {@code double} values for each camera, and 16 {@code double} and 5 {@code boolean} values for each material.
+ * pose holds in the heap 42 {@code double} values, two {@code int} and three {@code boolean} values for each node,
+ * 2 {@code double} values for each morph target of each node, 6 {@code double} values for each camera, and 16
+ * {@code double} and 5 {@code boolean} values for each material.
  * It also holds 32 {@code double} values to compute joint matrices, whatever the number of skins and joints.
  * <p>
  * Instances are not safe for several threads, not even to read them: use one pose for each thread. The scene can be
@@ -166,6 +168,11 @@ public final class ScenePose {
     private final ScenePoseColors colors;
 
     /**
+     * Morph weights of this pose.
+     */
+    private final ScenePoseMorphs morphs;
+
+    /**
      * Indicates that a visibility has changed since the global visibilities were computed.
      */
     private boolean visibilityChanged;
@@ -198,6 +205,7 @@ public final class ScenePose {
         globalVisible = new boolean[count];
         cameras = new ScenePoseCameras(scene);
         colors = new ScenePoseColors(scene);
+        morphs = new ScenePoseMorphs(scene);
         for (final var node : scene.getNodes()) {
             final var parent = node.getParent();
             parents[node.getIndex()] = parent != null ? parent.getIndex() : Scene.NO_PARENT;
@@ -297,7 +305,7 @@ public final class ScenePose {
 
     /**
      * Restores the rest pose: every node gets the local transform and the visibility that it has in the scene, and
-     * cameras and materials get their rest values.
+     * cameras, materials and morph weights get their rest values.
      */
     public void reset() {
         for (var i = 0; i < parents.length; i++) {
@@ -307,6 +315,7 @@ public final class ScenePose {
         visibilityChanged = true;
         cameras.reset();
         colors.reset();
+        morphs.reset();
     }
 
     /**
@@ -320,10 +329,10 @@ public final class ScenePose {
      * the matrix has shear or a scale is 0), the 16 values of the two local matrices are interpolated linearly
      * instead.
      * <p>
-     * Colours and parameters of cameras are interpolated linearly. A colour is available if it is in any of the two
-     * poses. A parameter that is not finite in any of the two poses (for example, an infinite far plane or an aspect
-     * ratio that is not available) and the visibility of the nodes are those of the nearest pose: {@code a} for a
-     * factor below 0.5 and {@code b} from 0.5.
+     * Colours, parameters of cameras and morph weights are interpolated linearly. A colour is available if it is in
+     * any of the two poses. A parameter that is not finite in any of the two poses (for example, an infinite far plane
+     * or an aspect ratio that is not available) and the visibility of the nodes are those of the nearest pose:
+     * {@code a} for a factor below 0.5 and {@code b} from 0.5.
      * <p>
      * The poses given are not changed, unless one of them is this one.
      *
@@ -353,6 +362,7 @@ public final class ScenePose {
         System.arraycopy(nearest.localVisible, 0, localVisible, 0, localVisible.length);
         cameras.blend(a.cameras, b.cameras, factor);
         colors.blend(a.colors, b.colors, factor);
+        morphs.blend(a.morphs, b.morphs, factor);
         changed = true;
         visibilityChanged = true;
     }
@@ -665,6 +675,43 @@ public final class ScenePose {
     public boolean getMaterialColor(final int material, final AnimationChannel.Property property,
                                     final float[] result, final int offset) {
         return colors.get(material, property, result, offset);
+    }
+
+    /**
+     * Gets the number of morph targets of a node, which is the number of weights that it has in this pose.
+     *
+     * @param node index of the node.
+     * @return number of morph targets, 0 if the node has none.
+     * @throws IllegalArgumentException if there is no node with the given index.
+     */
+    public int getMorphTargetCount(final int node) {
+        return morphs.getCount(node);
+    }
+
+    /**
+     * Sets the weights of the morph targets of a node in this pose. Matrices are not affected.
+     *
+     * @param node    index of the node.
+     * @param weights array containing one value per morph target of the node, which are copied. They are not clamped.
+     * @param offset  position of the values.
+     * @throws IllegalArgumentException if there is no node with the given index, the array is null, the range does
+     *                                  not fit in it or a value is not finite. The pose is not changed in that case.
+     */
+    public void setMorphWeights(final int node, final double[] weights, final int offset) {
+        morphs.set(node, weights, offset);
+    }
+
+    /**
+     * Writes the weights of the morph targets of a node in this pose, ready for {@code glUniform1fv}.
+     *
+     * @param node   index of the node.
+     * @param result array where one value per morph target of the node is stored.
+     * @param offset position of the values.
+     * @throws IllegalArgumentException if there is no node with the given index, the array is null or the values do
+     *                                  not fit in it. Nothing is written in that case.
+     */
+    public void getMorphWeights(final int node, final float[] result, final int offset) {
+        morphs.get(node, result, offset);
     }
 
     /**

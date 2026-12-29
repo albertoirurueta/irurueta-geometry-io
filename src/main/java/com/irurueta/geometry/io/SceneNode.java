@@ -66,12 +66,17 @@ public final class SceneNode {
     private final boolean visible;
 
     /**
+     * Morph weights of this node in the rest pose, empty if it has no morph targets.
+     */
+    private final double[] morphWeights;
+
+    /**
      * Constructor.
      *
      * @param index    index of the node in its scene.
      * @param parent   parent of the node, or null for a root.
      * @param children unmodifiable view of the children. The scene completes it before it is published.
-     * @param data     name, local transform, camera index and visibility of the node.
+     * @param data     name, local transform, camera index, visibility and morph weights of the node.
      * @param camera   camera of the node, or null.
      */
     SceneNode(final int index, final SceneNode parent, final List<SceneNode> children, final Scene.NodeData data,
@@ -83,6 +88,7 @@ public final class SceneNode {
         localTransform = data.localTransform();
         cameraIndex = data.camera();
         visible = data.visible();
+        morphWeights = data.morphWeights();
         this.camera = camera;
     }
 
@@ -156,5 +162,23 @@ public final class SceneNode {
      */
     public boolean isVisible() {
         return visible;
+    }
+
+    /**
+     * Gets the number of morph targets of this node.
+     *
+     * @return number of morph targets, 0 if it has none.
+     */
+    public int getMorphTargetCount() {
+        return morphWeights.length;
+    }
+
+    /**
+     * Gets the weights of the morph targets of this node in the rest pose.
+     *
+     * @return copy of the weights, one per morph target, empty if there are none.
+     */
+    public double[] getMorphWeights() {
+        return morphWeights.clone();
     }
 }

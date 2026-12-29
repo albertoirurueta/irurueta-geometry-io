@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Morph targets: new types `MorphTarget` and `ChunkMorpher` (CPU morphing of positions and normals),
+  `DataChunk.getMorphTargets()`, `setMorphTargets()` and `areMorphTargetsAvailable()`,
+  `Scene.Builder.setNodeMorphWeights()`, `SceneNode.getMorphTargetCount()` and `getMorphWeights()`,
+  `ScenePose.getMorphTargetCount()`, `setMorphWeights()` and `getMorphWeights()`,
+  `AnimationChannel.Property.MORPH_WEIGHTS` and `AnimationChannel.getComponentCount()`. With animated reading enabled,
+  `GLTFReader` reads glTF morph targets, weights, target names and `weights` channels, so a file with wrong morph data
+  then fails to read. `ChunkSkinner` morphs before skinning, `ChunkSimplifier` keeps the targets, and `applyTransform()`
+  and `withTransformApplied()` remove them. No writer writes morph targets. No new dependency.
 - Joint palettes: `AnimatableReader.setMaxJointsInChunk()`, `getMaxJointsInChunk()` and `UNLIMITED_JOINTS`,
   `DataChunk.getJointPalette()`, `setJointPalette()`, `isJointPaletteAvailable()` and `getJointCount()`, and
   `ScenePose.getChunkJointMatrices()`. With a limit, each skinned chunk has a palette of the joints that it uses, and
@@ -31,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   interpolations of the translation, rotation and scale of nodes), `AnimationSampler`, which evaluates an animation at a
   time in seconds into a `ScenePose` without allocating memory, and `PlaybackMode` (`ONCE`, `LOOP`, `PING_PONG`).
   `Scene.getAnimations()`, `Scene.Builder.addAnimation()` and `ScenePose.blend()`. With animated reading enabled,
-  `GLTFReader` reads the node animations of glTF (`weights` channels are skipped), so a file with a wrong
+  `GLTFReader` reads the node animations of glTF (`weights` channels are read only for nodes with morph targets, see above), so a file with a wrong
   animation then fails to read. `GLTFWriter` does not write animations. No new dependency.
 - `AnimatableReader`, implemented by `GLTFReader`: with `setAnimationEnabled(true)` the node hierarchy of a glTF file is
   kept instead of flattened. New types `Scene`, `Scene.Builder`, `SceneNode`, `NodeTransform`, `TransformOperation` and

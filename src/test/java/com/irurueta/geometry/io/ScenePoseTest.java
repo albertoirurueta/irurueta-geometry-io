@@ -196,6 +196,26 @@ class ScenePoseTest {
     private static final int PLAIN = 1;
 
     /**
+     * Index of the node with two morph targets of the morph scene.
+     */
+    private static final int TWO_TARGETS = 0;
+
+    /**
+     * Index of the node without morph targets of the morph scene.
+     */
+    private static final int NO_TARGETS = 1;
+
+    /**
+     * Index of the node with three morph targets of the morph scene.
+     */
+    private static final int THREE_TARGETS = 2;
+
+    /**
+     * Number of morph targets of the node that has three of them.
+     */
+    private static final int THREE_WEIGHTS = 3;
+
+    /**
      * Vertical field of view whose half has a tangent of 0.5.
      */
     private static final double FIELD_OF_VIEW = 2.0 * Math.atan(0.5);
@@ -1783,6 +1803,185 @@ class ScenePoseTest {
     }
 
     /**
+     * The rest pose has the weights of the scene, and each node as many as morph targets.
+     */
+    @Test
+    void getMorphWeights_whenPoseIsNew_returnsWeightsOfScene() {
+        final var pose = new ScenePose(morphScene());
+
+        assertAll(
+                () -> assertEquals(2, pose.getMorphTargetCount(TWO_TARGETS)),
+                () -> assertEquals(0, pose.getMorphTargetCount(NO_TARGETS)),
+                () -> assertEquals(THREE_WEIGHTS, pose.getMorphTargetCount(THREE_TARGETS)),
+                () -> assertArrayEquals(new float[]{0.25f, 0.5f}, morphWeights(pose, TWO_TARGETS)),
+                () -> assertArrayEquals(new float[]{-1.0f, 0.0f, 2.0f}, morphWeights(pose, THREE_TARGETS)));
+    }
+
+    /**
+     * Weights are read and written at the offsets given, only for their node, without changing the scene.
+     */
+    @Test
+    void setMorphWeights_whenArraysHaveOffsets_changesOnlyThatNode() {
+        final var scene = morphScene();
+        final var pose = new ScenePose(scene);
+        final var weights = new double[]{9.0, 9.0, 9.0, 3.0, 4.0, 5.0, 9.0};
+        final var result = untouched(2 * OFFSET + THREE_WEIGHTS);
+
+        pose.setMorphWeights(THREE_TARGETS, weights, OFFSET);
+        pose.getMorphWeights(THREE_TARGETS, result, OFFSET);
+
+        assertAll(
+                () -> assertArrayEquals(new float[]{UNTOUCHED, UNTOUCHED, UNTOUCHED, 3.0f, 4.0f, 5.0f, UNTOUCHED,
+                        UNTOUCHED, UNTOUCHED}, result),
+                () -> assertArrayEquals(new float[]{0.25f, 0.5f}, morphWeights(pose, TWO_TARGETS)),
+                () -> assertArrayEquals(new double[]{-1.0, 0.0, 2.0},
+                        scene.getNode(THREE_TARGETS).getMorphWeights()));
+    }
+
+    /**
+     * A node without morph targets takes no weights and writes none.
+     */
+    @Test
+    void setMorphWeights_whenNodeHasNoTargets_changesNothing() {
+        final var pose = new ScenePose(morphScene());
+        final var result = untouched(OFFSET);
+
+        pose.setMorphWeights(NO_TARGETS, new double[0], 0);
+        pose.getMorphWeights(NO_TARGETS, result, OFFSET);
+
+        assertAll(
+                () -> assertArrayEquals(untouched(OFFSET), result),
+                () -> assertArrayEquals(new float[]{0.25f, 0.5f}, morphWeights(pose, TWO_TARGETS)),
+                () -> assertArrayEquals(new float[]{-1.0f, 0.0f, 2.0f}, morphWeights(pose, THREE_TARGETS)));
+    }
+
+    /**
+     * Invalid arguments are rejected, and the pose keeps its weights.
+     */
+    @Test
+    void setMorphWeights_whenArgumentsAreInvalid_leavesPoseUnchanged() {
+        final var pose = new ScenePose(morphScene());
+        final var weights = new double[]{1.0, 2.0};
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.setMorphWeights(-1, weights, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeights(THREE_TARGETS + 1, weights, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeights(TWO_TARGETS, null, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeights(TWO_TARGETS, weights, -1)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeights(TWO_TARGETS, weights, 1)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeights(TWO_TARGETS, new double[]{1.0, Double.NaN}, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeights(TWO_TARGETS, new double[]{1.0, Double.POSITIVE_INFINITY}, 0)));
+        assertArrayEquals(new float[]{0.25f, 0.5f}, morphWeights(pose, TWO_TARGETS));
+    }
+
+    /**
+     * Invalid arguments are rejected, and nothing is written.
+     */
+    @Test
+    void getMorphWeights_whenArgumentsAreInvalid_writesNothing() {
+        final var pose = new ScenePose(morphScene());
+        final var result = untouched(2);
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.getMorphTargetCount(-1)),
+                () -> assertThrows(IllegalArgumentException.class, () -> pose.getMorphWeights(-1, result, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getMorphWeights(TWO_TARGETS, null, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getMorphWeights(TWO_TARGETS, result, -1)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.getMorphWeights(TWO_TARGETS, result, 1)));
+        assertArrayEquals(untouched(2), result);
+    }
+
+    /**
+     * Resetting restores the weights of the scene.
+     */
+    @Test
+    void reset_whenMorphWeightsWereChanged_restoresWeightsOfScene() {
+        final var pose = new ScenePose(morphScene());
+        pose.setMorphWeights(TWO_TARGETS, new double[]{7.0, 8.0}, 0);
+
+        pose.reset();
+
+        assertArrayEquals(new float[]{0.25f, 0.5f}, morphWeights(pose, TWO_TARGETS));
+    }
+
+    /**
+     * Weights are interpolated linearly, and are exactly those of one pose for the factors 0 and 1.
+     *
+     * @param factor blending factor.
+     * @param first  expected first weight of the node with two targets.
+     * @param second expected second weight of that node.
+     */
+    @ParameterizedTest
+    @CsvSource({"0.0, 0.25, 0.5", "0.25, 1.1875, -0.125", "1.0, 4.0, -2.0"})
+    void blend_whenPosesHaveMorphWeights_interpolatesThem(final double factor, final float first,
+                                                          final float second) {
+        final var scene = morphScene();
+        final var a = new ScenePose(scene);
+        final var b = new ScenePose(scene);
+        b.setMorphWeights(TWO_TARGETS, new double[]{4.0, -2.0}, 0);
+        final var pose = new ScenePose(scene);
+
+        pose.blend(a, b, factor);
+
+        assertAll(
+                () -> assertArrayEquals(new float[]{first, second}, morphWeights(pose, TWO_TARGETS)),
+                () -> assertArrayEquals(new float[]{-1.0f, 0.0f, 2.0f}, morphWeights(pose, THREE_TARGETS)),
+                () -> assertArrayEquals(new float[]{4.0f, -2.0f}, morphWeights(b, TWO_TARGETS)));
+    }
+
+    /**
+     * The blended pose can be any of the two poses.
+     *
+     * @param intoFirst true to blend into the first pose, false into the second one.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void blend_whenResultIsOneOfThePosesWithMorphWeights_interpolatesThem(final boolean intoFirst) {
+        final var scene = morphScene();
+        final var a = new ScenePose(scene);
+        final var b = new ScenePose(scene);
+        b.setMorphWeights(TWO_TARGETS, new double[]{4.0, -2.0}, 0);
+        final var pose = intoFirst ? a : b;
+
+        pose.blend(a, b, HALF);
+
+        assertArrayEquals(new float[]{2.125f, -0.75f}, morphWeights(pose, TWO_TARGETS));
+    }
+
+    /**
+     * Setting, blending, reading and resetting morph weights repeatedly allocates no memory.
+     */
+    @Test
+    void getMorphWeights_whenPoseIsEvaluatedRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = morphScene();
+        final var pose = new ScenePose(scene);
+        final var other = new ScenePose(scene);
+        final var weights = new double[]{1.0, 2.0, 3.0};
+        final var result = new float[weights.length];
+        final var threadId = Thread.currentThread().threadId();
+        useMorphsRepeatedly(pose, other, WARM_UP, weights, result);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        useMorphsRepeatedly(pose, other, ITERATIONS, weights, result);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
      * Blends two poses with factors that include both ends and reads the global matrices.
      *
      * @param pose       pose where the result is stored.
@@ -2034,6 +2233,53 @@ class ScenePoseTest {
 
         assertEquals(available, pose.getMaterialColor(material, property, result, 0));
         assertArrayEquals(expected, result, TOLERANCE);
+    }
+
+    /**
+     * Creates a scene with a node with two morph targets, a node without them and a node with three.
+     *
+     * @return the scene.
+     */
+    private static Scene morphScene() {
+        final var builder = new Scene.Builder();
+        builder.addNode("two", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode("none", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode("three", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.setNodeMorphWeights(TWO_TARGETS, new double[]{0.25, 0.5});
+        builder.setNodeMorphWeights(THREE_TARGETS, new double[]{-1.0, 0.0, 2.0});
+        return builder.build();
+    }
+
+    /**
+     * Gets the morph weights of a node of a pose.
+     *
+     * @param pose the pose.
+     * @param node index of the node.
+     * @return the weights.
+     */
+    private static float[] morphWeights(final ScenePose pose, final int node) {
+        final var result = new float[pose.getMorphTargetCount(node)];
+        pose.getMorphWeights(node, result, 0);
+        return result;
+    }
+
+    /**
+     * Changes, blends and reads morph weights repeatedly.
+     *
+     * @param pose       the pose.
+     * @param other      pose blended with it.
+     * @param iterations number of iterations.
+     * @param weights    weights given to {@link #THREE_TARGETS}.
+     * @param result     array where weights are written.
+     */
+    private static void useMorphsRepeatedly(final ScenePose pose, final ScenePose other, final int iterations,
+                                            final double[] weights, final float[] result) {
+        for (var i = 0; i < iterations; i++) {
+            pose.setMorphWeights(THREE_TARGETS, weights, 0);
+            pose.blend(pose, other, HALF);
+            pose.getMorphWeights(THREE_TARGETS, result, 0);
+            pose.reset();
+        }
     }
 
     /**

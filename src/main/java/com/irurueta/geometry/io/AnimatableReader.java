@@ -34,7 +34,7 @@ package com.irurueta.geometry.io;
  * that {@link ScenePose#isGlobalVisible(int)} reports as hidden. Which properties and interpolations are read, and
  * which channels are skipped, depends on the format and is documented by each reader. Keyframes are held in the heap,
  * so their memory grows with the number of keyframes of the file. When animated reading is disabled, animations,
- * cameras, visibility and skins are not read.
+ * cameras, visibility, skins and morph targets are not read.
  * <p>
  * When the format defines them, the scene also has the skins of the file (see {@link Scene#getSkins()}). A skinned
  * chunk refers to its skin with {@link DataChunk#getSkin()}, and each of its vertices has
@@ -43,6 +43,13 @@ package com.irurueta.geometry.io;
  * space of the mesh. The joint matrices of {@link ScenePose#getJointMatrices(SceneSkin, float[], int)} go from that
  * space to the space of the scene, so a renderer must not apply the matrix of the node of a skinned chunk to it,
  * although that node still decides its visibility.
+ * <p>
+ * When the format defines them, chunks also have their morph targets (see {@link DataChunk#getMorphTargets()}), with
+ * the deltas of each target for their vertices, and each node with morph targets has its rest weights in the scene,
+ * which animations can change. The vertices, normals and bounding box of a chunk are those of the base shape. A
+ * renderer morphs them before skinning them. The deltas are held in the heap with their chunk, so its memory grows
+ * with its number of vertices times its number of targets. Which attributes of a target are read, and which errors
+ * there are, is documented by each reader.
  * <p>
  * A renderer that skins on the GPU can only hold a fixed number of joint matrices for each draw call, so the joints
  * that a chunk uses can be limited with {@link #setMaxJointsInChunk(int)}. There is no limit by default, and then

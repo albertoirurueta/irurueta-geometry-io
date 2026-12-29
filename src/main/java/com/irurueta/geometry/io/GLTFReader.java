@@ -25,6 +25,7 @@ import com.irurueta.geometry.io.internal.gltf.GLTFCameraDecoder;
 import com.irurueta.geometry.io.internal.gltf.GLTFDocument;
 import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
 import com.irurueta.geometry.io.internal.gltf.GLTFMaterialDecoder;
+import com.irurueta.geometry.io.internal.gltf.GLTFMorphReader;
 import com.irurueta.geometry.io.internal.gltf.GLTFPrimitiveReader;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
 import com.irurueta.geometry.io.internal.gltf.GLTFSkinReader;
@@ -44,10 +45,9 @@ import java.util.TreeSet;
  * Reads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
  * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy, the
  * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Animations,
- * cameras, node visibility ({@code KHR_node_visibility}, {@code KHR_animation_pointer}) and skins are read when
- * animated reading is enabled. Draco and meshopt compression, morph targets and lights are not read, and remote images
- * and buffers are not downloaded. Files that require an extension that is not supported are rejected with a clear
- * error.
+ * cameras, node visibility ({@code KHR_node_visibility}, {@code KHR_animation_pointer}), skins and morph targets are
+ * read when animated reading is enabled. Draco and meshopt compression and lights are not read, and remote images and
+ * buffers are not downloaded. Files that require an extension that is not supported are rejected with a clear error.
  * <p>
  * By default the node hierarchy is flattened: transforms are applied to the data, so the chunks that are returned have
  * no transform and no node. When animated reading is enabled with {@link #setAnimationEnabled(boolean)}, the hierarchy
@@ -67,11 +67,12 @@ import java.util.TreeSet;
  * in materials with {@code KHR_materials_pbrSpecularGlossiness}) and {@code emissiveFactor} (multiplied by the
  * emissive strength); {@code /cameras/{i}/perspective/yfov}, {@code aspectRatio}, {@code znear} and {@code zfar};
  * and {@code /cameras/{i}/orthographic/xmag}, {@code ymag}, {@code znear} and {@code zfar}. An {@code aspectRatio}
- * or a {@code zfar} can only be animated when the camera defines it. Other pointers are skipped and the rest of the
- * file is read. Channels with the path {@code weights}, a {@code pointer} path without a pointer, other paths without
- * a node, or whose node is not reached by the scene, are also skipped, so an animation can have no channels. Any
- * other error of an animation makes {@link #read()} fail with a {@link GeometryDataException}. Keyframes are held in
- * the heap, about twice their size in {@code double}, whatever the size of the chunks.
+ * or a {@code zfar} can only be animated when the camera defines it. Other pointers, those to the morph weights of a
+ * node or a mesh included, are skipped and the rest of the file is read. Channels with the path {@code weights} animate
+ * the morph weights of a node. Those whose node has no morph targets, a {@code pointer} path without a pointer, other
+ * paths without a node, or whose node is not reached by the scene, are also skipped, so an animation can have no
+ * channels. Any other error of an animation makes {@link #read()} fail with a {@link GeometryDataException}.
+ * Keyframes are held in the heap, about twice their size in {@code double}, whatever the size of the chunks.
  * <p>
  * The scene also has the cameras of the file (see {@link Scene#getCameras()}), in order, with the camera and the
  * visibility of each node, and the materials (see {@link Scene#getMaterials()}), which are the instances that the
@@ -79,8 +80,8 @@ import java.util.TreeSet;
  * colours, with {@code scene.getMaterialIndex(chunk.getMaterial())}. Animations never change a {@link Material}.
  * Hidden nodes still give their chunks, so a renderer must skip those whose node is hidden, as given by
  * {@link ScenePose#isGlobalVisible(int)}. A camera that is not valid makes {@link #read()} fail with a
- * {@link GeometryDataException}. When animated reading is disabled, animations, cameras, visibility and skins are not
- * parsed, so a file where they are wrong is still read.
+ * {@link GeometryDataException}. When animated reading is disabled, animations, cameras, visibility, skins and morph
+ * targets are not parsed, so a file where they are wrong is still read.
  * <p>
  * The scene of an animated reading also has the skins that the meshes of its nodes use (see {@link Scene#getSkins()});
  * the other skins of the file are not read, because their joints may belong to another scene. A chunk of a primitive
@@ -95,12 +96,30 @@ import java.util.TreeSet;
  * {@code JOINTS_n} without its {@code WEIGHTS_n} (or the opposite), an accessor of them that is not valid, or a joint
  * with a positive weight that is not in the skin.
  * <p>
+ * In an animated reading, the chunks of a primitive with morph targets have them (see
+ * {@link DataChunk#getMorphTargets()}), with the deltas of the positions and of the normals as they are stored in the
+ * file, also when they are quantised or in sparse accessors. The weights belong to the node: they are the
+ * {@code weights} of the node, else those of its mesh, else zeros, and they are the rest weights of the node in the
+ * scene and the default weights of the targets of its chunks. Targets are named after {@code extras.targetNames} of
+ * the mesh when it has one name for each target, and otherwise they have no name. {@code TANGENT} and any other
+ * attribute of a target are skipped, and a target without deltas of positions nor normals is kept without deltas, so
+ * that the weights keep their positions. Deltas of normals are ignored in a primitive without normals. The vertices,
+ * normals and bounding box of a chunk are those of the base shape. Writers do not write morph targets.
+ * <p>
+ * {@link #read()} fails with a {@link GeometryDataException} when the primitives of a mesh have different numbers of
+ * targets, when a mesh or a node does not have one finite weight for each target, or when an attribute of a target
+ * refers to an accessor that does not exist. {@link DataChunkIterator#next()} fails with it when an accessor of deltas
+ * is not valid, for instance when it is not a {@code VEC3} with an element for each vertex, or when a delta of a
+ * position is not finite. A delta of a normal that is not finite becomes 0, and normals are reported as repaired.
+ * <p>
  * The structure of the document (not its data) is read when {@link #read()} is called: materials are converted, so
  * chunks share their material instances, and the images used by the materials are delivered to the listener (when it
  * is a {@link GLTFReaderListener}). Each call to {@link DataChunkIterator#next()} returns a chunk for a primitive
  * of a mesh placed by a node, in depth-first order, so memory depends on the largest primitive and not on the size of
  * the file (by default chunks have no limit of vertices; set one with {@link #setMaxVerticesInChunk(int)} to bound the
- * memory of large primitives). Progress is notified with the vertices returned over the total.
+ * memory of large primitives). The deltas of the morph targets are in the heap with their chunk, so its memory also
+ * grows with the number of targets: it is proportional to the vertices of the chunk times its targets. Progress is
+ * notified with the vertices returned over the total.
  * <p>
  * Chunks follow the conventions of the library: V of the texture coordinates is flipped, normalised integer colours
  * become sRGB from 0 to 255 and float colours stay linear, attributes that start with an underscore lose it, strips,
@@ -204,6 +223,12 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
      * enabled, the file has no nodes or no reading is in progress.
      */
     private List<SceneSkin> nodeSkins = List.of();
+
+    /**
+     * Morph targets of the primitives placed by the nodes, or null when animated reading is not enabled or no reading
+     * is in progress.
+     */
+    private GLTFMorphReader.Result morphs;
 
     /**
      * Constructor.
@@ -733,15 +758,16 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
 
     /**
      * Gets the hierarchy of the default scene, whose scene has the cameras, the node attributes, the materials, the
-     * skins and the animations of the document. The contents are added first, so that animations can refer to them. It
-     * also keeps the skin of each node.
+     * morph weights, the skins and the animations of the document. The contents are added first, so that animations can
+     * refer to them. It also keeps the skin of each node and the morph targets of its primitives.
      *
      * @param nodes  nodes of the document.
      * @param meshes meshes of the document.
      * @param roots  root nodes of each scene.
      * @return hierarchy of the scene.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the hierarchy, a camera, a node, a used skin or an animation is not valid.
+     * @throws GeometryDataException if the hierarchy, a camera, a node, the morph targets or weights of a
+     *                               mesh or a node, a used skin or an animation is not valid.
      */
     private GLTFScene.Hierarchy animatedHierarchy(
             final List<GLTFScene.Node> nodes, final List<GLTFScene.Mesh> meshes, final List<int[]> roots)
@@ -750,11 +776,14 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
         final var attributes = document.readNodeAttributes();
         final var contents = GLTFScene.hierarchy(nodes, meshes, roots, document.getDefaultScene())
                 .withContents(cameras, attributes, materials);
-        final var skins = new GLTFSkinReader(document, buffers, contents).read(attributes);
+        morphs = new GLTFMorphReader(document, document.readMeshMorphs(), attributes).read(contents.sceneNodes());
+        // the weights go before the animations, whose channels of weights need their number
+        final var weighted = contents.withMorphWeights(morphs.weights());
+        final var skins = new GLTFSkinReader(document, buffers, weighted).read(attributes);
         nodeSkins = attributes.stream()
                 .map(node -> node.skin() < 0 ? null : skins.get(node.skin()))
                 .toList();
-        final var hierarchy = contents.withSkins(skins);
+        final var hierarchy = weighted.withSkins(skins);
         return hierarchy.withAnimations(new GLTFAnimationReader(document, buffers, hierarchy).read());
     }
 
@@ -784,6 +813,7 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
         document = null;
         materials = List.of();
         nodeSkins = List.of();
+        morphs = null;
         externalFiles = null;
     }
 
@@ -1017,9 +1047,11 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
             final var skin = instance.node() < nodeSkins.size() ? nodeSkins.get(instance.node()) : null;
             final var skinning = skin == null ? null : new GLTFPrimitiveReader.Skinning(skin, influencesPerVertex);
             final var limitsJoints = skinning != null && maxJointsInChunk != UNLIMITED_JOINTS;
+            final var morphing = morphs == null ? null : morphs.morphing(instance.node(), instance.primitive());
 
             if (vertices <= max) {
-                final var chunk = primitiveReader.read(primitive, material, instance.name(), transform, skinning);
+                final var chunk = primitiveReader.read(primitive, material, instance.name(), transform, skinning,
+                        morphing);
                 // a chunk that uses too many joints is dropped, to be divided from the temporary file
                 if (!limitsJoints || JointPalette.compact(chunk, maxJointsInChunk)) {
                     place(chunk, instance.node(), skin);
@@ -1030,9 +1062,10 @@ public class GLTFReader extends GeometryReader implements AnimatableReader {
             }
 
             final var staged = primitiveReader.stage(primitive, staging, material, instance.name(), transform,
-                    skinning);
+                    skinning, morphing);
             splitter = new ChunkSplitter(staging.openFileAccess(), staged.chunk(), max);
             splitter.setInfluences(staged.joints(), staged.weights());
+            splitter.setMorphTargets(staged.morphTargets());
             if (limitsJoints) {
                 splitter.setMaxJoints(maxJointsInChunk);
             }

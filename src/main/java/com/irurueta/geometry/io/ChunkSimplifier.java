@@ -45,6 +45,13 @@ import java.util.List;
  * in the result: joint matrices place its vertices, not the transformation of its node, so skinned chunks of different
  * nodes that touch in the bind shape have no gap.
  * <p>
+ * <b>Morph targets.</b> Chunks keep their morph targets, with the same names, default weights and order, and with
+ * position and normal deltas for the same targets as before. Deltas are interpolated linearly along each collapsed
+ * edge, like any other value of a vertex (interpolated normal deltas are not normalised), and stay in the space of the
+ * mesh of their chunk. Morph targets are not applied: the surface is simplified, and its error is measured, in the base
+ * shape, so the error of a morphed shape can be larger, and details that only a target gives to a flat area of the base
+ * shape can be lost.
+ * <p>
  * <b>Stop conditions.</b> At least one of the target ratio, the target number of triangles, the maximum error or the
  * maximum relative error must be set. When both targets are set, the one resulting in the larger number of triangles
  * applies. When both maximum errors are set, the smaller distance applies. When targets and errors are set, the
@@ -60,7 +67,8 @@ import java.util.List;
  * <b>Memory.</b> The algorithm needs the whole surface: all the triangles to be simplified are held in the heap, along
  * with working data which takes several hundred bytes per triangle. Memory grows with the size of the mesh. Skinned
  * chunks also hold one value per vertex and joint, so the heap grows with the number of vertices times the number of
- * joints used by one chunk.
+ * joints used by one chunk. Morphed chunks also hold 3 or 6 values per vertex and target (positions, normals or
+ * both), so the heap grows with the number of vertices times the number of targets of one chunk.
  * <p>
  * <b>Faces in random order.</b> When the faces of a file are in random order, chunks with a limit of vertices are each
  * spread over the whole surface and almost nothing is removed. Read such a source with

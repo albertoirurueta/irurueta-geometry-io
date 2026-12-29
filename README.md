@@ -105,7 +105,7 @@ writer.write();
 
 `GLTFReader` flattens the node hierarchy by default. With `setAnimationEnabled(true)` (see `AnimatableReader`) it keeps it:
 `getScene()` gives the nodes, cameras, materials, node visibility (`KHR_node_visibility`), skins and animations of the file
-(translation, rotation, scale and visibility of nodes, material colours and camera values, also through
+(translation, rotation, scale, visibility and morph weights of nodes, material colours and camera values, also through
 `KHR_animation_pointer`), each chunk refers to its node, and `ScenePose` gives the matrices (model, normal, view and
 projection), colours and visibility that a renderer needs. `AnimationSampler` evaluates an animation at a time in
 seconds into a pose, `PlaybackMode` plays it once, in a loop or back and forth, and `ScenePose.blend` changes from one to
@@ -131,6 +131,16 @@ applies them on the CPU:
 final var skinner = new ChunkSkinner();
 final var positions = new float[chunk.getVerticesCoordinatesData().length];
 skinner.skin(chunk, pose, positions, 0, null, 0);   // for a chunk with chunk.getSkin() != null
+```
+
+Morph targets (blend shapes) are read too: each chunk has the position and normal deltas of its targets
+(`getMorphTargets()`), and `ScenePose.getMorphWeights` gives the weights of its node, for a vertex shader. `ChunkMorpher`
+applies them on the CPU, and `ChunkSkinner` already morphs the chunks that it skins. Writers do not write morph targets:
+
+```java
+final var morpher = new ChunkMorpher();
+final var positions = new float[chunk.getVerticesCoordinatesData().length];
+morpher.morph(chunk, pose, positions, 0, null, 0);   // in the space of the mesh, for a rigid chunk
 ```
 
 `ThreeMFWriter` writes a `.3mf` package (core specification plus colours, base materials and textures): one object for each

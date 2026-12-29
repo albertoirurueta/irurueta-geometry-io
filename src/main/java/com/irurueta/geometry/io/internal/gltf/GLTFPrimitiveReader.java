@@ -20,6 +20,7 @@ import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryFeature;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.VertexAttribute;
@@ -42,7 +43,8 @@ import java.util.TreeMap;
  * the primitive has no more vertices than the limit of the reader) or copied by blocks to a {@link ChunkStaging} file
  * that a {@link ChunkSplitter} divides afterwards. Both ways share the code that decodes each attribute, which reads
  * blocks of the accessors with {@link GLTFAccessorReader}, so the memory used while reading does not depend on the
- * number of vertices of the primitive.
+ * number of vertices of the primitive. A chunk read into the heap holds its vertices and the deltas of their morph
+ * targets, so its memory grows with the number of vertices times the number of targets.
  * <p>
  * Conversions to the conventions of the library:
  * <ul>
@@ -59,6 +61,12 @@ import java.util.TreeMap;
  *     vertex keeps as many influences as it says, those with the largest weights of all the pairs, and their weights
  *     add up to 1. A primitive without {@code JOINTS_0} and {@code WEIGHTS_0} is a rigid one. Without a
  *     {@link Skinning} these attributes are ignored, and they are neither read nor checked.</li>
+ * <li>Morph targets are only read for a primitive that is given a {@link GLTFMorphReader.Morphing}. Their deltas are
+ *     kept as they are (they are not normalised). A non-finite delta of a position is an error and one of a normal
+ *     becomes 0 and {@link GeometryFeature#NORMALS} is recorded. Deltas of normals are ignored, and neither read nor
+ *     checked, in a primitive without normals. {@code TANGENT} and other attributes of a target are skipped, and a
+ *     target without deltas is kept without them. The bounding box is that of the base shape. An accessor of deltas
+ *     must be a {@code VEC3} with an element for each vertex.</li>
  * <li>Strips, fans and loops become triangles and lines (see {@link GLTFIndexExpander}). Every index is checked.</li>
  * </ul>
  * All the accessors of a primitive must have the same number of elements as the positions. The data of a sparse
@@ -145,15 +153,18 @@ public final class GLTFPrimitiveReader {
      * @param name      name of the chunk, or null.
      * @param transform transform of the chunk, which is not applied, or null.
      * @param skinning  how the influences of the joints are read, or null for a rigid chunk.
-     * @return the chunk, with joints and weights if a skinning is given and the primitive has them.
+     * @param morphing  morph targets of the primitive, or null for none.
+     * @return the chunk, with joints and weights if a skinning is given and the primitive has them, and with the morph
+     * targets of the morphing.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the primitive is not valid.
      */
     public DataChunk read(final GLTFDocument.Primitive primitive, final Material material, final String name,
-                   final ProjectiveTransformation3D transform, final Skinning skinning)
-                           throws IOException, GeometryDataException {
+                   final ProjectiveTransformation3D transform, final Skinning skinning,
+                   final GLTFMorphReader.Morphing morphing) throws IOException, GeometryDataException {
         final var layout = layoutOf(primitive);
         final var influenceReader = influenceReaderOf(primitive, layout.count(), skinning);
+        final var morphTargets = morphReadersOf(morphing, layout);
         final var count = (int) layout.count();
         final var chunk = new DataChunk();
         chunk.setPrimitiveType(layout.type());
@@ -223,6 +234,15 @@ public final class GLTFPrimitiveReader {
             chunk.setJointIndicesData(joints);
             chunk.setJointWeightsData(weights);
         }
+        if (!morphTargets.isEmpty()) {
+            final var targets = new ArrayList<MorphTarget>(morphTargets.size());
+            for (final var target : morphTargets) {
+                targets.add(new MorphTarget(target.name(), target.weight(),
+                        readDeltas(target.positions(), Fix.POSITION_DELTA, count),
+                        readDeltas(target.normals(), Fix.NORMAL_DELTA, count)));
+            }
+            chunk.setMorphTargets(targets);
+        }
         ChunkChecks.check(chunk);
         return chunk;
     }
@@ -236,17 +256,20 @@ public final class GLTFPrimitiveReader {
      * @param name      name of the chunk, or null.
      * @param transform transform of the chunk, which is not applied, or null.
      * @param skinning  how the influences of the joints are read, or null for a rigid chunk.
-     * @return description of the staged chunk, and of its joints and weights if a skinning is given and the primitive
-     * has them.
+     * @param morphing  morph targets of the primitive, or null for none.
+     * @return description of the staged chunk, of its joints and weights if a skinning is given and the primitive
+     * has them, and of its morph targets.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the primitive is not valid.
      */
     public StagedPrimitive stage(final GLTFDocument.Primitive primitive, final ChunkStaging staging,
                                  final Material material, final String name,
-                                 final ProjectiveTransformation3D transform, final Skinning skinning)
+                                 final ProjectiveTransformation3D transform, final Skinning skinning,
+                                 final GLTFMorphReader.Morphing morphing)
                                          throws IOException, GeometryDataException {
         final var layout = layoutOf(primitive);
         final var influenceReader = influenceReaderOf(primitive, layout.count(), skinning);
+        final var morphReaders = morphReadersOf(morphing, layout);
         staging.begin();
         final var floatSink = new StagingFloatSink(staging);
 
@@ -314,11 +337,18 @@ public final class GLTFPrimitiveReader {
             streamInfluences(influenceReader, layout.count(), influences, (block, n) -> {
             }, floatSink);
         }
+        final var morphTargets = new ArrayList<ChunkSplitter.StoredMorphTarget>(morphReaders.size());
+        for (final var target : morphReaders) {
+            final var positionDeltas = stageDeltas(staging, target.positions(), Fix.POSITION_DELTA, floatSink);
+            final var normalDeltas = stageDeltas(staging, target.normals(), Fix.NORMAL_DELTA, floatSink);
+            morphTargets.add(new ChunkSplitter.StoredMorphTarget(target.name(), target.weight(), positionDeltas,
+                    normalDeltas));
+        }
         staging.end();
 
         return new StagedPrimitive(new ChunkSplitter.StoredChunk(material, null, layout.type(), layout.count(),
                 indexCount, ByteOrder.LITTLE_ENDIAN, positions, colors, indices, texCoords, normals, name, transform,
-                secondTexCoords, floatColors, extras), joints, weights);
+                secondTexCoords, floatColors, extras), joints, weights, morphTargets);
     }
 
     /**
@@ -463,12 +493,78 @@ public final class GLTFPrimitiveReader {
     }
 
     /**
+     * Opens the accessors of the morph targets of a primitive.
+     *
+     * @param morphing morph targets of the primitive, or null for none.
+     * @param layout   layout of the primitive.
+     * @return accessors of each target; those of the normals are null if the primitive has no normals.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an accessor is not valid.
+     */
+    private List<MorphReaders> morphReadersOf(final GLTFMorphReader.Morphing morphing, final Layout layout)
+            throws IOException, GeometryDataException {
+        if (morphing == null) {
+            return List.of();
+        }
+        final var result = new ArrayList<MorphReaders>(morphing.targets().size());
+        for (final var target : morphing.targets()) {
+            final var positions = target.positions() < 0 ? null
+                    : accessors.open(target.positions(), GLTFFormat.TYPE_VEC3, layout.count());
+            final var normals = target.normals() < 0 || layout.normals() == null ? null
+                    : accessors.open(target.normals(), GLTFFormat.TYPE_VEC3, layout.count());
+            result.add(new MorphReaders(target.name(), target.weight(), positions, normals));
+        }
+        return result;
+    }
+
+    /**
+     * Reads the deltas of a morph target into the heap.
+     *
+     * @param reader accessor, or null.
+     * @param fix    repair to be made.
+     * @param count  number of vertices.
+     * @return the deltas, or null if there is no accessor.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private float[] readDeltas(final GLTFAccessorReader reader, final Fix fix, final int count)
+            throws IOException, GeometryDataException {
+        if (reader == null) {
+            return null;
+        }
+        final var deltas = new float[count * XYZ];
+        streamFloats(reader, fix, new FloatArraySink(deltas));
+        return deltas;
+    }
+
+    /**
+     * Copies the deltas of a morph target to the staging file.
+     *
+     * @param staging staging file.
+     * @param reader  accessor, or null.
+     * @param fix     repair to be made.
+     * @param sink    sink that writes to the staging file.
+     * @return location of the deltas, or null if there is no accessor.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a value is not valid.
+     */
+    private ChunkSplitter.StoredArray stageDeltas(final ChunkStaging staging, final GLTFAccessorReader reader,
+            final Fix fix, final FloatSink sink) throws IOException, GeometryDataException {
+        if (reader == null) {
+            return null;
+        }
+        final var result = array(staging, XYZ, reader.getCount());
+        streamFloats(reader, fix, sink);
+        return result;
+    }
+
+    /**
      * Repairs a block of values.
      *
      * @param fix        repair to be made.
      * @param block      values, which are modified.
      * @param length     number of valid values.
-     * @throws GeometryDataException if the values are positions and one of them is not finite.
+     * @throws GeometryDataException if the values are positions or their deltas and one of them is not finite.
      */
     private void repair(final Fix fix, final float[] block, final int length) throws GeometryDataException {
         switch (fix) {
@@ -476,6 +572,13 @@ public final class GLTFPrimitiveReader {
                 for (var i = 0; i < length; i++) {
                     if (!Float.isFinite(block[i])) {
                         throw new GeometryDataException("A position is not finite");
+                    }
+                }
+            }
+            case POSITION_DELTA -> {
+                for (var i = 0; i < length; i++) {
+                    if (!Float.isFinite(block[i])) {
+                        throw new GeometryDataException("A position delta of a morph target is not finite");
                     }
                 }
             }
@@ -613,12 +716,21 @@ public final class GLTFPrimitiveReader {
     /**
      * Primitive that has been copied to a staging file.
      *
-     * @param chunk   description of the staged chunk.
-     * @param joints  location of the joint indices, which are unsigned shorts, or null if it is a rigid chunk.
-     * @param weights location of the weights, which are floats, or null if it is a rigid chunk.
+     * @param chunk        description of the staged chunk.
+     * @param joints       location of the joint indices, which are unsigned shorts, or null if it is a rigid chunk.
+     * @param weights      location of the weights, which are floats, or null if it is a rigid chunk.
+     * @param morphTargets location of the deltas of the morph targets, empty if there are none. It is copied.
      */
     public record StagedPrimitive(ChunkSplitter.StoredChunk chunk, ChunkSplitter.StoredArray joints,
-                                  ChunkSplitter.StoredArray weights) {
+                                  ChunkSplitter.StoredArray weights,
+                                  List<ChunkSplitter.StoredMorphTarget> morphTargets) {
+
+        /**
+         * Constructor. Collections are copied.
+         */
+        public StagedPrimitive {
+            morphTargets = List.copyOf(morphTargets);
+        }
     }
 
     /**
@@ -630,6 +742,16 @@ public final class GLTFPrimitiveReader {
          * Positions: a non-finite value is an error.
          */
         POSITION(null),
+
+        /**
+         * Deltas of positions of a morph target: a non-finite value is an error.
+         */
+        POSITION_DELTA(null),
+
+        /**
+         * Deltas of normals of a morph target: a non-finite value becomes 0.
+         */
+        NORMAL_DELTA(GeometryFeature.NORMALS),
 
         /**
          * Normals: they are normalised.
@@ -742,6 +864,18 @@ public final class GLTFPrimitiveReader {
      * @param reader accessor of the values.
      */
     private record Extra(String name, GLTFAccessorReader reader) {
+    }
+
+    /**
+     * Accessors of a morph target.
+     *
+     * @param name      name of the target, or null.
+     * @param weight    weight of the target in the rest pose.
+     * @param positions deltas of the positions, or null.
+     * @param normals   deltas of the normals, or null.
+     */
+    private record MorphReaders(String name, double weight, GLTFAccessorReader positions,
+                                GLTFAccessorReader normals) {
     }
 
     /**

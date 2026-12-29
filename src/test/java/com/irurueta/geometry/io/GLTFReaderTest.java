@@ -40,6 +40,7 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 
@@ -674,6 +675,136 @@ class GLTFReaderTest {
      * Translations of the first joint of the chain at the keyframes of its animation.
      */
     private static final float[] CHAIN_TRANSLATIONS = {0.0f, 0.0f, 0.0f, 0.25f, 0.5f, 0.75f, 0.0f, -0.5f, 0.0f};
+
+    /**
+     * Component type of signed bytes.
+     */
+    private static final int BYTE = 5120;
+
+    /**
+     * Number of vertices of the morphed points, which exceeds {@link #SMALL_LIMIT}.
+     */
+    private static final int MORPHED_POINTS = 250;
+
+    /**
+     * Index of the vertex whose delta is not finite, which is in the second piece of a divided primitive.
+     */
+    private static final int BROKEN_VERTEX = 150;
+
+    /**
+     * Positions of the morphed triangle.
+     */
+    private static final float[] MORPH_POSITIONS = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+
+    /**
+     * Normals of the morphed triangle.
+     */
+    private static final float[] MORPH_NORMALS = {0, 0, 1, 0, 0, 1, 0, 0, 1};
+
+    /**
+     * Deltas of the positions of the morphed triangle.
+     */
+    private static final float[] POSITION_DELTAS = {0, 0, 1, 0, 0, 2, 0, 0, 3};
+
+    /**
+     * Deltas of the normals of the morphed triangle.
+     */
+    private static final float[] NORMAL_DELTAS = {1, 0, 0, 2, 0, 0, 3, 0, 0};
+
+    /**
+     * Weights of the mesh of the morphed triangle.
+     */
+    private static final double[] MESH_WEIGHTS = {0.25, 0.5};
+
+    /**
+     * Weights of the node of the morphed triangle.
+     */
+    private static final double[] NODE_WEIGHTS = {0.75, -1.0};
+
+    /**
+     * Deltas of the sparse accessor, which only has the second vertex.
+     */
+    private static final float[] SPARSE_DELTAS = {0, 0, 0, 4, 5, 6, 0, 0, 0};
+
+    /**
+     * Number of joints of the chain of the skinned and morphed grid.
+     */
+    private static final int MORPH_GRID_JOINTS = 40;
+
+    /**
+     * Number of targets of the morphed files equivalent to the Khronos samples and of the morphed grid.
+     */
+    private static final int TWO_TARGETS = 2;
+
+    /**
+     * Times at which the skinned and morphed grid is posed.
+     */
+    private static final double[] MORPH_GRID_TIMES = {0.0, 0.3, 1.0, 1.6, 2.0};
+
+    /**
+     * Positions of the triangle of the file equivalent to SimpleMorph.
+     */
+    private static final float[] SIMPLE_MORPH_POSITIONS = {0, 0, 0, 1, 0, 0, 0.5f, 0.5f, 0};
+
+    /**
+     * Position deltas of the first target of the file equivalent to SimpleMorph.
+     */
+    private static final float[] SIMPLE_MORPH_FIRST = {0, 0, 0, 0, 0, 0, -1, 1, 0};
+
+    /**
+     * Position deltas of the second target of the file equivalent to SimpleMorph.
+     */
+    private static final float[] SIMPLE_MORPH_SECOND = {0, 0, 0, 0, 0, 0, 1, 1, 0};
+
+    /**
+     * Times at which the file equivalent to SimpleMorph is sampled.
+     */
+    private static final double[] SIMPLE_MORPH_TIMES = {-1.0, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0};
+
+    /**
+     * Position of the third vertex of the file equivalent to SimpleMorph at each of its sampled times, computed by
+     * hand. The other vertices do not move.
+     */
+    private static final float[][] SIMPLE_MORPH_APEX = {{0.5f, 0.5f}, {0.5f, 0.5f}, {1.0f, 1.0f}, {1.5f, 1.5f},
+        {1.0f, 2.0f}, {0.5f, 2.5f}, {0.0f, 2.0f}, {-0.5f, 1.5f}, {0.0f, 1.0f}, {0.5f, 0.5f}, {0.5f, 0.5f}};
+
+    /**
+     * Times at which the file equivalent to AnimatedMorphCube is sampled.
+     */
+    private static final double[] CUBE_TIMES = {-1.0, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0};
+
+    /**
+     * Weights of the two targets of the file equivalent to AnimatedMorphCube at each of its sampled times, computed
+     * by hand.
+     */
+    private static final float[][] CUBE_WEIGHTS = {{0, 0}, {0, 0}, {0.5f, 0}, {1, 0}, {0.5f, 0.5f}, {0, 1},
+        {0, 0.5f}, {0, 0}, {0, 0}};
+
+    /**
+     * Normals of the faces of the cube.
+     */
+    private static final float[][] CUBE_FACE_NORMALS = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1},
+        {0, 0, -1}};
+
+    /**
+     * Index of an accessor that does not exist.
+     */
+    private static final int MISSING_ACCESSOR = 99;
+
+    /**
+     * Number of weights of the keyframes of the file equivalent to SimpleMorph.
+     */
+    private static final int SIMPLE_MORPH_WEIGHT_VALUES = 10;
+
+    /**
+     * Number of weights of the keyframes of the file equivalent to AnimatedMorphCube.
+     */
+    private static final int CUBE_WEIGHT_VALUES = 8;
+
+    /**
+     * Number of indices of each face of the cube.
+     */
+    private static final int FACE_INDICES = 6;
 
     /**
      * Folder for the files that tests create.
@@ -3177,6 +3308,686 @@ class GLTFReaderTest {
     }
 
     /**
+     * Checks that the targets of an animated reading have the deltas of positions and normals of the file, that
+     * weights are zero by default, and that the chunk keeps the base shape.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenTargetsHavePositionsAndNormals_returnsDeltas() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var target = "{\"POSITION\":" + vectors(gltf, POSITION_DELTAS) + ",\"NORMAL\":"
+                + vectors(gltf, NORMAL_DELTAS) + "}";
+        final var file = gltf.writeWithDataUri(tempDir.resolve("morph.gltf"),
+                morphedMembers(attributes, "[" + target + "]", "", ""));
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var chunk = readAll(reader).getFirst();
+
+            final var morphTarget = chunk.getMorphTargets().getFirst();
+            assertArrayEquals(POSITION_DELTAS, morphTarget.getPositionDeltas(), 0.0f);
+            assertArrayEquals(NORMAL_DELTAS, morphTarget.getNormalDeltas(), 0.0f);
+            assertNull(morphTarget.getName());
+            assertEquals(0.0, morphTarget.getDefaultWeight(), 0.0);
+            assertArrayEquals(MORPH_POSITIONS, chunk.getVerticesCoordinatesData(), 0.0f);
+            assertArrayEquals(MORPH_NORMALS, chunk.getNormalsData(), 0.0f);
+            assertEquals(0.0f, chunk.getMaxZ(), 0.0f);
+            assertArrayEquals(new double[1], reader.getScene().getNode(0).getMorphWeights(), 0.0);
+        }
+    }
+
+    /**
+     * Checks that a target can have only positions or only normals.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenTargetsHaveOnlyOneAttribute_otherDeltasAreNull() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var targets = "[{\"POSITION\":" + vectors(gltf, POSITION_DELTAS) + "},{\"NORMAL\":"
+                + vectors(gltf, NORMAL_DELTAS) + "}]";
+        final var file = gltf.writeWithDataUri(tempDir.resolve("partial.gltf"),
+                morphedMembers(attributes, targets, "", ""));
+
+        final var morphTargets = readMorphed(file).getFirst().getMorphTargets();
+
+        assertArrayEquals(POSITION_DELTAS, morphTargets.get(0).getPositionDeltas(), 0.0f);
+        assertNull(morphTargets.get(0).getNormalDeltas());
+        assertNull(morphTargets.get(1).getPositionDeltas());
+        assertArrayEquals(NORMAL_DELTAS, morphTargets.get(1).getNormalDeltas(), 0.0f);
+    }
+
+    /**
+     * Checks that tangents of targets are skipped, even if their accessor is wrong, and that a target without deltas
+     * of positions nor normals is kept.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenTargetOnlyHasTangent_keepsTargetWithoutDeltas() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var tangent = gltf.add(FLOAT, SCALAR, 1, floats(1), false);
+        final var file = gltf.writeWithDataUri(tempDir.resolve("tangent.gltf"),
+                morphedMembers(attributes, "[{\"TANGENT\":" + tangent + "}]", "", ""));
+
+        final var morphTargets = readMorphed(file).getFirst().getMorphTargets();
+
+        assertEquals(1, morphTargets.size());
+        assertNull(morphTargets.getFirst().getPositionDeltas());
+        assertNull(morphTargets.getFirst().getNormalDeltas());
+    }
+
+    /**
+     * Checks that targets take the names of the mesh and its weights when the node has none.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenMeshHasNamesAndWeights_usesThem() throws Exception {
+        final var file = namedFile("meshWeights.gltf", "\"first\",\"second\"", "");
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var morphTargets = readAll(reader).getFirst().getMorphTargets();
+
+            assertEquals("first", morphTargets.get(0).getName());
+            assertEquals("second", morphTargets.get(1).getName());
+            assertEquals(MESH_WEIGHTS[0], morphTargets.get(0).getDefaultWeight(), 0.0);
+            assertEquals(MESH_WEIGHTS[1], morphTargets.get(1).getDefaultWeight(), 0.0);
+            assertArrayEquals(MESH_WEIGHTS, reader.getScene().getNode(0).getMorphWeights(), 0.0);
+        }
+    }
+
+    /**
+     * Checks that the weights of the node replace those of the mesh.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenNodeHasWeights_replacesThoseOfMesh() throws Exception {
+        final var file = namedFile("nodeWeights.gltf", "\"first\",\"second\"", ",\"weights\":[0.75,-1]");
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var morphTargets = readAll(reader).getFirst().getMorphTargets();
+
+            assertEquals(NODE_WEIGHTS[0], morphTargets.get(0).getDefaultWeight(), 0.0);
+            assertEquals(NODE_WEIGHTS[1], morphTargets.get(1).getDefaultWeight(), 0.0);
+            assertArrayEquals(NODE_WEIGHTS, reader.getScene().getNode(0).getMorphWeights(), 0.0);
+        }
+    }
+
+    /**
+     * Checks that names are ignored when there is not one for each target.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenNumberOfNamesIsWrong_targetsHaveNoName() throws Exception {
+        final var file = namedFile("wrongNames.gltf", "\"first\"", "");
+
+        final var morphTargets = readMorphed(file).getFirst().getMorphTargets();
+
+        assertNull(morphTargets.get(0).getName());
+        assertNull(morphTargets.get(1).getName());
+    }
+
+    /**
+     * Checks that deltas of normals are ignored, and not checked, in a primitive without normals.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenPrimitiveHasNoNormals_ignoresNormalDeltas() throws Exception {
+        final var gltf = new Gltf();
+        final var position = vectors(gltf, MORPH_POSITIONS);
+        final var wrong = gltf.add(FLOAT, SCALAR, 1, floats(1), false);
+        final var target = "{\"POSITION\":" + vectors(gltf, POSITION_DELTAS) + ",\"NORMAL\":" + wrong + "}";
+        final var file = gltf.writeWithDataUri(tempDir.resolve("noNormals.gltf"),
+                morphedMembers("\"POSITION\":" + position, "[" + target + "]", "", ""));
+
+        final var morphTarget = readMorphed(file).getFirst().getMorphTargets().getFirst();
+
+        assertArrayEquals(POSITION_DELTAS, morphTarget.getPositionDeltas(), 0.0f);
+        assertNull(morphTarget.getNormalDeltas());
+    }
+
+    /**
+     * Checks that each piece of a divided primitive has the deltas of its vertices.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenMorphedPrimitiveIsDivided_piecesHaveDeltasOfTheirVertices() throws Exception {
+        final var file = morphedPointsFile("divided.gltf", pointDeltas(), pointDeltas());
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(SMALL_LIMIT);
+            final var chunks = readAll(reader);
+
+            assertTrue(chunks.size() > 1);
+            assertPointDeltas(chunks);
+            assertTrue(reader.getTemporaryPaths().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that a delta of a position that is not finite is an error.
+     *
+     * @param limit maximum number of vertices of a chunk.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {SMALL_LIMIT, MORPHED_POINTS})
+    void next_whenPositionDeltaIsNotFinite_throwsGeometryDataException(final int limit) throws Exception {
+        final var broken = pointDeltas();
+        broken[BROKEN_VERTEX * XYZ] = Float.NaN;
+        final var file = morphedPointsFile("nanPosition.gltf", broken, pointDeltas());
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(limit);
+
+            assertThrows(GeometryDataException.class, () -> readAll(reader));
+            assertFalse(reader.isLocked());
+            assertTrue(reader.getTemporaryPaths().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that a delta of a normal that is not finite becomes 0 and is reported.
+     *
+     * @param limit maximum number of vertices of a chunk.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {SMALL_LIMIT, MORPHED_POINTS})
+    void next_whenNormalDeltaIsNotFinite_replacesItByZero(final int limit) throws Exception {
+        final var broken = pointDeltas();
+        broken[BROKEN_VERTEX * XYZ] = Float.POSITIVE_INFINITY;
+        final var file = morphedPointsFile("infiniteNormal.gltf", pointDeltas(), broken);
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(limit);
+            var vertex = 0;
+            for (final var chunk : readAll(reader)) {
+                final var deltas = chunk.getMorphTargets().getFirst().getNormalDeltas();
+                for (var i = 0; i < deltas.length / XYZ; i++) {
+                    if ((int) chunk.getVerticesCoordinatesData()[i * XYZ] == BROKEN_VERTEX) {
+                        assertEquals(0.0f, deltas[i * XYZ], 0.0f);
+                        vertex++;
+                    }
+                }
+            }
+
+            assertEquals(1, vertex);
+            assertEquals(EnumSet.of(GeometryFeature.NORMALS), reader.getRepairedFeatures());
+        }
+    }
+
+    /**
+     * Checks that deltas in sparse accessors are read, with and without a buffer view under the substituted values.
+     *
+     * @param withView whether the accessor has a buffer view.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenDeltasAreSparse_returnsSubstitutedValues(final boolean withView) throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var indices = gltf.view(shorts(1));
+        final var values = gltf.view(floats(4, 5, 6));
+        final int delta;
+        if (withView) {
+            delta = vectors(gltf, new float[MORPH_POSITIONS.length]);
+            gltf.sparse(delta, 1, indices, values);
+        } else {
+            delta = gltf.addSparse(TRIANGLE_VERTICES, 1, indices, values);
+        }
+        final var file = gltf.writeWithDataUri(tempDir.resolve("sparse.gltf"), morphedMembers(attributes,
+                "[{\"POSITION\":" + delta + ",\"NORMAL\":" + delta + "}]", "", ""));
+
+        final var morphTarget = readMorphed(file).getFirst().getMorphTargets().getFirst();
+
+        assertArrayEquals(SPARSE_DELTAS, morphTarget.getPositionDeltas(), 0.0f);
+        assertArrayEquals(SPARSE_DELTAS, morphTarget.getNormalDeltas(), 0.0f);
+    }
+
+    /**
+     * Checks that quantised deltas are converted as their accessors say.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenDeltasAreQuantised_convertsThem() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var position = gltf.add(SHORT, "VEC3", TRIANGLE_VERTICES, shorts(0, 0, 1, 0, 0, 2, 0, 0, 3), false);
+        final var normal = gltf.add(BYTE, "VEC3", TRIANGLE_VERTICES,
+                new byte[]{127, 0, 0, -127, 0, 0, 0, 127, 0}, true);
+        final var file = gltf.writeWithDataUri(tempDir.resolve("quantised.gltf"),
+                "\"extensionsRequired\":[\"KHR_mesh_quantization\"],\"extensionsUsed\":"
+                        + "[\"KHR_mesh_quantization\"]," + morphedMembers(attributes,
+                        "[{\"POSITION\":" + position + ",\"NORMAL\":" + normal + "}]", "", ""));
+
+        final var morphTarget = readMorphed(file).getFirst().getMorphTargets().getFirst();
+
+        assertArrayEquals(POSITION_DELTAS, morphTarget.getPositionDeltas(), 0.0f);
+        assertArrayEquals(new float[]{1, 0, 0, -1, 0, 0, 0, 1, 0}, morphTarget.getNormalDeltas(), DELTA);
+    }
+
+    /**
+     * Checks that a file without nodes has the weights of its mesh.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenFileHasNoNodes_usesWeightsOfMesh() throws Exception {
+        final var gltf = new Gltf();
+        final var position = vectors(gltf, MORPH_POSITIONS);
+        final var delta = vectors(gltf, POSITION_DELTAS);
+        final var file = gltf.writeWithDataUri(tempDir.resolve("noNodes.gltf"),
+                "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position
+                        + "},\"targets\":[{\"POSITION\":" + delta + "}]}],\"weights\":[0.5]}]");
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var chunk = readAll(reader).getFirst();
+
+            assertEquals(HALF, chunk.getMorphTargets().getFirst().getDefaultWeight(), 0.0);
+            assertArrayEquals(new double[]{HALF}, chunk.getNode().getMorphWeights(), 0.0);
+        }
+    }
+
+    /**
+     * Checks that targets are read from a GLB.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenGlbHasTargets_returnsDeltas() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var file = gltf.writeGlb(tempDir.resolve("morph.glb"), morphedMembers(attributes,
+                "[{\"POSITION\":" + vectors(gltf, POSITION_DELTAS) + "}]", "", ""));
+
+        final var morphTarget = readMorphed(file).getFirst().getMorphTargets().getFirst();
+
+        assertArrayEquals(POSITION_DELTAS, morphTarget.getPositionDeltas(), 0.0f);
+    }
+
+    /**
+     * Checks that a static reading neither reads nor checks morph targets.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenAnimationIsDisabled_ignoresWrongTargets() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var wrong = gltf.add(FLOAT, SCALAR, 1, floats(1), false);
+        final var file = gltf.writeWithDataUri(tempDir.resolve("static.gltf"),
+                morphedMembers(attributes, "[{\"POSITION\":" + wrong + "}]", ",\"weights\":[1,2]", ""));
+
+        try (var reader = new GLTFReader(file)) {
+            final var chunk = readAll(reader).getFirst();
+
+            assertTrue(chunk.getMorphTargets().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that wrong numbers of targets or weights, and accessors that do not exist, are errors of
+     * {@link GLTFReader#read()}.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenTargetsOrWeightsAreWrong_throwsGeometryDataException() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var target = "{\"POSITION\":" + vectors(gltf, POSITION_DELTAS) + "}";
+        final var targets = "[" + target + "]";
+        final var otherPrimitive = "},{\"attributes\":{" + attributes + "}";
+        final var invalid = List.of(
+                morphedMembers(attributes, targets + otherPrimitive, "", ""),
+                morphedMembers(attributes, targets, ",\"weights\":[1,2]", ""),
+                morphedMembers(attributes, targets, "", ",\"weights\":[1,2]"),
+                morphedMembers(attributes, "[{\"POSITION\":99}]", "", ""));
+
+        for (final var members : invalid) {
+            final var file = gltf.writeWithDataUri(tempDir.resolve("invalidStructure.gltf"), members);
+            try (var reader = new GLTFReader(file)) {
+                reader.setAnimationEnabled(true);
+
+                assertThrows(GeometryDataException.class, reader::read, members);
+                assertFalse(reader.isLocked());
+                assertNull(reader.getScene());
+            }
+        }
+    }
+
+    /**
+     * Checks that accessors of deltas that are not {@code VEC3} or do not have an element for each vertex are errors.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenAccessorOfDeltasIsWrong_throwsGeometryDataException() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var wrongType = gltf.add(FLOAT, "VEC2", TRIANGLE_VERTICES, floats(new float[2 * XYZ]), false);
+        final var wrongCount = vectors(gltf, new float[2 * XYZ]);
+
+        for (final var accessor : new int[]{wrongType, wrongCount}) {
+            for (final var attribute : new String[]{"POSITION", "NORMAL"}) {
+                final var file = gltf.writeWithDataUri(tempDir.resolve("invalidAccessor.gltf"), morphedMembers(
+                        attributes, "[{\"" + attribute + "\":" + accessor + "}]", "", ""));
+                try (var reader = new GLTFReader(file)) {
+                    reader.setAnimationEnabled(true);
+
+                    assertThrows(GeometryDataException.class, () -> readAll(reader), attribute);
+                    assertFalse(reader.isLocked());
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that a channel of weights of a node with targets is read into the scene.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimationHasWeightsChannel_animatesTheWeights() throws Exception {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var times = gltf.add(FLOAT, SCALAR, 2, floats(0, 1), false);
+        final var output = gltf.add(FLOAT, SCALAR, 2, floats(0, 1), false);
+        final var animations = ",\"animations\":[{\"samplers\":[" + sampler(times, output, "LINEAR")
+                + "],\"channels\":[" + channel(0, 0, "weights") + "]}]";
+        final var file = gltf.writeWithDataUri(tempDir.resolve("animatedWeights.gltf"), morphedMembers(attributes,
+                "[{\"POSITION\":" + vectors(gltf, POSITION_DELTAS) + "}]", "", "") + animations);
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            readAll(reader);
+            final var scene = reader.getScene();
+            final var pose = new ScenePose(scene);
+            new AnimationSampler(scene, scene.getAnimations().getFirst()).sample(HALF, pose);
+            final var weights = new float[1];
+            pose.getMorphWeights(0, weights, 0);
+
+            assertEquals(HALF, weights[0], DELTA);
+        }
+    }
+
+    /**
+     * Checks that skinned and morphed chunks keep the deltas of their vertices when the joints are limited, both when
+     * the primitive fits in the limit and when it has to be divided.
+     *
+     * @param jointCount number of joints used by the primitive.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {TWO_INFLUENCES, MANY_JOINTS})
+    void next_whenJointsAreLimited_chunksKeepDeltasOfTheirVertices(final int jointCount) throws Exception {
+        final var file = morphedSkinnedPointsFile("limited.glb", jointCount);
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxJointsInChunk(JOINT_LIMIT);
+            final var chunks = readAll(reader);
+
+            assertEquals(jointCount > JOINT_LIMIT, chunks.size() > 1);
+            assertPointDeltas(chunks);
+            for (final var chunk : chunks) {
+                assertNotNull(chunk.getSkin());
+                assertTrue(chunk.getJointPalette().length <= JOINT_LIMIT);
+            }
+            assertTrue(reader.getTemporaryPaths().isEmpty());
+        }
+    }
+
+    /**
+     * Checks that a skinned and morphed mesh of more vertices than an unsigned short can index is divided into chunks
+     * within the limits, and that vertices shared by several chunks have the same position in all of them at several
+     * times.
+     *
+     * @param shuffled   whether triangles are in random order.
+     * @param jointLimit whether the number of joints of a chunk is limited.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    void next_whenSkinnedAndMorphedMeshOverUnsignedShortLimit_sharedVerticesStayTogether(
+            final boolean shuffled, final boolean jointLimit) throws Exception {
+        final var file = morphedGridFile("morphed.glb", BIG_SKINNED_SIDE, shuffled);
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(GeometryReader.DEFAULT_MAX_VERTICES_IN_CHUNK);
+            if (jointLimit) {
+                reader.setMaxJointsInChunk(JOINT_LIMIT);
+            }
+            final var chunks = readAll(reader);
+
+            assertTrue(chunks.size() > 1);
+            var vertices = 0;
+            var triangles = 0;
+            for (final var chunk : chunks) {
+                final var count = chunk.getVerticesCoordinatesData().length / XYZ;
+                assertTrue(count <= GeometryReader.DEFAULT_MAX_VERTICES_IN_CHUNK);
+                assertEquals(TWO_TARGETS, chunk.getMorphTargets().size());
+                assertTrue(!jointLimit || chunk.getJointPalette().length <= JOINT_LIMIT);
+                vertices += count;
+                triangles += chunk.getIndicesData().length / TRIANGLE_VERTICES;
+            }
+            assertTrue(vertices > BIG_SKINNED_SIDE * BIG_SKINNED_SIDE);
+            assertEquals(2 * (BIG_SKINNED_SIDE - 1) * (BIG_SKINNED_SIDE - 1), triangles);
+
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var skinner = new ChunkSkinner();
+            for (final var time : MORPH_GRID_TIMES) {
+                sampler.sample(time, pose);
+                final var positions = new HashMap<String, String>();
+                var shared = 0;
+                for (final var chunk : chunks) {
+                    final var bind = chunk.getVerticesCoordinatesData();
+                    final var skinned = new float[bind.length];
+                    skinner.skin(chunk, pose, skinned, 0, null, 0);
+                    assertFalse(Arrays.equals(bind, skinned));
+                    for (var i = 0; i < bind.length; i += XYZ) {
+                        final var position = Arrays.toString(Arrays.copyOfRange(skinned, i, i + XYZ));
+                        final var previous = positions.put(
+                                Arrays.toString(Arrays.copyOfRange(bind, i, i + XYZ)), position);
+                        if (previous != null) {
+                            assertEquals(previous, position, "at " + time);
+                            shared++;
+                        }
+                    }
+                }
+                assertEquals(BIG_SKINNED_SIDE * BIG_SKINNED_SIDE, positions.size());
+                assertEquals(vertices - positions.size(), shared);
+                assertTrue(shared > 0);
+            }
+        }
+    }
+
+    /**
+     * Checks that morphing and skinning as a vertex shader does, only with the data of a chunk and the weights and
+     * matrices of a pose, gives the same positions and normals as the CPU utilities.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenSkinnedAndMorphedMeshPosed_shaderMathsMatchesCpuUtilities() throws Exception {
+        final var file = morphedGridFile("morphedShader.glb", SMALL_SKINNED_SIDE, true);
+
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(SMALL_LIMIT);
+            reader.setMaxJointsInChunk(JOINT_LIMIT);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var morpher = new ChunkMorpher();
+            final var skinner = new ChunkSkinner();
+
+            for (final var time : MORPH_GRID_TIMES) {
+                sampler.sample(time, pose);
+                for (final var chunk : chunks) {
+                    final var length = chunk.getVerticesCoordinatesData().length;
+                    final var weights = new float[chunk.getMorphTargets().size()];
+                    pose.getMorphWeights(chunk.getNode().getIndex(), weights, 0);
+                    final var shader = shaderMorph(chunk, weights);
+
+                    final var morphed = new float[length];
+                    final var morphedNormals = new float[length];
+                    morpher.morph(chunk, pose, morphed, 0, morphedNormals, 0);
+                    assertArrayEquals(morphed, shader[0], DELTA, "at " + time);
+                    assertArrayEquals(morphedNormals, shader[1], DELTA, "at " + time);
+
+                    final var skinned = new float[length];
+                    final var skinnedNormals = new float[length];
+                    skinner.skin(chunk, pose, skinned, 0, skinnedNormals, 0);
+                    final var result = shaderSkin(chunk, pose, shader);
+                    assertArrayEquals(skinned, result[0], DELTA, "at " + time);
+                    assertArrayEquals(skinnedNormals, result[1], DELTA, "at " + time);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks a file like the Khronos sample SimpleMorph against positions computed by hand, before, at, between and
+     * after its keyframes, with dense and sparse targets.
+     *
+     * @param sparse whether the targets are sparse.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenSimpleMorph_givesExpectedPositionsAtSeveralTimes(final boolean sparse) throws Exception {
+        try (var reader = new GLTFReader(simpleMorphFile("simpleMorph.gltf", sparse, true, false))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+
+            assertEquals(1, chunks.size());
+            final var chunk = chunks.getFirst();
+            assertArrayEquals(SIMPLE_MORPH_POSITIONS, chunk.getVerticesCoordinatesData(), 0.0f);
+            assertEquals(TWO_TARGETS, chunk.getMorphTargets().size());
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var morpher = new ChunkMorpher();
+            final var positions = new float[SIMPLE_MORPH_POSITIONS.length];
+            for (var t = 0; t < SIMPLE_MORPH_TIMES.length; t++) {
+                sampler.sample(SIMPLE_MORPH_TIMES[t], pose);
+                morpher.morph(chunk, pose, positions, 0, null, 0);
+
+                final var apex = SIMPLE_MORPH_APEX[t];
+                assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, apex[0], apex[1], 0}, positions, DELTA,
+                        "at " + SIMPLE_MORPH_TIMES[t]);
+            }
+        }
+    }
+
+    /**
+     * Checks a file like the Khronos sample AnimatedMorphCube, a cube with normals, tangents and two named targets,
+     * against positions and normals computed by hand, before, at, between and after its keyframes, with dense and
+     * sparse targets.
+     *
+     * @param sparse whether the targets are sparse.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenAnimatedMorphCube_givesExpectedPositionsAtSeveralTimes(final boolean sparse) throws Exception {
+        try (var reader = new GLTFReader(morphCubeFile("morphCube.gltf", sparse, true, false))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+
+            assertEquals(1, chunks.size());
+            final var chunk = chunks.getFirst();
+            assertEquals("thin", chunk.getMorphTargets().get(0).getName());
+            assertEquals("angle", chunk.getMorphTargets().get(1).getName());
+            final var base = cubePositions();
+            final var baseNormals = cubeNormals();
+            assertArrayEquals(base, chunk.getVerticesCoordinatesData(), 0.0f);
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var morpher = new ChunkMorpher();
+            final var positions = new float[base.length];
+            final var normals = new float[base.length];
+            for (var t = 0; t < CUBE_TIMES.length; t++) {
+                sampler.sample(CUBE_TIMES[t], pose);
+                morpher.morph(chunk, pose, positions, 0, normals, 0);
+
+                final var thin = CUBE_WEIGHTS[t][0];
+                final var angle = CUBE_WEIGHTS[t][1];
+                final var expected = new float[base.length];
+                final var expectedNormals = baseNormals.clone();
+                for (var i = 0; i < base.length; i += XYZ) {
+                    expected[i] = base[i] * (1.0f - thin / 2.0f);
+                    expected[i + 1] = base[i + 1];
+                    expected[i + 2] = base[i + 2] * (1.0f - thin / 2.0f) + (base[i + 1] > 0 ? angle / 2.0f : 0.0f);
+                    if (baseNormals[i + 1] > 0) {
+                        final var norm = (float) Math.sqrt(1.0f + angle * angle);
+                        expectedNormals[i + 1] = 1.0f / norm;
+                        expectedNormals[i + 2] = angle / norm;
+                    }
+                }
+                assertArrayEquals(expected, positions, DELTA, "at " + CUBE_TIMES[t]);
+                assertArrayEquals(expectedNormals, normals, DELTA, "at " + CUBE_TIMES[t]);
+            }
+        }
+    }
+
+    /**
+     * Checks that morphed files read with animation disabled give the same chunks as equal files without targets,
+     * weights and channels, also when those members are wrong.
+     *
+     * @param wrong whether targets, weights and channels are wrong.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenMorphedFileAndAnimationDisabled_givesSameChunksAsFileWithoutTargets(final boolean wrong)
+            throws Exception {
+        final var pairs = List.of(
+                List.of(simpleMorphFile("triangle.gltf", false, true, wrong),
+                        simpleMorphFile("triangleRigid.gltf", false, false, false)),
+                List.of(simpleMorphFile("sparseTriangle.gltf", true, true, wrong),
+                        simpleMorphFile("sparseTriangleRigid.gltf", true, false, false)),
+                List.of(morphCubeFile("cube.gltf", false, true, wrong),
+                        morphCubeFile("cubeRigid.gltf", false, false, false)),
+                List.of(morphCubeFile("sparseCube.gltf", true, true, wrong),
+                        morphCubeFile("sparseCubeRigid.gltf", true, false, false)));
+
+        for (final var pair : pairs) {
+            try (var morphedReader = new GLTFReader(pair.get(0)); var rigidReader = new GLTFReader(pair.get(1))) {
+                final var morphed = readAll(morphedReader);
+
+                assertSameChunks(readAll(rigidReader), morphed);
+                assertTrue(morphed.stream().allMatch(chunk -> chunk.getMorphTargets().isEmpty()));
+                assertNull(morphedReader.getScene());
+            }
+        }
+    }
+
+    /**
      * Writes a file as PLY and glTF, reading it with animation disabled and enabled, and checks that both
      * conversions have the same positions.
      *
@@ -3449,6 +4260,184 @@ class GLTFReaderTest {
         doReturn(chunk).when(iterator).next();
         doReturn(iterator).when(source).read();
         return source;
+    }
+
+    /**
+     * Reads every chunk of a file with animated reading.
+     *
+     * @param file file to be read.
+     * @return chunks.
+     * @throws Exception if reading fails.
+     */
+    private static List<DataChunk> readMorphed(final File file) throws Exception {
+        try (var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            return readAll(reader);
+        }
+    }
+
+    /**
+     * Adds an accessor of 3D vectors of floats.
+     *
+     * @param gltf   builder of the file.
+     * @param values coordinates of the vectors.
+     * @return index of the accessor.
+     */
+    private static int vectors(final Gltf gltf, final float[] values) {
+        return gltf.add(FLOAT, "VEC3", values.length / XYZ, floats(values), false);
+    }
+
+    /**
+     * Adds the positions and normals of the morphed triangle.
+     *
+     * @param gltf builder of the file.
+     * @return attributes of the primitive.
+     */
+    private static String morphedAttributes(final Gltf gltf) {
+        return "\"POSITION\":" + vectors(gltf, MORPH_POSITIONS) + ",\"NORMAL\":" + vectors(gltf, MORPH_NORMALS);
+    }
+
+    /**
+     * Creates the members of a document with a morphed primitive in the only node of its scene.
+     *
+     * @param attributes attributes of the primitive.
+     * @param targets    targets of the primitive.
+     * @param mesh       other members of the mesh.
+     * @param node       other members of the node.
+     * @return members of the document.
+     */
+    private static String morphedMembers(final String attributes, final String targets, final String mesh,
+                                         final String node) {
+        return "\"meshes\":[{\"primitives\":[{\"attributes\":{" + attributes + "},\"targets\":" + targets + "}]"
+                + mesh + "}],\"nodes\":[{\"mesh\":0" + node + "}],\"scenes\":[{\"nodes\":[0]}]";
+    }
+
+    /**
+     * Writes a file with a triangle with two targets, whose mesh has weights and names.
+     *
+     * @param name  name of the file.
+     * @param names JSON of the names of the targets, without brackets.
+     * @param node  other members of the node.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File namedFile(final String name, final String names, final String node) throws IOException {
+        final var gltf = new Gltf();
+        final var attributes = morphedAttributes(gltf);
+        final var target = "{\"POSITION\":" + vectors(gltf, POSITION_DELTAS) + "}";
+        return gltf.writeWithDataUri(tempDir.resolve(name), morphedMembers(attributes,
+                "[" + target + "," + target + "]",
+                ",\"weights\":[0.25,0.5],\"extras\":{\"targetNames\":[" + names + "]}", node));
+    }
+
+    /**
+     * Creates the deltas of the morphed points: the one of the vertex {@code i} is (i, 2i, 3i).
+     *
+     * @return deltas.
+     */
+    private static float[] pointDeltas() {
+        final var result = new float[MORPHED_POINTS * XYZ];
+        for (var i = 0; i < result.length; i++) {
+            result[i] = (float) (i / XYZ) * (i % XYZ + 1);
+        }
+        return result;
+    }
+
+    /**
+     * Creates the positions of the morphed points: the vertex {@code i} has coordinate X equal to {@code i}.
+     *
+     * @return positions.
+     */
+    private static float[] pointPositions() {
+        final var result = new float[MORPHED_POINTS * XYZ];
+        for (var i = 0; i < MORPHED_POINTS; i++) {
+            result[XYZ * i] = i;
+        }
+        return result;
+    }
+
+    /**
+     * Writes a file of points with a morph target.
+     *
+     * @param name           name of the file.
+     * @param positionDeltas deltas of the positions.
+     * @param normalDeltas   deltas of the normals.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File morphedPointsFile(final String name, final float[] positionDeltas, final float[] normalDeltas)
+            throws IOException {
+        final var gltf = new Gltf();
+        final var normals = new float[MORPHED_POINTS * XYZ];
+        for (var i = 0; i < MORPHED_POINTS; i++) {
+            normals[XYZ * i + 2] = 1.0f;
+        }
+        final var attributes = "\"POSITION\":" + vectors(gltf, pointPositions()) + ",\"NORMAL\":"
+                + vectors(gltf, normals);
+        final var target = "{\"POSITION\":" + vectors(gltf, positionDeltas) + ",\"NORMAL\":"
+                + vectors(gltf, normalDeltas) + "}";
+        return gltf.writeWithDataUri(tempDir.resolve(name), "\"meshes\":[{\"primitives\":[{\"attributes\":{"
+                + attributes + "},\"targets\":[" + target + "],\"mode\":0}]}],\"nodes\":[{\"mesh\":0}],"
+                + "\"scenes\":[{\"nodes\":[0]}]");
+    }
+
+    /**
+     * Writes a GLB of points with a morph target, skinned so that the vertex {@code i} is fully influenced by the joint
+     * {@code i % jointCount}.
+     *
+     * @param name       name of the file.
+     * @param jointCount number of joints of the skin.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File morphedSkinnedPointsFile(final String name, final int jointCount) throws IOException {
+        final var gltf = new Gltf();
+        final var joints = new byte[MORPHED_POINTS * RGBA_COMPONENTS];
+        final var weights = new float[MORPHED_POINTS * RGBA_COMPONENTS];
+        for (var i = 0; i < MORPHED_POINTS; i++) {
+            joints[RGBA_COMPONENTS * i] = (byte) (i % jointCount);
+            weights[RGBA_COMPONENTS * i] = 1.0f;
+        }
+        final var position = vectors(gltf, pointPositions());
+        final var jointsAccessor = gltf.add(UBYTE, "VEC4", MORPHED_POINTS, joints, false);
+        final var weightsAccessor = gltf.add(FLOAT, "VEC4", MORPHED_POINTS, floats(weights), false);
+        final var delta = vectors(gltf, pointDeltas());
+
+        // node 0 has the mesh and the skin, and the others are the joints
+        final var nodes = new StringBuilder("{\"mesh\":0,\"skin\":0}");
+        final var skinJoints = new ArrayList<String>();
+        final var roots = new ArrayList<String>(List.of("0"));
+        for (var node = 1; node <= jointCount; node++) {
+            nodes.append(",{}");
+            skinJoints.add(Integer.toString(node));
+            roots.add(Integer.toString(node));
+        }
+        return gltf.writeGlb(tempDir.resolve(name), "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":"
+                + position + ",\"JOINTS_0\":" + jointsAccessor + ",\"WEIGHTS_0\":" + weightsAccessor
+                + "},\"targets\":[{\"POSITION\":" + delta + "}],\"mode\":0}]}],\"nodes\":[" + nodes + "],"
+                + "\"scenes\":[{\"nodes\":[" + String.join(",", roots) + "]}],\"skins\":[{\"joints\":["
+                + String.join(",", skinJoints) + "]}]");
+    }
+
+    /**
+     * Checks that all the morphed points are returned once, each with its delta of position.
+     *
+     * @param chunks chunks of the points.
+     */
+    private static void assertPointDeltas(final List<DataChunk> chunks) {
+        var vertices = 0;
+        for (final var chunk : chunks) {
+            final var coordinates = chunk.getVerticesCoordinatesData();
+            final var deltas = chunk.getMorphTargets().getFirst().getPositionDeltas();
+            assertEquals(coordinates.length, deltas.length);
+            for (var i = 0; i < coordinates.length; i += XYZ) {
+                final var vertex = coordinates[i];
+                assertArrayEquals(new float[]{vertex, 2 * vertex, 3 * vertex},
+                        Arrays.copyOfRange(deltas, i, i + XYZ), 0.0f);
+                vertices++;
+            }
+        }
+        assertEquals(MORPHED_POINTS, vertices);
     }
 
     /**
@@ -4523,6 +5512,340 @@ class GLTFReaderTest {
     }
 
     /**
+     * Writes a GLB with an indexed grid of triangles of size 1 x 1 with normals and two morph targets, skinned to a
+     * chain of joints along the X axis, whose animation turns two joints and changes the morph weights.
+     *
+     * @param name     name of the file.
+     * @param side     number of vertices of each side.
+     * @param shuffled whether triangles are in random order.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File morphedGridFile(final String name, final int side, final boolean shuffled) throws IOException {
+        final var count = side * side;
+        final var coordinates = new float[count * XYZ];
+        final var normals = new float[count * XYZ];
+        final var firstDeltas = new float[count * XYZ];
+        final var secondDeltas = new float[count * XYZ];
+        final var normalDeltas = new float[count * XYZ];
+        final var joints = new byte[count * RGBA_COMPONENTS];
+        final var weights = new float[count * RGBA_COMPONENTS];
+        for (var i = 0; i < count; i++) {
+            final var u = (float) (i % side) / (side - 1);
+            final var v = (float) (i / side) / (side - 1);
+            coordinates[XYZ * i] = u;
+            coordinates[XYZ * i + 1] = v;
+            coordinates[XYZ * i + 2] = u * v / HEIGHT_DIVISOR;
+            normals[XYZ * i + 2] = 1.0f;
+            firstDeltas[XYZ * i + 2] = u * v;
+            secondDeltas[XYZ * i] = v / HEIGHT_DIVISOR;
+            secondDeltas[XYZ * i + 2] = u / 2.0f;
+            normalDeltas[XYZ * i] = u;
+            final var joint = Math.min((int) (u * (MORPH_GRID_JOINTS - 1)), MORPH_GRID_JOINTS - 2);
+            final var fraction = u * (MORPH_GRID_JOINTS - 1) - joint;
+            joints[RGBA_COMPONENTS * i] = (byte) joint;
+            joints[RGBA_COMPONENTS * i + 1] = (byte) (joint + 1);
+            weights[RGBA_COMPONENTS * i] = 1.0f - fraction;
+            weights[RGBA_COMPONENTS * i + 1] = fraction;
+        }
+        final var triangles = new ArrayList<int[]>();
+        for (var y = 0; y < side - 1; y++) {
+            for (var x = 0; x < side - 1; x++) {
+                final var corner = y * side + x;
+                triangles.add(new int[]{corner, corner + 1, corner + side});
+                triangles.add(new int[]{corner + 1, corner + side + 1, corner + side});
+            }
+        }
+        if (shuffled) {
+            Collections.shuffle(triangles, new Random(SEED));
+        }
+        final var indices = triangles.stream().flatMapToInt(Arrays::stream).toArray();
+
+        final var gltf = new Gltf();
+        final var attributes = "\"POSITION\":" + vectors(gltf, coordinates) + ",\"NORMAL\":" + vectors(gltf, normals)
+                + ",\"JOINTS_0\":" + gltf.add(UBYTE, "VEC4", count, joints, false)
+                + ",\"WEIGHTS_0\":" + gltf.add(FLOAT, "VEC4", count, floats(weights), false);
+        final var index = gltf.add(UINT, SCALAR, indices.length, ints(indices), false);
+        final var targets = "[{\"POSITION\":" + vectors(gltf, firstDeltas) + "},{\"POSITION\":"
+                + vectors(gltf, secondDeltas) + ",\"NORMAL\":" + vectors(gltf, normalDeltas) + "}]";
+
+        // node 0 has the mesh and the skin, and the others are the chain of joints
+        final var step = 1.0f / (MORPH_GRID_JOINTS - 1);
+        final var inverse = new float[MORPH_GRID_JOINTS * MATRIX_LENGTH];
+        final var nodes = new StringBuilder("{\"mesh\":0,\"skin\":0}");
+        final var skinJoints = new ArrayList<String>();
+        for (var joint = 0; joint < MORPH_GRID_JOINTS; joint++) {
+            for (var k = 0; k < MATRIX_LENGTH; k += RGBA_COMPONENTS + 1) {
+                inverse[joint * MATRIX_LENGTH + k] = 1.0f;
+            }
+            inverse[joint * MATRIX_LENGTH + 12] = -joint * step;
+            nodes.append(",{\"translation\":[").append(joint == 0 ? 0.0f : step).append(",0,0]");
+            if (joint < MORPH_GRID_JOINTS - 1) {
+                nodes.append(",\"children\":[").append(joint + 2).append(']');
+            }
+            nodes.append('}');
+            skinJoints.add(Integer.toString(joint + 1));
+        }
+        final var matrices = gltf.add(FLOAT, "MAT4", MORPH_GRID_JOINTS, floats(inverse), false);
+
+        final var times = gltf.add(FLOAT, SCALAR, TRIANGLE_VERTICES, floats(0, 1, 2), false);
+        final var rotations = gltf.add(FLOAT, "VEC4", TRIANGLE_VERTICES,
+                floats(0, 0, 0, 1, 0, 0, 0.6f, 0.8f, 0, 0, 0, 1), false);
+        final var twists = gltf.add(FLOAT, "VEC4", TRIANGLE_VERTICES,
+                floats(0, 0, 0, 1, 0.6f, 0, 0, 0.8f, -0.6f, 0, 0, 0.8f), false);
+        final var morphs = gltf.add(FLOAT, SCALAR, TRIANGLE_VERTICES * TWO_TARGETS,
+                floats(0.25f, 0.5f, 1, 0.5f, 0.25f, -1), false);
+        return gltf.writeGlb(tempDir.resolve(name), "\"meshes\":[{\"primitives\":[{\"attributes\":{" + attributes
+                + "},\"indices\":" + index + ",\"targets\":" + targets + "}],\"weights\":[0.25,0.5]}],\"nodes\":["
+                + nodes + "],\"scenes\":[{\"nodes\":[0,1]}],\"skins\":[{\"joints\":["
+                + String.join(",", skinJoints) + "],\"inverseBindMatrices\":" + matrices + "}],"
+                + "\"animations\":[{\"samplers\":[" + sampler(times, rotations, "LINEAR") + ","
+                + sampler(times, twists, "LINEAR") + "," + sampler(times, morphs, "LINEAR") + "],\"channels\":["
+                + channel(0, 1, "rotation") + "," + channel(1, MORPH_GRID_JOINTS / 2, "rotation") + ","
+                + channel(2, 0, "weights") + "]}]");
+    }
+
+    /**
+     * Writes a file equivalent to the Khronos sample SimpleMorph: a triangle with two targets whose weights are
+     * animated.
+     *
+     * @param name    name of the file.
+     * @param sparse  whether the targets are sparse.
+     * @param morphed whether the file has the targets, the weights and their channel.
+     * @param wrong   whether the targets, the weights and the channel are wrong.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File simpleMorphFile(final String name, final boolean sparse, final boolean morphed, final boolean wrong)
+            throws IOException {
+        final var gltf = new Gltf();
+        final var position = vectors(gltf, SIMPLE_MORPH_POSITIONS);
+        final var index = gltf.add(USHORT, SCALAR, TRIANGLE_VERTICES, shorts(0, 1, 2), false);
+        var targets = "";
+        var weights = "";
+        var animations = "";
+        if (morphed) {
+            final var first = wrong ? MISSING_ACCESSOR : deltas(gltf, SIMPLE_MORPH_FIRST, sparse);
+            final var second = deltas(gltf, SIMPLE_MORPH_SECOND, sparse);
+            targets = ",\"targets\":[{\"POSITION\":" + first + "},{\"POSITION\":" + second + "}]";
+            weights = wrong ? ",\"weights\":[1,2,3]" : ",\"weights\":[0,0]";
+            final var times = gltf.add(FLOAT, SCALAR, 5, floats(0, 1, 2, 3, 4), false);
+            final var output = gltf.add(FLOAT, wrong ? "VEC3" : SCALAR, wrong ? 1 : SIMPLE_MORPH_WEIGHT_VALUES,
+                    floats(0, 0, 0, 1, 1, 1, 1, 0, 0, 0), false);
+            animations = ",\"animations\":[{\"samplers\":[" + sampler(times, output, "LINEAR")
+                    + "],\"channels\":[" + channel(0, 0, "weights") + "]}]";
+        }
+        return gltf.writeWithDataUri(tempDir.resolve(name), "\"meshes\":[{\"primitives\":[{\"attributes\":"
+                + "{\"POSITION\":" + position + "},\"indices\":" + index + targets + "}]" + weights + "}],"
+                + "\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}]" + animations);
+    }
+
+    /**
+     * Writes a file equivalent to the Khronos sample AnimatedMorphCube: a cube with normals and tangents and two
+     * named targets, one that makes it thinner and another one that leans its top, whose weights are animated.
+     *
+     * @param name    name of the file.
+     * @param sparse  whether the targets are sparse.
+     * @param morphed whether the file has the targets, the weights and their channel.
+     * @param wrong   whether the targets, the weights and the channel are wrong.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File morphCubeFile(final String name, final boolean sparse, final boolean morphed, final boolean wrong)
+            throws IOException {
+        final var positions = cubePositions();
+        final var normals = cubeNormals();
+        final var vertices = positions.length / XYZ;
+        final var tangents = new float[vertices * RGBA_COMPONENTS];
+        final var indices = new int[CUBE_FACE_NORMALS.length * FACE_INDICES];
+        for (var face = 0; face < CUBE_FACE_NORMALS.length; face++) {
+            final var first = face * QUAD_VERTICES;
+            System.arraycopy(new int[]{first, first + 1, first + 2, first, first + 2, first + 3}, 0, indices,
+                    face * FACE_INDICES, FACE_INDICES);
+        }
+        for (var v = 0; v < vertices; v++) {
+            tangents[v * RGBA_COMPONENTS] = 1.0f;
+            tangents[v * RGBA_COMPONENTS + 3] = 1.0f;
+        }
+        final var gltf = new Gltf();
+        final var attributes = "\"POSITION\":" + vectors(gltf, positions) + ",\"NORMAL\":" + vectors(gltf, normals)
+                + ",\"TANGENT\":" + gltf.add(FLOAT, "VEC4", vertices, floats(tangents), false);
+        final var index = gltf.add(USHORT, SCALAR, indices.length, shorts(indices), false);
+        var targets = "";
+        var mesh = "";
+        var animations = "";
+        if (morphed) {
+            final var thin = new float[positions.length];
+            final var angle = new float[positions.length];
+            final var angleNormals = new float[positions.length];
+            for (var i = 0; i < positions.length; i += XYZ) {
+                thin[i] = -positions[i] / 2.0f;
+                thin[i + 2] = -positions[i + 2] / 2.0f;
+                angle[i + 2] = positions[i + 1] > 0 ? HALF : 0.0f;
+                angleNormals[i + 2] = normals[i + 1] > 0 ? 1.0f : 0.0f;
+            }
+            final var zeros = new float[positions.length];
+            targets = ",\"targets\":[{\"POSITION\":" + (wrong ? MISSING_ACCESSOR : deltas(gltf, thin, sparse))
+                    + ",\"NORMAL\":" + deltas(gltf, zeros, sparse) + ",\"TANGENT\":" + deltas(gltf, zeros, sparse)
+                    + "},{\"POSITION\":" + deltas(gltf, angle, sparse) + ",\"NORMAL\":"
+                    + deltas(gltf, angleNormals, sparse) + ",\"TANGENT\":" + deltas(gltf, zeros, sparse) + "}]";
+            mesh = (wrong ? ",\"weights\":[1]" : ",\"weights\":[0,0]")
+                    + ",\"extras\":{\"targetNames\":[\"thin\",\"angle\"]}";
+            final var times = gltf.add(FLOAT, SCALAR, 4, floats(0, 1, 2, 3), false);
+            final var output = gltf.add(FLOAT, wrong ? "VEC3" : SCALAR, wrong ? 1 : CUBE_WEIGHT_VALUES,
+                    floats(0, 0, 1, 0, 0, 1, 0, 0), false);
+            animations = ",\"animations\":[{\"samplers\":[" + sampler(times, output, "LINEAR")
+                    + "],\"channels\":[" + channel(0, 0, "weights") + "]}]";
+        }
+        return gltf.writeWithDataUri(tempDir.resolve(name), "\"meshes\":[{\"primitives\":[{\"attributes\":{"
+                + attributes + "},\"indices\":" + index + targets + "}]" + mesh + "}],\"nodes\":[{\"mesh\":0}],"
+                + "\"scenes\":[{\"nodes\":[0]}]" + animations);
+    }
+
+    /**
+     * Adds an accessor of 3D deltas, dense or sparse without a buffer view. A sparse one substitutes the deltas that
+     * are not zero, or the first one if all of them are.
+     *
+     * @param gltf   builder of the file.
+     * @param values coordinates of the deltas.
+     * @param sparse whether the accessor is sparse.
+     * @return index of the accessor.
+     */
+    private static int deltas(final Gltf gltf, final float[] values, final boolean sparse) {
+        if (!sparse) {
+            return vectors(gltf, values);
+        }
+        final var count = values.length / XYZ;
+        var substituted = IntStream.range(0, count).filter(v -> values[XYZ * v] != 0 || values[XYZ * v + 1] != 0
+                || values[XYZ * v + 2] != 0).toArray();
+        if (substituted.length == 0) {
+            substituted = new int[]{0};
+        }
+        final var data = new float[substituted.length * XYZ];
+        for (var i = 0; i < substituted.length; i++) {
+            System.arraycopy(values, XYZ * substituted[i], data, XYZ * i, XYZ);
+        }
+        return gltf.addSparse(count, substituted.length, gltf.view(shorts(substituted)), gltf.view(floats(data)));
+    }
+
+    /**
+     * Creates the positions of a cube of side 2 centred at the origin, with four vertices for each face, in the order
+     * of {@link #CUBE_FACE_NORMALS}.
+     *
+     * @return positions.
+     */
+    private static float[] cubePositions() {
+        final var corners = new int[][]{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        final var result = new float[CUBE_FACE_NORMALS.length * QUAD_VERTICES * XYZ];
+        var offset = 0;
+        for (final var normal : CUBE_FACE_NORMALS) {
+            final var axis = normal[0] != 0 ? 0 : normal[1] != 0 ? 1 : 2;
+            for (final var corner : corners) {
+                result[offset + axis] = normal[axis];
+                result[offset + (axis + 1) % XYZ] = corner[0];
+                result[offset + (axis + 2) % XYZ] = corner[1];
+                offset += XYZ;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Creates the normals of the vertices of the cube.
+     *
+     * @return normals.
+     */
+    private static float[] cubeNormals() {
+        final var result = new float[CUBE_FACE_NORMALS.length * QUAD_VERTICES * XYZ];
+        for (var v = 0; v < result.length / XYZ; v++) {
+            System.arraycopy(CUBE_FACE_NORMALS[v / QUAD_VERTICES], 0, result, v * XYZ, XYZ);
+        }
+        return result;
+    }
+
+    /**
+     * Morphs a chunk as a vertex shader does, using only public data.
+     *
+     * @param chunk   chunk with positions, normals and targets.
+     * @param weights weights of its targets.
+     * @return positions and normalised normals, in the space of the mesh.
+     */
+    private static float[][] shaderMorph(final DataChunk chunk, final float[] weights) {
+        final var positions = chunk.getVerticesCoordinatesData().clone();
+        final var normals = chunk.getNormalsData().clone();
+        for (var t = 0; t < weights.length; t++) {
+            final var positionDeltas = chunk.getMorphTargets().get(t).getPositionDeltas();
+            final var normalDeltas = chunk.getMorphTargets().get(t).getNormalDeltas();
+            for (var i = 0; i < positions.length; i++) {
+                positions[i] += positionDeltas == null ? 0.0f : weights[t] * positionDeltas[i];
+                normals[i] += normalDeltas == null ? 0.0f : weights[t] * normalDeltas[i];
+            }
+        }
+        for (var i = 0; i < normals.length; i += XYZ) {
+            normalize(normals, i);
+        }
+        return new float[][]{positions, normals};
+    }
+
+    /**
+     * Skins morphed vertices as a vertex shader does, using only public data. Normals are transformed with the
+     * cofactors of the blended matrix, which have the direction of its inverse transpose when it does not mirror.
+     *
+     * @param chunk   skinned chunk.
+     * @param pose    pose of its joints.
+     * @param morphed morphed positions and normals.
+     * @return positions and normalised normals, in the space of the scene.
+     */
+    private static float[][] shaderSkin(final DataChunk chunk, final ScenePose pose, final float[][] morphed) {
+        final var matrices = new float[chunk.getJointCount() * MATRIX_LENGTH];
+        pose.getChunkJointMatrices(chunk, matrices, 0);
+        final var joints = chunk.getJointIndicesData();
+        final var weights = chunk.getJointWeightsData();
+        final var influences = chunk.getInfluencesPerVertex();
+        final var positions = new float[morphed[0].length];
+        final var normals = new float[positions.length];
+        final var m = new float[MATRIX_LENGTH];
+        for (var v = 0; v < positions.length / XYZ; v++) {
+            Arrays.fill(m, 0.0f);
+            for (var i = v * influences; i < (v + 1) * influences; i++) {
+                final var matrix = Short.toUnsignedInt(joints[i]) * MATRIX_LENGTH;
+                for (var k = 0; k < MATRIX_LENGTH && weights[i] != 0.0f; k++) {
+                    m[k] += weights[i] * matrices[matrix + k];
+                }
+            }
+            final var offset = v * XYZ;
+            for (var row = 0; row < XYZ; row++) {
+                positions[offset + row] = m[row] * morphed[0][offset] + m[4 + row] * morphed[0][offset + 1]
+                        + m[8 + row] * morphed[0][offset + 2] + m[12 + row];
+                final var a = (row + 1) % XYZ;
+                final var b = (row + 2) % XYZ;
+                for (var column = 0; column < XYZ; column++) {
+                    final var c = (column + 1) % XYZ;
+                    final var d = (column + 2) % XYZ;
+                    final var cofactor = m[4 * c + a] * m[4 * d + b] - m[4 * d + a] * m[4 * c + b];
+                    normals[offset + row] += cofactor * morphed[1][offset + column];
+                }
+            }
+            normalize(normals, offset);
+        }
+        return new float[][]{positions, normals};
+    }
+
+    /**
+     * Normalises a vector stored in an array.
+     *
+     * @param values array.
+     * @param offset position of the first value of the vector, whose length is not 0.
+     */
+    private static void normalize(final float[] values, final int offset) {
+        final var norm = (float) Math.sqrt(values[offset] * values[offset] + values[offset + 1] * values[offset + 1]
+                + values[offset + 2] * values[offset + 2]);
+        for (var i = offset; i < offset + XYZ; i++) {
+            values[i] /= norm;
+        }
+    }
+
+    /**
      * Result of reading the grid skinned by a chain.
      *
      * @param chunks chunks.
@@ -4607,6 +5930,21 @@ class GLTFReaderTest {
             accessors.set(accessor, json.substring(0, json.length() - 1) + ",\"sparse\":{\"count\":" + count
                     + ",\"indices\":{\"bufferView\":" + indices + ",\"componentType\":" + USHORT + "},"
                     + "\"values\":{\"bufferView\":" + values + "}}}");
+        }
+
+        /**
+         * Adds a sparse accessor of 3D vectors of floats without a buffer view, whose other elements are zero.
+         *
+         * @param count       number of elements.
+         * @param substituted number of substituted elements.
+         * @param indices     buffer view of the indices, which are unsigned shorts.
+         * @param values      buffer view of the values.
+         * @return index of the accessor.
+         */
+        int addSparse(final int count, final int substituted, final int indices, final int values) {
+            accessors.add("{\"componentType\":" + FLOAT + ",\"count\":" + count + ",\"type\":\"VEC3\"}");
+            sparse(accessors.size() - 1, substituted, indices, values);
+            return accessors.size() - 1;
         }
 
         /**

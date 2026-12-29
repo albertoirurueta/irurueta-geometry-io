@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -236,6 +237,33 @@ class GLTFDocumentTest {
             + "\"xmag\":2,\"ymag\":3,\"extras\":{}},\"orthographic\":5,\"extras\":1},"
             + "{\"orthographic\":{\"xmag\":2,\"ymag\":3,\"znear\":0.125,\"zfar\":100,\"aspectRatio\":1.5,"
             + "\"yfov\":0.75},\"type\":\"orthographic\"}]";
+
+    /**
+     * Accessors used by the morph targets of the tests.
+     */
+    private static final String MORPH_ACCESSORS = "\"accessors\":["
+            + "{\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"},"
+            + "{\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"},"
+            + "{\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"}]";
+
+    /**
+     * A mesh with all its morph data, followed by a mesh without it.
+     */
+    private static final String MORPHED_MESHES = "\"meshes\":[{\"weights\":[0.25,-1.5],"
+            + "\"extras\":{\"other\":[{}],\"targetNames\":[\"open\",\"closed\"]},\"primitives\":["
+            + "{\"attributes\":{\"POSITION\":0},\"targets\":[{\"POSITION\":1,\"NORMAL\":2},{\"TANGENT\":0}]},"
+            + "{\"attributes\":{\"POSITION\":0}}]},"
+            + "{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}]";
+
+    /**
+     * First morph weight of the tests.
+     */
+    private static final double FIRST_WEIGHT = 0.25;
+
+    /**
+     * Second morph weight of the tests.
+     */
+    private static final double SECOND_WEIGHT = -1.5;
 
     /**
      * Temporary folder.
@@ -1574,6 +1602,156 @@ class GLTFDocumentTest {
         final var document = open(HEAD + "," + json + "}");
 
         assertEquals(1, document.getNodes().size());
+    }
+
+    /**
+     * Checks that the weights, the names and the targets of each primitive of each mesh are read, every time.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readMeshMorphs_whenAllPresent_readsThemEveryTime() throws Exception {
+        final var document = open(HEAD + "," + MORPH_ACCESSORS + "," + MORPHED_MESHES + "}");
+        final var expected = List.of(
+                new GLTFDocument.MeshMorphs(List.of(FIRST_WEIGHT, SECOND_WEIGHT), List.of("open", "closed"),
+                        List.of(List.of(Map.of("POSITION", 1, "NORMAL", 2), Map.of("TANGENT", 0)), List.of())),
+                new GLTFDocument.MeshMorphs(null, null, List.of(List.of())));
+
+        assertEquals(expected, document.readMeshMorphs());
+        assertEquals(expected, document.readMeshMorphs());
+    }
+
+    /**
+     * Checks that the morph data of a GLB is read.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readMeshMorphs_whenGlb_readsThem() throws Exception {
+        final var json = HEAD + "," + MORPHED_MESHES + "," + MORPH_ACCESSORS + "}";
+        final var document = open(glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(json, (byte) ' '))));
+
+        assertEquals(List.of("open", "closed"), document.readMeshMorphs().getFirst().targetNames());
+    }
+
+    /**
+     * Checks that a file without meshes gives an empty list that cannot be modified.
+     *
+     * @param json members of the document.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"meshes\":[]"})
+    void readMeshMorphs_whenNoMeshes_returnsUnmodifiableEmptyList(final String json) throws Exception {
+        final var morphs = open(HEAD + json + "}").readMeshMorphs();
+
+        assertTrue(morphs.isEmpty());
+        assertThrows(UnsupportedOperationException.class, morphs::clear);
+    }
+
+    /**
+     * Checks that empty targets, weights and names are read as empty lists.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readMeshMorphs_whenEmptyArrays_returnsEmptyLists() throws Exception {
+        final var document = open(HEAD + "," + MORPH_ACCESSORS + ",\"meshes\":[{\"weights\":[],"
+                + "\"extras\":{\"targetNames\":[]},\"primitives\":[{\"attributes\":{\"POSITION\":0},"
+                + "\"targets\":[]}]}]}");
+
+        assertEquals(List.of(new GLTFDocument.MeshMorphs(List.of(), List.of(), List.of(List.of()))),
+                document.readMeshMorphs());
+    }
+
+    /**
+     * Checks that extras of any shape that do not give an array of names are ignored.
+     *
+     * @param extras value of the extras of the mesh.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "\"targetNames\"", "null", "true", "[\"a\"]", "{}", "{\"targetNames\":\"a\"}",
+            "{\"targetNames\":{\"a\":[1]}}", "{\"targetNames\":null}", "{\"targetNames\":[\"a\",1]}",
+            "{\"targetNames\":[{\"b\":[]},\"a\"]}"})
+    void readMeshMorphs_whenNamesAreNotAnArrayOfStrings_returnsNullNames(final String extras) throws Exception {
+        final var document = open(HEAD + "," + MORPH_ACCESSORS + ",\"meshes\":[{\"extras\":" + extras
+                + ",\"primitives\":[{\"attributes\":{\"POSITION\":0}}],\"weights\":[0.25]}]}");
+
+        assertEquals(List.of(new GLTFDocument.MeshMorphs(List.of(FIRST_WEIGHT), null, List.of(List.of()))),
+                document.readMeshMorphs());
+    }
+
+    /**
+     * Checks that wrong morph data does not prevent opening the file, and is rejected when it is read.
+     *
+     * @param mesh     members of the mesh.
+     * @param expected text that the message must contain.
+     * @throws Exception if the document cannot be opened.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '#', value = {
+            "\"weights\":1,\"primitives\":[] # Expected BEGIN_ARRAY",
+            "\"weights\":[\"a\"],\"primitives\":[] # Expected NUMBER",
+            "\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":{}}] # Expected BEGIN_ARRAY",
+            "\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[1]}] # Expected BEGIN_OBJECT",
+            "\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[{\"POSITION\":\"a\"}]}] "
+                    + "# Expected NUMBER",
+            "\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[{\"POSITION\":3}]}] "
+                    + "# meshes[0].primitives[0].targets[0].POSITION 3 is out of range",
+            "\"primitives\":[{\"attributes\":{\"POSITION\":0}},{\"attributes\":{\"POSITION\":0},"
+                    + "\"targets\":[{},{\"NORMAL\":-1}]}] "
+                    + "# meshes[0].primitives[1].targets[1].NORMAL -1 is out of range"})
+    void readMeshMorphs_whenMorphDataIsWrong_throwsGeometryDataException(final String mesh, final String expected)
+            throws Exception {
+        final var document = open(HEAD + "," + MORPH_ACCESSORS + ",\"meshes\":[{" + mesh + "}]}");
+
+        final var e = assertThrows(GeometryDataException.class, document::readMeshMorphs);
+
+        assertTrue(e.getMessage().contains(expected.trim()), e.getMessage());
+    }
+
+    /**
+     * Checks that repeated meshes are rejected when the morph data is read.
+     *
+     * @throws Exception if the document cannot be opened.
+     */
+    @Test
+    void readMeshMorphs_whenMeshesAreRepeated_throwsGeometryDataException() throws Exception {
+        final var document = open(HEAD + "," + MORPH_ACCESSORS + "," + MORPHED_MESHES + "," + MORPHED_MESHES + "}");
+
+        final var e = assertThrows(GeometryDataException.class, document::readMeshMorphs);
+
+        assertTrue(e.getMessage().contains("The meshes are repeated"), e.getMessage());
+    }
+
+    /**
+     * Checks that the morph weights of the nodes are read, and are null when they are absent.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void readNodeAttributes_whenWeights_readsThem() throws Exception {
+        final var document = open(HEAD + ",\"nodes\":[{\"weights\":[0.25,-1.5]},{\"weights\":[]},{}]}");
+
+        assertEquals(List.of(
+                new GLTFDocument.NodeAttributes(-1, true, -1, List.of(FIRST_WEIGHT, SECOND_WEIGHT)),
+                new GLTFDocument.NodeAttributes(-1, true, -1, List.of()),
+                new GLTFDocument.NodeAttributes(-1, true)), document.readNodeAttributes());
+    }
+
+    /**
+     * Checks that wrong morph weights of a node do not prevent opening the file, and are rejected when they are read.
+     *
+     * @throws Exception if the document cannot be opened.
+     */
+    @Test
+    void readNodeAttributes_whenWeightsAreWrong_throwsGeometryDataException() throws Exception {
+        final var document = open(HEAD + ",\"nodes\":[{\"weights\":{}}]}");
+
+        final var e = assertThrows(GeometryDataException.class, document::readNodeAttributes);
+
+        assertTrue(e.getMessage().contains("Expected BEGIN_ARRAY"), e.getMessage());
     }
 
     /**
