@@ -328,6 +328,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `GLTFReader` did not recognise the fallback buffer nor the required extension of `KHR_meshopt_compression` as
+  meshopt compression; errors now name the meshopt extension that the file uses.
+- `GLTFReader` rejected every accessor in a meshopt fallback buffer (`EXT_meshopt_compression` too). It now rejects
+  them only when that buffer has no data (no URI and no BIN chunk).
 - `OBJReader` and `PLYReader` appeared to hang with a face of thousands of vertices, because the time of ear clipping grows with
   the cube of the number of vertices. Faces with more than 512 vertices use constrained Delaunay instead of ear clipping, and
   those with more than 8192 become a fan.

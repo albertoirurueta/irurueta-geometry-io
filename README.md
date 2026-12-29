@@ -95,7 +95,7 @@ writer.write();
 release). To keep the previous output call `writer.setVersion(JsonWriter.VERSION_1)`.
 
 `GLTFWriter` writes a `.glb` by default, or a `.gltf` with its `.bin` files or with everything embedded
-(`setStorageMode(GLTFStorageMode.SEPARATE)` or `EMBEDDED`), and `GLTFReader` reads both. Draco and meshopt compressed files are rejected with a clear error.
+(`setStorageMode(GLTFStorageMode.SEPARATE)` or `EMBEDDED`), and `GLTFReader` reads both. Files that require Draco or meshopt compression are rejected with a clear error.
 V of the texture coordinates has its origin at the bottom in the library and glTF at the top, so both classes flip it.
 
 ```java

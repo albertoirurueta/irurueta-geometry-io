@@ -65,7 +65,7 @@ with `private`, because test classes are package-private).
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 11335, line coverage 98.79%, branch coverage 94.96%.
+Keep them at 0. Tests: 11456, line coverage 98.79%, branch coverage 94.97%.
 
 ## Relaxed rules
 
@@ -169,7 +169,9 @@ Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandator
   `verify`. Abstract classes are tested through
   `mock(X.class, withSettings().useConstructor(...).defaultAnswer(CALLS_REAL_METHODS))`.
 - **Test files** are in `src/test/resources/<format>/` and are read with `TestFiles.get(...)` (e.g.
-  `TestFiles.get("ply/pilarAscii.ply")`), the only place that knows the folder.
+  `TestFiles.get("ply/pilarAscii.ply")`), the only place that knows the folder. `gltf/` has Khronos sample models, unchanged
+  (never edit them; authors and licences in `gltf-samples.md`, which a test compares with the folder), and `authored-*`
+  files written for the tests.
 - **Temporary files** use JUnit `@TempDir`; a test run must not write anything under `src/test`.
 - **One `*Test` per public type** (interfaces excepted), in the package of the type. Exception: test classes that use
   fixture files under `src/test/resources` keep the `*Test` suffix instead of `*IT`.

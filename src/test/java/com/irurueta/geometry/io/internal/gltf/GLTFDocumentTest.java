@@ -266,6 +266,17 @@ class GLTFDocumentTest {
     private static final double SECOND_WEIGHT = -1.5;
 
     /**
+     * Length of the fallback buffer of the meshopt tests.
+     */
+    private static final int FALLBACK_LENGTH = 12;
+
+    /**
+     * Buffer view and accessor that use the buffer of the meshopt tests.
+     */
+    private static final String FALLBACK_ACCESSOR = ",\"bufferViews\":[{\"buffer\":0,\"byteLength\":12}],"
+            + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"}]";
+
+    /**
      * Temporary folder.
      */
     @TempDir
@@ -859,6 +870,20 @@ class GLTFDocumentTest {
     }
 
     /**
+     * Checks that the required Khronos meshopt compression is rejected as meshopt compressed data.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void open_whenRequiredKhronosMeshopt_throwsGeometryDataExceptionAsMeshoptData() throws IOException {
+        final var e = assertThrows(GeometryDataException.class,
+                () -> open(HEAD + ",\"extensionsRequired\":[\"KHR_meshopt_compression\"]}"));
+
+        assertEquals("The file requires meshopt compressed data: KHR_meshopt_compression compression is not supported",
+                e.getMessage());
+    }
+
+    /**
      * Checks that a required extension that is unknown is rejected with its name.
      *
      * @throws IOException if the file cannot be created.
@@ -949,6 +974,70 @@ class GLTFDocumentTest {
                 + "\"extensions\":{\"EXT_meshopt_compression\":{\"fallback\":true}}}]}");
 
         assertTrue(document.getBuffers().getFirst().meshoptFallback());
+    }
+
+    /**
+     * Checks that an accessor in a fallback buffer without data is rejected naming the extension of the file.
+     *
+     * @param extension name of the extension.
+     * @throws IOException if the file cannot be created.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"EXT_meshopt_compression", "KHR_meshopt_compression"})
+    void open_whenFallbackBufferOfExtensionWithoutData_throwsGeometryDataExceptionNamingIt(final String extension)
+            throws IOException {
+        final var e = assertThrows(GeometryDataException.class,
+                () -> open(HEAD + fallbackBuffer(extension, "") + FALLBACK_ACCESSOR + "}"));
+
+        assertTrue(e.getMessage().contains(extension), e.getMessage());
+        assertTrue(e.getMessage().contains("accessors[0]"), e.getMessage());
+    }
+
+    /**
+     * Checks that a fallback buffer whose data is in a URI, either external or a data URI, is accepted.
+     *
+     * @param uri URI of the buffer.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"fallback.bin", "data:application/octet-stream;base64," + BASE64})
+    void open_whenFallbackBufferWithUri_isAccepted(final String uri) throws Exception {
+        final var document = open(HEAD + fallbackBuffer("KHR_meshopt_compression", "\"uri\":\"" + uri + "\",")
+                + FALLBACK_ACCESSOR + "}");
+
+        assertTrue(document.getBuffers().getFirst().meshoptFallback());
+        assertEquals(1, document.getAccessors().size());
+    }
+
+    /**
+     * Checks that a fallback buffer whose data is the BIN chunk of a GLB is accepted.
+     *
+     * @param extension name of the extension.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"EXT_meshopt_compression", "KHR_meshopt_compression"})
+    void open_whenFallbackBufferInBinChunk_isAccepted(final String extension) throws Exception {
+        final var json = HEAD + fallbackBuffer(extension, "") + FALLBACK_ACCESSOR + "}";
+        final var data = glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(json, (byte) ' ')),
+                chunk(GLTFFormat.GLB_CHUNK_TYPE_BIN, new byte[FALLBACK_LENGTH]));
+
+        final var document = open(data);
+
+        assertEquals(1, document.getAccessors().size());
+    }
+
+    /**
+     * Checks that a buffer of the Khronos meshopt extension that is not marked as fallback is not one.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void open_whenKhronosMeshoptFallbackFalse_isNotFallback() throws Exception {
+        final var document = open(HEAD + ",\"buffers\":[{\"byteLength\":12,"
+                + "\"extensions\":{\"KHR_meshopt_compression\":{\"fallback\":false}}}]}");
+
+        assertFalse(document.getBuffers().getFirst().meshoptFallback());
     }
 
     /**
@@ -1791,6 +1880,18 @@ class GLTFDocumentTest {
         final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
         fileAccesses.add(fileAccess);
         return fileAccess;
+    }
+
+    /**
+     * Describes the buffers of a document with a single fallback buffer of a meshopt compression.
+     *
+     * @param extension name of the extension.
+     * @param members   members of the buffer before its extensions, ending in a comma, or empty.
+     * @return member {@code buffers} of the document, starting with a comma.
+     */
+    private static String fallbackBuffer(final String extension, final String members) {
+        return ",\"buffers\":[{\"byteLength\":" + FALLBACK_LENGTH + "," + members + "\"extensions\":{\"" + extension
+                + "\":{\"fallback\":true}}}]";
     }
 
     /**

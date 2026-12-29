@@ -1,6 +1,6 @@
 = glTF Format
 :description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their animations, cameras, node visibility, skins and morph targets, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
-:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, skins, skinning, JOINTS_0, WEIGHTS_0, inverseBindMatrices, morph targets, targets, morph weights, targetNames, Draco, meshopt, PBR
+:keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, skins, skinning, JOINTS_0, WEIGHTS_0, inverseBindMatrices, morph targets, targets, morph weights, targetNames, Draco, meshopt, KHR_meshopt_compression, EXT_mesh_gpu_instancing, supported animation features, Khronos sample models, PBR
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -246,6 +246,172 @@ one primitive of 18 million triangles fails with `OutOfMemoryError` at `-Xmx200m
 * *Errors.* `GeometryDataException` with a clear message: version 1 or a `minVersion` over 2.0, an entry of `extensionsRequired` that
 is not supported (by name), a truncated or corrupted file, and any out-of-range index.
 
+=== Supported animation features
+
+What `GLTFReader` does with the features of a file that are about animation. *Read* means that the data is returned,
+"read with a change" means that what is returned differs from the values of the file, *skipped* means that the data is
+left out without an error and the rest of the file is read, and *rejected* means that `read()` or `next()` fails with
+`GeometryDataException`. Everything but the static reading row refers to animated reading
+(`setAnimationEnabled(true)`).
+
+[cols="4,1,2", options="header"]
+|===
+| Feature | Behaviour | Details
+
+| Node hierarchy
+| read
+| <<_reading_a_gltf_file>>
+
+| Animations of the `translation`, `rotation` and `scale` of a node, and of the `weights` of a node with morph targets
+| read
+| <<_animations>>
+
+| `LINEAR`, `STEP` and `CUBICSPLINE` interpolations
+| read
+| <<_animations>>
+
+| `KHR_animation_pointer` pointers to the transform and visibility of a node, the base and emissive colours of a material
+and the values of a camera
+| read
+| <<_animation_pointers>>
+
+| Cameras and `KHR_node_visibility`
+| read
+| <<_cameras_and_node_visibility>>
+
+| Skins, with all the pairs `JOINTS_n` and `WEIGHTS_n`
+| read
+| <<_skins>>
+
+| Morph targets: `POSITION` and `NORMAL` deltas, rest weights and target names
+| read
+| <<_morph_targets>>
+
+| Sparse, quantised and normalised accessors, `byteStride` and accessors without `bufferView`. The values of a sparse
+accessor must be in the same buffer file as the rest of it
+| read
+| <<_reading_a_gltf_file>>
+
+| More influences in a vertex than `getInfluencesPerVertex()`: the largest weights are kept and divided by their sum
+| read with a change
+| <<_skins>>
+
+| Negative or non-finite joint weights count as 0, the kept weights are divided by their sum, and a vertex without
+positive weights follows joint 0
+| read with a change
+| <<_skins>>
+
+| Quaternions that are not of unit length are normalised: the rotations that are returned are always unit
+| read with a change
+| <<_animations>>
+
+| Signs of consecutive rotations are aligned, so a `CUBICSPLINE` rotation whose consecutive keyframes have a negative dot
+product follows the shortest path, unlike a strict evaluation of the glTF formula
+| read with a change
+| <<_animations>>
+
+| Negative `xmag` or `ymag` of a camera, and the keyframes of a pointer to it: the sign is changed
+| read with a change
+| <<_cameras_and_node_visibility>>
+
+| Normal deltas of a morph target that are not finite become 0; those of a primitive without `NORMAL` are ignored
+| read with a change
+| <<_morph_targets>>
+
+| A channel with a node path (`translation`, `rotation`, `scale`, `weights` or any other) without a node, or whose node
+is not reached by the scene that is read
+| skipped
+| <<_animations>>
+
+| A `weights` channel of a node without morph targets
+| skipped
+| <<_animations>>
+
+| A channel with the path `pointer` without a pointer
+| skipped
+| <<_animation_pointers>>
+
+| A pointer to any other property (one component of a colour, `metallicFactor`, a texture transform, the `weights` of a
+node or a mesh, `extras`), with an index that is not valid, to a property that the camera does not have, to a base
+colour replaced by `KHR_materials_pbrSpecularGlossiness`, or to a node that is not reached
+| skipped
+| <<_animation_pointers>>
+
+| `TANGENT` and any other attribute of a morph target (a target without `POSITION` nor `NORMAL` is kept without deltas).
+`TANGENT`, `TEXCOORD_2` and above and other unknown attributes of a mesh
+| skipped
+| <<_morph_targets>>
+
+| Skins that no reached node with a mesh uses (their indices must still be in range)
+| skipped
+| <<_skins>>
+
+| A `skeleton` that the scene does not reach (`SceneSkin.getSkeletonRoot()` is `NO_SKELETON_ROOT`)
+| skipped
+| <<_skins>>
+
+| Lights (`KHR_lights_punctual`), when the extension is not required
+| skipped
+| <<_what_is_not_supported>>
+
+| Any other unknown extension that is used but not required. With `EXT_mesh_gpu_instancing`, for example, one instance
+of the mesh is returned for the node
+| skipped
+| <<_what_is_not_supported>>
+
+| Static reading (the default): animations, cameras, visibility, skins, `JOINTS_n`, `WEIGHTS_n`, morph targets and
+weights are not parsed, even if they are wrong. Required extensions are still checked
+| skipped
+| <<_reading_a_gltf_file>>
+
+| A channel of a reached node with an unknown path, or any animation sampler with an unknown interpolation
+| rejected
+| <<_animations>>
+
+| Wrong keyframes: index, type, component type or count, times or values that are not finite, times that do not increase,
+a zero quaternion or a visibility that does not use `STEP`
+| rejected
+| <<_animations>>
+
+| Two channels that animate the same property of a target
+| rejected
+| <<_animations>>
+
+| A node whose rest matrix cannot be decomposed, with channels for only some of its translation, rotation and scale
+| rejected
+| <<_animations>>
+
+| Wrong cameras, or a wrong camera index of a node
+| rejected
+| <<_cameras_and_node_visibility>>
+
+| Joints of a used skin that the scene does not reach, and wrong skins, joints or weights of a skinned primitive
+| rejected
+| <<_skins>>
+
+| Wrong morph data: different numbers of targets in the primitives of a mesh, wrong `weights` or wrong delta accessors
+| rejected
+| <<_morph_targets>>
+
+| An entry of `extensionsRequired` that is not supported, `KHR_lights_punctual` and `EXT_mesh_gpu_instancing` included
+(also in a static reading)
+| rejected
+| <<_what_is_not_supported>>
+
+| Required `KHR_draco_mesh_compression`, `EXT_meshopt_compression` or `KHR_meshopt_compression`, or compressed data
+without an uncompressed fallback (also in a static reading)
+| rejected
+| <<_what_is_not_supported>>
+|===
+
+The reading of animated files is tested with these models of the
+https://github.com/KhronosGroup/glTF-Sample-Assets[Khronos glTF Sample Assets]: `AnimatedTriangle`, `BoxAnimated`,
+`InterpolationTest`, `SimpleSkin`, `RiggedSimple`, `RiggedFigure`, `SimpleMorph`, `AnimatedMorphCube`,
+`AnimatedColorsCube` and `CubeVisibility`, in `.gltf` and, when the sample has it, `.glb`. The tests compare the rest
+pose of the node matrices with the static reading, positions and normals at several times with the maths of a shader, and bounding boxes with
+values computed by an independent program. Their authors and licences are in
+https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/test/resources/gltf/gltf-samples.md[gltf-samples.md].
+
 === Animations
 
 With `setAnimationEnabled(true)` the scene also has the animations of the file (`Scene.getAnimations()`), one `Animation`
@@ -279,17 +445,17 @@ where each keyframe has all the in-tangents, then all the values and then all th
 file.
 
 | Quaternions
-| Stored as (x, y, z, w) and given as (a, b, c, d), scalar first, tangents included.
+| Stored as (x, y, z, w) and given as (a, b, c, d), scalar first, tangents included. Those that are not of unit length
+are normalised: `LINEAR` and `STEP` give the rotations of the normalised keyframes, and `CUBICSPLINE` normalises the
+result of the curve, as glTF says. The rotations of the nodes are normalised too.
 |===
 
-*Skipped channels.* These are left out without an error, and their data is not read:
-
-* the path `weights` of a node without morph targets;
-* the path `pointer` without a pointer, or with a pointer that is not supported (see <<_animation_pointers>>);
-* a channel of a node path without a node, or whose node is not reached by the scene that is read.
+*Skipped channels* are left out without an error, and their data is not read. The cases are listed in
+<<_supported_animation_features>>. The samplers of the animations are still checked, so an unknown interpolation is an
+error even when no channel that is read uses it.
 
 *Errors.* Any other problem of an animation makes `read()` fail with `GeometryDataException`, which names the animation and
-the channel: an unknown path or interpolation, a wrong index, type, component type or count, wrong times or values that are
+the channel (or the sampler): an unknown path or interpolation, a wrong index, type, component type or count, wrong times or values that are
 not finite, a zero quaternion, two channels that animate the same property of a target (also when one uses a pointer and
 the other a path), a visibility that does not use `STEP`, or a node whose rest matrix cannot be decomposed and has channels
 for only some of its translation, rotation and scale. Wrong keyframes of a supported pointer are errors too.
@@ -465,9 +631,8 @@ of the targets of its chunks.
 | Animations of all the weights of a node, see <<_animations>>.
 |===
 
-*Skipped*, without an error: `TANGENT` and any other attribute of a target; a target without `POSITION` nor `NORMAL` is
-kept without deltas, so that the weights keep their positions; and `KHR_animation_pointer` pointers to the weights of a
-node or a mesh.
+A target without `POSITION` nor `NORMAL` is kept without deltas, so that the weights keep their positions. What else is
+skipped is listed in <<_supported_animation_features>>.
 
 *Errors* (`GeometryDataException`):
 
@@ -565,13 +730,17 @@ coordinates other than 0 or 1, or whose texture has no image, is ignored.
 
 == What is not supported
 
-* *Compression.* Files that require `KHR_draco_mesh_compression` or `EXT_meshopt_compression` are *rejected* with a clear
-`GeometryDataException` that names the extension (for example `The file requires Draco compressed data: KHR_draco_mesh_compression
-compression is not supported`). Decompressors would need a library, which is not added.
-* *Not read and not written:* animation pointers other than the supported ones (see
-<<_animation_pointers>>), lights, `TANGENT` (of meshes and of morph targets), `TEXCOORD_2` and above, and
-`extras` other than the `targetNames` of a mesh. Any other extension in `extensionsRequired` is rejected by name; `KHR_node_visibility` and
-`KHR_animation_pointer` are accepted also when animated reading is disabled.
+* *Compression.* Files that require `KHR_draco_mesh_compression`, `EXT_meshopt_compression` or
+`KHR_meshopt_compression` are *rejected* with a clear `GeometryDataException` that names the extension (for example
+`The file requires Draco compressed data: KHR_draco_mesh_compression compression is not supported`). Decompressors would
+need a library, which is not added. A file that uses one of them without requiring it is read from its uncompressed
+data, and is rejected if that data is missing: an accessor of a Draco primitive without a `bufferView` (nor sparse
+values), or an accessor in a meshopt fallback buffer without data (no URI and no BIN chunk).
+* *Extensions.* Any other extension in `extensionsRequired` is rejected by name. An unknown extension that is only used
+is ignored, as glTF says: with `EXT_mesh_gpu_instancing`, for example, only one instance of the mesh is returned.
+`KHR_node_visibility` and `KHR_animation_pointer` are accepted also when animated reading is disabled.
+* *Not read and not written:* lights, `TANGENT` (of meshes and of morph targets), `TEXCOORD_2` and above, and `extras`
+other than the `targetNames` of a mesh. What is skipped of an animation is listed in <<_supported_animation_features>>.
 * *Not written:* cameras, node visibility, pointer animations, skins (with `JOINTS_n` and `WEIGHTS_n`) and morph targets
 (with their weights) are read but `GLTFWriter` does not write them.
 * *Node hierarchy and animations when writing.* Both can be read (see xref:animations.adoc[]), but `GLTFWriter` writes one

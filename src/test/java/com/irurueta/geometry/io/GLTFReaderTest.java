@@ -807,6 +807,27 @@ class GLTFReaderTest {
     private static final int FACE_INDICES = 6;
 
     /**
+     * Times at which the hand-written file with skipped features is sampled.
+     */
+    private static final double[] SKIPPED_TIMES = {-1.0, 0.0, 0.25, 0.5, 1.0, 2.0};
+
+    /**
+     * Positions of the triangle of the hand-written file with skipped features, morphed with its rest weight of 0.5 and
+     * before its rotation.
+     */
+    private static final float[] SKIPPED_POSITIONS = {0, 0, 0, 1, 0, 0, 0, 1.5f, 0};
+
+    /**
+     * Angle in radians that the rotation of the hand-written file with skipped features reaches after one second.
+     */
+    private static final double SKIPPED_ANGLE = Math.PI / 2.0;
+
+    /**
+     * Rest weight of the morph target of the hand-written file with skipped features.
+     */
+    private static final float SKIPPED_WEIGHT = 0.5f;
+
+    /**
      * Folder for the files that tests create.
      */
     @TempDir
@@ -3984,6 +4005,110 @@ class GLTFReaderTest {
                 assertTrue(morphed.stream().allMatch(chunk -> chunk.getMorphTargets().isEmpty()));
                 assertNull(morphedReader.getScene());
             }
+        }
+    }
+
+    /**
+     * Checks that a file with one of each skipped feature is read with only its supported channel, and that its
+     * positions are right at several times.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenFileWithSkippedFeatures_readsOnlySupportedChannels() throws Exception {
+        try (var reader = new GLTFReader(TestFiles.get("gltf/authored-skipped-features.gltf"))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+
+            // EXT_mesh_gpu_instancing is ignored, so there is only one instance of the triangle
+            assertEquals(1, chunks.size());
+            final var chunk = chunks.getFirst();
+            assertEquals(1, chunk.getMorphTargets().size());
+            final var scene = reader.getScene();
+            assertEquals(1, scene.getAnimations().size());
+            final var animation = scene.getAnimations().getFirst();
+            assertEquals(1, animation.getChannels().size());
+            final var channel = animation.getChannels().getFirst();
+            assertEquals(AnimationChannel.Property.ROTATION, channel.getProperty());
+            assertEquals(chunk.getNode().getIndex(), channel.getTargetIndex());
+            final var sampler = new AnimationSampler(scene, animation);
+            final var pose = new ScenePose(scene);
+            final var morpher = new ChunkMorpher();
+            final var morphed = new float[SKIPPED_POSITIONS.length];
+            final var matrix = new float[MATRIX_LENGTH];
+            final var weights = new float[1];
+            for (final var time : SKIPPED_TIMES) {
+                sampler.sample(time, pose);
+                morpher.morph(chunk, pose, morphed, 0, null, 0);
+                pose.getGlobalMatrix(chunk.getNode().getIndex(), matrix, 0);
+                pose.getMorphWeights(chunk.getNode().getIndex(), weights, 0);
+
+                assertEquals(SKIPPED_WEIGHT, weights[0], 0.0f, "at " + time);
+                final var angle = SKIPPED_ANGLE * Math.min(Math.max(time, 0.0), 1.0);
+                final var expected = new float[SKIPPED_POSITIONS.length];
+                for (var i = 0; i < expected.length; i += XYZ) {
+                    expected[i] = (float) (Math.cos(angle) * SKIPPED_POSITIONS[i]
+                            - Math.sin(angle) * SKIPPED_POSITIONS[i + 1]);
+                    expected[i + 1] = (float) (Math.sin(angle) * SKIPPED_POSITIONS[i]
+                            + Math.cos(angle) * SKIPPED_POSITIONS[i + 1]);
+                }
+                assertArrayEquals(expected, positions(matrix, morphed), DELTA, "at " + time);
+            }
+        }
+    }
+
+    /**
+     * Checks that a file that requires an extension that is not supported fails with its name, and that the reader is
+     * not locked afterwards.
+     *
+     * @param animationEnabled whether animation is enabled.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenFileRequiresUnsupportedExtension_throwsExceptionNamingIt(final boolean animationEnabled)
+            throws Exception {
+        try (var reader = new GLTFReader(TestFiles.get("gltf/authored-required-extension.gltf"))) {
+            reader.setAnimationEnabled(animationEnabled);
+
+            final var exception = assertThrows(GeometryDataException.class, reader::read);
+
+            assertTrue(exception.getMessage().contains("EXT_mesh_gpu_instancing"), exception.getMessage());
+            assertFalse(reader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that an unknown interpolation fails with animation enabled, with the sampler and the interpolation in the
+     * message, and that the reader is not locked afterwards.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenUnknownInterpolationAndAnimationEnabled_throwsExceptionNamingSampler() throws Exception {
+        try (var reader = new GLTFReader(TestFiles.get("gltf/authored-unknown-interpolation.gltf"))) {
+            reader.setAnimationEnabled(true);
+
+            final var exception = assertThrows(GeometryDataException.class, reader::read);
+
+            assertTrue(exception.getMessage().contains("animations[0].samplers[0]"), exception.getMessage());
+            assertTrue(exception.getMessage().contains("CATMULLROMSPLINE"), exception.getMessage());
+            assertFalse(reader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that an unknown interpolation does not matter when animation is disabled.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenUnknownInterpolationAndAnimationDisabled_readsMesh() throws Exception {
+        try (var reader = new GLTFReader(TestFiles.get("gltf/authored-unknown-interpolation.gltf"))) {
+            final var chunks = readAll(reader);
+
+            assertEquals(1, chunks.size());
+            assertNull(reader.getScene());
         }
     }
 
