@@ -52,11 +52,13 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * absent) or {@code 0} (a byte stride or a GL constant that is absent), and the record explains which one.
  * <p>
  * The structure is validated when it is opened: version 1 or a {@code minVersion} over 2.0, a required extension that
- * is not supported (the compressions {@code KHR_draco_mesh_compression} and {@code EXT_meshopt_compression} say so),
- * compressed data without an uncompressed fallback, missing required values and every index that is out of range are
- * errors reported as {@link GeometryDataException}. {@code KHR_mesh_quantization}, {@code KHR_node_visibility},
- * {@code KHR_animation_pointer} and the {@code KHR_materials_*} extensions are supported (the latter ones are optional
- * and the ones that are not modelled are ignored).
+ * is not supported (the compressions {@code KHR_draco_mesh_compression}, {@code EXT_meshopt_compression} and
+ * {@code KHR_meshopt_compression} say so), compressed data without an uncompressed fallback (for meshopt, an accessor
+ * that refers to a fallback buffer that has no data, while a fallback buffer with data is read as any other one),
+ * missing required values and every index that is out of range are errors reported as {@link GeometryDataException}.
+ * {@code KHR_mesh_quantization}, {@code KHR_node_visibility}, {@code KHR_animation_pointer} and the
+ * {@code KHR_materials_*} extensions are supported (the latter ones are optional and the ones that are not modelled are
+ * ignored).
  * <p>
  * A local parser of glTF is needed because no library of this project reads it and no new runtime dependency is
  * allowed. The file access is not closed by the document, and instances are not thread safe.
@@ -131,9 +133,14 @@ public final class GLTFDocument {
     private static final String EXT_DRACO = "KHR_draco_mesh_compression";
 
     /**
-     * Name of the meshopt compression extension.
+     * Name of the multi-vendor meshopt compression extension.
      */
     private static final String EXT_MESHOPT = "EXT_meshopt_compression";
+
+    /**
+     * Name of the Khronos meshopt compression extension.
+     */
+    private static final String KHR_MESHOPT = "KHR_meshopt_compression";
 
     /**
      * End of the message of something that is not supported.
@@ -330,6 +337,12 @@ public final class GLTFDocument {
      * Extensions that are required.
      */
     private final List<String> extensionsRequired = new ArrayList<>();
+
+    /**
+     * Name of the meshopt compression extension that marks a buffer of the file as fallback, or null if no buffer is
+     * one.
+     */
+    private String meshoptExtension;
 
     /**
      * Constructor.
@@ -851,7 +864,13 @@ public final class GLTFDocument {
                     }
                 }
                 case KEY_NAME -> name = parser.nextString();
-                case KEY_EXTENSIONS -> fallback = parseBufferExtensions(parser);
+                case KEY_EXTENSIONS -> {
+                    final var extension = parseBufferExtensions(parser);
+                    fallback = extension != null;
+                    if (fallback) {
+                        meshoptExtension = extension;
+                    }
+                }
                 default -> parser.skipValue();
             }
         }
@@ -866,21 +885,22 @@ public final class GLTFDocument {
      * Parses the extensions of a buffer.
      *
      * @param parser parser positioned at the value.
-     * @return true if it is the fallback of a meshopt compression, which has no data.
+     * @return name of the meshopt compression extension that marks the buffer as its fallback, or null if none does.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the JSON is malformed.
      */
-    private static boolean parseBufferExtensions(final JsonParser parser) throws IOException, GeometryDataException {
-        var fallback = false;
+    private static String parseBufferExtensions(final JsonParser parser) throws IOException, GeometryDataException {
+        String fallbackExtension = null;
         parser.beginObject();
         while (parser.hasNext()) {
-            if (EXT_MESHOPT.equals(parser.nextName())) {
+            final var extension = parser.nextName();
+            if (EXT_MESHOPT.equals(extension) || KHR_MESHOPT.equals(extension)) {
                 parser.beginObject();
                 while (parser.hasNext()) {
-                    if (KEY_FALLBACK.equals(parser.nextName())) {
-                        fallback = parser.nextBoolean();
-                    } else {
+                    if (!KEY_FALLBACK.equals(parser.nextName())) {
                         parser.skipValue();
+                    } else if (parser.nextBoolean()) {
+                        fallbackExtension = extension;
                     }
                 }
                 parser.endObject();
@@ -889,7 +909,7 @@ public final class GLTFDocument {
             }
         }
         parser.endObject();
-        return fallback;
+        return fallbackExtension;
     }
 
     /**
@@ -2056,8 +2076,8 @@ public final class GLTFDocument {
             if (EXT_DRACO.equals(extension)) {
                 throw compressionError("The file requires Draco compressed data", EXT_DRACO);
             }
-            if (EXT_MESHOPT.equals(extension)) {
-                throw compressionError("The file requires meshopt compressed data", EXT_MESHOPT);
+            if (EXT_MESHOPT.equals(extension) || KHR_MESHOPT.equals(extension)) {
+                throw compressionError("The file requires meshopt compressed data", extension);
             }
             if (!SUPPORTED_EXTENSIONS.contains(extension)) {
                 throw new GeometryDataException("Required extension " + extension + NOT_SUPPORTED);
@@ -2131,10 +2151,9 @@ public final class GLTFDocument {
             final var accessor = accessors.get(i);
             final var owner = at(KEY_ACCESSORS, i) + "";
             checkOptionalIndex(field(owner, KEY_BUFFER_VIEW), accessor.bufferView(), bufferViews.size());
-            if (accessor.bufferView() >= 0
-                    && buffers.get(bufferViews.get(accessor.bufferView()).buffer()).meshoptFallback()) {
+            if (accessor.bufferView() >= 0 && isFallbackWithoutData(bufferViews.get(accessor.bufferView()).buffer())) {
                 throw compressionError(owner + " refers to the fallback buffer of a meshopt"
-                        + " compression, which has no data", EXT_MESHOPT);
+                        + " compression, which has no data", meshoptExtension);
             }
             final var sparse = accessor.sparse();
             if (sparse != null) {
@@ -2259,6 +2278,19 @@ public final class GLTFDocument {
             throw new GeometryDataException("scene " + defaultScene + " is out of range");
         }
         checkOptionalIndex("scene", defaultScene, scenes.size());
+    }
+
+    /**
+     * Indicates whether a buffer is the fallback of a meshopt compression and has no data, neither in a URI nor in the
+     * BIN chunk of a GLB.
+     *
+     * @param index index of the buffer, which is valid.
+     * @return true if it is.
+     */
+    private boolean isFallbackWithoutData(final int index) {
+        final var buffer = buffers.get(index);
+        return buffer.meshoptFallback() && buffer.uri() == null && !buffer.isDataUri()
+                && (index != 0 || binaryChunkStart < 0);
     }
 
     /**
@@ -2663,7 +2695,7 @@ public final class GLTFDocument {
      * @param dataUriPosition position of the {@code data:} URI in the file (see
      *                        {@link GLTFDocument#dataUriParser(long)}), or -1 if it is not one. The data is not
      *                        decoded.
-     * @param meshoptFallback true if it is the fallback buffer of a meshopt compression, which has no data.
+     * @param meshoptFallback true if it is the fallback buffer of a meshopt compression, which usually has no data.
      * @param name            name, or null.
      */
     record Buffer(long byteLength, String uri, long dataUriPosition, boolean meshoptFallback, String name) {

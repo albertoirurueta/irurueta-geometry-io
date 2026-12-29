@@ -76,7 +76,7 @@ All of them are checked before large allocations, with the byte position in the 
 | `GeometryDataException`
 
 | glTF (`.gltf` and `.glb`)
-| A wrong magic, version 1 or a `minVersion` over 2.0, a header, chunk or buffer length that does not fit the file, JSON that is not strict RFC 8259, an `extensionsRequired` entry that is not supported (`KHR_draco_mesh_compression` and `EXT_meshopt_compression` say that compression is not supported), an index of the document out of range, an accessor, buffer view or sparse range outside its buffer, a misaligned or overflowing count, an index outside the vertices, a node reached twice or a cycle, and a buffer URI outside the folder of the file or remote.
+| A wrong magic, version 1 or a `minVersion` over 2.0, a header, chunk or buffer length that does not fit the file, JSON that is not strict RFC 8259, an `extensionsRequired` entry that is not supported (`KHR_draco_mesh_compression`, `EXT_meshopt_compression` and `KHR_meshopt_compression` say that compression is not supported), an index of the document out of range, an accessor, buffer view or sparse range outside its buffer, a misaligned or overflowing count, an index outside the vertices, a node reached twice or a cycle, and a buffer URI outside the folder of the file or remote.
 All of them are checked with `long` arithmetic before allocating memory.
 | `GeometryDataException`
 

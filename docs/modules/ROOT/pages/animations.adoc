@@ -1392,7 +1392,9 @@ as separate surfaces, with a gap between them, see the limit of different transf
 == Not read yet
 
 Lights of a file are not read. Animations, cameras, visibility, skins and morph targets are read from glTF only, and
-animations only of the properties listed in xref:format-gltf.adoc#_animations[the glTF page]. No writer writes
+animations only of the properties listed in xref:format-gltf.adoc#_animations[the glTF page], whose
+xref:format-gltf.adoc#_supported_animation_features[table of animation features] says what is read, skipped and
+rejected. No writer writes
 animations, cameras, visibility, skins or morph targets, and the binary and JSON formats of the library do not store joints, weights or
 joint palettes.
 
