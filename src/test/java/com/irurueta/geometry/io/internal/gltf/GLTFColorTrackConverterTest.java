@@ -350,6 +350,22 @@ class GLTFColorTrackConverterTest {
     }
 
     /**
+     * An explicit opaque alpha mode already ignores the alpha of the base colour, so animating it loses nothing.
+     */
+    @Test
+    void convert_whenOpaqueMaterialAnimatesBaseColorAlpha_reportsNothing() {
+        final var material = new Material();
+        material.setAlphaMode(AlphaMode.OPAQUE);
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var track = convert(material, 1.0f, lost,
+                color(AnimationChannel.Property.BASE_COLOR, RGBA - 1, 1, 0.0, 1.0)).baseColor();
+
+        assertEquals(RGBA, track.getComponentCount());
+        assertTrue(lost.isEmpty());
+    }
+
+    /**
      * An alpha that is always 1, or a blended material, loses nothing.
      */
     @Test

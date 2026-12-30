@@ -38,8 +38,9 @@ import java.util.Set;
  * The emissive colour is divided by the emissive strength of the material and clamped to the same range.
  * <p>
  * Ambient and specular colours, and diffuse colours and opacities that are not used, are left out and reported as lost
- * {@link GeometryFeature#ANIMATIONS}. So is the animation of the alpha of a material whose alpha mode is explicitly
- * {@code OPAQUE}: it is written, but it is not seen, because the material keeps its mode.
+ * {@link GeometryFeature#ANIMATIONS}. So is an opacity that gives the alpha of a material whose alpha mode is explicitly
+ * {@code OPAQUE}: it is written, but it is not seen, because the material keeps its mode. The alpha of a base colour
+ * is not reported: an {@code OPAQUE} material already ignores it in the source.
  */
 final class GLTFColorTrackConverter {
 
@@ -186,7 +187,8 @@ final class GLTFColorTrackConverter {
         }
 
         final var result = combine(usedDiffuse, fromDiffuse, useOpacity);
-        if ((animated[ALPHA] || useOpacity) && material.isAlphaModeAvailable()
+        // the alpha of a base colour is already ignored by an opaque material, so only an opacity is lost
+        if (useOpacity && material.isAlphaModeAvailable()
                 && material.getAlphaMode() == AlphaMode.OPAQUE && isTranslucent(result)) {
             lost.add(GeometryFeature.ANIMATIONS);
         }

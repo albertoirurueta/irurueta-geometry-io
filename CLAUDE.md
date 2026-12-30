@@ -14,7 +14,8 @@ several formats use. `internal` is not part of the public API. Where a new class
 - A helper goes in `internal.<format>`, or in `internal.core` if several formats use it.
 - A helper stays in `io` only if it needs a non-public member of a public type or is a superclass of one. Today:
   `AbstractFileReader`, `AbstractStagedReader`, `AbstractStagedMeshWriter` and `AbstractSplatWriter` (superclasses), and
-  `GLTFChunkWriter`, `ThreeMFChunkWriter` and `USDChunkWriter` (they use `DataChunk.withTransformApplied`).
+  `GLTFChunkWriter`, `ThreeMFChunkWriter` and `USDChunkWriter` (they use `DataChunk.withTransformApplied`), and
+  `RestPoseChunkIterator` (it uses `DataChunk.withoutSceneReferences` and `ScenePose.copyGlobalMatrix`).
 - A helper type or member is `public` only if another package (main or tests) uses it.
 
 ## Build and analysis
@@ -65,7 +66,7 @@ with `private`, because test classes are package-private).
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 13174, line coverage 98.92%, branch coverage 95.55%.
+Keep them at 0. Tests: 13175, line coverage 98.92%, branch coverage 95.55%.
 
 ## Relaxed rules
 

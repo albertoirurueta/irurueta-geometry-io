@@ -1258,30 +1258,6 @@ class GLTFChunkWriterTest {
     }
 
     /**
-     * Verifies that the nodes with morphed meshes are those of the groups with targets.
-     *
-     * @throws Exception never happens.
-     */
-    @Test
-    void morphedNodesOf_whenSeveralGroups_returnsNodesWithTargets() throws Exception {
-        final var builder = new Scene.Builder();
-        builder.addNode("body", Scene.NO_PARENT, NodeTransform.IDENTITY);
-        final var scene = builder.build();
-        final var writer = new Fixture().writer;
-        writer.setScene(scene, new SceneReferences(scene, null));
-        final var morphed = nodeChunk(scene, "body");
-        morphed.setMorphTargets(List.of(new MorphTarget("a", 0.0, null, null)));
-        final var other = nodeChunk(scene, "body");
-        other.setMorphTargets(List.of(new MorphTarget("b", 0.0, null, null)));
-
-        writer.writeChunk(morphed);
-        writer.writeChunk(nodeChunk(scene, "body"));
-        writer.writeChunk(other);
-
-        assertEquals(List.of(0, 2), writer.morphedNodesOf(0));
-    }
-
-    /**
      * Verifies that a scene is set only once and before the chunks.
      *
      * @throws Exception never happens.
@@ -1302,7 +1278,7 @@ class GLTFChunkWriterTest {
     }
 
     /**
-     * Verifies that without a scene there are no skins to write nor nodes to get.
+     * Verifies that without a scene there are no skins to write.
      *
      * @throws Exception never happens.
      */
@@ -1311,7 +1287,6 @@ class GLTFChunkWriterTest {
         final var fixture = new Fixture();
 
         assertTrue(fixture.writer.writeSkins().isEmpty());
-        assertThrows(IllegalStateException.class, () -> fixture.writer.morphedNodesOf(0));
         assertFalse(fixture.json().contains("skins"));
     }
 

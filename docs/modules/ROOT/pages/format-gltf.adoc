@@ -356,7 +356,7 @@ silently changed, except for the clamping of colour factors described above.
 | Left out
 | `ANIMATIONS`
 
-| Animated alpha of a material whose alpha mode is explicitly `OPAQUE`, going below 1
+| Animated opacity that gives the alpha of a material whose alpha mode is explicitly `OPAQUE`, going below 1
 | Written, but not seen, because the material keeps its mode
 | `ANIMATIONS`
 
@@ -392,8 +392,8 @@ and no joints (or the opposite), and weights that are negative, not finite or th
 
 A track value that does not fit in a `float` makes `write()` fail with `GeometryDataException`.
 
-NOTE: `GLTFReader` gives materials without `alphaMode` as explicitly `OPAQUE`. So a glTF file that animates the alpha of the
-base colour of an `OPAQUE` material, converted to glTF again, reports `ANIMATIONS` although the values are written.
+NOTE: The animated alpha of a base colour is never reported for an `OPAQUE` material, which already ignores it in the
+source. So a glTF file that animates it, converted to glTF again, loses nothing.
 
 === Extensions used by a scene
 

@@ -393,21 +393,6 @@ class GLTFChunkWriter {
     }
 
     /**
-     * Gets the nodes of the file that have a mesh with morph targets for a node of the scene, once all chunks have been
-     * written.
-     *
-     * @param sceneNode index of the node in the scene.
-     * @return indices of nodes of the file.
-     * @throws IllegalStateException if there is no scene.
-     */
-    List<Integer> morphedNodesOf(final int sceneNode) {
-        if (sceneNodes == null) {
-            throw new IllegalStateException("There is no scene");
-        }
-        return sceneNodes.morphedNodesOf(sceneNode);
-    }
-
-    /**
      * Writes a chunk: validates it, writes its arrays and keeps the JSON of its accessors, buffer views, mesh and node.
      *
      * @param chunk chunk to write.

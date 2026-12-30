@@ -176,6 +176,26 @@ class GLTFSceneNodesTest {
     }
 
     /**
+     * Verifies that the nodes with morphed meshes are those of the groups with targets.
+     */
+    @Test
+    void morphedNodesOf_whenSeveralGroups_returnsNodesWithTargets() {
+        final var builder = new Scene.Builder();
+        builder.addNode("body", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+        final var nodes = new GLTFSceneNodes(builder.build(), lost);
+        final var weights = new double[]{0.0};
+
+        nodes.addPrimitive(0, GLTFSceneNodes.NONE, new GLTFSceneNodes.Morphing(List.of("a"), weights), null, "{}",
+                lost);
+        nodes.addPrimitive(0, GLTFSceneNodes.NONE, GLTFSceneNodes.Morphing.NONE, null, "{}", lost);
+        nodes.addPrimitive(0, GLTFSceneNodes.NONE, new GLTFSceneNodes.Morphing(List.of("b"), weights), null, "{}",
+                lost);
+
+        assertEquals(List.of(0, 2), nodes.morphedNodesOf(0));
+    }
+
+    /**
      * Verifies that hidden nodes and nodes whose visibility is animated have the extension.
      */
     @Test
