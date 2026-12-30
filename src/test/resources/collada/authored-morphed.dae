@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><unit name="meter" meter="1"/><up_axis>Y_UP</up_axis></asset>
+  <library_geometries>
+    <geometry id="square" name="square"><mesh>
+      <source id="square-positions"><float_array id="square-positions-array" count="12">0 0 0 1 0 0 1 1 0 0 1 0</float_array><technique_common><accessor source="#square-positions-array" count="4" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source>
+      <vertices id="square-vertices"><input semantic="POSITION" source="#square-positions"/></vertices>
+      <triangles count="2"><input semantic="VERTEX" source="#square-vertices" offset="0"/><p>0 1 2 0 2 3</p></triangles>
+    </mesh></geometry>
+    <geometry id="double" name="double"><mesh>
+      <source id="double-positions"><float_array id="double-positions-array" count="12">0 0 0 2 0 0 2 2 0 0 2 0</float_array><technique_common><accessor source="#double-positions-array" count="4" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source>
+      <vertices id="double-vertices"><input semantic="POSITION" source="#double-positions"/></vertices>
+    </mesh></geometry>
+    <geometry id="raised" name="raised"><mesh>
+      <source id="raised-positions"><float_array id="raised-positions-array" count="12">0 0 1 1 0 1 1 1 1 0 1 1</float_array><technique_common><accessor source="#raised-positions-array" count="4" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source>
+      <vertices id="raised-vertices"><input semantic="POSITION" source="#raised-positions"/></vertices>
+    </mesh></geometry>
+    <geometry id="widening" name="widening"><mesh>
+      <source id="widening-positions"><float_array id="widening-positions-array" count="12">0 0 0 2 0 0 2 2 0 0 2 0</float_array><technique_common><accessor source="#widening-positions-array" count="4" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source>
+      <vertices id="widening-vertices"><input semantic="POSITION" source="#widening-positions"/></vertices>
+    </mesh></geometry>
+    <geometry id="lifting" name="lifting"><mesh>
+      <source id="lifting-positions"><float_array id="lifting-positions-array" count="12">0 0 1 0 0 1 0 0 1 0 0 1</float_array><technique_common><accessor source="#lifting-positions-array" count="4" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source>
+      <vertices id="lifting-vertices"><input semantic="POSITION" source="#lifting-positions"/></vertices>
+    </mesh></geometry>
+  </library_geometries>
+  <library_controllers>
+    <controller id="normalized" name="normalized"><morph source="#square" method="NORMALIZED">
+      <source id="normalized-targets"><IDREF_array id="normalized-targets-array" count="2">double raised</IDREF_array><technique_common><accessor source="#normalized-targets-array" count="2" stride="1"><param type="IDREF"/></accessor></technique_common></source>
+      <source id="normalized-weights"><float_array id="normalized-weights-array" count="2">0.25 0.5</float_array><technique_common><accessor source="#normalized-weights-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <targets><input semantic="MORPH_TARGET" source="#normalized-targets"/><input semantic="MORPH_WEIGHT" source="#normalized-weights"/></targets>
+    </morph></controller>
+    <controller id="relative" name="relative"><morph source="#square" method="RELATIVE">
+      <source id="relative-targets"><IDREF_array id="relative-targets-array" count="2">widening lifting</IDREF_array><technique_common><accessor source="#relative-targets-array" count="2" stride="1"><param type="IDREF"/></accessor></technique_common></source>
+      <source id="relative-weights"><float_array id="relative-weights-array" count="2">0.25 0.5</float_array><technique_common><accessor source="#relative-weights-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <targets><input semantic="MORPH_TARGET" source="#relative-targets"/><input semantic="MORPH_WEIGHT" source="#relative-weights"/></targets>
+    </morph></controller>
+  </library_controllers>
+  <library_animations>
+    <animation id="n0">
+      <source id="n0-input"><float_array id="n0-input-array" count="2">0 2</float_array><technique_common><accessor source="#n0-input-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="n0-output"><float_array id="n0-output-array" count="2">0 1</float_array><technique_common><accessor source="#n0-output-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="n0-interpolation"><Name_array id="n0-interpolation-array" count="2">LINEAR LINEAR</Name_array><technique_common><accessor source="#n0-interpolation-array" count="2" stride="1"><param type="name"/></accessor></technique_common></source>
+      <sampler id="n0-sampler"><input semantic="INPUT" source="#n0-input"/><input semantic="OUTPUT" source="#n0-output"/><input semantic="INTERPOLATION" source="#n0-interpolation"/></sampler>
+      <channel source="#n0-sampler" target="normalized-weights(0)"/>
+    </animation>
+    <animation id="n1">
+      <source id="n1-input"><float_array id="n1-input-array" count="2">1 3</float_array><technique_common><accessor source="#n1-input-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="n1-output"><float_array id="n1-output-array" count="2">1 0</float_array><technique_common><accessor source="#n1-output-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="n1-interpolation"><Name_array id="n1-interpolation-array" count="2">LINEAR LINEAR</Name_array><technique_common><accessor source="#n1-interpolation-array" count="2" stride="1"><param type="name"/></accessor></technique_common></source>
+      <sampler id="n1-sampler"><input semantic="INPUT" source="#n1-input"/><input semantic="OUTPUT" source="#n1-output"/><input semantic="INTERPOLATION" source="#n1-interpolation"/></sampler>
+      <channel source="#n1-sampler" target="normalized-weights(1)"/>
+    </animation>
+    <animation id="r0">
+      <source id="r0-input"><float_array id="r0-input-array" count="2">0 2</float_array><technique_common><accessor source="#r0-input-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="r0-output"><float_array id="r0-output-array" count="2">0 1</float_array><technique_common><accessor source="#r0-output-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="r0-interpolation"><Name_array id="r0-interpolation-array" count="2">LINEAR LINEAR</Name_array><technique_common><accessor source="#r0-interpolation-array" count="2" stride="1"><param type="name"/></accessor></technique_common></source>
+      <sampler id="r0-sampler"><input semantic="INPUT" source="#r0-input"/><input semantic="OUTPUT" source="#r0-output"/><input semantic="INTERPOLATION" source="#r0-interpolation"/></sampler>
+      <channel source="#r0-sampler" target="relative-weights-array(0)"/>
+    </animation>
+    <animation id="r1">
+      <source id="r1-input"><float_array id="r1-input-array" count="2">1 3</float_array><technique_common><accessor source="#r1-input-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="r1-output"><float_array id="r1-output-array" count="2">1 0</float_array><technique_common><accessor source="#r1-output-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="r1-interpolation"><Name_array id="r1-interpolation-array" count="2">LINEAR LINEAR</Name_array><technique_common><accessor source="#r1-interpolation-array" count="2" stride="1"><param type="name"/></accessor></technique_common></source>
+      <sampler id="r1-sampler"><input semantic="INPUT" source="#r1-input"/><input semantic="OUTPUT" source="#r1-output"/><input semantic="INTERPOLATION" source="#r1-interpolation"/></sampler>
+      <channel source="#r1-sampler" target="relative-weights-array(1)"/>
+    </animation>
+  </library_animations>
+  <library_visual_scenes>
+    <visual_scene id="scene">
+      <node id="normalized-node" name="normalized"><translate>10 0 0</translate><instance_controller url="#normalized"/></node>
+      <node id="relative-node" name="relative"><translate>0 10 0</translate><instance_controller url="#relative"/></node>
+    </visual_scene>
+  </library_visual_scenes>
+  <scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>

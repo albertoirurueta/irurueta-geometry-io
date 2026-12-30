@@ -16,9 +16,12 @@
 package com.irurueta.geometry.io.internal.collada;
 
 import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.collada.COLLADAHierarchy.Morphing;
+import com.irurueta.geometry.io.internal.collada.COLLADAHierarchy.Placement;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Camera;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraType;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraValue;
@@ -30,9 +33,16 @@ import com.irurueta.geometry.io.internal.collada.COLLADAModel.Node;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.NodeInstance;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Param;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Property;
+import com.irurueta.geometry.io.internal.collada.COLLADASources.IndexSink;
+import com.irurueta.geometry.io.internal.collada.COLLADASources.Input;
+import com.irurueta.geometry.io.internal.collada.COLLADASources.IntReceiver;
+import com.irurueta.geometry.io.internal.collada.COLLADASources.SourceData;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.MeshStager;
 import com.irurueta.geometry.io.internal.core.NumberTokenizer;
+import com.irurueta.geometry.io.internal.core.StagedDeformation;
+import com.irurueta.geometry.io.internal.core.StagedDeformation.Influences;
+import com.irurueta.geometry.io.internal.core.StagedDeformation.Target;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
 import com.irurueta.geometry.io.internal.core.StagedScene;
 import com.irurueta.geometry.io.internal.core.XmlReaders;
@@ -78,15 +88,18 @@ import javax.xml.stream.XMLStreamReader;
  *     same geometry.</li>
  *     <li>Nodes: {@code matrix}, {@code translate}, {@code rotate}, {@code scale}, {@code skew} and {@code lookat}
  *     composed in order; {@code instance_geometry}; {@code instance_controller}, that gives the source geometry with
- *     its {@code bind_shape_matrix} (a skinned or morphed mesh is read in its bind shape); {@code instance_node};
+ *     its {@code bind_shape_matrix} (in a static reading a skinned or morphed mesh is read in its bind shape);
+ *     {@code instance_node};
  *     and {@code bind_material}.</li>
  *     <li>Only the scene of {@code scene} is returned; without it, every geometry is returned once without
  *     transform.</li>
  *     <li>Materials are built by {@link COLLADAMaterialBuilder}.</li>
  * </ul>
- * Lights, physics, splines, skin weights and morph targets are skipped. Animations, animation clips and cameras are
+ * Lights, physics and splines are skipped. Animations, animation clips, cameras, skin weights and morph targets are
  * skipped without being parsed unless animated reading is enabled, so that a static reading does not fail because of
- * them. In an animated reading, targets that do not exist or are not part of the scene are skipped, and unsupported
+ * them. In an animated reading, {@link COLLADAControllerParser} reads the joints, weights and targets of the
+ * controllers, the positions of the geometries are kept, also of those without primitives, and each instance that is
+ * skinned or morphed has a deformation with its skin, influences and targets. In an animated reading, targets that do not exist or are not part of the scene are skipped, and unsupported
  * interpolations, wrong keyframes, values animated twice, animations that cannot be represented and wrong cameras that
  * are used are rejected (see {@link COLLADAAnimationBuilder} and {@link COLLADAHierarchy}). The depth of nodes
  * ({@link #MAX_NODE_DEPTH}) and the number of instances ({@link #MAX_INSTANCES}) have limits, so that a small file
@@ -105,21 +118,6 @@ public final class COLLADASceneReader {
      * Maximum number of visited nodes and instances of geometries when the scene is flattened.
      */
     static final int MAX_INSTANCES = 100_000;
-
-    /**
-     * Maximum offset of an input in the indices of a primitive.
-     */
-    static final int MAX_INPUT_OFFSET = 255;
-
-    /**
-     * Maximum stride of an accessor.
-     */
-    static final int MAX_STRIDE = 65_536;
-
-    /**
-     * Number of floats read at once from a staged source.
-     */
-    private static final int WINDOW_FLOATS = 16_384;
 
     /**
      * Number of integers read at once from a staged {@code vcount}.
@@ -185,6 +183,16 @@ public final class COLLADASceneReader {
      * Name of the {@code material} element or attribute.
      */
     private static final String MATERIAL = "material";
+
+    /**
+     * Start of the messages about a controller.
+     */
+    private static final String THE_CONTROLLER = "The controller ";
+
+    /**
+     * Name of the {@code skin} element.
+     */
+    private static final String SKIN = "skin";
 
     /**
      * Name of the {@code geometry} element.
@@ -265,11 +273,6 @@ public final class COLLADASceneReader {
      * Name of the lookat element of a node.
      */
     private static final String LOOKAT_ELEMENT = "lookat";
-
-    /**
-     * Name of the {@code offset} element or attribute.
-     */
-    private static final String OFFSET = "offset";
 
     /**
      * Name of the {@code input} element or attribute.
@@ -357,6 +360,11 @@ public final class COLLADASceneReader {
     private final boolean animationEnabled;
 
     /**
+     * Number of joint influences of each position of a skin.
+     */
+    private final int influencesPerVertex;
+
+    /**
      * Reader of the document.
      */
     private XMLStreamReader xml;
@@ -365,6 +373,11 @@ public final class COLLADASceneReader {
      * Helpers to read the elements of the document.
      */
     private COLLADAXml parser;
+
+    /**
+     * Parser of the sources and inputs.
+     */
+    private COLLADASources sourceParser;
 
     /**
      * Parser of the animations and clips, or null if animated reading is not enabled.
@@ -400,8 +413,27 @@ public final class COLLADASceneReader {
      * @throws IllegalArgumentException if the limit is not positive.
      */
     public COLLADASceneReader(final long maxBufferedInts, final boolean animationEnabled) {
+        this(maxBufferedInts, animationEnabled, DataChunk.DEFAULT_INFLUENCES_PER_VERTEX);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param maxBufferedInts     limit of the memory of the blocks of primitives of each mesh, in integers of 4 bytes.
+     * @param animationEnabled    true to keep the hierarchy of the scene, as in
+     *                            {@link #COLLADASceneReader(long, boolean)}.
+     * @param influencesPerVertex number of joint influences of each position of a skin, at least 1. It is only used in
+     *                            animated reading.
+     * @throws IllegalArgumentException if the limit or the number of influences is not positive.
+     */
+    public COLLADASceneReader(final long maxBufferedInts, final boolean animationEnabled,
+                              final int influencesPerVertex) {
+        if (influencesPerVertex < DataChunk.MIN_INFLUENCES_PER_VERTEX) {
+            throw new IllegalArgumentException("A vertex needs at least one influence: " + influencesPerVertex);
+        }
         stager = new MeshStager<>(maxBufferedInts);
         this.animationEnabled = animationEnabled;
+        this.influencesPerVertex = influencesPerVertex;
     }
 
     /**
@@ -439,6 +471,7 @@ public final class COLLADASceneReader {
         try {
             xml = XmlReaders.newReader(in);
             parser = new COLLADAXml(xml);
+            sourceParser = new COLLADASources(xml, parser);
             animations = animationEnabled ? new COLLADAAnimationParser(xml, parser) : null;
             parseDocument();
             if (animationEnabled) {
@@ -939,30 +972,67 @@ public final class COLLADASceneReader {
      * Reads a controller.
      *
      * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readController() throws XMLStreamException, GeometryDataException {
+    private void readController() throws XMLStreamException, IOException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
-        Controller controller = null;
+        final var controllerName = xml.getAttributeValue(null, NAME);
         while (parser.nextChild()) {
             final var name = xml.getLocalName();
-            if ("skin".equals(name) || "morph".equals(name)) {
-                final var source = COLLADAXml.reference(xml.getAttributeValue(null, SOURCE));
-                double[] bindShape = null;
-                while (parser.nextChild()) {
-                    if ("bind_shape_matrix".equals(xml.getLocalName())) {
-                        bindShape = fromRows(parser.readNumbers(MATRIX_VALUES, MATRIX_VALUES));
-                    } else {
-                        parser.skip();
+            if (SKIN.equals(name) || "morph".equals(name)) {
+                final var controller = readDeformer(id, controllerName, SKIN.equals(name));
+                if (id != null) {
+                    final var previous = model.getControllers().put(id, controller);
+                    if (previous != null) {
+                        previous.close();
                     }
                 }
-                controller = new Controller(source, bindShape);
             } else {
                 parser.skip();
             }
         }
-        if (id != null && controller != null) {
-            model.getControllers().put(id, controller);
+    }
+
+    /**
+     * Reads the {@code skin} or {@code morph} of a controller. Only its source and bind shape are read unless animated
+     * reading is enabled and the controller can be referenced.
+     *
+     * @param id   identifier of the controller, or null.
+     * @param name name of the controller, or null.
+     * @param skin true for a {@code skin}, false for a {@code morph}.
+     * @return controller.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the controller cannot be interpreted.
+     */
+    private Controller readDeformer(final String id, final String name, final boolean skin)
+            throws XMLStreamException, IOException, GeometryDataException {
+        final var source = COLLADAXml.reference(xml.getAttributeValue(null, SOURCE));
+        final var method = xml.getAttributeValue(null, "method");
+        final var deforms = animationEnabled && id != null;
+        try (var data = deforms
+                ? new COLLADAControllerParser(xml, parser, sourceParser, influencesPerVertex) : null) {
+            double[] bindShape = null;
+            while (parser.nextChild()) {
+                if ("bind_shape_matrix".equals(xml.getLocalName())) {
+                    bindShape = fromRows(parser.readNumbers(MATRIX_VALUES, MATRIX_VALUES));
+                } else if (data != null) {
+                    data.readChild();
+                } else {
+                    parser.skip();
+                }
+            }
+            if (data == null) {
+                return new Controller(source, bindShape);
+            }
+            return skin ? new Controller(source, bindShape, data.skin(), null, name)
+                    : new Controller(source, bindShape, null, data.morph(id, method, model), name);
+        } catch (final GeometryDataException e) {
+            if (!deforms) {
+                throw e;
+            }
+            throw new GeometryDataException(THE_CONTROLLER + id + ": " + e.getMessage(), e);
         }
     }
 
@@ -981,6 +1051,7 @@ public final class COLLADASceneReader {
         }
         final var id = xml.getAttributeValue(null, ID);
         final var name = xml.getAttributeValue(null, NAME);
+        final var scopedId = xml.getAttributeValue(null, SID);
         var matrix = IDENTITY;
         final var operations = new ArrayList<TransformOperation>();
         final var nullRotations = new HashMap<Integer, double[]>();
@@ -1011,7 +1082,8 @@ public final class COLLADASceneReader {
                 default -> parser.skip();
             }
         }
-        final var node = new Node(id, name, matrix, operations, nullRotations, instances, cameras, children);
+        final var node = new Node(id, name, matrix, operations, nullRotations, instances, cameras, children,
+                scopedId);
         if (id != null) {
             model.getNodes().put(id, node);
         }
@@ -1047,14 +1119,21 @@ public final class COLLADASceneReader {
             throw new GeometryDataException("An instance has no url");
         }
         final var bindings = new HashMap<String, String>();
+        final var skeletons = new ArrayList<String>();
         while (parser.nextChild()) {
             if ("bind_material".equals(xml.getLocalName())) {
                 readBindMaterial(bindings);
+            } else if (animationEnabled && kind == InstanceKind.CONTROLLER
+                    && "skeleton".equals(xml.getLocalName())) {
+                final var skeleton = COLLADAXml.reference(parser.readString());
+                if (skeleton != null) {
+                    skeletons.add(skeleton);
+                }
             } else {
                 parser.skip();
             }
         }
-        return new NodeInstance(kind, target, bindings);
+        return new NodeInstance(kind, target, bindings, skeletons);
     }
 
     /**
@@ -1095,11 +1174,19 @@ public final class COLLADASceneReader {
         final var attribute = xml.getAttributeValue(null, NAME);
         final var meshes = new ArrayList<StagedMesh<String>>();
         final var key = id != null ? id : "\u0000" + anonymousGeometries++;
-        model.getGeometries().put(key, new Geometry(attribute != null ? attribute : id, meshes));
+        final var name = attribute != null ? attribute : id;
+        model.getGeometries().put(key, new Geometry(name, meshes));
+        StagedMesh<String> positions = null;
         while (parser.nextChild()) {
             if ("mesh".equals(xml.getLocalName())) {
                 try (var context = new MeshContext(meshes)) {
                     context.read();
+                    if (positions == null && context.positions != null) {
+                        positions = context.positions;
+                        model.getGeometries().put(key, new Geometry(name, meshes, positions));
+                    } else if (context.positions != null && !meshes.contains(context.positions)) {
+                        context.positions.close();
+                    }
                 }
             } else {
                 parser.skip();
@@ -1122,7 +1209,7 @@ public final class COLLADASceneReader {
         if (sceneId == null) {
             final var flattening = new Flattening(scene, builder, used);
             for (final var geometry : model.getGeometries().values()) {
-                addGeometry(flattening, geometry, null, null, Map.of(), NO_NODE);
+                addGeometry(flattening, geometry, null, null, Map.of(), NO_NODE, null);
             }
         } else {
             final var roots = model.getVisualScenes().get(sceneId);
@@ -1133,7 +1220,7 @@ public final class COLLADASceneReader {
                 visit(new Flattening(scene, builder, used), root, IDENTITY, 0, new HashSet<>());
             }
         }
-        closeUnused(used);
+        closeUnused(used, Set.of());
     }
 
     /**
@@ -1153,25 +1240,38 @@ public final class COLLADASceneReader {
         // the instances refer to the nodes, so the scene is set before the chunks are built
         scene.setScene(hierarchy.getSceneBuilder().build());
         final var flattening = new Flattening(scene, builder, used);
+        final var deformers = new Deformers(scene, used);
         for (final var placement : hierarchy.getPlacements()) {
             addGeometry(flattening, placement.geometry(), placement.bindShape(), placement.name(),
-                    placement.bindings(), placement.node());
+                    placement.bindings(), placement.node(), deformers.deformationOf(placement));
         }
-        closeUnused(used);
+        closeUnused(used, deformers.influences);
     }
 
     /**
-     * Deletes the temporary files of the meshes that are not part of the scene.
+     * Deletes the temporary files of the meshes that are not part of the scene, and those of the positions kept apart
+     * and of the influences of the skins, which no instance uses.
      *
-     * @param used meshes that are part of the scene.
+     * @param used       meshes that are part of the scene.
+     * @param influences influences of the skins that are part of the scene.
      * @throws IOException if an I/O error occurs.
      */
-    private void closeUnused(final Map<StagedMesh<String>, Boolean> used) throws IOException {
+    private void closeUnused(final Map<StagedMesh<String>, Boolean> used, final Set<Influences> influences)
+            throws IOException {
         for (final var geometry : model.getGeometries().values()) {
             for (final var mesh : geometry.meshes()) {
                 if (!used.containsKey(mesh)) {
                     mesh.close();
                 }
+            }
+            final var positions = geometry.positions();
+            if (positions != null && !used.containsKey(positions)) {
+                positions.close();
+            }
+        }
+        for (final var controller : model.getControllers().values()) {
+            if (controller.skin() == null || !influences.contains(controller.skin().influences())) {
+                controller.close();
             }
         }
     }
@@ -1205,7 +1305,7 @@ public final class COLLADASceneReader {
                     if (geometry == null) {
                         throw missing(GEOMETRY, instance.target());
                     }
-                    addGeometry(flattening, geometry, world, node.name(), instance.bindings(), NO_NODE);
+                    addGeometry(flattening, geometry, world, node.name(), instance.bindings(), NO_NODE, null);
                 }
                 case CONTROLLER -> {
                     countVisit();
@@ -1247,7 +1347,7 @@ public final class COLLADASceneReader {
         var controller = model.getControllers().get(id);
         while (controller != null) {
             if (!seen.add(id)) {
-                throw new GeometryDataException("The controller " + id + " refers to itself");
+                throw new GeometryDataException(THE_CONTROLLER + id + " refers to itself");
             }
             if (controller.bindShape() != null) {
                 matrix = GLTFScene.multiply(matrix, controller.bindShape());
@@ -1259,7 +1359,7 @@ public final class COLLADASceneReader {
         if (geometry == null) {
             throw missing(GEOMETRY, id);
         }
-        addGeometry(flattening, geometry, matrix, nodeName, instance.bindings(), NO_NODE);
+        addGeometry(flattening, geometry, matrix, nodeName, instance.bindings(), NO_NODE, null);
     }
 
     /**
@@ -1271,9 +1371,11 @@ public final class COLLADASceneReader {
      * @param nodeName   name of the node, or null.
      * @param bindings   identifiers of the materials by symbol.
      * @param node       index of the node of the instance in the hierarchy, or -1 if it has none.
+     * @param deformation what deforms the instance, or null.
      */
     private static void addGeometry(final Flattening flattening, final Geometry geometry, final double[] transform,
-                                    final String nodeName, final Map<String, String> bindings, final int node) {
+                                    final String nodeName, final Map<String, String> bindings, final int node,
+                                    final StagedDeformation deformation) {
         final var resolved = new HashMap<String, Material>();
         for (final var binding : bindings.entrySet()) {
             final var material = flattening.builder.build(binding.getValue());
@@ -1286,7 +1388,7 @@ public final class COLLADASceneReader {
         }
         final var name = nodeName != null ? nodeName : geometry.name();
         for (final var mesh : geometry.meshes()) {
-            flattening.scene.add(mesh, transform, name, resolved::get, node);
+            flattening.scene.add(mesh, transform, name, resolved::get, node, deformation);
             flattening.used.put(mesh, Boolean.TRUE);
         }
     }
@@ -1310,6 +1412,7 @@ public final class COLLADASceneReader {
     private void abort(final StagedScene scene) {
         scene.close();
         model.closeGeometries();
+        model.closeControllers();
     }
 
     /**
@@ -1612,22 +1715,6 @@ public final class COLLADASceneReader {
     }
 
     /**
-     * Receives the elements of a source.
-     */
-    @FunctionalInterface
-    private interface ElementSink {
-
-        /**
-         * Receives an element.
-         *
-         * @param values values.
-         * @param base   index of the first component of the element.
-         * @throws IOException if an I/O error occurs.
-         */
-        void accept(float[] values, int base) throws IOException;
-    }
-
-    /**
      * Type of a primitive element.
      */
     private enum PrimitiveKind {
@@ -1685,17 +1772,6 @@ public final class COLLADASceneReader {
                 default -> null;
             };
         }
-    }
-
-    /**
-     * Input of a primitive or of {@code vertices}.
-     *
-     * @param semantic semantic.
-     * @param source   identifier of the source.
-     * @param offset   offset in the indices of a vertex.
-     * @param set      set, 0 if not given.
-     */
-    private record Input(String semantic, String source, int offset, int set) {
     }
 
     /**
@@ -1760,101 +1836,82 @@ public final class COLLADASceneReader {
     }
 
     /**
-     * Stages the numbers of a text in a file, as floats.
+     * Builds what deforms the instances of a hierarchy, and gives the scene the files that the instances use and that
+     * no instance mesh owns.
      */
-    private static final class FloatSink implements NumberTokenizer.Sink {
+    private static final class Deformers {
 
         /**
-         * Staging.
+         * Scene being filled.
          */
-        private final ChunkStaging staging;
+        private final StagedScene scene;
 
         /**
-         * Number of floats written.
+         * Meshes that are part of the scene.
          */
-        private long count;
+        private final Map<StagedMesh<String>, Boolean> used;
+
+        /**
+         * Influences of the skins that are part of the scene.
+         */
+        private final Set<Influences> influences = new HashSet<>();
+
+        /**
+         * Targets of each morph, which its instances share.
+         */
+        private final Map<Morphing, List<Target>> targets = new IdentityHashMap<>();
 
         /**
          * Constructor.
          *
-         * @param staging staging, started.
+         * @param scene scene being filled.
+         * @param used  meshes that are part of the scene.
          */
-        FloatSink(final ChunkStaging staging) {
-            this.staging = staging;
-        }
-
-        @Override
-        public void onLong(final long value) {
-            put((float) value);
-        }
-
-        @Override
-        public void onDouble(final double value) {
-            put((float) value);
+        private Deformers(final StagedScene scene, final Map<StagedMesh<String>, Boolean> used) {
+            this.scene = scene;
+            this.used = used;
         }
 
         /**
-         * Writes a float.
+         * Gets what deforms an instance.
          *
-         * @param value value.
+         * @param placement instance.
+         * @return deformation, or null if nothing deforms it.
          */
-        private void put(final float value) {
-            try {
-                staging.putFloat(value);
-                count++;
-            } catch (final IOException e) {
-                throw new UncheckedIOException(e);
+        private StagedDeformation deformationOf(final Placement placement) {
+            final var skinning = placement.skinning();
+            final var morphing = placement.morphing();
+            if (skinning == null && morphing == null) {
+                return null;
             }
+            if (skinning != null && influences.add(skinning.influences())) {
+                scene.own(skinning.influences().joints());
+                scene.own(skinning.influences().weights());
+            }
+            return new StagedDeformation(skinning != null ? skinning.skin() : null,
+                    skinning != null ? skinning.influences() : null,
+                    morphing != null ? targets.computeIfAbsent(morphing, this::targetsOf) : null);
         }
-    }
-
-    /**
-     * Source of a mesh: an array staged in a file and its accessor.
-     */
-    private static final class SourceData {
 
         /**
-         * Identifier of the source, or null.
-         */
-        private final String id;
-
-        /**
-         * Staged floats, or null if the source has no {@code float_array}.
-         */
-        private ChunkStaging staging;
-
-        /**
-         * Number of floats.
-         */
-        private long floatCount;
-
-        /**
-         * Number of elements of the accessor.
-         */
-        private int count;
-
-        /**
-         * Offset of the accessor, in floats.
-         */
-        private int offset;
-
-        /**
-         * Stride of the accessor, in floats.
-         */
-        private int stride = 1;
-
-        /**
-         * Number of components of an element.
-         */
-        private int components;
-
-        /**
-         * Constructor.
+         * Builds the targets of a morph, whose positions become part of the scene.
          *
-         * @param id identifier of the source, or null.
+         * @param morphing morph.
+         * @return targets.
          */
-        SourceData(final String id) {
-            this.id = id;
+        private List<Target> targetsOf(final Morphing morphing) {
+            final var result = new ArrayList<Target>();
+            for (var i = 0; i < morphing.targets().size(); i++) {
+                final var geometry = morphing.targets().get(i);
+                final var positions = geometry.positions();
+                // a mesh that is not placed yet would be deleted as unused
+                if (positions != null && used.put(positions, Boolean.TRUE) == null) {
+                    scene.own(positions);
+                }
+                result.add(new Target(geometry.name(), morphing.weights()[i], geometry.stagedPositions(),
+                        morphing.relative()));
+            }
+            return List.copyOf(result);
         }
     }
 
@@ -1953,6 +2010,17 @@ public final class COLLADASceneReader {
         private Layout active;
 
         /**
+         * Inputs of the first {@code vertices}, or null.
+         */
+        private List<Input> firstVertices;
+
+        /**
+         * Mesh that holds the positions of the {@code vertices} element, or null. It is only set in an animated
+         * reading.
+         */
+        private StagedMesh<String> positions;
+
+        /**
          * Constructor.
          *
          * @param meshes list of the meshes of the geometry.
@@ -1966,11 +2034,7 @@ public final class COLLADASceneReader {
          */
         @Override
         public void close() {
-            for (final var source : allSources) {
-                if (source.staging != null) {
-                    source.staging.close();
-                }
-            }
+            allSources.forEach(SourceData::close);
         }
 
         /**
@@ -1995,6 +2059,9 @@ public final class COLLADASceneReader {
                 }
             }
             finishActive();
+            if (animationEnabled && positions == null) {
+                stagePositions();
+            }
         }
 
         /**
@@ -2005,8 +2072,13 @@ public final class COLLADASceneReader {
          */
         void finishActive() throws IOException, GeometryDataException {
             if (active != null) {
+                final var source = active.position;
                 active = null;
-                meshes.add(stager.endMesh());
+                final var mesh = stager.endMesh();
+                meshes.add(mesh);
+                if (animationEnabled && positions == null && source == verticesPositions()) {
+                    positions = mesh;
+                }
             }
         }
 
@@ -2030,20 +2102,21 @@ public final class COLLADASceneReader {
             if (layout.texture != null) {
                 stager.useTextureCoordinates(layout.textureSlot);
             }
-            final var colorComponents = layout.color != null && layout.color.components >= RGBA ? RGBA : XYZ;
+            final var colorComponents = layout.color != null && layout.color.components() >= RGBA ? RGBA : XYZ;
             if (layout.color != null) {
                 stager.useColors(colorComponents, layout.colorSlot);
             }
-            copy(layout.position, XYZ, (v, b) -> stager.addPosition(v[b], v[b + 1], v[b + 2]));
+            COLLADASources.copy(layout.position, XYZ, (v, b) -> stager.addPosition(v[b], v[b + 1], v[b + 2]));
             if (layout.normal != null) {
-                copy(layout.normal, XYZ, (v, b) -> stager.addNormal(v[b], v[b + 1], v[b + 2]));
+                COLLADASources.copy(layout.normal, XYZ, (v, b) -> stager.addNormal(v[b], v[b + 1], v[b + 2]));
             }
             if (layout.texture != null) {
-                copy(layout.texture, UV, (v, b) -> stager.addTextureCoordinate(v[b], v[b + 1]));
+                COLLADASources.copy(layout.texture, UV, (v, b) -> stager.addTextureCoordinate(v[b], v[b + 1]));
             }
             if (layout.color != null) {
-                copy(layout.color, colorComponents, (v, b) -> stager.addColor(toByte(v[b]), toByte(v[b + 1]),
-                        toByte(v[b + 2]), colorComponents == RGBA ? toByte(v[b + ALPHA]) : (int) MAX_COLOR));
+                COLLADASources.copy(layout.color, colorComponents,
+                        (v, b) -> stager.addColor(toByte(v[b]), toByte(v[b + 1]), toByte(v[b + 2]),
+                                colorComponents == RGBA ? toByte(v[b + ALPHA]) : (int) MAX_COLOR));
             }
         }
 
@@ -2078,25 +2151,6 @@ public final class COLLADASceneReader {
         }
 
         /**
-         * Reads the attributes of an {@code input}. The reader stays at its start.
-         *
-         * @return input.
-         * @throws GeometryDataException if it is not valid.
-         */
-        Input readInput() throws GeometryDataException {
-            final var semantic = xml.getAttributeValue(null, "semantic");
-            final var source = COLLADAXml.reference(xml.getAttributeValue(null, SOURCE));
-            if (semantic == null || source == null) {
-                throw new GeometryDataException("An input needs semantic and source");
-            }
-            final var offset = parser.intAttribute(OFFSET, 0);
-            if (offset > MAX_INPUT_OFFSET) {
-                throw new GeometryDataException("Input offset " + offset + " is greater than " + MAX_INPUT_OFFSET);
-            }
-            return new Input(semantic, source, offset, parser.intAttribute("set", 0));
-        }
-
-        /**
          * Reads a source and stages its array.
          *
          * @throws XMLStreamException    if the XML is not valid.
@@ -2106,66 +2160,9 @@ public final class COLLADASceneReader {
         private void readSource() throws XMLStreamException, IOException, GeometryDataException {
             final var data = new SourceData(xml.getAttributeValue(null, ID));
             allSources.add(data);
-            while (parser.nextChild()) {
-                switch (xml.getLocalName()) {
-                    case "float_array" -> readFloatArray(data);
-                    case TECHNIQUE_COMMON -> readAccessor(data);
-                    default -> parser.skip();
-                }
-            }
-            if (data.id != null) {
-                sources.put(data.id, data);
-            }
-        }
-
-        /**
-         * Stages a {@code float_array}.
-         *
-         * @param data source.
-         * @throws XMLStreamException    if the XML is not valid.
-         * @throws IOException           if an I/O error occurs.
-         * @throws GeometryDataException if a number is malformed.
-         */
-        private void readFloatArray(final SourceData data)
-                throws XMLStreamException, IOException, GeometryDataException {
-            if (data.staging != null) {
-                data.staging.close();
-            }
-            data.staging = new ChunkStaging();
-            data.staging.begin();
-            final var sink = new FloatSink(data.staging);
-            parser.readText(new NumberTokenizer(sink, false));
-            data.staging.end();
-            data.floatCount = sink.count;
-        }
-
-        /**
-         * Reads the accessor of a source.
-         *
-         * @param data source.
-         * @throws XMLStreamException    if the XML is not valid.
-         * @throws GeometryDataException if the accessor is not valid.
-         */
-        private void readAccessor(final SourceData data) throws XMLStreamException, GeometryDataException {
-            while (parser.nextChild()) {
-                if ("accessor".equals(xml.getLocalName())) {
-                    data.count = parser.intAttribute("count", 0);
-                    data.offset = parser.intAttribute(OFFSET, 0);
-                    data.stride = parser.intAttribute("stride", 1);
-                    if (data.stride < 1 || data.stride > MAX_STRIDE) {
-                        throw new GeometryDataException("Invalid stride: " + data.stride);
-                    }
-                    var params = 0;
-                    while (parser.nextChild()) {
-                        if (PARAM.equals(xml.getLocalName())) {
-                            params++;
-                        }
-                        parser.skip();
-                    }
-                    data.components = params > 0 ? params : data.stride;
-                } else {
-                    parser.skip();
-                }
+            sourceParser.readSource(data);
+            if (data.id() != null) {
+                sources.put(data.id(), data);
             }
         }
 
@@ -2180,52 +2177,50 @@ public final class COLLADASceneReader {
             final var inputs = new ArrayList<Input>();
             while (parser.nextChild()) {
                 if (INPUT.equals(xml.getLocalName())) {
-                    inputs.add(readInput());
+                    inputs.add(sourceParser.readInput());
                 }
                 parser.skip();
             }
             if (id != null) {
                 vertices.put(id, inputs);
             }
+            if (firstVertices == null) {
+                firstVertices = inputs;
+            }
         }
 
         /**
-         * Copies the elements of a source to the stager.
+         * Gets the source of the positions of the first {@code vertices} element.
          *
-         * @param source     source.
-         * @param components number of components that are used from each element.
-         * @param sink       receiver of the elements.
-         * @throws IOException           if an I/O error occurs.
-         * @throws GeometryDataException if the accessor does not fit in the array.
+         * @return source, or null if there is none.
          */
-        private void copy(final SourceData source, final int components, final ElementSink sink)
-                throws IOException, GeometryDataException {
-            if (source.staging == null) {
-                throw new GeometryDataException("The source " + source.id + " has no float_array");
+        private SourceData verticesPositions() {
+            if (firstVertices == null) {
+                return null;
             }
-            if (source.count > 0) {
-                final var last = source.offset + (long) (source.count - 1) * source.stride + components;
-                if (last > source.floatCount) {
-                    throw new GeometryDataException("The accessor of " + source.id + " exceeds its array");
-                }
+            return firstVertices.stream()
+                    .filter(input -> POSITION.equals(input.semantic()))
+                    .findFirst()
+                    .map(input -> sources.get(input.source()))
+                    .orElse(null);
+        }
+
+        /**
+         * Stages the positions of a mesh whose primitives do not use those of its {@code vertices} element, such as a
+         * mesh without primitives, in a mesh without primitives.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the positions cannot be staged.
+         */
+        private void stagePositions() throws IOException, GeometryDataException {
+            final var source = verticesPositions();
+            // positions that cannot be read only matter to a controller that uses them, which then has none
+            if (source == null || !COLLADASources.hasNumbers(source, XYZ)) {
+                return;
             }
-            final var perWindow = Math.max(1, WINDOW_FLOATS / source.stride);
-            source.staging.openFileAccess();
-            try {
-                var done = 0;
-                while (done < source.count) {
-                    final var n = Math.min(perWindow, source.count - done);
-                    final var length = (n - 1) * source.stride + components;
-                    final var values = source.staging.readFloats(
-                            ((long) source.offset + (long) done * source.stride) * Float.BYTES, length);
-                    for (var i = 0; i < n; i++) {
-                        sink.accept(values, i * source.stride);
-                    }
-                    done += n;
-                }
-            } finally {
-                source.staging.closeFileAccess();
-            }
+            stager.beginMesh(null, 1);
+            COLLADASources.copy(source, XYZ, (v, b) -> stager.addPosition(v[b], v[b + 1], v[b + 2]));
+            positions = stager.endMesh();
         }
     }
 
@@ -2294,7 +2289,7 @@ public final class COLLADASceneReader {
                 while (parser.nextChild()) {
                     switch (xml.getLocalName()) {
                         case INPUT -> {
-                            inputs.add(context.readInput());
+                            inputs.add(sourceParser.readInput());
                             parser.skip();
                         }
                         case "vcount" -> readVcount();
@@ -2399,23 +2394,23 @@ public final class COLLADASceneReader {
                 throw new GeometryDataException("The vertices " + vertex.source() + " have no POSITION");
             }
             result.position = context.source(position.source());
-            if (result.position.components < XYZ) {
+            if (result.position.components() < XYZ) {
                 throw new GeometryDataException("The positions of " + position.source()
                         + " have fewer than 3 components");
             }
 
             final var normal = pick(NORMAL, inVertices, vertex.offset());
-            if (normal != null && context.source(normal.source()).components >= XYZ) {
+            if (normal != null && context.source(normal.source()).components() >= XYZ) {
                 result.normal = context.source(normal.source());
                 result.normalSlot = slotOf(offsets, normal.offset());
             }
             final var texture = pick(TEXCOORD, inVertices, vertex.offset());
-            if (texture != null && context.source(texture.source()).components >= UV) {
+            if (texture != null && context.source(texture.source()).components() >= UV) {
                 result.texture = context.source(texture.source());
                 result.textureSlot = slotOf(offsets, texture.offset());
             }
             final var color = pick(COLOR, inVertices, vertex.offset());
-            if (color != null && context.source(color.source()).components >= XYZ) {
+            if (color != null && context.source(color.source()).components() >= XYZ) {
                 result.color = context.source(color.source());
                 result.colorSlot = slotOf(offsets, color.offset());
             }
@@ -2477,59 +2472,6 @@ public final class COLLADASceneReader {
             }
             offsets.add(offset);
             return offsets.size() - 1;
-        }
-
-        /**
-         * Receives the indices of a {@code p} or {@code vcount}.
-         */
-        private final class IndexSink implements NumberTokenizer.Sink {
-
-            /**
-             * Receiver of the indices.
-             */
-            private final IntReceiver receiver;
-
-            /**
-             * Constructor.
-             *
-             * @param receiver receiver of the indices.
-             */
-            IndexSink(final IntReceiver receiver) {
-                this.receiver = receiver;
-            }
-
-            @Override
-            public void onLong(final long value) throws GeometryDataException {
-                if (value < 0 || value > Integer.MAX_VALUE) {
-                    throw new GeometryDataException("Index out of range: " + value);
-                }
-                try {
-                    receiver.accept((int) value);
-                } catch (final IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-            }
-
-            @Override
-            public void onDouble(final double value) throws GeometryDataException {
-                throw new GeometryDataException("An index is not an integer: " + value);
-            }
-        }
-
-        /**
-         * Receives an index.
-         */
-        @FunctionalInterface
-        private interface IntReceiver {
-
-            /**
-             * Receives an index.
-             *
-             * @param value index.
-             * @throws IOException           if an I/O error occurs.
-             * @throws GeometryDataException if it is not valid.
-             */
-            void accept(int value) throws IOException, GeometryDataException;
         }
 
         /**

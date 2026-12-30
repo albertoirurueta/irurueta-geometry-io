@@ -35,6 +35,10 @@ import java.util.List;
  * mesh with an {@link IndexedChunkBuilder}, applying the transform of the instance, so chunks have no transform. The
  * exception are the instances that belong to a node of a {@link Scene}: their chunks refer to the node, and keep its
  * global rest matrix as transform.
+ * <p>
+ * The chunks of an instance with a deformation have its skin, joint influences and morph targets, and its transform is
+ * also applied to the deltas of the targets.
+ * <p>
  * Memory does not depend on the size of the file. Temporary files are deleted when the iterator finishes or fails,
  * and by {@link #close()} and when reading is abandoned.
  * <p>
@@ -52,6 +56,16 @@ abstract class AbstractStagedReader extends GeometryReader {
      * Minimum change of progress that is notified while reading.
      */
     private static final float PROGRESS_STEP = 0.005f;
+
+    /**
+     * Number of components of a vector.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of rows of a matrix of a transformation.
+     */
+    private static final int MATRIX_ROWS = 4;
 
     /**
      * Last progress notified while reading. Progress never goes back.
@@ -186,6 +200,16 @@ abstract class AbstractStagedReader extends GeometryReader {
      * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
      */
     abstract StagedScene stage(Progress progress) throws IOException, GeometryDataException;
+
+    /**
+     * Gets the maximum number of joints of a chunk of a skinned instance. Subclasses that stage skins and let the number
+     * be limited override it.
+     *
+     * @return maximum number of joints, {@link AnimatableReader#UNLIMITED_JOINTS} by default.
+     */
+    int getMaxJointsOfStagedChunk() {
+        return AnimatableReader.UNLIMITED_JOINTS;
+    }
 
     /**
      * Starts the reading process.
@@ -432,7 +456,7 @@ abstract class AbstractStagedReader extends GeometryReader {
                 throws GeometryDataException, IOException {
             if (builder == null) {
                 builder = new IndexedChunkBuilder<>(instance.mesh(), instance.materials(),
-                        getEffectiveMaxVerticesInChunk());
+                        getEffectiveMaxVerticesInChunk(), instance.deformation(), getMaxJointsOfStagedChunk());
                 nodeTransform = instance.node() >= 0 ? globalTransformOf(instance.node()) : null;
             }
             final var current = builder;
@@ -444,7 +468,11 @@ abstract class AbstractStagedReader extends GeometryReader {
                 final var transform = GLTFScene.transformOf(instance.transform());
                 if (transform != null) {
                     chunk.setTransform(transform);
-                    chunk.applyTransform();
+                    if (instance.deformation() == null) {
+                        chunk.applyTransform();
+                    } else {
+                        applyTransformKeepingDeformation(chunk, instance.transform());
+                    }
                 }
             }
             if (instance.node() >= 0) {
@@ -462,6 +490,54 @@ abstract class AbstractStagedReader extends GeometryReader {
                 notifyReturned(completedUnits);
             }
             return chunk;
+        }
+
+        /**
+         * Applies the transform of a deformed chunk, which would remove its skin, joints and targets, and sets them
+         * again. The deltas of the targets are vectors, so only the linear part of the transform applies to them.
+         *
+         * @param chunk  chunk whose transform is set.
+         * @param matrix the same transform, 16 values in column-major order.
+         */
+        private static void applyTransformKeepingDeformation(final DataChunk chunk, final double[] matrix) {
+            final var skin = chunk.getSkin();
+            final var joints = chunk.getJointIndicesData();
+            final var weights = chunk.getJointWeightsData();
+            final var palette = chunk.getJointPalette();
+            final var targets = chunk.getMorphTargets();
+            chunk.applyTransform();
+            chunk.setSkin(skin);
+            chunk.setJointIndicesData(joints);
+            chunk.setJointWeightsData(weights);
+            chunk.setJointPalette(palette);
+            for (final var target : targets) {
+                transformVectors(target.getPositionDeltas(), matrix);
+            }
+            chunk.setMorphTargets(targets);
+        }
+
+        /**
+         * Multiplies vectors by the linear part of an affine matrix.
+         *
+         * @param vectors 3 values for each vector, which are replaced.
+         * @param matrix  16 values in column-major order.
+         */
+        private static void transformVectors(final float[] vectors, final double[] matrix) {
+            // homogeneous scale of the matrix, which is 1 for the usual affine ones
+            final var w = matrix[Transform4x4.MATRIX_LENGTH - 1];
+            final var source = new double[XYZ];
+            for (var i = 0; i < vectors.length; i += XYZ) {
+                for (var k = 0; k < XYZ; k++) {
+                    source[k] = vectors[i + k];
+                }
+                for (var row = 0; row < XYZ; row++) {
+                    var value = 0.0;
+                    for (var column = 0; column < XYZ; column++) {
+                        value += matrix[column * MATRIX_ROWS + row] * source[column];
+                    }
+                    vectors[i + row] = (float) (value / w);
+                }
+            }
         }
 
         /**

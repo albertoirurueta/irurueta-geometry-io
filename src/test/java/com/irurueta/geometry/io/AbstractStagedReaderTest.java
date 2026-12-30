@@ -15,7 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedDeformation;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
 import com.irurueta.geometry.io.internal.core.StagedScene;
 import java.io.ByteArrayInputStream;
@@ -138,6 +140,21 @@ class AbstractStagedReaderTest {
      * Tolerance of matrix comparisons.
      */
     private static final double MATRIX_DELTA = 1e-12;
+
+    /**
+     * Number of joints of the skins of tests.
+     */
+    private static final int JOINTS = 8;
+
+    /**
+     * Number of floats of a position.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Limit of joints of a chunk.
+     */
+    private static final int JOINT_LIMIT = 3;
 
     /**
      * Temporary folder.
@@ -568,6 +585,80 @@ class AbstractStagedReaderTest {
     }
 
     /**
+     * Checks that the chunk of a deformed instance keeps its skin, joints, weights and targets after a bind shape with
+     * rotation, scale, reflection and translation, whose linear part applies to the deltas, and that every temporary
+     * file is deleted.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenDeformedInstanceWithBindShape_keepsDeformationAndTransformsDeltas() throws Exception {
+        final var scene = new StagedScene();
+        scene.setScene(hierarchy());
+        final var mesh = triangle();
+        final var target = target(scene, 1, 2, 3, 0, 0, 0, 0, 0, 0);
+        final var deformation = deformation(scene, new int[]{1, 2, 3}, List.of(target));
+        scene.add(mesh, bindShape(), null, null, 1, deformation);
+        final var paths = List.of(mesh.getPositions().staging().getPath(), deformation.influences().joints().getPath(),
+                deformation.influences().weights().getPath(), target.positions().staging().getPath());
+        final var reader = createReader(null, scene);
+
+        final var iterator = reader.read();
+        final var chunk = iterator.next();
+
+        assertFalse(iterator.hasNext());
+        assertSame(deformation.skin(), chunk.getSkin());
+        assertArrayEquals(new short[]{1, 2, 3}, chunk.getJointIndicesData());
+        assertArrayEquals(new float[]{1, 1, 1}, chunk.getJointWeightsData());
+        assertNull(chunk.getJointPalette());
+        assertArrayEquals(new float[]{4, 2, 9, 0, 0, 0, 0, 0, 0},
+                chunk.getMorphTargets().getFirst().getPositionDeltas());
+        assertArrayEquals(new float[]{10, 0, 0, 10, 2, 0, 12, 0, 0}, chunk.getVerticesCoordinatesData());
+        assertArrayEquals(new int[]{0, 2, 1}, chunk.getIndicesData());
+        for (final var path : paths) {
+            assertFalse(Files.exists(path));
+        }
+    }
+
+    /**
+     * Checks that a reader that limits the joints gives chunks with palettes, and that two instances of a mesh can be
+     * deformed differently.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenTwoDeformationsAndJointLimit_givesEachItsPalette() throws Exception {
+        final var scene = new StagedScene();
+        final var mesh = triangle();
+        scene.add(mesh, null, null, null, -1, deformation(scene, new int[]{7, 6, 5}, null));
+        scene.add(mesh, translation(), null, null, -1, deformation(scene, new int[]{4, 4, 2}, null));
+        final var reader = createReader(null, scene);
+        doReturn(JOINT_LIMIT).when(reader).getMaxJointsOfStagedChunk();
+
+        final var iterator = reader.read();
+        final var first = iterator.next();
+        final var second = iterator.next();
+
+        assertFalse(iterator.hasNext());
+        assertArrayEquals(new int[]{5, 6, 7}, first.getJointPalette());
+        assertArrayEquals(new short[]{2, 1, 0}, first.getJointIndicesData());
+        assertArrayEquals(new int[]{2, 4}, second.getJointPalette());
+        assertArrayEquals(new short[]{1, 1, 0}, second.getJointIndicesData());
+        assertEquals((float) TRANSLATION, second.getVerticesCoordinatesData()[0]);
+    }
+
+    /**
+     * Checks that the joints are not limited by default.
+     */
+    @Test
+    void getMaxJointsOfStagedChunk_whenNotOverridden_isUnlimited() {
+        final var reader = mock(AbstractStagedReader.class,
+                withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
+
+        assertEquals(AnimatableReader.UNLIMITED_JOINTS, reader.getMaxJointsOfStagedChunk());
+    }
+
+    /**
      * Creates a mocked reader that stages the given scene.
      *
      * @param listener listener, or null.
@@ -702,6 +793,63 @@ class AbstractStagedReaderTest {
             stager.beginMesh(MESH_NAME, 1);
             stager.addPosition(0, 0, 0);
             return stager.endMesh();
+        }
+    }
+
+    /**
+     * Creates a matrix that swaps the x and y axes, scales them by 2 and the z axis by 3, and translates in x.
+     *
+     * @return column-major matrix.
+     */
+    private static double[] bindShape() {
+        return new double[]{0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 3, 0, TRANSLATION, 0, 0, 1};
+    }
+
+    /**
+     * Creates a skin deformation with one influence for each of 3 positions.
+     *
+     * @param owner   scene that deletes the files.
+     * @param joints  joint of each position.
+     * @param targets morph targets, or null.
+     * @return deformation.
+     * @throws IOException if a file cannot be written.
+     */
+    private static StagedDeformation deformation(final StagedScene owner, final int[] joints,
+                                                 final List<StagedDeformation.Target> targets) throws IOException {
+        final var jointStaging = new ChunkStaging();
+        owner.own(jointStaging);
+        jointStaging.begin();
+        final var weightStaging = new ChunkStaging();
+        owner.own(weightStaging);
+        weightStaging.begin();
+        for (final var joint : joints) {
+            jointStaging.putShort(joint);
+            weightStaging.putFloat(1.0f);
+        }
+        jointStaging.end();
+        weightStaging.end();
+        final var nodes = new int[JOINTS];
+        final var skin = new SceneSkin(MESH_NAME, nodes, null, SceneSkin.NO_SKELETON_ROOT);
+        return new StagedDeformation(skin, new StagedDeformation.Influences(jointStaging, weightStaging, 1), targets);
+    }
+
+    /**
+     * Creates a relative morph target.
+     *
+     * @param owner  scene that deletes the file.
+     * @param deltas 3 values for each position.
+     * @return target.
+     * @throws Exception if something fails.
+     */
+    private static StagedDeformation.Target target(final StagedScene owner, final float... deltas) throws Exception {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(MESH_NAME, 1);
+            for (var i = 0; i < deltas.length; i += XYZ) {
+                stager.addPosition(deltas[i], deltas[i + 1], deltas[i + 2]);
+            }
+            final var mesh = stager.endMesh();
+            owner.own(mesh);
+            return new StagedDeformation.Target(null, 0.0, mesh.getPositions(), true);
         }
     }
 }

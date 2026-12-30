@@ -18,6 +18,7 @@ package com.irurueta.geometry.io.internal.collada;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.CameraTarget;
 import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.EffectTarget;
+import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.MorphTarget;
 import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.NodeTarget;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -171,6 +172,35 @@ class COLLADATargetResolverTest {
             + "</visual_scene></library_visual_scenes><scene><instance_visual_scene url=\"#vs\"/></scene></COLLADA>";
 
     /**
+     * Number of weights of the long morph.
+     */
+    private static final int MANY_WEIGHTS = 40;
+
+    /**
+     * Position of the last weight of the long morph.
+     */
+    private static final int LAST_WEIGHT = 39;
+
+    /**
+     * Document with a morph whose weights are read with an offset and a stride, and another one with many weights.
+     */
+    private static final String MORPH_DOCUMENT = "<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" "
+            + "version=\"1.4.1\"><library_controllers><controller id=\"m\"><morph source=\"#g\">"
+            + "<source id=\"mt\"><IDREF_array>h h</IDREF_array><technique_common><accessor source=\"#mt-a\" "
+            + "count=\"2\"><param type=\"name\"/></accessor></technique_common></source>"
+            + "<source id=\"mw\"><float_array id=\"mw-array\">9 0.5 9 0.25 9</float_array><technique_common>"
+            + "<accessor source=\"#mw-array\" offset=\"1\" count=\"2\" stride=\"2\"><param type=\"float\"/>"
+            + "</accessor></technique_common></source><targets><input semantic=\"MORPH_TARGET\" source=\"#mt\"/>"
+            + "<input semantic=\"MORPH_WEIGHT\" source=\"#mw\"/></targets></morph></controller>"
+            + "<controller id=\"long\"><morph source=\"#g\"><source id=\"lt\"><IDREF_array>"
+            + "h ".repeat(MANY_WEIGHTS) + "</IDREF_array><technique_common><accessor count=\"" + MANY_WEIGHTS
+            + "\"><param type=\"name\"/></accessor></technique_common></source><source id=\"weights(all)\">"
+            + "<float_array>" + "1 ".repeat(MANY_WEIGHTS) + "</float_array><technique_common><accessor count=\""
+            + MANY_WEIGHTS + "\"><param type=\"float\"/></accessor></technique_common></source><targets>"
+            + "<input semantic=\"MORPH_TARGET\" source=\"#lt\"/><input semantic=\"MORPH_WEIGHT\" "
+            + "source=\"#weights(all)\"/></targets></morph></controller></library_controllers></COLLADA>";
+
+    /**
      * Model of the document.
      */
     private static COLLADAModel model;
@@ -251,6 +281,42 @@ class COLLADATargetResolverTest {
     }
 
     /**
+     * Verifies that the identifier of the weight source, or of its array, gives all the weights, and an index the
+     * weight that the accessor reads from that position.
+     *
+     * @param target     target of the channel.
+     * @param controller identifier of the controller.
+     * @param first      first weight.
+     * @param count      number of weights.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be read.
+     */
+    @ParameterizedTest
+    @MethodSource("morphTargets")
+    void resolve_whenTargetIsAMorphWeight_givesItsRange(final String target, final String controller, final int first,
+                                                        final int count)
+            throws IOException, GeometryDataException {
+        assertEquals(Optional.of(new MorphTarget(controller, first, count)), resolveMorph(target));
+    }
+
+    /**
+     * Verifies that an index that is not a weight, or an identifier that is not of weights, is not resolved.
+     *
+     * @param target target of the channel.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "mw(0)", "mw(2)", "mw(5)", "mw-array(4)", "mw(1)(0)", "mw(-1)", "mw(x)", "mw()", "mw.X", "mt", "mt(0)",
+            "m", "m(0)", "missing(0)", "weights(all)(40)", "weights(all)(9999999999)", "mw/weights(1)"
+    })
+    void resolve_whenTargetIsNotAMorphWeight_returnsEmpty(final String target)
+            throws IOException, GeometryDataException {
+        assertEquals(Optional.empty(), resolveMorph(target));
+    }
+
+    /**
      * Verifies that a target that does not exist or cannot be animated is not resolved.
      *
      * @param target target of the channel.
@@ -272,6 +338,22 @@ class COLLADATargetResolverTest {
     })
     void resolve_whenTargetCannotBeAnimated_returnsEmpty(final String target) {
         assertEquals(Optional.empty(), resolve(target));
+    }
+
+    /**
+     * Targets of morph weights, with the controller and the range.
+     *
+     * @return arguments.
+     */
+    private static Stream<Arguments> morphTargets() {
+        return Stream.of(
+                Arguments.of("mw", "m", 0, 2),
+                Arguments.of("mw-array", "m", 0, 2),
+                Arguments.of("mw(1)", "m", 0, 1),
+                Arguments.of(" mw-array(3) ", "m", 1, 1),
+                // an identifier can have parentheses
+                Arguments.of("weights(all)", "long", 0, MANY_WEIGHTS),
+                Arguments.of("weights(all)(39)", "long", LAST_WEIGHT, 1));
     }
 
     /**
@@ -346,5 +428,21 @@ class COLLADATargetResolverTest {
      */
     private static Optional<COLLADATargetResolver.Target> resolve(final String target) {
         return new COLLADATargetResolver(model).resolve(target);
+    }
+
+    /**
+     * Resolves a target of the document with morphs.
+     *
+     * @param target target.
+     * @return result.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be read.
+     */
+    private static Optional<COLLADATargetResolver.Target> resolveMorph(final String target)
+            throws IOException, GeometryDataException {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        try (var ignored = reader.read(new ByteArrayInputStream(MORPH_DOCUMENT.getBytes(StandardCharsets.UTF_8)))) {
+            return new COLLADATargetResolver(reader.getModel()).resolve(target);
+        }
     }
 }

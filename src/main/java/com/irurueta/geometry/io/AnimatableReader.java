@@ -36,10 +36,9 @@ package com.irurueta.geometry.io;
  * so their memory grows with the number of keyframes of the file. When animated reading is disabled, animations,
  * cameras, visibility, skins and morph targets are not read.
  * <p>
- * The readers that support it are {@link GLTFReader}, which reads everything described here, and
- * {@link COLLADAReader}, which reads the hierarchy, the cameras, the materials and the node, camera and material color
- * animations, but not yet the skins nor the morph targets: its chunks are those of the bind shape. A static reading of
- * either of them skips animations without parsing them.
+ * The readers that support it are {@link GLTFReader} and {@link COLLADAReader}, which read everything described here
+ * that their format defines (the morph targets of COLLADA change positions but not normals, and COLLADA has no
+ * visibility of nodes). A static reading of either of them skips animations without parsing them.
  * <p>
  * When the format defines them, the scene also has the skins of the file (see {@link Scene#getSkins()}). A skinned
  * chunk refers to its skin with {@link DataChunk#getSkin()}, and each of its vertices has

@@ -15,16 +15,19 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
+import com.irurueta.geometry.io.AnimatableReader;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.SceneSkin;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Random;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 
@@ -130,6 +133,46 @@ class IndexedChunkBuilderTest {
      * Slot of the attribute of the tests with per-corner arrays.
      */
     private static final int ATTRIBUTE_SLOT = 2;
+
+    /**
+     * Number of joints of the skins of tests.
+     */
+    private static final int JOINTS = 40;
+
+    /**
+     * Number of influences of the deformations with more than one.
+     */
+    private static final int TWO_INFLUENCES = 2;
+
+    /**
+     * Limit of joints that holds the joints of one triangle of one influence.
+     */
+    private static final int JOINT_LIMIT = 3;
+
+    /**
+     * Limit of joints of the random mesh.
+     */
+    private static final int RANDOM_JOINT_LIMIT = 12;
+
+    /**
+     * Weight of the first influence of the random mesh.
+     */
+    private static final float FIRST_WEIGHT = 0.75f;
+
+    /**
+     * Weight of the second influence of the random mesh.
+     */
+    private static final float SECOND_WEIGHT = 0.25f;
+
+    /**
+     * Default weight of the morph targets of tests.
+     */
+    private static final double DEFAULT_WEIGHT = 0.5;
+
+    /**
+     * Name of the morph targets of tests.
+     */
+    private static final String TARGET_NAME = "target";
 
     /**
      * Checks that a limit that cannot hold a triangle is rejected.
@@ -467,6 +510,275 @@ class IndexedChunkBuilderTest {
     }
 
     /**
+     * Checks that a position that gives several vertices, because they have different normals, gives all of them the
+     * same influences and deltas, both for relative targets and for targets with positions.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenDeformedPositionIsSplit_verticesShareInfluencesAndDeltas() throws Exception {
+        try (var scene = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, TWO_INFLUENCES);
+            stager.useNormals(NORMAL_SLOT);
+            addPositions(stager);
+            stager.addNormal(0, 0, 1);
+            stager.addNormal(0, 1, 0);
+            stager.addPolygon("k", new int[]{0, 0, 1, 0, 2, 0}, TRIANGLE_CORNERS);
+            stager.addPolygon("k", new int[]{0, 1, 2, 0, 3, 0}, TRIANGLE_CORNERS);
+            final var mesh = stager.endMesh();
+            scene.own(mesh);
+            final var influences = influences(scene, 1, new int[]{3, 2, 1, 0}, new float[]{1, 1, 1, 1});
+            final var relative = target(scene, true, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0);
+            final var absolute = target(scene, false, 0, 0, 1, 1, 0, 2, 1, 1, 3, 0, 1, 4);
+            final var skin = skin(JOINTS);
+            final var deformation = new StagedDeformation(skin, influences, List.of(relative, absolute));
+
+            final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES, deformation,
+                    AnimatableReader.UNLIMITED_JOINTS).next();
+
+            // vertices 0 and 3 are the same position with different normals
+            assertArrayEquals(new int[]{0, 1, 2, 3, 2, 4}, chunk.getIndicesData());
+            assertSame(skin, chunk.getSkin());
+            assertEquals(1, chunk.getInfluencesPerVertex());
+            assertArrayEquals(new short[]{3, 2, 1, 3, 0}, chunk.getJointIndicesData());
+            assertArrayEquals(new float[]{1, 1, 1, 1, 1}, chunk.getJointWeightsData());
+            assertNull(chunk.getJointPalette());
+            final var targets = chunk.getMorphTargets();
+            assertEquals(2, targets.size());
+            assertEquals(TARGET_NAME, targets.getFirst().getName());
+            assertEquals(DEFAULT_WEIGHT, targets.getFirst().getDefaultWeight());
+            assertArrayEquals(new float[]{1, 0, 0, 2, 0, 0, 3, 0, 0, 1, 0, 0, 4, 0, 0},
+                    targets.getFirst().getPositionDeltas());
+            assertArrayEquals(new float[]{0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 1, 0, 0, 4},
+                    targets.get(1).getPositionDeltas());
+            assertNull(targets.getFirst().getNormalDeltas());
+            assertNull(targets.get(1).getNormalDeltas());
+        }
+    }
+
+    /**
+     * Checks that the chunks of a mesh divided by the limit of vertices have the influences of their own vertices.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenDeformedAndDividedByVertices_eachChunkHasItsInfluences() throws Exception {
+        try (var scene = new StagedScene(); var mesh = square()) {
+            final var influences = influences(scene, 1, new int[]{0, 1, 2, 3}, new float[]{1, 1, 1, 1});
+            final var deformation = new StagedDeformation(skin(JOINTS), influences, null);
+
+            final var chunks = chunksOf(new IndexedChunkBuilder<>(mesh, null, LIMIT_THREE, deformation,
+                    AnimatableReader.UNLIMITED_JOINTS));
+
+            assertEquals(2, chunks.size());
+            assertArrayEquals(new short[]{0, 1, 2}, chunks.get(0).getJointIndicesData());
+            assertArrayEquals(new short[]{0, 2, 3}, chunks.get(1).getJointIndicesData());
+            assertFalse(chunks.get(0).areMorphTargetsAvailable());
+        }
+    }
+
+    /**
+     * Checks that a chunk ends when the joints of the next triangle do not fit, and that every chunk has its own
+     * palette with remapped indices.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenJointLimit_dividesByJointsAndRemapsToThePalette() throws Exception {
+        try (var scene = new StagedScene(); var mesh = square()) {
+            final var influences = influences(scene, 1, new int[]{30, 20, 10, 5}, new float[]{1, 1, 1, 1});
+            final var deformation = new StagedDeformation(skin(JOINTS), influences, null);
+
+            final var chunks = chunksOf(new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES,
+                    deformation, JOINT_LIMIT));
+
+            assertEquals(2, chunks.size());
+            assertArrayEquals(new int[]{10, 20, 30}, chunks.get(0).getJointPalette());
+            assertArrayEquals(new short[]{2, 1, 0}, chunks.get(0).getJointIndicesData());
+            assertArrayEquals(new int[]{5, 10, 30}, chunks.get(1).getJointPalette());
+            assertArrayEquals(new short[]{2, 1, 0}, chunks.get(1).getJointIndicesData());
+        }
+    }
+
+    /**
+     * Checks that triangles whose joints fit together stay in a chunk, and that joints without weight do not take a
+     * place of the palette.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenJointsFit_keepsOneChunkAndIgnoresJointsWithoutWeight() throws Exception {
+        try (var scene = new StagedScene(); var mesh = square()) {
+            final var influences = influences(scene, TWO_INFLUENCES, new int[]{7, 1, 8, 2, 9, 3, 8, 4},
+                    new float[]{1, 0, 1, 0, 1, 0, 1, 0});
+            final var deformation = new StagedDeformation(skin(JOINTS), influences, null);
+
+            final var chunks = chunksOf(new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES,
+                    deformation, JOINT_LIMIT));
+
+            assertEquals(1, chunks.size());
+            assertArrayEquals(new int[]{7, 8, 9}, chunks.getFirst().getJointPalette());
+            assertArrayEquals(new short[]{0, 0, 1, 0, 2, 0, 1, 0}, chunks.getFirst().getJointIndicesData());
+            assertEquals(TWO_INFLUENCES, chunks.getFirst().getInfluencesPerVertex());
+        }
+    }
+
+    /**
+     * Checks that lines and points are divided by joints, and that a point that is repeated gives its influences to
+     * each of its vertices.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenLinesAndPointsWithJointLimit_dividesThem() throws Exception {
+        try (var scene = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            addPositions(stager);
+            stager.addLine("l", new int[]{0, 1});
+            stager.addLine("l", new int[]{1, 2});
+            stager.addPoint("p", new int[]{3});
+            stager.addPoint("p", new int[]{3});
+            stager.addPoint("p", new int[]{0});
+            final var mesh = stager.endMesh();
+            scene.own(mesh);
+            final var influences = influences(scene, 1, new int[]{4, 5, 6, 7}, new float[]{1, 1, 1, 1});
+            final var deformation = new StagedDeformation(skin(JOINTS), influences, null);
+
+            final var chunks = chunksOf(new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES,
+                    deformation, TWO_INFLUENCES));
+
+            final var lines = chunks.stream().filter(c -> c.getPrimitiveType() == PrimitiveType.LINES).toList();
+            final var points = chunks.stream().filter(c -> c.getPrimitiveType() == PrimitiveType.POINTS).toList();
+            assertEquals(2, lines.size());
+            assertArrayEquals(new int[]{4, 5}, lines.get(0).getJointPalette());
+            assertArrayEquals(new int[]{5, 6}, lines.get(1).getJointPalette());
+            assertEquals(1, points.size());
+            assertArrayEquals(new int[]{4, 7}, points.getFirst().getJointPalette());
+            assertArrayEquals(new short[]{1, 1, 0}, points.getFirst().getJointIndicesData());
+        }
+    }
+
+    /**
+     * Checks that a limit of joints that cannot hold a triangle is rejected instead of giving empty chunks.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenJointLimitCannotHoldTriangle_throwsGeometryDataException() throws Exception {
+        try (var scene = new StagedScene(); var mesh = square()) {
+            final var influences = influences(scene, 1, new int[]{0, 1, 2, 3}, new float[]{1, 1, 1, 1});
+            final var deformation = new StagedDeformation(skin(JOINTS), influences, null);
+            final var builder = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES, deformation,
+                    TWO_INFLUENCES);
+
+            assertThrows(GeometryDataException.class, builder::next);
+        }
+    }
+
+    /**
+     * Checks that a deformation with targets only has no palette, although there is a limit of joints.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenOnlyTargetsAndJointLimit_hasNoSkinNorPalette() throws Exception {
+        try (var scene = new StagedScene(); var mesh = square()) {
+            final var deformation = new StagedDeformation(null, null,
+                    List.of(target(scene, true, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4)));
+
+            final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES, deformation,
+                    JOINT_LIMIT).next();
+
+            assertFalse(chunk.isSkinAvailable());
+            assertFalse(chunk.isJointPaletteAvailable());
+            assertFalse(chunk.isJointIndicesDataAvailable());
+            assertFalse(chunk.isJointWeightsDataAvailable());
+            assertArrayEquals(new float[]{1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4},
+                    chunk.getMorphTargets().getFirst().getPositionDeltas());
+        }
+    }
+
+    /**
+     * Checks that without a deformation the chunks have nothing that deforms them.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenNoDeformation_chunkIsNotDeformed() throws Exception {
+        try (var mesh = square()) {
+            final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES, null,
+                    JOINT_LIMIT).next();
+
+            assertFalse(chunk.isSkinAvailable());
+            assertFalse(chunk.isJointIndicesDataAvailable());
+            assertFalse(chunk.areMorphTargetsAvailable());
+            assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, chunk.getIndicesData());
+        }
+    }
+
+    /**
+     * Checks that triangles in random order, divided by vertices and joints, keep the influences and deltas of their
+     * positions.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenRandomOrderAndLimits_keepsInfluencesAndDeltas() throws Exception {
+        final var random = new Random(SEED);
+        final var triangles = new int[RANDOM_TRIANGLES * TRIANGLE_CORNERS];
+        for (var i = 0; i < triangles.length; i++) {
+            triangles[i] = random.nextInt(RANDOM_VERTICES);
+        }
+        final var joints = new int[RANDOM_VERTICES * TWO_INFLUENCES];
+        final var weights = new float[RANDOM_VERTICES * TWO_INFLUENCES];
+        final var positions = new float[RANDOM_VERTICES * XYZ];
+        for (var i = 0; i < RANDOM_VERTICES; i++) {
+            joints[TWO_INFLUENCES * i] = random.nextInt(JOINTS);
+            joints[TWO_INFLUENCES * i + 1] = random.nextInt(JOINTS);
+            weights[TWO_INFLUENCES * i] = FIRST_WEIGHT;
+            weights[TWO_INFLUENCES * i + 1] = SECOND_WEIGHT;
+            positions[XYZ * i] = 2.0f * i;
+        }
+        try (var scene = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            for (var i = 0; i < RANDOM_VERTICES; i++) {
+                stager.addPosition(i, 0, 0);
+            }
+            for (var t = 0; t < RANDOM_TRIANGLES; t++) {
+                stager.addPolygon("k", new int[]{triangles[t * 3], triangles[t * 3 + 1], triangles[t * 3 + 2]},
+                        TRIANGLE_CORNERS);
+            }
+            final var mesh = stager.endMesh();
+            scene.own(mesh);
+            final var deformation = new StagedDeformation(skin(JOINTS),
+                    influences(scene, TWO_INFLUENCES, joints, weights), List.of(target(scene, false, positions)));
+
+            final var chunks = chunksOf(new IndexedChunkBuilder<>(mesh, null, RANDOM_LIMIT, deformation,
+                    RANDOM_JOINT_LIMIT));
+
+            var next = 0;
+            for (final var chunk : chunks) {
+                final var coordinates = chunk.getVerticesCoordinatesData();
+                final var palette = chunk.getJointPalette();
+                assertTrue(coordinates.length / XYZ <= RANDOM_LIMIT);
+                assertTrue(palette.length <= RANDOM_JOINT_LIMIT);
+                for (final var index : chunk.getIndicesData()) {
+                    final var position = triangles[next++];
+                    for (var k = 0; k < TWO_INFLUENCES; k++) {
+                        final var slot = TWO_INFLUENCES * index + k;
+                        assertEquals(joints[TWO_INFLUENCES * position + k],
+                                palette[chunk.getJointIndicesData()[slot]]);
+                        assertEquals(weights[TWO_INFLUENCES * position + k], chunk.getJointWeightsData()[slot]);
+                    }
+                    assertEquals(position,
+                            (int) chunk.getMorphTargets().getFirst().getPositionDeltas()[XYZ * index]);
+                }
+            }
+            assertEquals(triangles.length, next);
+        }
+    }
+
+    /**
      * Creates a mesh of a square made of two triangles that share an edge.
      *
      * @return staged mesh.
@@ -511,5 +823,73 @@ class IndexedChunkBuilderTest {
             result.add(builder.next());
         }
         return result;
+    }
+
+    /**
+     * Creates a skin.
+     *
+     * @param joints number of joints.
+     * @return skin.
+     */
+    private static SceneSkin skin(final int joints) {
+        return new SceneSkin(NAME, IntStream.range(0, joints).toArray(), null, SceneSkin.NO_SKELETON_ROOT);
+    }
+
+    /**
+     * Stages the influences of positions.
+     *
+     * @param owner     scene that deletes the files.
+     * @param perVertex influences of each position.
+     * @param joints    joints of all positions.
+     * @param weights   weights of all positions.
+     * @return influences.
+     * @throws IOException if something fails.
+     */
+    private static StagedDeformation.Influences influences(final StagedScene owner, final int perVertex,
+                                                           final int[] joints, final float[] weights)
+            throws IOException {
+        final var jointStaging = new ChunkStaging();
+        owner.own(jointStaging);
+        jointStaging.begin();
+        for (final var joint : joints) {
+            jointStaging.putShort(joint);
+        }
+        jointStaging.end();
+        return new StagedDeformation.Influences(jointStaging, floats(owner, weights), perVertex);
+    }
+
+    /**
+     * Stages a morph target.
+     *
+     * @param owner    scene that deletes the files.
+     * @param relative true if the values are deltas.
+     * @param values   3 values for each position.
+     * @return target.
+     * @throws IOException if something fails.
+     */
+    private static StagedDeformation.Target target(final StagedScene owner, final boolean relative,
+                                                   final float... values) throws IOException {
+        final var array = new StagedMesh.StagedArray(StagedMesh.ArrayKind.POSITIONS, null, floats(owner, values), 0L,
+                values.length / XYZ, XYZ, StagedMesh.BY_VERTEX);
+        return new StagedDeformation.Target(TARGET_NAME, DEFAULT_WEIGHT, array, relative);
+    }
+
+    /**
+     * Stages floats.
+     *
+     * @param owner  scene that deletes the file.
+     * @param values values.
+     * @return staging.
+     * @throws IOException if something fails.
+     */
+    private static ChunkStaging floats(final StagedScene owner, final float[] values) throws IOException {
+        final var staging = new ChunkStaging();
+        owner.own(staging);
+        staging.begin();
+        for (final var value : values) {
+            staging.putFloat(value);
+        }
+        staging.end();
+        return staging;
     }
 }

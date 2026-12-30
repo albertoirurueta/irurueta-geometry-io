@@ -1155,6 +1155,56 @@ class SceneTest {
     }
 
     /**
+     * A channel of some weights of a node that are in it is accepted.
+     */
+    @Test
+    void addAnimation_whenSomeMorphWeightsAreInTheNode_addsAnimation() {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        final var animation = createPartialMorphAnimation(0, 1, MORPH_WEIGHTS.length - 1);
+
+        builder.addAnimation(animation);
+
+        assertEquals(List.of(animation), builder.build().getAnimations());
+    }
+
+    /**
+     * A channel of weights that are not in its node is rejected, also for a node without morph targets.
+     *
+     * @param first first animated weight.
+     * @param count number of animated weights.
+     */
+    @ParameterizedTest
+    @CsvSource({"0, 3", "1, 2", "2, 1", "2147483646, 1"})
+    void addAnimation_whenSomeMorphWeightsAreNotInTheNode_throwsIllegalArgumentException(final int first,
+                                                                                         final int count) {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        final var animation = createPartialMorphAnimation(0, first, count);
+        final var withoutTargets = createPartialMorphAnimation(1, 0, 1);
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addAnimation(animation));
+        assertThrows(IllegalArgumentException.class, () -> builder.addAnimation(withoutTargets));
+    }
+
+    /**
+     * Weights of a node can change while the weights that are animated stay in it, and not otherwise.
+     */
+    @Test
+    void setNodeMorphWeights_whenSomeWeightsAreAnimated_requiresThemToStay() {
+        final var builder = createBuilderWithTargets();
+        builder.setNodeMorphWeights(0, MORPH_WEIGHTS);
+        builder.addAnimation(createPartialMorphAnimation(0, 1, 1));
+        final var more = new double[MORE_TARGETS];
+        final var fewer = new double[1];
+
+        builder.setNodeMorphWeights(0, more);
+
+        assertThrows(IllegalArgumentException.class, () -> builder.setNodeMorphWeights(0, fewer));
+        assertEquals(MORE_TARGETS, builder.build().getNode(0).getMorphTargetCount());
+    }
+
+    /**
      * Creates a builder with one node, one material, a perspective camera (index 0) and an orthographic one
      * (index 1). There is nothing with index 2.
      *
@@ -1313,5 +1363,18 @@ class SceneTest {
     private static Animation createMorphAnimation(final int node, final int targets) {
         return new Animation(null, List.of(AnimationChannel.step(node, AnimationChannel.Property.MORPH_WEIGHTS,
                 new double[]{KEYFRAME_TIME}, new double[targets])));
+    }
+
+    /**
+     * Creates an animation with one channel of some morph weights of one keyframe.
+     *
+     * @param node  index of the animated node.
+     * @param first first animated weight.
+     * @param count number of animated weights.
+     * @return the animation.
+     */
+    private static Animation createPartialMorphAnimation(final int node, final int first, final int count) {
+        return new Animation(null, List.of(AnimationChannel.step(AnimationTarget.ofMorphWeights(node, first, count),
+                new double[]{KEYFRAME_TIME}, new double[count])));
     }
 }

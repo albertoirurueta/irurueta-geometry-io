@@ -30,9 +30,11 @@ import java.util.Objects;
  * finite and not zero. Angles are in radians. Only rotations are treated as quaternions.
  * <p>
  * The number of values of a keyframe follows from the {@link AnimationTarget} of the channel, which can be a whole
- * property or only some of its values, except for the weights of the morph targets of a node
+ * property or only some of its values, except for all the weights of the morph targets of a node
  * ({@link Property#MORPH_WEIGHTS}), where it is the number of values divided by the number of keyframes: one weight
- * for each morph target, in the order of the targets. That division must be exact and give at least one weight.
+ * for each morph target, in the order of the targets. That division must be exact and give at least one weight. A
+ * channel can also animate only some consecutive weights
+ * ({@link AnimationTarget#ofMorphWeights(int, int, int)}), and then the target gives their number.
  * <p>
  * The visibility of a node is 0 or 1 and can only be held until the next keyframe ({@link Interpolation#STEP}).
  * Cubic and B&eacute;zier interpolations of colours and of camera values can go out of the range of the keyframes:
@@ -474,8 +476,8 @@ public final class AnimationChannel {
     }
 
     /**
-     * Gets the number of values of each keyframe: that of the target or, for morph weights, the number of values
-     * divided by the number of keyframes.
+     * Gets the number of values of each keyframe: that of the target or, for all the morph weights of a node, the
+     * number of values divided by the number of keyframes.
      *
      * @return number of values of each keyframe, at least one.
      */
@@ -597,9 +599,9 @@ public final class AnimationChannel {
     /**
      * Creates a channel with the keyframes of this one and another target. Keyframes are shared, not copied.
      *
-     * @param newTarget what the new channel animates. It must have as many values as this channel (morph weights take
-     *               any number of them), both targets or none must be rotations, and a visibility can only be replaced
-     *               by a visibility and vice versa.
+     * @param newTarget what the new channel animates. It must have as many values as this channel (all the morph
+     *               weights of a node take any number of them), both targets or none must be rotations, and a
+     *               visibility can only be replaced by a visibility and vice versa.
      * @return the channel.
      * @throws IllegalArgumentException if the target is null or is not compatible with this channel.
      */
@@ -607,7 +609,7 @@ public final class AnimationChannel {
         checkNotNull(newTarget, "newTarget");
         final var property = newTarget.getProperty();
         final var current = getProperty();
-        final var components = property == Property.MORPH_WEIGHTS ? componentCount : newTarget.getComponentCount();
+        final var components = isAllWeights(newTarget) ? componentCount : newTarget.getComponentCount();
         if (components != componentCount
                 || (property == Property.ROTATION) != (current == Property.ROTATION)
                 || (property == Property.VISIBILITY) != (current == Property.VISIBILITY)) {
@@ -642,8 +644,17 @@ public final class AnimationChannel {
         checkNotNull(times, "times");
         // the track does not reject values that are not finite
         checkFinite(values, "values");
-        return target.getProperty() == Property.MORPH_WEIGHTS
-                ? countWeights(times, values) : target.getComponentCount();
+        return isAllWeights(target) ? countWeights(times, values) : target.getComponentCount();
+    }
+
+    /**
+     * Indicates whether a target is all the morph weights of a node, whose number is given by the channel.
+     *
+     * @param target the target.
+     * @return true if it is.
+     */
+    private static boolean isAllWeights(final AnimationTarget target) {
+        return target.getProperty() == Property.MORPH_WEIGHTS && target.getComponentCount() == 0;
     }
 
     /**

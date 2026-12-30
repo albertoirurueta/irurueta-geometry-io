@@ -94,14 +94,34 @@ final class ScenePoseMorphs {
      *                                  not fit in it or a value is not finite. Nothing is changed in that case.
      */
     void set(final int node, final double[] values, final int offset) {
+        set(node, 0, getCount(node), values, offset);
+    }
+
+    /**
+     * Sets some consecutive weights of a node and keeps the others.
+     *
+     * @param node        index of the node.
+     * @param firstWeight first weight that is set.
+     * @param weightCount number of weights that are set.
+     * @param values      array containing the values, which are copied.
+     * @param offset      position of the values.
+     * @throws IllegalArgumentException if there is no node with the given index, the weights are not in the node, the
+     *                                  array is null, the range does not fit in it or a value is not finite. Nothing
+     *                                  is changed in that case.
+     */
+    void set(final int node, final int firstWeight, final int weightCount, final double[] values, final int offset) {
         final var count = getCount(node);
-        ScenePose.checkRange(values, offset, count, "weights");
-        for (var i = 0; i < count; i++) {
+        if (firstWeight < 0 || weightCount < 0 || weightCount > count - firstWeight) {
+            throw new IllegalArgumentException("the node " + node + " does not have " + weightCount
+                    + " weights from " + firstWeight);
+        }
+        ScenePose.checkRange(values, offset, weightCount, "weights");
+        for (var i = 0; i < weightCount; i++) {
             if (!Double.isFinite(values[offset + i])) {
                 throw new IllegalArgumentException("weights must be finite");
             }
         }
-        System.arraycopy(values, offset, weights, offsets[node], count);
+        System.arraycopy(values, offset, weights, offsets[node] + firstWeight, weightCount);
     }
 
     /**

@@ -35,7 +35,8 @@ import java.util.List;
  * pose had. Operations are not decomposed, so a rotation can turn more than half a turn between two keyframes. A node
  * cannot have channels of operations and of translation, rotation or scale in the same animation.</li>
  * <li>A channel of the visibility or of the morph target weights of a node does not touch its transform, which does
- * not need to be decomposed. A channel of weights sets the weights of all the morph targets of its node.</li>
+ * not need to be decomposed. A channel of weights sets those of its target: all the morph targets of its node, or some
+ * of them, and then the others keep the value that they have in the pose.</li>
  * <li>A material only gets the colours and the opacity that have a channel, and a channel of some values of a colour
  * only changes those. A camera only gets the parameters that have a channel.</li>
  * </ul>
@@ -164,7 +165,8 @@ public final class AnimationSampler {
      * @param animation animation to play.
      * @throws IllegalArgumentException if an argument is null, a channel animates a node, material or camera that the
      *                                  scene does not have, a property of another type of camera, a number of
-     *                                  morph weights that is not the number of morph targets of its node or an
+     *                                  morph weights that is not the number of morph targets of its node, morph
+     *                                  weights that are not in its node or an
      *                                  operation that the rest transform of its node does not have, a node has
      *                                  channels of operations and of translation, rotation or scale, or the rest
      *                                  transform of a node cannot be decomposed into a translation, a rotation and a
@@ -347,7 +349,12 @@ public final class AnimationSampler {
                 } else {
                     makeFinite(position, output.length());
                     if (property == AnimationChannel.Property.MORPH_WEIGHTS) {
-                        pose.setMorphWeights(target.getIndex(), values, position);
+                        if (target.getComponentCount() == 0) {
+                            pose.setMorphWeights(target.getIndex(), values, position);
+                        } else {
+                            pose.setMorphWeightRange(target.getIndex(), target.getFirstComponent(), output.length(),
+                                    values, position);
+                        }
                     }
                 }
             }

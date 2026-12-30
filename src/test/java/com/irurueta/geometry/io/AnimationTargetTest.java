@@ -65,6 +65,16 @@ class AnimationTargetTest {
     private static final int MAX_OPERATION_VALUES = 16;
 
     /**
+     * A first weight of a node.
+     */
+    private static final int FIRST_WEIGHT = 40;
+
+    /**
+     * A number of weights, more than the bits of an integer.
+     */
+    private static final int WEIGHT_COUNT = 100;
+
+    /**
      * The target of a whole property has all its values and no operation.
      *
      * @param property property other than an operation.
@@ -189,6 +199,52 @@ class AnimationTargetTest {
                         AnimationTarget.ofOperation(INDEX, OPERATION, FIRST_COMPONENT, 1)),
                 () -> assertNotEquals(target, new Object()),
                 () -> assertNotEquals(null, target));
+    }
+
+    /**
+     * The target of some morph weights keeps its node and its range, also with another index.
+     */
+    @Test
+    void ofMorphWeights_whenRangeIsValid_keepsIt() {
+        final var target = AnimationTarget.ofMorphWeights(INDEX, FIRST_WEIGHT, WEIGHT_COUNT);
+
+        final var other = target.withIndex(OTHER_INDEX);
+
+        assertAll(
+                () -> assertEquals(Property.MORPH_WEIGHTS, target.getProperty()),
+                () -> assertEquals(INDEX, target.getIndex()),
+                () -> assertEquals(AnimationTarget.NO_OPERATION, target.getOperation()),
+                () -> assertEquals(FIRST_WEIGHT, target.getFirstComponent()),
+                () -> assertEquals(WEIGHT_COUNT, target.getComponentCount()),
+                () -> assertEquals(AnimationTarget.ofMorphWeights(OTHER_INDEX, FIRST_WEIGHT, WEIGHT_COUNT), other),
+                () -> assertNotEquals(target, AnimationTarget.of(Property.MORPH_WEIGHTS, INDEX)),
+                () -> assertNotEquals(target,
+                        AnimationTarget.ofMorphWeights(INDEX, FIRST_WEIGHT + 1, WEIGHT_COUNT)));
+    }
+
+    /**
+     * The largest range that ends at the largest integer is accepted.
+     */
+    @Test
+    void ofMorphWeights_whenRangeEndsAtTheLargestInteger_createsTheTarget() {
+        final var target = AnimationTarget.ofMorphWeights(INDEX, FIRST_WEIGHT, Integer.MAX_VALUE - FIRST_WEIGHT);
+
+        assertEquals(Integer.MAX_VALUE - FIRST_WEIGHT, target.getComponentCount());
+    }
+
+    /**
+     * A negative node or first weight, an empty range or one that overflows is rejected.
+     */
+    @Test
+    void ofMorphWeights_whenArgumentsAreInvalid_throwsIllegalArgumentException() {
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> AnimationTarget.ofMorphWeights(-1, 0, 1)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> AnimationTarget.ofMorphWeights(INDEX, -1, 1)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> AnimationTarget.ofMorphWeights(INDEX, 0, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> AnimationTarget.ofMorphWeights(INDEX, 1, Integer.MAX_VALUE)));
     }
 
     /**

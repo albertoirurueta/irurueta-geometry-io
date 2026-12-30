@@ -29,6 +29,7 @@ import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraType;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Effect;
 import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.CameraTarget;
 import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.EffectTarget;
+import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.MorphTarget;
 import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.NodeTarget;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,14 +37,17 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.IntStream;
 
 /**
  * Turns the animations and clips of a COLLADA document into those of a {@link COLLADAHierarchy}.
  * <ul>
  *     <li>A channel of the document gives one channel of the scene for each copy of an animated node, for each
- *     material that uses an animated effect, or for an animated camera. They share their keyframes.</li>
+ *     material that uses an animated effect, for each node that has the weights of an animated morph controller, or
+ *     for an animated camera. They share their keyframes.</li>
  *     <li>Channels whose target does not exist or is not part of the scene are skipped, as are those of values that
  *     have no effect: the alpha of colors, and the values of {@code transparent} that do not give the opacity.</li>
  *     <li>Angles are converted to radians, and whole matrices from rows to columns. The angle of a rotation whose
@@ -336,6 +340,8 @@ final class COLLADAAnimationBuilder {
             addEffectTemplates(channel, effect, templates);
         } else if (target instanceof CameraTarget camera) {
             addCameraTemplates(channel, camera, templates);
+        } else if (target instanceof MorphTarget morph) {
+            addMorphTemplate(channel, morph, templates);
         }
     }
 
@@ -383,6 +389,25 @@ final class COLLADAAnimationBuilder {
         }
         final var base = AnimationTarget.ofOperation(copies.getFirst(), target.operation(), first, count);
         templates.add(new Template(channel, curve, new Transform(order, factors, null), base, copies));
+    }
+
+    /**
+     * Adds the animation of weights of a morph controller, for the nodes that have them.
+     *
+     * @param channel   channel.
+     * @param target    animated weights.
+     * @param templates templates.
+     * @throws GeometryDataException if keyframes are wrong.
+     */
+    private void addMorphTemplate(final Channel channel, final MorphTarget target, final List<Template> templates)
+            throws GeometryDataException {
+        final var nodes = hierarchy.getMorphNodes(target.controller());
+        if (nodes.isEmpty()) {
+            return;
+        }
+        final var curve = curve(channel, target.count());
+        final var base = AnimationTarget.ofMorphWeights(nodes.getFirst(), target.first(), target.count());
+        templates.add(new Template(channel, curve, new Transform(null, null, null), base, nodes));
     }
 
     /**
@@ -771,9 +796,10 @@ final class COLLADAAnimationBuilder {
         private final List<AnimationChannel> result = new ArrayList<>();
 
         /**
-         * Bits of the animated values of each element or operation.
+         * Ranges of the animated values of each element or operation, which do not overlap: the end of each one,
+         * excluded, by its first value. A node can have any number of morph weights.
          */
-        private final Map<Animated, Integer> animated = new HashMap<>();
+        private final Map<Animated, NavigableMap<Integer, Integer>> animated = new HashMap<>();
 
         /**
          * Adds the channels of a template.
@@ -791,18 +817,21 @@ final class COLLADAAnimationBuilder {
             channelCount += template.indices().size();
 
             final var target = template.target();
-            final var bits = ((1 << target.getComponentCount()) - 1) << target.getFirstComponent();
+            final var first = target.getFirstComponent();
+            final var last = first + target.getComponentCount();
             final var key = new ChannelKey(template.curve(), template.transform(), start, end);
             var channel = channels.get(key);
             for (final var index : template.indices()) {
                 final var indexed = target.withIndex(index);
                 final var element = new Animated(indexed.getProperty(), index, indexed.getOperation());
-                final var previous = animated.getOrDefault(element, 0);
-                if ((previous & bits) != 0) {
+                final var ranges = animated.computeIfAbsent(element, ignored -> new TreeMap<>());
+                // ranges do not overlap, so the one that starts last before the end of this one also ends last
+                final var previous = ranges.lowerEntry(last);
+                if (previous != null && previous.getValue() > first) {
                     throw new GeometryDataException(ANIMATION_PREFIX + template.source().animation() + TARGET_PREFIX
                             + template.source().target() + " is animated by more than one channel");
                 }
-                animated.put(element, previous | bits);
+                ranges.put(first, last);
 
                 if (channel == null) {
                     channel = create(template, indexed, start, end);

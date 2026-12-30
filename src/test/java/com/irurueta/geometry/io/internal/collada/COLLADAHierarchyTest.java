@@ -19,6 +19,7 @@ import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.SceneCamera;
 import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Camera;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraType;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraValue;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -157,6 +159,72 @@ class COLLADAHierarchyTest {
      * Matrix in column-major order of the identity.
      */
     private static final double[] IDENTITY = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+    /**
+     * Inverse bind matrix, by rows, that translates by (1, 2, 3).
+     */
+    private static final String TRANSLATION_ROWS = "1 0 0 1 0 1 0 2 0 0 1 3 0 0 0 1";
+
+    /**
+     * Column-major values of the translation by (1, 2, 3).
+     */
+    private static final double[] TRANSLATION = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1};
+
+    /**
+     * Influences of the three positions, all of the first joint.
+     */
+    private static final String FIRST_JOINT = "0 0 0 0 0 0";
+
+    /**
+     * Influences of the three positions of the first two joints.
+     */
+    private static final String TWO_JOINTS = "0 0 1 0 0 0";
+
+    /**
+     * Influences with a position bound to the bind shape.
+     */
+    private static final String WITH_BIND_SHAPE = "0 0 -1 0 0 0";
+
+    /**
+     * Index of the node with index three, which is a joint.
+     */
+    private static final int JOINT_AT_THREE = 3;
+
+    /**
+     * Index of the node with index four, which is a joint.
+     */
+    private static final int JOINT_AT_FOUR = 4;
+
+    /**
+     * Index of the node of the second character, whose skeleton is a copy.
+     */
+    private static final int SECOND_CHARACTER = 6;
+
+    /**
+     * Number of instances of the copied skeleton.
+     */
+    private static final int COPIED_SKINS = 3;
+
+    /**
+     * Number of joints of the skins of the tests of the limit.
+     */
+    private static final int LIMIT_JOINTS = 1024;
+
+    /**
+     * Number of instances that reach the limit of joints.
+     */
+    private static final int LIMIT_INSTANCES = COLLADAHierarchy.MAX_SKIN_JOINTS / LIMIT_JOINTS;
+
+    /**
+     * Number of nodes with one scoped identifier, and of instances with their own skeleton, whose product is over the
+     * limit of checks of {@link COLLADAJointFinder}.
+     */
+    private static final int CHECKED_NODES = 4097;
+
+    /**
+     * Number of positions of a geometry with more positions than the mesh.
+     */
+    private static final int FOUR_POSITIONS = 4;
 
     /**
      * Mesh with two groups of triangles: one with a material symbol and another one without it.
@@ -582,6 +650,394 @@ class COLLADAHierarchyTest {
     }
 
     /**
+     * Verifies that joints are found by scoped identifier under the skeleton, also after the instance, and that the
+     * skin is named after its controller, with the skeleton as root and the inverse bind matrices by columns.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenJointsAreScopedIdentifiers_findsThemUnderTheSkeleton() throws Exception {
+        final var controller = skinController("c", " name=\"Arm\"", "g", false, FIRST_JOINT, List.of("hand"),
+                TRANSLATION_ROWS);
+        final var model = read(document(controller, "<node id=\"other\" sid=\"hand\"/>"
+                + instanceController("c", "root") + "<node id=\"root\"><node sid=\"hand\"/></node>"));
+
+        final var hierarchy = build(model);
+        final var scene = hierarchy.getSceneBuilder().build();
+
+        final var placement = hierarchy.getPlacements().getFirst();
+        final var skin = scene.getSkins().getFirst();
+        final var matrix = new double[MATRIX_VALUES];
+        skin.getInverseBindMatrix(0, matrix, 0);
+        assertAll(() -> assertSame(skin, placement.skinning().skin()),
+                () -> assertNull(placement.morphing()),
+                () -> assertEquals("Arm", skin.getName()),
+                () -> assertEquals(1, skin.getJointCount()),
+                () -> assertEquals(JOINT_AT_THREE, skin.getJoint(0)),
+                () -> assertEquals(2, skin.getSkeletonRoot()),
+                () -> assertArrayEquals(TRANSLATION, matrix, TOLERANCE));
+    }
+
+    /**
+     * Verifies that joints are found by identifier, whatever the scoped identifiers are, and that without skeleton
+     * there is no skeleton root and the skin has the identifier of the controller.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenJointsAreIdentifiers_findsThemByIdentifier() throws Exception {
+        final var model = read(document(skinController("c", "", "g", true, TWO_JOINTS, List.of("a", "b"), null),
+                "<node sid=\"a\"/><node id=\"b\"/><node id=\"a\"/>" + instanceController("c")));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        final var skin = scene.getSkins().getFirst();
+        assertAll(() -> assertEquals("c", skin.getName()),
+                () -> assertEquals(2, skin.getJoint(0)),
+                () -> assertEquals(1, skin.getJoint(1)),
+                () -> assertEquals(SceneSkin.NO_SKELETON_ROOT, skin.getSkeletonRoot()));
+    }
+
+    /**
+     * Verifies that a name that is not the scoped identifier of a node under the skeleton refers to an identifier,
+     * and that a skeleton that does not contain all the joints is not the root.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenNameIsNotUnderTheSkeleton_findsItByIdentifier() throws Exception {
+        final var model = read(document(skinController("c", "", "g", false, TWO_JOINTS, List.of("a", "b"), null),
+                "<node id=\"r\"><node sid=\"a\"/></node><node sid=\"b\"/><node id=\"b\"/>"
+                        + instanceController("c", "r")));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        final var skin = scene.getSkins().getFirst();
+        assertAll(() -> assertEquals(1, skin.getJoint(0)),
+                () -> assertEquals(JOINT_AT_THREE, skin.getJoint(1)),
+                () -> assertEquals(SceneSkin.NO_SKELETON_ROOT, skin.getSkeletonRoot()));
+    }
+
+    /**
+     * Verifies that with several skeletons each joint is searched under all of them, the first one that has a scoped
+     * identifier being used, and that there is no skeleton root.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenThereAreSeveralSkeletons_usesTheFirstThatHasEachJoint() throws Exception {
+        final var model = read(document(skinController("c", "", "g", false, TWO_JOINTS, List.of("a", "b"), null),
+                "<node id=\"r1\"><node sid=\"a\"/></node>"
+                        + "<node id=\"r2\"><node sid=\"a\"/><node sid=\"b\"/></node>"
+                        + instanceController("c", "r1", "r2") + instanceController("c", "r2", "r1")));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        final var first = scene.getSkins().get(0);
+        final var second = scene.getSkins().get(1);
+        assertAll(() -> assertEquals(1, first.getJoint(0)),
+                () -> assertEquals(JOINT_AT_FOUR, first.getJoint(1)),
+                () -> assertEquals(SceneSkin.NO_SKELETON_ROOT, first.getSkeletonRoot()),
+                () -> assertEquals(JOINT_AT_THREE, second.getJoint(0)),
+                () -> assertEquals(JOINT_AT_FOUR, second.getJoint(1)));
+    }
+
+    /**
+     * Verifies that instances with equal scoped identifiers in two skeletons get the joints of their own skeleton, and
+     * that those with the same skeleton share the skin.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenSkeletonsHaveEqualScopedIdentifiers_sharesSkinsOfTheSameSkeleton() throws Exception {
+        final var model = read(document(skinController("c", "", "g", false, FIRST_JOINT, List.of("a"), null),
+                "<node id=\"r1\"><node sid=\"a\"/></node><node id=\"r2\"><node sid=\"a\"/></node>"
+                        + instanceController("c", "r1") + instanceController("c", "r2")
+                        + instanceController("c", "r1")));
+
+        final var hierarchy = build(model);
+        final var scene = hierarchy.getSceneBuilder().build();
+
+        final var placements = hierarchy.getPlacements();
+        assertAll(() -> assertEquals(2, scene.getSkins().size()),
+                () -> assertEquals(1, scene.getSkins().get(0).getJoint(0)),
+                () -> assertEquals(JOINT_AT_THREE, scene.getSkins().get(1).getJoint(0)),
+                () -> assertSame(placements.get(0).skinning().skin(), placements.get(2).skinning().skin()));
+    }
+
+    /**
+     * Verifies that with copies of the joints made by {@code instance_node} each instance gets the copy that shares
+     * its deepest ancestor, and the first one in a tie.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenJointsAreCopied_usesTheNearestCopy() throws Exception {
+        final var character = "<node><instance_node url=\"#skeleton\"/>" + instanceController("c", "skeleton")
+                + "</node>";
+        final var model = read(document(skinController("c", "", "g", false, FIRST_JOINT, List.of("a"), null),
+                "<node id=\"skeleton\"><node sid=\"a\"/></node>" + character + character
+                        + instanceController("c", "skeleton")));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        final var skins = scene.getSkins();
+        assertEquals(COPIED_SKINS, skins.size());
+        assertAll(() -> assertEquals(scene.getNode(skins.get(0).getSkeletonRoot()).getParent(), scene.getNode(2)),
+                () -> assertEquals(skins.get(0).getSkeletonRoot() + 1, skins.get(0).getJoint(0)),
+                () -> assertEquals(scene.getNode(skins.get(1).getSkeletonRoot()).getParent(),
+                        scene.getNode(SECOND_CHARACTER)),
+                () -> assertEquals(skins.get(1).getSkeletonRoot() + 1, skins.get(1).getJoint(0)),
+                () -> assertEquals(1, skins.get(2).getJoint(0)));
+    }
+
+    /**
+     * Verifies that the bind shape is one more joint: a root node without name and with the identity as transform and
+     * as inverse bind matrix, so that its vertices do not follow the node of the instance, and that instances in
+     * different nodes share the skin.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenSkinUsesBindShape_addsAnIdentityRootNodeAsJoint() throws Exception {
+        final var model = read(document(
+                skinController("c", "", "g", false, WITH_BIND_SHAPE, List.of("a"), TRANSLATION_ROWS),
+                "<node sid=\"a\"/>" + instanceController("c") + instanceController("c")));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        final var matrix = new double[MATRIX_VALUES];
+        final var skin = scene.getSkins().getFirst();
+        skin.getInverseBindMatrix(1, matrix, 0);
+        final var bindShape = scene.getNode(skin.getJoint(1));
+        assertAll(() -> assertEquals(1, scene.getSkins().size()),
+                () -> assertEquals(0, skin.getJoint(0)),
+                () -> assertEquals(JOINT_AT_THREE, bindShape.getIndex()),
+                () -> assertEquals(JOINT_AT_FOUR, scene.getNodeCount()),
+                () -> assertNull(bindShape.getParent()),
+                () -> assertNull(bindShape.getName()),
+                () -> assertArrayEquals(IDENTITY, matrixOf(bindShape), TOLERANCE),
+                () -> assertArrayEquals(IDENTITY, matrix, TOLERANCE));
+    }
+
+    /**
+     * Verifies that a joint whose scoped identifier is not under the skeleton of the instance, and that is not an
+     * identifier either, is found in the rest of the scene, so that a wrong skeleton does not make the reading fail.
+     *
+     * @param skeleton identifier of the skeleton: a node without joints, or one that does not exist.
+     * @throws Exception if the test fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"r", "missing"})
+    void build_whenSkeletonDoesNotContainTheJoint_findsItInTheScene(final String skeleton) throws Exception {
+        final var model = read(document(skinController("c", "", "g", false, FIRST_JOINT, List.of("a"), null),
+                "<node id=\"r\"/><node sid=\"a\"/>" + instanceController("c", skeleton)));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        final var skin = scene.getSkins().getFirst();
+        assertAll(() -> assertEquals(1, skin.getJoint(0)),
+                () -> assertEquals(SceneSkin.NO_SKELETON_ROOT, skin.getSkeletonRoot()));
+    }
+
+    /**
+     * Verifies that the checks of nodes against skeletons have a limit, so that many nodes with one scoped identifier
+     * and many instances with different skeletons cannot take a time that the size of the document does not limit.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenSkeletonsNeedTooManyChecks_throwsGeometryDataException() throws Exception {
+        final var nodes = new StringBuilder();
+        for (var i = 0; i < CHECKED_NODES; i++) {
+            nodes.append("<node id=\"s").append(i).append("\" sid=\"a\"/>");
+        }
+        for (var i = 0; i < CHECKED_NODES; i++) {
+            nodes.append(instanceController("c", "s" + i));
+        }
+        final var document = document(skinController("c", "", "g", false, FIRST_JOINT, List.of("a"), null),
+                nodes.toString());
+
+        // reading an animated document builds its hierarchy
+        final var error = assertThrows(GeometryDataException.class, () -> read(document));
+
+        assertTrue(error.getMessage().contains(String.valueOf(COLLADAJointFinder.MAX_SEARCH_CHECKS)),
+                error.getMessage());
+    }
+
+    /**
+     * Verifies that without inverse bind matrices all of them are the identity, with the bind shape too.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenSkinHasNoInverseBindMatrices_usesIdentities() throws Exception {
+        final var model = read(document(skinController("c", "", "g", false, WITH_BIND_SHAPE, List.of("a"), null),
+                "<node sid=\"a\"/>" + instanceController("c")));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        final var matrix = new double[MATRIX_VALUES];
+        scene.getSkins().getFirst().getInverseBindMatrix(0, matrix, 0);
+        assertArrayEquals(IDENTITY, matrix, TOLERANCE);
+    }
+
+    /**
+     * Verifies that a morph sets the weights of the node of its instance, and that further morphs of the node go to
+     * identity children.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenNodeHasTwoMorphs_addsAChildForTheSecond() throws Exception {
+        final var model = read(document(morphController("m", "g", "h h") + morphController("n", "g", "h"),
+                "<node name=\"N\"><instance_controller url=\"#m\"/><instance_controller url=\"#n\"/></node>"));
+
+        final var hierarchy = build(model);
+        final var scene = hierarchy.getSceneBuilder().build();
+
+        final var placements = hierarchy.getPlacements();
+        assertAll(() -> assertEquals(2, scene.getNodeCount()),
+                () -> assertEquals("N", scene.getNode(1).getName()),
+                () -> assertSame(scene.getNode(0), scene.getNode(1).getParent()),
+                () -> assertEquals(List.of(0), hierarchy.getMorphNodes("m")),
+                () -> assertEquals(List.of(1), hierarchy.getMorphNodes("n")),
+                () -> assertEquals(List.of(), hierarchy.getMorphNodes("x")),
+                () -> assertEquals(1, placements.get(1).node()),
+                () -> assertArrayEquals(new double[]{1, 1}, scene.getNode(0).getMorphWeights(), TOLERANCE),
+                () -> assertArrayEquals(new double[]{1}, scene.getNode(1).getMorphWeights(), TOLERANCE),
+                () -> assertEquals(2, placements.getFirst().morphing().targets().size()),
+                () -> assertNull(placements.getFirst().skinning()));
+    }
+
+    /**
+     * Verifies that a skin of a morph deforms with both, through a controller that does not deform, whose bind shape
+     * is composed.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenSkinOfMorph_deformsWithBoth() throws Exception {
+        final var model = read(document(skinController("c", "", "rigid", false, FIRST_JOINT, List.of("a"), null)
+                + "<controller id=\"rigid\"><skin source=\"#m\"><bind_shape_matrix>" + TRANSLATION_ROWS
+                + "</bind_shape_matrix></skin></controller>" + morphController("m", "g", "h"),
+                "<node sid=\"a\"/>" + instanceController("c")));
+
+        final var hierarchy = build(model);
+
+        final var placement = hierarchy.getPlacements().getFirst();
+        assertAll(() -> assertNotNull(placement.skinning()),
+                () -> assertNotNull(placement.morphing()),
+                () -> assertArrayEquals(TRANSLATION, placement.bindShape(), TOLERANCE),
+                () -> assertEquals(List.of(1), hierarchy.getMorphNodes("m")));
+    }
+
+    /**
+     * Verifies that chains that cannot be represented are rejected, naming the controller.
+     *
+     * @param controllers controllers, the first of which is instanced.
+     * @throws Exception if the test fails.
+     */
+    @ParameterizedTest
+    @MethodSource("unsupportedChains")
+    void build_whenInnerControllerDeforms_throwsGeometryDataException(final String controllers) throws Exception {
+        final var xml = document(controllers, "<node sid=\"a\"/>" + instanceController("c"));
+
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
+
+        assertTrue(e.getMessage().startsWith("The controller c: its source d also deforms"), e.getMessage());
+    }
+
+    /**
+     * Verifies that a joint that is not in the scene is rejected.
+     */
+    @Test
+    void build_whenJointDoesNotExist_throwsGeometryDataException() {
+        final var xml = document(skinController("c", "", "g", true, FIRST_JOINT, List.of("a"), null),
+                "<node sid=\"a\"/>" + instanceController("c"));
+
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
+
+        assertEquals("The controller c: the joint a is not in the scene", e.getMessage());
+    }
+
+    /**
+     * Verifies that a morph target that does not exist is rejected.
+     */
+    @Test
+    void build_whenTargetDoesNotExist_throwsGeometryDataException() {
+        final var xml = document(morphController("m", "g", "missing"), instanceController("m"));
+
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
+
+        assertEquals("The controller m: the geometry missing does not exist", e.getMessage());
+    }
+
+    /**
+     * Verifies that a skin with another number of positions than its geometry is rejected with both numbers.
+     */
+    @Test
+    void build_whenSkinHasAnotherNumberOfPositions_throwsGeometryDataException() {
+        final var xml = document(skinController("c", "", "four", false, FIRST_JOINT, List.of("a"), null),
+                "<node sid=\"a\"/>" + instanceController("c"));
+
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
+
+        assertEquals("The controller c: the geometry four has " + FOUR_POSITIONS + " positions and the skin has 3",
+                e.getMessage());
+    }
+
+    /**
+     * Verifies that a target with another number of positions than the geometry is rejected with both numbers.
+     */
+    @Test
+    void build_whenTargetHasAnotherNumberOfPositions_throwsGeometryDataException() {
+        final var xml = document(morphController("m", "g", "h four"), instanceController("m"));
+
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
+
+        assertEquals("The controller m: the geometry g has 3 positions and the target four has " + FOUR_POSITIONS,
+                e.getMessage());
+    }
+
+    /**
+     * Verifies that the searches of joints up to the limit are accepted, and one more is rejected.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenThereAreTooManyJoints_throwsGeometryDataException() throws Exception {
+        final var controller = skinController("c", "", "g", false, FIRST_JOINT,
+                Collections.nCopies(LIMIT_JOINTS, "a"), null);
+        // two nodes with the name, so that each instance has to search its joints
+        final var joints = "<node sid=\"a\"/><node sid=\"a\"/>";
+
+        final var model = read(document(controller, joints + instanceController("c").repeat(LIMIT_INSTANCES)));
+        final var xml = document(controller, joints + instanceController("c").repeat(LIMIT_INSTANCES + 1));
+
+        assertEquals(1, build(model).getSceneBuilder().build().getSkins().size());
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
+        assertTrue(e.getMessage().contains(String.valueOf(COLLADAHierarchy.MAX_SKIN_JOINTS)), e.getMessage());
+    }
+
+    /**
+     * Verifies that joints that are found once are not counted again for other instances.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenManyInstancesShareASkin_countsItsJointsOnce() throws Exception {
+        final var controller = skinController("c", "", "g", false, FIRST_JOINT,
+                Collections.nCopies(LIMIT_JOINTS, "a"), null);
+        final var model = read(document(controller,
+                "<node sid=\"a\"/>" + instanceController("c").repeat(LIMIT_INSTANCES + 1)));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        assertEquals(1, scene.getSkins().size());
+    }
+
+    /**
      * Magnifications of orthographic cameras and their expected half extents.
      *
      * @return arguments.
@@ -642,6 +1098,104 @@ class COLLADAHierarchyTest {
     private static String scene(final String nodes) {
         return "<library_visual_scenes><visual_scene id=\"vs\">" + nodes + "</visual_scene></library_visual_scenes>"
                 + "<scene><instance_visual_scene url=\"#vs\"/></scene>";
+    }
+
+    /**
+     * Gets libraries of controllers whose chains are not supported: c has d as source and both deform.
+     *
+     * @return controllers.
+     */
+    private static Stream<String> unsupportedChains() {
+        final var innerSkin = skinController("d", "", "g", false, FIRST_JOINT, List.of("a"), null);
+        final var innerMorph = morphController("d", "g", "h");
+        return Stream.of(
+                skinController("c", "", "d", false, FIRST_JOINT, List.of("a"), null) + innerSkin,
+                morphController("c", "d", "h") + innerSkin,
+                morphController("c", "d", "h") + innerMorph);
+    }
+
+    /**
+     * Creates a document with the geometries g and h of three positions and four of four.
+     *
+     * @param controllers controllers.
+     * @param nodes       nodes of the scene.
+     * @return content of the document.
+     */
+    private static String document(final String controllers, final String nodes) {
+        final var four = MESH.replace("count=\"9\">", "count=\"12\">1 1 1 ")
+                .replace("count=\"3\" stride", "count=\"" + FOUR_POSITIONS + "\" stride");
+        return "<library_geometries><geometry id=\"g\">" + MESH + "</geometry><geometry id=\"h\">" + MESH
+                + "</geometry><geometry id=\"four\">" + four + "</geometry></library_geometries>"
+                + "<library_controllers>" + controllers + "</library_controllers>" + scene(nodes);
+    }
+
+    /**
+     * Creates a node with an instance of a controller.
+     *
+     * @param controller identifier of the controller.
+     * @param skeletons  identifiers of the nodes of the skeletons.
+     * @return XML.
+     */
+    private static String instanceController(final String controller, final String... skeletons) {
+        final var content = new StringBuilder();
+        for (final var skeleton : skeletons) {
+            content.append("<skeleton>#").append(skeleton).append("</skeleton>");
+        }
+        return "<node><instance_controller url=\"#" + controller + "\">" + content + "</instance_controller></node>";
+    }
+
+    /**
+     * Creates a skin of three positions.
+     *
+     * @param id         identifier.
+     * @param attributes other attributes of the controller.
+     * @param source     identifier of the source.
+     * @param byId       true if the joints are identifiers.
+     * @param v          joint and weight of each position.
+     * @param joints     names of the joints.
+     * @param rows       inverse bind matrix of every joint by rows, or null to have none.
+     * @return XML.
+     */
+    // the tests describe each part of a skin that they change
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private static String skinController(final String id, final String attributes, final String source,
+                                         final boolean byId, final String v, final List<String> joints,
+                                         final String rows) {
+        final var array = byId ? "IDREF_array" : "Name_array";
+        final var accessor = "<technique_common><accessor count=\"" + joints.size() + "\"";
+        var matrices = "";
+        var input = "";
+        if (rows != null) {
+            matrices = "<source id=\"" + id + "m\"><float_array>" + (rows + " ").repeat(joints.size())
+                    + "</float_array>" + accessor + " stride=\"16\"/></technique_common></source>";
+            input = "<input semantic=\"INV_BIND_MATRIX\" source=\"#" + id + "m\"/>";
+        }
+        return "<controller id=\"" + id + "\"" + attributes + "><skin source=\"#" + source + "\"><source id=\"" + id
+                + "j\"><" + array + ">" + String.join(" ", joints) + "</" + array + ">" + accessor
+                + "/></technique_common></source><source id=\"" + id + "w\"><float_array>1</float_array>"
+                + "<technique_common><accessor count=\"1\"/></technique_common></source>" + matrices
+                + "<joints><input semantic=\"JOINT\" source=\"#" + id + "j\"/>" + input + "</joints>"
+                + "<vertex_weights count=\"3\"><input semantic=\"JOINT\" source=\"#" + id + "j\" offset=\"0\"/>"
+                + "<input semantic=\"WEIGHT\" source=\"#" + id + "w\" offset=\"1\"/><vcount>1 1 1</vcount><v>" + v
+                + "</v></vertex_weights></skin></controller>";
+    }
+
+    /**
+     * Creates a morph whose weights are 1.
+     *
+     * @param id      identifier.
+     * @param source  identifier of the source.
+     * @param targets identifiers of the targets, separated by spaces.
+     * @return XML.
+     */
+    private static String morphController(final String id, final String source, final String targets) {
+        final var count = targets.split(" ").length;
+        final var accessor = "<technique_common><accessor count=\"" + count + "\"/></technique_common></source>";
+        return "<controller id=\"" + id + "\"><morph source=\"#" + source + "\"><source id=\"" + id + "t\">"
+                + "<IDREF_array>" + targets + "</IDREF_array>" + accessor + "<source id=\"" + id + "w\">"
+                + "<float_array>" + "1 ".repeat(count) + "</float_array>" + accessor
+                + "<targets><input semantic=\"MORPH_TARGET\" source=\"#" + id + "t\"/>"
+                + "<input semantic=\"MORPH_WEIGHT\" source=\"#" + id + "w\"/></targets></morph></controller>";
     }
 
     /**

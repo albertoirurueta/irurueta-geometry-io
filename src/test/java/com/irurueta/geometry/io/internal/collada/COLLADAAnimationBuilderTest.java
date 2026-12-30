@@ -34,6 +34,7 @@ import javax.xml.stream.XMLStreamException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -191,6 +192,21 @@ class COLLADAAnimationBuilderTest {
     private static final double LUMINANCE_RED = 0.75;
 
     /**
+     * Number of weights of a morph with many targets.
+     */
+    private static final int MANY_WEIGHTS = 40;
+
+    /**
+     * Position of a weight that does not fit in the bits of an int.
+     */
+    private static final int WEIGHT_32 = 32;
+
+    /**
+     * Position of the last of many weights.
+     */
+    private static final int LAST_WEIGHT = 39;
+
+    /**
      * Matrix written by rows whose values are their positions.
      */
     private static final String ROWS = "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15";
@@ -202,6 +218,148 @@ class COLLADAAnimationBuilderTest {
             + "<rotate sid='r'>0 0 1 0</rotate><rotate sid='null'>0 0 0 90</rotate><scale sid='s'>1 1 1</scale>"
             + "<matrix sid='m'>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix><skew sid='k'>0 0 1 0 1 0 0</skew>"
             + "<lookat sid='l'>0 0 5 0 0 0 0 1 0</lookat></node>";
+
+    /**
+     * Verifies that the identifier of the weight source and that of its array animate all the weights of the node.
+     *
+     * @param target target of the channel.
+     * @throws Exception if the animations cannot be built.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"mw", "mw-array"})
+    void build_whenAllMorphWeightsAreAnimated_createsChannelOfAllOfThem(final String target) throws Exception {
+        final var libraries = morph(2) + animation("a", target, TIMES, "0 0.25 0.5 1", 2);
+
+        final var channel = channel(build(libraries, "", morphInstance()));
+
+        assertAll(
+                () -> assertEquals(AnimationTarget.ofMorphWeights(0, 0, 2), channel.getTarget()),
+                () -> assertArrayEquals(new double[]{0.0, QUARTER}, firstValues(channel), TOLERANCE));
+    }
+
+    /**
+     * Verifies that more than 32 weights can be animated, each one on its own and with its own times.
+     *
+     * @throws Exception if the animations cannot be built.
+     */
+    @Test
+    void build_whenWeightsAboveThirtyTwoHaveDifferentTimes_createsOneChannelForEach() throws Exception {
+        final var libraries = morph(MANY_WEIGHTS) + "<library_animations>"
+                + element("a", "mw(0)", TIMES, "0 1", 1)
+                + element("b", "mw(32)", new double[]{0.0, LONG_CLIP}, "0 0.5", 1)
+                + element("c", "mw(39)", TIMES, "0 0.25", 1)
+                + "</library_animations>";
+
+        final var channels = build(libraries, "", morphInstance()).getAnimations().getFirst().getChannels();
+
+        assertAll(
+                () -> assertEquals(List.of(AnimationTarget.ofMorphWeights(0, 0, 1),
+                                AnimationTarget.ofMorphWeights(0, WEIGHT_32, 1),
+                                AnimationTarget.ofMorphWeights(0, LAST_WEIGHT, 1)),
+                        channels.stream().map(AnimationChannel::getTarget).toList()),
+                () -> assertArrayEquals(new double[]{0.0, LONG_CLIP}, channels.get(1).getTimes(), TOLERANCE));
+    }
+
+    /**
+     * Verifies that a weight that is animated by two channels is rejected, whether they select it alone or with all
+     * the others.
+     *
+     * @param first  target of the first channel.
+     * @param second target of the second channel.
+     * @param values number of values of the first channel.
+     * @throws Exception if the document cannot be read.
+     */
+    @ParameterizedTest
+    @CsvSource({"mw(39), mw(39), 1", "mw, mw(39), 40", "mw, mw(0), 40"})
+    void build_whenMorphWeightIsRepeated_throwsGeometryDataException(final String first, final String second,
+                                                                     final int values) throws Exception {
+        final var libraries = morph(MANY_WEIGHTS) + "<library_animations>"
+                + element("a", first, TIMES, "0 ".repeat(2 * values), values)
+                + element("b", second, TIMES, "0 1", 1)
+                + "</library_animations>";
+
+        assertError("is animated by more than one channel", libraries, morphInstance());
+    }
+
+    /**
+     * Verifies that a channel of all the weights after one of a single weight is rejected.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void build_whenAllMorphWeightsFollowOneOfThem_throwsGeometryDataException() throws Exception {
+        final var libraries = morph(2) + "<library_animations>" + element("a", "mw(1)", TIMES, "0 1", 1)
+                + element("b", "mw", TIMES, "0 0 1 1", 2) + "</library_animations>";
+
+        assertError("is animated by more than one channel", libraries, morphInstance());
+    }
+
+    /**
+     * Verifies that each node that instances a controller gets a channel, and that all of them share keyframes.
+     *
+     * @throws Exception if the animations cannot be built.
+     */
+    @Test
+    void build_whenControllerIsInstancedTwice_createsChannelForEachNode() throws Exception {
+        final var libraries = morph(2) + animation("a", "mw(1)", TIMES, "0 1", 1);
+
+        final var channels = build(libraries, "", morphInstance() + morphInstance()).getAnimations().getFirst()
+                .getChannels();
+
+        assertAll(
+                () -> assertEquals(List.of(AnimationTarget.ofMorphWeights(0, 1, 1),
+                                AnimationTarget.ofMorphWeights(1, 1, 1)),
+                        channels.stream().map(AnimationChannel::getTarget).toList()),
+                () -> assertArrayEquals(channels.getFirst().getValues(), channels.getLast().getValues(), TOLERANCE));
+    }
+
+    /**
+     * Verifies that a clip cuts the keyframes of a morph weight and shifts them to start at 0.
+     *
+     * @throws Exception if the animations cannot be built.
+     */
+    @Test
+    void build_whenMorphWeightIsInAClip_cutsItsKeyframes() throws Exception {
+        final var libraries = morph(2) + animation("a", "mw(0)",
+                new double[]{0.0, 1.0, LAST_TIME, LAST_TIME + 1.0}, "0 0.25 0.5 1", 1)
+                + "<library_animation_clips>" + clip("c", "start='1' end='4'", "a") + "</library_animation_clips>";
+
+        final var animation = build(libraries, "", morphInstance()).getAnimations().getFirst();
+        final var channel = animation.getChannels().getFirst();
+
+        assertAll(
+                () -> assertEquals("c", animation.getName()),
+                () -> assertArrayEquals(new double[]{0.0, LONG_CLIP}, channel.getTimes(), TOLERANCE),
+                () -> assertArrayEquals(new double[]{QUARTER}, firstValues(channel), TOLERANCE));
+    }
+
+    /**
+     * Verifies that the weights of a controller that no node instances are not animated, whatever their keyframes.
+     *
+     * @throws Exception if the animations cannot be built.
+     */
+    @Test
+    void build_whenMorphControllerIsNotInTheScene_skipsItsChannel() throws Exception {
+        final var libraries = morph(2) + animation("a", "mw(0)", TIMES, "0 0 1 1", 2);
+
+        assertTrue(build(libraries, "", NODE).getAnimations().isEmpty());
+    }
+
+    /**
+     * Verifies that a morph weight counts against the limit of channels for each node that has it.
+     *
+     * @throws Exception if the document cannot be read.
+     */
+    @Test
+    void build_whenMorphChannelsExceedTheLimit_throwsGeometryDataException() throws Exception {
+        final var document = read(morph(2) + animation("a", "mw(0)", TIMES, "0 1", 1), "",
+                morphInstance().repeat(LIMIT + 1));
+
+        final var exception = assertThrows(GeometryDataException.class, () -> COLLADAAnimationBuilder.build(
+                document.parser, document.model, document.hierarchy, LIMIT));
+
+        assertTrue(exception.getMessage().contains("channels"), exception.getMessage());
+    }
 
     /**
      * Verifies that each kind of operation gets a channel with the values converted.
@@ -1052,6 +1210,37 @@ class COLLADAAnimationBuilderTest {
                 .collect(Collectors.joining());
         return "<node><instance_geometry url='#g'><bind_material><technique_common>" + bindings
                 + "</technique_common></bind_material></instance_geometry></node>";
+    }
+
+    /**
+     * Creates the libraries of a morph controller {@code m} of a geometry, whose weight source is {@code mw} and
+     * whose targets are all the same geometry.
+     *
+     * @param count number of targets.
+     * @return XML.
+     */
+    private static String morph(final int count) {
+        final var geometries = Stream.of("g", "h")
+                .map(id -> "<geometry id='" + id + "'><mesh>" + source(id + "p", "0 0 0", 1, VECTOR)
+                        + "<vertices id='" + id + "v'><input semantic='POSITION' source='#" + id + "p'/></vertices>"
+                        + "</mesh></geometry>")
+                .collect(Collectors.joining());
+        return "<library_geometries>" + geometries + "</library_geometries><library_controllers>"
+                + "<controller id='m'><morph source='#g'><source id='mt'><IDREF_array>" + "h ".repeat(count)
+                + "</IDREF_array><technique_common><accessor count='" + count + "'><param type='name'/></accessor>"
+                + "</technique_common></source><source id='mw'><float_array id='mw-array'>" + "0 ".repeat(count)
+                + "</float_array><technique_common><accessor count='" + count + "'><param type='float'/></accessor>"
+                + "</technique_common></source><targets><input semantic='MORPH_TARGET' source='#mt'/>"
+                + "<input semantic='MORPH_WEIGHT' source='#mw'/></targets></morph></controller></library_controllers>";
+    }
+
+    /**
+     * Creates a node with an instance of the morph controller.
+     *
+     * @return XML.
+     */
+    private static String morphInstance() {
+        return "<node><instance_controller url='#m'/></node>";
     }
 
     /**

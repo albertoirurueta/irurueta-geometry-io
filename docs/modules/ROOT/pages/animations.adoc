@@ -8,7 +8,7 @@ By default every reader flattens the hierarchy of a file: the transformations of
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
 A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials,
 the skins, the morph targets and the animations of the file. `GLTFReader` and `COLLADAReader` do, see
-xref:format-gltf.adoc[] and xref:format-collada.adoc[]. COLLADA skins and morph targets are not read yet.
+xref:format-gltf.adoc[] and xref:format-collada.adoc[].
 
 == What the library does and what the renderer does
 
@@ -296,7 +296,8 @@ With animated reading enabled, a chunk of `GLTFReader` is different from the fla
   `getMaxVerticesInChunk()` vertices keeps the node in every piece.
 
 `COLLADAReader` gives its chunks in the same way, with the `bind_shape_matrix` of a controller applied to the vertices,
-and without skins or morph targets (xref:format-collada.adoc#_animated_reading[animated reading of COLLADA]).
+and with the skins and morph targets of its controllers
+(xref:format-collada.adoc#_animated_reading[animated reading of COLLADA]).
 
 `applyTransform()` transforms the data and clears the node, because the vertices are no longer in the space of the node.
 It also removes the <<_morph_targets,morph targets>> and the skin of the chunk.
@@ -310,8 +311,8 @@ A skinned chunk uses neither: its joint matrices replace them, see <<_skinned_me
 == Skinned meshes
 
 A skinned mesh is deformed by a skeleton: each of its vertices follows one or more *joints*, which are nodes of the scene,
-with a weight for each one. With animated reading enabled, `GLTFReader` reads the skins of the file
-(xref:format-gltf.adoc#_skins[skins of glTF]). Animating the joint nodes, with a sampler or by hand, then deforms the mesh.
+with a weight for each one. With animated reading enabled, `GLTFReader` and `COLLADAReader` read the skins of the file
+(xref:format-gltf.adoc#_skins[skins of glTF], xref:format-collada.adoc#_skins_and_morph_targets[skins of COLLADA]). Animating the joint nodes, with a sampler or by hand, then deforms the mesh.
 
 === Skins and joints
 
@@ -634,9 +635,10 @@ average, 126 MB of heap). It was not measured in random order.
 
 A morph target (also called blend shape or shape key) is another shape of a mesh, stored as the difference (*delta*)
 between that shape and the base one. Each target has a weight, and animating the weights deforms the mesh, for example
-to move a face. With animated reading enabled, `GLTFReader` reads the targets of the file
-(xref:format-gltf.adoc#_morph_targets[morph targets of glTF]). With animated reading disabled they are ignored, weights
-included, and chunks have the base shape.
+to move a face. With animated reading enabled, `GLTFReader` and `COLLADAReader` read the targets of the file
+(xref:format-gltf.adoc#_morph_targets[morph targets of glTF],
+xref:format-collada.adoc#_skins_and_morph_targets[morph targets of COLLADA], which change positions but not normals). With
+animated reading disabled they are ignored, weights included, and chunks have the base shape.
 
 The formulas are:
 
@@ -687,12 +689,26 @@ matrices.
 
 === Animating weights
 
-A channel with `Property.MORPH_WEIGHTS` animates all the weights of a node at once. The number of values of each keyframe
-is the number of targets, so it depends on the channel: `AnimationChannel.getComponentCount()` gives it, while
+A channel with `Property.MORPH_WEIGHTS` animates all the weights of a node at once, or some consecutive ones. A channel of
+all of them has `AnimationTarget.of(Property.MORPH_WEIGHTS, node)` as target. The number of values of each keyframe
+is then the number of targets, so it depends on the channel: `AnimationChannel.getComponentCount()` gives it, while
 `Property.getComponentCount()` returns 0 for this property. It must be the number of values divided by the number of
 keyframes, exactly and at least 1, and it must be the number of targets of the node (`Scene.Builder.addAnimation` and the
 `AnimationSampler` constructor throw `IllegalArgumentException` otherwise). Every interpolation is accepted.
 `AnimationSampler.sample` writes the weights into the pose, without touching the transform of the node.
+
+A channel of some weights has `AnimationTarget.ofMorphWeights(node, firstWeight, weightCount)` as target. Each keyframe then
+has `weightCount` values, and the range must fit in the targets of the node. Channels of different weights can have their
+own keyframe times, as the weights of xref:format-collada.adoc#_animation_targets[COLLADA] do. Two channels of an animation
+cannot animate overlapping ranges, and a channel of all the weights overlaps any other. A weight without a channel keeps the
+value that it has in the pose, the rest value in a new or reset pose.
+
+[source,java]
+----
+// the second and third weights of node 3, from 0 to 1 in two seconds
+final var channel = AnimationChannel.linear(AnimationTarget.ofMorphWeights(3, 1, 2),
+        new double[]{0.0, 2.0}, new double[]{0.0, 0.0, 1.0, 1.0});
+----
 
 [source,java]
 ----
@@ -870,7 +886,8 @@ ranges of values.
 
 | `NODE`
 | `MORPH_WEIGHTS`
-| One weight for each morph target of the node, so it depends on the channel, see <<_morph_targets>>.
+| One weight for each morph target of the node, or for each one of the range of its target, so it depends on the channel, see
+<<_morph_targets>>.
 
 | `NODE`
 | `OPERATION`
@@ -924,6 +941,8 @@ An `AnimationTarget` says what a channel changes, down to part of a value:
 * `AnimationTarget.of(property, index)`: a whole property;
 * `AnimationTarget.ofColor(property, material, firstComponent, componentCount)`: some components of a property of a
   material;
+* `AnimationTarget.ofMorphWeights(node, firstWeight, weightCount)`: some consecutive morph weights of a node, see
+  <<_animating_weights>>;
 * `AnimationTarget.ofOperation(node, operation, firstComponent, componentCount)`: some values of the operation at
   position `operation` of `NodeTransform.getOperations()`, in the order of `TransformOperation.getValues()`. Matrices are
   column-major and angles in radians.
@@ -1008,7 +1027,8 @@ materials and the animated parameters of the cameras. All the channels are evalu
   list of operations is decomposed. If that is not possible (shear, or a scale of 0), all three properties need a channel,
   or the constructor throws `IllegalArgumentException`.
 * A channel of visibility or of morph weights does not touch the transform, which does not need to be decomposed.
-  A channel of weights sets all the weights of its node.
+  A channel of weights sets those of its target: all the weights of its node, or some of them, and then the others keep the
+  value that they have in the pose.
 * A material only gets the colours and opacity that have a channel (and only the animated components of them), and a
   camera only the parameters that have one.
 * A sampler never fails because of the values of a colour or a camera. If huge keyframes overflow while they are
@@ -1467,8 +1487,8 @@ as separate surfaces, with a gap between them, see the limit of different transf
 
 == Not read yet
 
-Lights of a file are not read. Animations and cameras are read from glTF and COLLADA, and visibility, skins and morph
-targets from glTF only. The xref:format-gltf.adoc#_supported_animation_features[table of animation features of glTF] and
+Lights of a file are not read. Animations, cameras, skins and morph targets are read from glTF and COLLADA, and
+visibility from glTF only. The xref:format-gltf.adoc#_supported_animation_features[table of animation features of glTF] and
 the xref:format-collada.adoc#_animation_targets[targets of COLLADA] say what is read, skipped and rejected. No writer writes
 animations, cameras, visibility, skins or morph targets, and the binary and JSON formats of the library do not store joints, weights or
 joint palettes.

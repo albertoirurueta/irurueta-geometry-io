@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.TreeMap;
 
 /**
  * Animation of a scene: a set of channels, each of which animates one property of one target.
@@ -137,7 +138,8 @@ public final class Animation {
     }
 
     /**
-     * Checks that no value is animated by two channels, in a time proportional to the number of channels.
+     * Checks that no value is animated by two channels, in a time that does not grow quadratically with the number of
+     * channels.
      *
      * @param channels the channels.
      * @throws IllegalArgumentException if two channels animate the same value.
@@ -145,20 +147,45 @@ public final class Animation {
     private static void checkRepeated(final List<AnimationChannel> channels) {
         // bits of the values that are animated: a property or an operation has at most 16
         final var animated = new HashMap<Key, Integer>();
+        // ranges of the morph weights of each node that are animated, as the end of each range by its first weight
+        final var weights = new HashMap<Integer, TreeMap<Integer, Integer>>();
         for (final var channel : channels) {
             final var target = channel.getTarget();
             final var property = target.getProperty();
-            // the number of morph weights is not known by the target, so they are always all of them
-            final var values = property == AnimationChannel.Property.MORPH_WEIGHTS
-                    ? 1 : ((1 << target.getComponentCount()) - 1) << target.getFirstComponent();
-            final var key = new Key(property, target.getIndex(), target.getOperation());
-            final int previous = animated.getOrDefault(key, 0);
-            if ((previous & values) != 0) {
+            final boolean repeated;
+            if (property == AnimationChannel.Property.MORPH_WEIGHTS) {
+                repeated = !addRange(weights.computeIfAbsent(target.getIndex(), node -> new TreeMap<>()), target);
+            } else {
+                final var values = ((1 << target.getComponentCount()) - 1) << target.getFirstComponent();
+                final var key = new Key(property, target.getIndex(), target.getOperation());
+                final int previous = animated.getOrDefault(key, 0);
+                repeated = (previous & values) != 0;
+                animated.put(key, previous | values);
+            }
+            if (repeated) {
                 throw new IllegalArgumentException("two channels animate the property " + property + " of the "
                         + property.getTargetType() + " " + target.getIndex());
             }
-            animated.put(key, previous | values);
         }
+    }
+
+    /**
+     * Adds the range of morph weights of a target to those of its node, unless it overlaps one of them.
+     *
+     * @param ranges ranges of a node that do not overlap: the end of each one by its first weight.
+     * @param target target of morph weights. All the weights of a node overlap any other range.
+     * @return false if the range overlaps another one.
+     */
+    private static boolean addRange(final TreeMap<Integer, Integer> ranges, final AnimationTarget target) {
+        final var first = target.getFirstComponent();
+        final var end = target.getComponentCount() == 0 ? Integer.MAX_VALUE : first + target.getComponentCount();
+        // ranges do not overlap, so only the last one that starts before the end of this one can reach it
+        final var previous = ranges.lowerEntry(end);
+        if (previous != null && previous.getValue() > first) {
+            return false;
+        }
+        ranges.put(first, end);
+        return true;
     }
 
     /**

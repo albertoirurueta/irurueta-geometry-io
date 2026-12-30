@@ -437,6 +437,31 @@ class AnimationSamplerTest {
     private static final double GREEN_VALUE = 0.5;
 
     /**
+     * Number of morph targets of a node with more targets than the bits of an integer.
+     */
+    private static final int MANY_TARGETS = 40;
+
+    /**
+     * A weight of that node after the first 32.
+     */
+    private static final int HIGH_WEIGHT = 35;
+
+    /**
+     * Rest value of all the weights of that node.
+     */
+    private static final double MANY_REST_WEIGHT = 0.5;
+
+    /**
+     * Weight of the second of two channels of weights when it is half way between its keyframes.
+     */
+    private static final float MIDDLE_HIGH_WEIGHT = 6.0f;
+
+    /**
+     * Value that a channel of one weight holds.
+     */
+    private static final float CHANNEL_WEIGHT = 3.0f;
+
+    /**
      * The constructor rejects null arguments.
      */
     @Test
@@ -1700,6 +1725,91 @@ class AnimationSamplerTest {
     }
 
     /**
+     * Two channels of different weights, each with its own times, write their weight and keep the others at rest.
+     */
+    @Test
+    void sample_whenChannelsAnimateDifferentWeights_writesEachAndKeepsTheOthers() {
+        final var scene = manyWeightsScene();
+        final var sampler = new AnimationSampler(scene, new Animation(null, List.of(
+                AnimationChannel.linear(AnimationTarget.ofMorphWeights(0, 0, 1),
+                        new double[]{FIRST_TIME, LAST_TIME}, new double[]{0.0, 2.0}),
+                AnimationChannel.linear(AnimationTarget.ofMorphWeights(0, HIGH_WEIGHT, 2),
+                        new double[]{MIDDLE_TIME, AFTER}, new double[]{-1.0, 4.0, 1.0, 8.0}))));
+        final var pose = new ScenePose(scene);
+        final var weights = new float[MANY_TARGETS];
+        final var expected = new float[MANY_TARGETS];
+        Arrays.fill(expected, (float) MANY_REST_WEIGHT);
+        expected[0] = 2.0f;
+        expected[HIGH_WEIGHT] = 0.0f;
+        expected[HIGH_WEIGHT + 1] = MIDDLE_HIGH_WEIGHT;
+
+        sampler.sample(LAST_TIME, pose);
+        pose.getMorphWeights(0, weights, 0);
+
+        assertArrayEquals(expected, weights, TOLERANCE);
+    }
+
+    /**
+     * A weight without a channel keeps the value that it has in the pose.
+     */
+    @Test
+    void sample_whenWeightHasNoChannel_keepsItsValueInThePose() {
+        final var scene = manyWeightsScene();
+        final var sampler = new AnimationSampler(scene, animationOf(AnimationChannel.step(
+                AnimationTarget.ofMorphWeights(0, 1, 1), TIMES, new double[]{CHANNEL_WEIGHT, CHANNEL_WEIGHT})));
+        final var pose = new ScenePose(scene);
+        final var changed = new double[MANY_TARGETS];
+        Arrays.fill(changed, 2.0);
+        pose.setMorphWeights(0, changed, 0);
+        final var weights = new float[MANY_TARGETS];
+
+        sampler.sample(MIDDLE_TIME, pose);
+        pose.getMorphWeights(0, weights, 0);
+
+        assertAll(
+                () -> assertEquals(2.0f, weights[0], TOLERANCE),
+                () -> assertEquals(CHANNEL_WEIGHT, weights[1], TOLERANCE),
+                () -> assertEquals(2.0f, weights[2], TOLERANCE));
+    }
+
+    /**
+     * A channel of some weights that are not in its node is rejected.
+     */
+    @Test
+    void constructor_whenWeightsOfTheChannelAreNotInTheNode_throwsIllegalArgumentException() {
+        final var scene = manyWeightsScene();
+        final var animation = animationOf(AnimationChannel.step(
+                AnimationTarget.ofMorphWeights(0, MANY_TARGETS, 1), TIMES, new double[TIMES.length]));
+
+        assertThrows(IllegalArgumentException.class, () -> new AnimationSampler(scene, animation));
+    }
+
+    /**
+     * Sampling some morph weights allocates no memory.
+     */
+    @Test
+    void sample_whenSomeMorphWeightsAreSampledRepeatedly_allocatesNoMemory() {
+        final var bean = ManagementFactory.getThreadMXBean();
+        assumeTrue(bean instanceof ThreadMXBean);
+        final var threads = (ThreadMXBean) bean;
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled());
+        final var scene = manyWeightsScene();
+        final var sampler = new AnimationSampler(scene, animationOf(AnimationChannel.linear(
+                AnimationTarget.ofMorphWeights(0, HIGH_WEIGHT, 1), TIMES, new double[]{0.0, 1.0})));
+        final var pose = new ScenePose(scene);
+        final var value = new double[1];
+        final var result = new float[MANY_TARGETS];
+        final var threadId = Thread.currentThread().threadId();
+        sampleWeights(sampler, WARM_UP, pose, value, result);
+
+        final var before = threads.getThreadAllocatedBytes(threadId);
+        sampleWeights(sampler, ITERATIONS, pose, value, result);
+        final var allocated = threads.getThreadAllocatedBytes(threadId) - before;
+
+        assertTrue(allocated < ITERATIONS, () -> "allocated bytes: " + allocated);
+    }
+
+    /**
      * Samples an animation at many times.
      *
      * @param sampler    the sampler.
@@ -2589,5 +2699,19 @@ class AnimationSamplerTest {
             sampler.sampleChannel(0, time, value, 0);
             pose.getMorphWeights(0, result, 0);
         }
+    }
+
+    /**
+     * Creates a scene with one node that has many morph targets.
+     *
+     * @return the scene.
+     */
+    private static Scene manyWeightsScene() {
+        final var builder = new Scene.Builder();
+        builder.addNode("morphed", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var weights = new double[MANY_TARGETS];
+        Arrays.fill(weights, MANY_REST_WEIGHT);
+        builder.setNodeMorphWeights(0, weights);
+        return builder.build();
     }
 }

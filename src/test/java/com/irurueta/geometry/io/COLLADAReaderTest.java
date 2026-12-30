@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -28,8 +29,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -374,6 +378,170 @@ class COLLADAReaderTest {
      * Z translation of the matrix with an animated element.
      */
     private static final double ELEMENT_Z = 9.0;
+
+    /**
+     * Skinned file whose joints are found by their scoped identifier.
+     */
+    private static final String SKINNED_SID_FILE = "collada/authored-skinned-sid.dae";
+
+    /**
+     * Skinned file whose joints are found by their identifier.
+     */
+    private static final String SKINNED_ID_FILE = "collada/authored-skinned-id.dae";
+
+    /**
+     * File with a morph of each method.
+     */
+    private static final String MORPHED_FILE = "collada/authored-morphed.dae";
+
+    /**
+     * File with a skin of a morph.
+     */
+    private static final String SKINNED_MORPHED_FILE = "collada/authored-skinned-morphed.dae";
+
+    /**
+     * Skinned file in centimeters with Z up.
+     */
+    private static final String SKELETON_COLLADA_FILE = "collada/authored-skeleton.dae";
+
+    /**
+     * The same skinned scene as glTF, in meters with Y up.
+     */
+    private static final String SKELETON_GLTF_FILE = "collada/authored-skeleton.gltf";
+
+    /**
+     * Times at which the skinned strip is sampled: at its three keyframes and between them.
+     */
+    private static final double[] SKIN_TIMES = {0.0, 0.5, 1.0, 1.5, 2.0};
+
+    /**
+     * Angle in degrees of the tip joint of the strip at each of the times.
+     */
+    private static final double[] SKIN_ANGLES = {0.0, 45.0, 90.0, 0.0, -90.0};
+
+    /**
+     * First influences of the skinned strip, as they are in its file.
+     */
+    private static final String FIRST_INFLUENCES = "<v>0 0 0 0";
+
+    /**
+     * First influences of the skinned strip with its first position bound to the bind shape.
+     */
+    private static final String BIND_SHAPE_INFLUENCES = "<v>-1 0 0 0";
+
+    /**
+     * End of the library of geometries of a document.
+     */
+    private static final String END_OF_GEOMETRIES = "</library_geometries>";
+
+    /**
+     * Geometry without primitives whose positions have two values each, so they cannot be read as positions.
+     */
+    private static final String FLAT_GEOMETRY = "<geometry id=\"flat\"><mesh><source id=\"flat-positions\">"
+            + "<float_array id=\"flat-array\" count=\"4\">0 0 1 1</float_array><technique_common>"
+            + "<accessor source=\"#flat-array\" count=\"2\" stride=\"2\"><param type=\"float\"/>"
+            + "<param type=\"float\"/></accessor></technique_common></source><vertices id=\"flat-vertices\">"
+            + "<input semantic=\"POSITION\" source=\"#flat-positions\"/></vertices></mesh></geometry>";
+
+    /**
+     * Number of positions of the skinned strip.
+     */
+    private static final int STRIP_VERTICES = 6;
+
+    /**
+     * Times at which the morphs are sampled.
+     */
+    private static final double[] MORPH_TIMES = {0.0, 0.5, 1.0, 2.0, 2.5, 3.0};
+
+    /**
+     * Rest weights of the first and second target of the morphs.
+     */
+    private static final double[] REST_WEIGHTS = {0.25, 0.5};
+
+    /**
+     * Rest weight of the target of the skinned morph.
+     */
+    private static final double SKINNED_MORPH_REST_WEIGHT = 0.5;
+
+    /**
+     * Times at which the skeleton is compared with its glTF file.
+     */
+    private static final double[] SKELETON_TIMES = {0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0};
+
+    /**
+     * Position of the last vertex of the skeleton, in glTF coordinates, one second after the start.
+     */
+    private static final float[] SKELETON_TIP_AT_ONE = {-0.5f, 2.0f, 0.45f};
+
+    /**
+     * Columns of the generated grid.
+     */
+    private static final int GRID_COLUMNS = 200;
+
+    /**
+     * Rows of the generated grid, which with the columns gives more than 65535 vertices.
+     */
+    private static final int GRID_ROWS = 400;
+
+    /**
+     * Number of joints of the generated grid.
+     */
+    private static final int GRID_JOINTS = 40;
+
+    /**
+     * Distance between rows and between columns of the generated grid.
+     */
+    private static final double GRID_SPACING = 0.01;
+
+    /**
+     * Translation along X of the joint {@code j} of the grid at the end, divided by {@code j}.
+     */
+    private static final double GRID_JOINT_STEP = 0.1;
+
+    /**
+     * Weights in the file of the 6 joints of each vertex of the grid.
+     */
+    private static final double[] GRID_WEIGHTS = {0.05, 0.1, 0.35, 0.3, 0.15, 0.05};
+
+    /**
+     * Mean position, after the first joint of a vertex, of the 6 weights of the grid.
+     */
+    private static final double SIX_WEIGHTS_MEAN = 2.55;
+
+    /**
+     * The same mean when only the 4 largest weights are kept and normalised.
+     */
+    private static final double FOUR_WEIGHTS_MEAN = 2.3 / 0.9;
+
+    /**
+     * Limit of joints of the chunks of the grid.
+     */
+    private static final int GRID_JOINT_LIMIT = 20;
+
+    /**
+     * Times at which the grid is sampled.
+     */
+    private static final double[] GRID_TIMES = {0.0, 0.35, 1.0};
+
+    /**
+     * Tolerance of the sum of the weights of a vertex.
+     */
+    private static final double WEIGHT_SUM_TOLERANCE = 1e-6;
+
+    /**
+     * Translation along X of the node of the instances of the skinned strips.
+     */
+    private static final float STRIP_NODE_X = 5.0f;
+
+    /**
+     * Translation of the nodes of the morphs, along X the first one and along Y the second one.
+     */
+    private static final float SQUARE_NODE_OFFSET = 10.0f;
+
+    /**
+     * Translation along X of the node of the instance of the skeleton.
+     */
+    private static final float SKELETON_NODE_X = 7.0f;
 
     /**
      * Temporary folder.
@@ -1079,6 +1247,313 @@ class COLLADAReaderTest {
     }
 
     /**
+     * Checks that the skinned strip is posed as computed by hand, with joints found by scoped identifier or by
+     * identifier, and that the node of the instance does not move it.
+     *
+     * @param name  name of the file.
+     * @param root  name of the root joint.
+     * @param tip   name of the joint of the tip.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @CsvSource({SKINNED_SID_FILE + ",root,tip", SKINNED_ID_FILE + ",bone-root,bone-tip"})
+    void read_whenSkinned_givesPositionsComputedByHand(final String name, final String root, final String tip)
+            throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(name))) {
+            reader.setAnimationEnabled(true);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+            assertEquals(1, chunks.size());
+            final var chunk = chunks.getFirst();
+            final var rest = chunk.getVerticesCoordinatesData();
+            assertEquals(STRIP_VERTICES * CORNERS, rest.length);
+            final var skin = chunk.getSkin();
+            assertSame(scene.getSkins().getFirst(), skin);
+            assertEquals(2, skin.getJointCount());
+            assertEquals(root, scene.getNode(skin.getJoint(0)).getName());
+            assertEquals(tip, scene.getNode(skin.getJoint(1)).getName());
+
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var skinner = new ChunkSkinner();
+            final var positions = new float[rest.length];
+            skinner.skin(chunk, pose, positions, 0, null, 0);
+            assertPositions(rest, positions, FLOAT_TOLERANCE);
+            for (var t = 0; t < SKIN_TIMES.length; t++) {
+                sampler.sample(SKIN_TIMES[t], pose);
+                skinner.skin(chunk, pose, positions, 0, null, 0);
+                assertPositions(bentStrip(rest, Math.toRadians(SKIN_ANGLES[t]), 0.0), positions, FLOAT_TOLERANCE);
+            }
+        }
+    }
+
+    /**
+     * Checks that both methods of morphs give the positions computed by hand with the rest weights and with weights
+     * that are animated at different times.
+     *
+     * @param node  name of the node of the morph.
+     * @param scale factor of the deltas of the first target with respect to the base position.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"normalized,1", "relative,2"})
+    void read_whenMorphed_givesPositionsComputedByHand(final String node, final double scale) throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(MORPHED_FILE))) {
+            reader.setAnimationEnabled(true);
+            final var chunk = readAll(reader).stream().filter(c -> node.equals(c.getName())).findFirst()
+                    .orElseThrow();
+            final var scene = reader.getScene();
+            final var rest = chunk.getVerticesCoordinatesData();
+            assertEquals(2, chunk.getMorphTargets().size());
+            assertNull(chunk.getMorphTargets().getFirst().getNormalDeltas());
+            assertNull(chunk.getSkin());
+
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var morpher = new ChunkMorpher();
+            final var positions = new float[rest.length];
+            morpher.morph(chunk, pose, positions, 0, null, 0);
+            assertPositions(morphedSquare(rest, scale, REST_WEIGHTS[0], REST_WEIGHTS[1]), positions,
+                    FLOAT_TOLERANCE);
+            for (final var time : MORPH_TIMES) {
+                sampler.sample(time, pose);
+                morpher.morph(chunk, pose, positions, 0, null, 0);
+                final var first = Math.min(time / 2.0, 1.0);
+                final var second = Math.max(0.0, Math.min(1.0, (3.0 - time) / 2.0));
+                assertPositions(morphedSquare(rest, scale, first, second), positions, FLOAT_TOLERANCE);
+            }
+        }
+    }
+
+    /**
+     * Checks that a skin of a morph is morphed before being skinned, with both animations, and that the bind shape
+     * also applies to the deltas.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenSkinOfMorph_givesPositionsComputedByHand() throws Exception {
+        try (final var reader = new COLLADAReader(TestFiles.get(SKINNED_MORPHED_FILE))) {
+            reader.setAnimationEnabled(true);
+            final var chunk = readAll(reader).getFirst();
+            final var scene = reader.getScene();
+            final var rest = chunk.getVerticesCoordinatesData();
+            assertEquals(1, chunk.getMorphTargets().size());
+            assertNotNull(chunk.getSkin());
+
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var skinner = new ChunkSkinner();
+            final var positions = new float[rest.length];
+            skinner.skin(chunk, pose, positions, 0, null, 0);
+            assertPositions(bentStrip(rest, 0.0, SKINNED_MORPH_REST_WEIGHT), positions, FLOAT_TOLERANCE);
+            for (var t = 0; t < SKIN_TIMES.length; t++) {
+                sampler.sample(SKIN_TIMES[t], pose);
+                skinner.skin(chunk, pose, positions, 0, null, 0);
+                final var weight = Math.min(SKIN_TIMES[t] / 2.0, 1.0);
+                assertPositions(bentStrip(rest, Math.toRadians(SKIN_ANGLES[t]), weight), positions,
+                        FLOAT_TOLERANCE);
+            }
+        }
+    }
+
+    /**
+     * Checks that a skinned grid of more than 65535 vertices with 6 influences per position is divided into chunks
+     * whose weights add up to 1 and whose shared vertices stay together, with and without a limit of joints.
+     *
+     * @param influences influences kept for each vertex.
+     * @param maxJoints  limit of joints of a chunk.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"6," + Integer.MAX_VALUE, "4," + Integer.MAX_VALUE, "6," + GRID_JOINT_LIMIT})
+    void read_whenLargeSkinnedGrid_givesChunksWithoutGaps(final int influences, final int maxJoints)
+            throws Exception {
+        final var file = write("grid.dae", grid());
+        final var mean = influences == GRID_WEIGHTS.length ? SIX_WEIGHTS_MEAN : FOUR_WEIGHTS_MEAN;
+        try (final var reader = new COLLADAReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setInfluencesPerVertex(influences);
+            reader.setMaxJointsInChunk(maxJoints);
+            final var chunks = readAll(reader);
+            final var scene = reader.getScene();
+            final var sampler = new AnimationSampler(scene, scene.getAnimations().getFirst());
+            final var pose = new ScenePose(scene);
+            final var skinner = new ChunkSkinner();
+
+            assertTrue(chunks.size() > 1);
+            assertEquals(2 * (GRID_COLUMNS - 1) * (GRID_ROWS - 1), countTriangles(chunks));
+            for (final var chunk : chunks) {
+                assertGridInfluences(chunk, influences, maxJoints);
+            }
+            for (final var time : GRID_TIMES) {
+                sampler.sample(time, pose);
+                final var posed = new HashMap<Integer, float[]>();
+                var shared = 0;
+                for (final var chunk : chunks) {
+                    final var rest = chunk.getVerticesCoordinatesData();
+                    final var positions = new float[rest.length];
+                    skinner.skin(chunk, pose, positions, 0, null, 0);
+                    for (var i = 0; i < rest.length; i += CORNERS) {
+                        final var column = (int) Math.round(rest[i] / GRID_SPACING);
+                        final var row = (int) Math.round(rest[i + 1] / GRID_SPACING);
+                        final var joint = firstGridJoint(row) + mean;
+                        final var x = rest[i] + time * GRID_JOINT_STEP * joint;
+                        assertEquals(x, positions[i], FLOAT_TOLERANCE);
+                        assertEquals(rest[i + 1], positions[i + 1], FLOAT_TOLERANCE);
+                        assertEquals(0.0, positions[i + 2], FLOAT_TOLERANCE);
+                        final var position = Arrays.copyOfRange(positions, i, i + CORNERS);
+                        final var previous = posed.putIfAbsent(row * GRID_COLUMNS + column, position);
+                        if (previous != null) {
+                            shared++;
+                            assertPositions(previous, position, WEIGHT_SUM_TOLERANCE);
+                        }
+                    }
+                }
+                assertEquals(GRID_COLUMNS * GRID_ROWS, posed.size());
+                assertTrue(shared > 0);
+            }
+        }
+    }
+
+    /**
+     * Checks that a COLLADA skeleton in centimeters with Z up and a bind shape matrix, and the same skeleton in glTF,
+     * are posed at the same positions.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenSameSkeletonAsGltf_evaluatesToSamePositions() throws Exception {
+        try (final var collada = new COLLADAReader(TestFiles.get(SKELETON_COLLADA_FILE));
+             final var gltf = new GLTFReader(TestFiles.get(SKELETON_GLTF_FILE))) {
+            collada.setAnimationEnabled(true);
+            gltf.setAnimationEnabled(true);
+            final var chunk = readAll(collada).getFirst();
+            final var expected = gltf.read().next();
+            assertEquals(COLLADAUpAxis.Z, collada.getUpAxis());
+            final var unit = (float) collada.getMetersPerUnit();
+            final var sampler = new AnimationSampler(collada.getScene(),
+                    collada.getScene().getAnimations().getFirst());
+            final var gltfSampler = new AnimationSampler(gltf.getScene(),
+                    gltf.getScene().getAnimations().getFirst());
+            final var pose = new ScenePose(collada.getScene());
+            final var gltfPose = new ScenePose(gltf.getScene());
+            final var skinner = new ChunkSkinner();
+
+            for (final var time : SKELETON_TIMES) {
+                sampler.sample(time, pose);
+                gltfSampler.sample(time, gltfPose);
+                final var positions = new float[chunk.getVerticesCoordinatesData().length];
+                skinner.skin(chunk, pose, positions, 0, null, 0);
+                toGltfCoordinates(positions, unit);
+                final var gltfPositions = new float[expected.getVerticesCoordinatesData().length];
+                skinner.skin(expected, gltfPose, gltfPositions, 0, null, 0);
+                assertPositions(cornersOf(expected, gltfPositions), cornersOf(chunk, positions), FLOAT_TOLERANCE);
+            }
+
+            sampler.sample(1.0, pose);
+            final var positions = new float[chunk.getVerticesCoordinatesData().length];
+            skinner.skin(chunk, pose, positions, 0, null, 0);
+            toGltfCoordinates(positions, unit);
+            assertTrue(IntStream.range(0, STRIP_VERTICES).anyMatch(v -> IntStream.range(0, CORNERS).allMatch(
+                    i -> Math.abs(positions[v * CORNERS + i] - SKELETON_TIP_AT_ONE[i]) < FLOAT_TOLERANCE)));
+        }
+    }
+
+    /**
+     * Checks that a vertex bound to the bind shape (joint index -1) stays where the bind shape puts it in the scene,
+     * as its neighbours do, although the node of the instance is translated.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenVertexIsBoundToBindShape_doesNotFollowTheNodeOfTheInstance() throws Exception {
+        final var content = Files.readString(TestFiles.get(SKINNED_SID_FILE).toPath());
+        final var bound = content.replace(FIRST_INFLUENCES, BIND_SHAPE_INFLUENCES);
+        assertFalse(content.equals(bound));
+        final var file = write("bound.dae", bound);
+
+        try (final var reader = new COLLADAReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var chunk = readAll(reader).getFirst();
+            final var scene = reader.getScene();
+            final var skin = chunk.getSkin();
+            final var rest = chunk.getVerticesCoordinatesData();
+            final var positions = new float[rest.length];
+
+            new ChunkSkinner().skin(chunk, new ScenePose(scene), positions, 0, null, 0);
+
+            final var bindShape = scene.getNode(skin.getJoint(skin.getJointCount() - 1));
+            assertEquals(CORNERS, skin.getJointCount());
+            assertNull(bindShape.getParent());
+            assertNull(bindShape.getName());
+            assertPositions(rest, positions, FLOAT_TOLERANCE);
+        }
+    }
+
+    /**
+     * Checks that an animated reading does not fail because of a geometry without primitives whose positions cannot
+     * be read, which no controller uses, as a static reading does not.
+     *
+     * @param animationEnabled true for an animated reading.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenUnusedGeometryHasPositionsThatCannotBeRead_ignoresIt(final boolean animationEnabled)
+            throws Exception {
+        final var content = Files.readString(TestFiles.get(SCENE_COLLADA_FILE).toPath());
+        final var file = write("flat.dae", content.replace(END_OF_GEOMETRIES, FLAT_GEOMETRY + END_OF_GEOMETRIES));
+
+        try (final var reader = new COLLADAReader(file)) {
+            reader.setAnimationEnabled(animationEnabled);
+
+            assertEquals(2, readAll(reader).size());
+        }
+    }
+
+    /**
+     * Checks that a static reading of a skinned or morphed file gives the same chunks as the file without joints,
+     * weights, targets and animations, which are those of the bind shape placed by the node.
+     *
+     * @param name name of the file.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {SKINNED_SID_FILE, SKINNED_ID_FILE, MORPHED_FILE, SKINNED_MORPHED_FILE,
+            SKELETON_COLLADA_FILE})
+    void read_whenDeformedFileAndStatic_givesBindShape(final String name) throws Exception {
+        final var content = Files.readString(TestFiles.get(name).toPath());
+        final var stripped = withoutDeformations(content);
+        assertFalse(content.equals(stripped));
+        final var file = write("rigid.dae", stripped);
+
+        try (final var reader = new COLLADAReader(TestFiles.get(name));
+             final var rigid = new COLLADAReader(file)) {
+            final var chunks = readAll(reader);
+            final var expected = readAll(rigid);
+
+            assertEquals(expected.size(), chunks.size());
+            final var bindShapes = bindShapes(name);
+            assertEquals(bindShapes.size(), chunks.size());
+            for (var i = 0; i < chunks.size(); i++) {
+                final var chunk = chunks.get(i);
+                assertArrayEquals(expected.get(i).getVerticesCoordinatesData(), chunk.getVerticesCoordinatesData());
+                assertArrayEquals(expected.get(i).getIndicesData(), chunk.getIndicesData());
+                assertArrayEquals(expected.get(i).getNormalsData(), chunk.getNormalsData());
+                assertNull(chunk.getNode());
+                assertNull(chunk.getTransform());
+                assertNull(chunk.getSkin());
+                assertNull(chunk.getJointIndicesData());
+                assertNull(chunk.getJointWeightsData());
+                assertTrue(chunk.getMorphTargets().isEmpty());
+                assertPositions(bindShapes.get(i), cornersOf(chunk, chunk.getVerticesCoordinatesData()),
+                        FLOAT_TOLERANCE);
+            }
+        }
+    }
+
+    /**
      * Provides each kind of target with each interpolation.
      *
      * @return kinds and interpolations.
@@ -1362,5 +1837,258 @@ class COLLADAReaderTest {
         final var f = tempDir.resolve(name).toFile();
         Files.writeString(f.toPath(), content, StandardCharsets.UTF_8);
         return f;
+    }
+
+    /**
+     * Computes by hand the posed positions of the strip: its vertices at height 0 follow the root joint, those at
+     * height 2 the tip joint, which turns around (0, 1, 0), and those at height 1 both with the same weight. The
+     * morph displaces each vertex along X half its height times the weight, before skinning.
+     *
+     * @param rest   rest positions of the vertices.
+     * @param angle  angle of the tip joint in radians.
+     * @param weight weight of the morph target.
+     * @return posed positions.
+     */
+    private static float[] bentStrip(final float[] rest, final double angle, final double weight) {
+        final var result = new float[rest.length];
+        final var cos = Math.cos(angle);
+        final var sin = Math.sin(angle);
+        for (var i = 0; i < rest.length; i += CORNERS) {
+            final var height = Math.round(rest[i + 1]);
+            final var x = rest[i] + 0.5 * weight * height;
+            final var turnedX = x * cos - (height - 1) * sin;
+            final var turnedY = x * sin + (height - 1) * cos + 1.0;
+            final var tipWeight = height / 2.0;
+            result[i] = (float) ((1.0 - tipWeight) * x + tipWeight * turnedX);
+            result[i + 1] = (float) ((1.0 - tipWeight) * height + tipWeight * turnedY);
+        }
+        return result;
+    }
+
+    /**
+     * Computes by hand the morphed positions of the square: the first target adds the base position in the XY plane
+     * multiplied by a factor, and the second one raises it by 1.
+     *
+     * @param rest   rest positions of the vertices.
+     * @param scale  factor of the first target.
+     * @param first  weight of the first target.
+     * @param second weight of the second target.
+     * @return morphed positions.
+     */
+    private static float[] morphedSquare(final float[] rest, final double scale, final double first,
+                                         final double second) {
+        final var result = new float[rest.length];
+        for (var i = 0; i < rest.length; i += CORNERS) {
+            result[i] = (float) (rest[i] * (1.0 + scale * first));
+            result[i + 1] = (float) (rest[i + 1] * (1.0 + scale * first));
+            result[i + 2] = (float) second;
+        }
+        return result;
+    }
+
+    /**
+     * Changes positions of the COLLADA skeleton, in centimeters with Z up, into those of glTF.
+     *
+     * @param positions positions, which are replaced.
+     * @param unit      meters per unit.
+     */
+    private static void toGltfCoordinates(final float[] positions, final float unit) {
+        for (var i = 0; i < positions.length; i += CORNERS) {
+            final var y = positions[i + 1];
+            positions[i] *= unit;
+            positions[i + 1] = positions[i + 2] * unit;
+            positions[i + 2] = -y * unit;
+        }
+    }
+
+    /**
+     * Gets the first of the 6 joints of a row of the grid.
+     *
+     * @param row row.
+     * @return joint.
+     */
+    private static int firstGridJoint(final int row) {
+        return row * (GRID_JOINTS - GRID_WEIGHTS.length) / (GRID_ROWS - 1);
+    }
+
+    /**
+     * Checks the influences and palette of a chunk of the grid.
+     *
+     * @param chunk      chunk.
+     * @param influences expected influences per vertex.
+     * @param maxJoints  limit of joints.
+     */
+    private static void assertGridInfluences(final DataChunk chunk, final int influences, final int maxJoints) {
+        final var vertices = chunk.getVerticesCoordinatesData().length / CORNERS;
+        assertTrue(vertices <= GeometryReader.DEFAULT_MAX_VERTICES_IN_CHUNK);
+        assertEquals(influences, chunk.getInfluencesPerVertex());
+        final var weights = chunk.getJointWeightsData();
+        assertEquals(vertices * influences, weights.length);
+        for (var vertex = 0; vertex < vertices; vertex++) {
+            var sum = 0.0;
+            for (var i = 0; i < influences; i++) {
+                sum += weights[vertex * influences + i];
+            }
+            assertEquals(1.0, sum, WEIGHT_SUM_TOLERANCE);
+        }
+        final var palette = chunk.getJointPalette();
+        if (maxJoints == AnimatableReader.UNLIMITED_JOINTS) {
+            assertNull(palette);
+        } else {
+            assertNotNull(palette);
+            assertTrue(palette.length <= maxJoints, "palette of " + palette.length);
+        }
+    }
+
+    /**
+     * Writes a skinned grid in the XY plane whose joint {@code j} moves {@code j} tenths along X in one second. Each
+     * vertex has 6 joints that depend on its row.
+     *
+     * @return document.
+     */
+    private static String grid() {
+        final var positions = new StringBuilder();
+        final var counts = new StringBuilder();
+        final var influences = new StringBuilder();
+        final var triangles = new StringBuilder();
+        for (var row = 0; row < GRID_ROWS; row++) {
+            for (var column = 0; column < GRID_COLUMNS; column++) {
+                positions.append(column * GRID_SPACING).append(' ').append(row * GRID_SPACING).append(" 0 ");
+                counts.append(GRID_WEIGHTS.length).append(' ');
+                for (var i = 0; i < GRID_WEIGHTS.length; i++) {
+                    influences.append(firstGridJoint(row) + i).append(' ').append(i).append(' ');
+                }
+                if (row + 1 < GRID_ROWS && column + 1 < GRID_COLUMNS) {
+                    final var a = row * GRID_COLUMNS + column;
+                    final var b = a + GRID_COLUMNS;
+                    triangles.append(a).append(' ').append(a + 1).append(' ').append(b + 1).append(' ')
+                            .append(a).append(' ').append(b + 1).append(' ').append(b).append(' ');
+                }
+            }
+        }
+        final var names = new StringBuilder();
+        final var weights = new StringBuilder();
+        final var joints = new StringBuilder();
+        final var animations = new StringBuilder();
+        for (var j = 0; j < GRID_JOINTS; j++) {
+            names.append("j").append(j).append(' ');
+            joints.append("<node id=\"j").append(j).append("\" sid=\"j").append(j)
+                    .append("\" type=\"JOINT\"><translate sid=\"t\">0 0 0</translate></node>");
+            animations.append("<animation>")
+                    .append(colladaSource("in" + j, "float_array", "0 1", 2, 1))
+                    .append(colladaSource("out" + j, "float_array", "0 0 0 " + j * GRID_JOINT_STEP + " 0 0",
+                            2 * CORNERS, CORNERS))
+                    .append(colladaSource("mode" + j, "Name_array", "LINEAR LINEAR", 2, 1))
+                    .append("<sampler id=\"sampler").append(j).append("\"><input semantic=\"INPUT\" source=\"#in")
+                    .append(j).append("\"/><input semantic=\"OUTPUT\" source=\"#out").append(j)
+                    .append("\"/><input semantic=\"INTERPOLATION\" source=\"#mode").append(j)
+                    .append("\"/></sampler><channel source=\"#sampler").append(j).append("\" target=\"j").append(j)
+                    .append("/t\"/></animation>");
+        }
+        for (final var weight : GRID_WEIGHTS) {
+            weights.append(weight).append(' ');
+        }
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">"
+                + "<library_geometries><geometry id=\"g\"><mesh>"
+                + colladaSource("p", "float_array", positions.toString(), GRID_COLUMNS * GRID_ROWS * CORNERS, CORNERS)
+                + "<vertices id=\"v\"><input semantic=\"POSITION\" source=\"#p\"/></vertices><triangles count=\""
+                + 2 * (GRID_COLUMNS - 1) * (GRID_ROWS - 1) + "\">"
+                + "<input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/>"
+                + "<p>" + triangles + "</p></triangles></mesh></geometry></library_geometries>"
+                + "<library_controllers><controller id=\"skin\"><skin source=\"#g\">"
+                + colladaSource("names", "Name_array", names.toString(), GRID_JOINTS, 1)
+                + colladaSource("weights", "float_array", weights.toString(), GRID_WEIGHTS.length, 1)
+                + "<joints><input semantic=\"JOINT\" source=\"#names\"/></joints><vertex_weights count=\""
+                + GRID_COLUMNS * GRID_ROWS + "\"><input semantic=\"JOINT\" source=\"#names\" offset=\"0\"/>"
+                + "<input semantic=\"WEIGHT\" source=\"#weights\" offset=\"1\"/><vcount>" + counts + "</vcount><v>"
+                + influences + "</v></vertex_weights></skin></controller></library_controllers>"
+                + "<library_animations>" + animations + "</library_animations>"
+                + "<library_visual_scenes><visual_scene id=\"s\">" + joints
+                + "<node id=\"body\"><instance_controller url=\"#skin\"/></node></visual_scene>"
+                + "</library_visual_scenes><scene><instance_visual_scene url=\"#s\"/></scene></COLLADA>";
+    }
+
+    /**
+     * Writes a source of a document.
+     *
+     * @param id     identifier.
+     * @param type   name of the array element.
+     * @param values values of the array.
+     * @param count  number of values.
+     * @param stride stride of the accessor.
+     * @return source element.
+     */
+    private static String colladaSource(final String id, final String type, final String values, final int count,
+                                        final int stride) {
+        return "<source id=\"" + id + "\"><" + type + " id=\"" + id + "-a\" count=\"" + count + "\">" + values + "</"
+                + type + "><technique_common><accessor source=\"#" + id + "-a\" count=\"" + count / stride
+                + "\" stride=\"" + stride + "\"/></technique_common></source>";
+    }
+
+    /**
+     * Removes the animations, joints, weights, targets and sources of the controllers of a document.
+     *
+     * @param content document.
+     * @return document without them.
+     */
+    private static String withoutDeformations(final String content) {
+        final var result = content.replaceAll("(?s)<library_animations>.*?</library_animations>", "")
+                .replaceAll("(?s)<joints>.*?</joints>", "")
+                .replaceAll("(?s)<vertex_weights.*?</vertex_weights>", "")
+                .replaceAll("(?s)<targets>.*?</targets>", "");
+        final var start = result.indexOf("<library_controllers>");
+        final var end = result.indexOf("</library_controllers>");
+        return result.substring(0, start)
+                + result.substring(start, end).replaceAll("(?s)<source id=.*?</source>", "")
+                + result.substring(end);
+    }
+
+    /**
+     * Gives the corners of the triangles of the bind shape of each instance of a file, placed by its node, computed by
+     * hand.
+     *
+     * @param name name of the file.
+     * @return positions of the corners of each chunk.
+     */
+    private static List<float[]> bindShapes(final String name) {
+        final float[][] strip = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}, {0, 2, 0}, {1, 2, 0}};
+        final var stripCorners = new int[]{0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4};
+        final var squareCorners = new int[]{0, 1, 2, 0, 2, 3};
+        return switch (name) {
+            case SKINNED_SID_FILE, SKINNED_ID_FILE, SKINNED_MORPHED_FILE ->
+                    List.of(corners(strip, stripCorners, STRIP_NODE_X, 0, 0));
+            case MORPHED_FILE -> {
+                final float[][] square = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+                yield List.of(corners(square, squareCorners, SQUARE_NODE_OFFSET, 0, 0),
+                        corners(square, squareCorners, 0, SQUARE_NODE_OFFSET, 0));
+            }
+            default -> {
+                final float[][] skeleton = {{0, 0, 0}, {100, -20, 0}, {0, 0, 100}, {100, -20, 100}, {0, 0, 200},
+                        {100, -20, 200}};
+                yield List.of(corners(skeleton, stripCorners, SKELETON_NODE_X, 0, 0));
+            }
+        };
+    }
+
+    /**
+     * Gets the translated positions of the corners of some triangles.
+     *
+     * @param positions positions.
+     * @param indices   indices of the corners.
+     * @param x         translation along X.
+     * @param y         translation along Y.
+     * @param z         translation along Z.
+     * @return 3 values for each corner.
+     */
+    private static float[] corners(final float[][] positions, final int[] indices, final float x, final float y,
+                                   final float z) {
+        final var result = new float[indices.length * CORNERS];
+        for (var i = 0; i < indices.length; i++) {
+            result[i * CORNERS] = positions[indices[i]][0] + x;
+            result[i * CORNERS + 1] = positions[indices[i]][1] + y;
+            result[i * CORNERS + 2] = positions[indices[i]][2] + z;
+        }
+        return result;
     }
 }

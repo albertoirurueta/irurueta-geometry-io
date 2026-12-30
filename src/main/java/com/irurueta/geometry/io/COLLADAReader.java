@@ -29,10 +29,10 @@ import java.nio.file.Files;
  * <p>
  * The geometries, materials (effects), textures and the visual scene are read. By default the scene graph is flattened:
  * the transforms of the nodes are applied to the coordinates of each instance, and animations, animation clips and
- * cameras are skipped without being parsed, so a file where they are wrong is still read. Lights, physics, splines,
- * skin weights and morph targets are never read, and a skinned or morphed mesh is read in its bind shape. A
- * {@code lookat} places the node as a camera that looks at the interest point: its matrix goes from the space of the
- * camera to that of the parent.
+ * cameras are skipped without being parsed, so a file where they are wrong is still read. Skin weights and morph
+ * targets are not parsed either, and a skinned or morphed mesh is read in its bind shape. Lights, physics and splines
+ * are never read. A {@code lookat} places the node as a camera that looks at the interest point: its matrix goes from
+ * the space of the camera to that of the parent.
  * <p>
  * When animated reading is enabled with {@link #setAnimationEnabled(boolean)}, the hierarchy is given by
  * {@link #getScene()} and the chunks keep the coordinates of their mesh (with the {@code bind_shape_matrix} of a
@@ -50,15 +50,30 @@ import java.nio.file.Files;
  *     ({@code .X}, {@code .ANGLE}, {@code (i)}, {@code (i)(j)} of a matrix in column {@code i} and row {@code j}), the
  *     {@code ambient}, {@code diffuse}, {@code specular}, {@code emission}, {@code transparent} and
  *     {@code transparency} of an effect (which give the colors and the opacity of the materials), or a value of a
- *     camera. The interpolations are {@code LINEAR}, {@code STEP}, {@code BEZIER} and {@code HERMITE}, and can be
- *     mixed. Times are in seconds and angles in radians. Animations never change a {@link Material}.</li>
+ *     camera, or the weights of a {@code morph}. The interpolations are {@code LINEAR}, {@code STEP},
+ *     {@code BEZIER} and {@code HERMITE}, and can be mixed. Times are in seconds and angles in radians. Animations
+ *     never change a {@link Material}.</li>
+ *     <li>A skin for each {@code skin} controller that is instanced. Its joints are found by their {@code sid} under
+ *     the {@code skeleton} elements of the instance (in the whole scene without them), or else by their {@code id},
+ *     or else by their {@code sid} in the whole scene. The
+ *     chunks have {@link #getInfluencesPerVertex()} joints and weights per vertex, and a joint palette when there is a
+ *     limit of joints (see {@link #setMaxJointsInChunk(int)}). The joint index {@code -1} of the specification, the
+ *     bind shape, is one more joint: a root node without name that is added to the scene, with the identity as
+ *     transform and as inverse bind matrix, so that its vertices stay in the space of the scene. A vertex without a
+ *     positive weight uses it. A skin without {@code joints} and {@code vertex_weights} is rigid.</li>
+ *     <li>The morph targets of each {@code morph} controller, with methods {@code NORMALIZED} and {@code RELATIVE},
+ *     and their rest weights in the node of the instance. Targets change positions but not normals: the chunks keep
+ *     the normals of the base geometry and {@link MorphTarget#getNormalDeltas()} is null. A skin whose source is a
+ *     morph gives chunks with both.</li>
  * </ul>
- * Channels whose target does not exist or is not modelled by the scene (lights, shininess, controllers, textures,
- * {@code extra}) are skipped. {@link #read()} fails with a {@link GeometryDataException} for another interpolation,
+ * Channels whose target does not exist or is not modelled by the scene (lights, shininess, the joints and weights of
+ * skins, textures, {@code extra}) are skipped. {@link #read()} fails with a {@link GeometryDataException} for another interpolation,
  * such as {@code BSPLINE} or {@code CARDINAL}, wrong keyframes, a value that is animated twice in an animation, an
  * animation that cannot be represented (both {@code transparency} and {@code transparent}, a field of view of a camera
  * with {@code xfov} and {@code yfov}, or its {@code aspect_ratio}), a camera that is used and is not valid, or too many
- * channels. Keyframes are held in the heap, so their memory grows with their number; copies of a node share them.
+ * channels. It also fails, naming the controller, for a joint that is not in the scene, wrong counts, a target with
+ * another number of positions, an unknown morph method, or a chain of controllers other than geometry, skin, morph and
+ * skin of a morph whose inner controller deforms. Keyframes are held in the heap, so their memory grows with their number; copies of a node share them.
  * <p>
  * Coordinates are returned as stored, with no change of units or up axis: {@link #getMetersPerUnit()} and
  * {@link #getUpAxis()} give the units and the up axis that the document declares, once it has been read. Textures are
@@ -338,8 +353,8 @@ public class COLLADAReader extends AbstractStagedReader implements AnimatableRea
     }
 
     /**
-     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default. Skins are not
-     * read from COLLADA files yet, so it has no effect.
+     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default, and it is only
+     * used in animated reading.
      *
      * @return number of influences of each vertex, at least 1.
      * @see AnimatableReader#getInfluencesPerVertex()
@@ -350,8 +365,9 @@ public class COLLADAReader extends AbstractStagedReader implements AnimatableRea
     }
 
     /**
-     * Sets the number of joint influences that each vertex of a skinned chunk has. It is kept and checked, but it has
-     * no effect because skins are not read from COLLADA files yet.
+     * Sets the number of joint influences that each vertex of a skinned chunk has. When a file has more for a vertex,
+     * those with the largest weights are kept, and when it has fewer, the free places have joint 0 and weight 0. The
+     * weights of a vertex add up to 1. It is only used in animated reading.
      *
      * @param influences number of influences of each vertex, at least 1.
      * @throws LockedException          if a reading is in progress.
@@ -383,8 +399,8 @@ public class COLLADAReader extends AbstractStagedReader implements AnimatableRea
     }
 
     /**
-     * Sets the maximum number of joints that a skinned chunk uses. It is kept and checked, but it has no effect
-     * because skins are not read from COLLADA files yet.
+     * Sets the maximum number of joints that a skinned chunk uses, which gives every skinned chunk a joint palette.
+     * Primitives that use more joints are divided into several chunks. It is only used in animated reading.
      *
      * @param maxJoints maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
      * @throws LockedException          if a reading is in progress.
@@ -416,7 +432,7 @@ public class COLLADAReader extends AbstractStagedReader implements AnimatableRea
         upAxis = COLLADAUpAxis.Y;
         scene = null;
         stagedHierarchy = null;
-        final var colladaReader = new COLLADASceneReader(MAX_BUFFERED_INTS, animationEnabled);
+        final var colladaReader = new COLLADASceneReader(MAX_BUFFERED_INTS, animationEnabled, influencesPerVertex);
         try (var in = progress.wrap(Files.newInputStream(file.toPath()), file.length())) {
             final var staged = colladaReader.read(in);
             metersPerUnit = colladaReader.getMetersPerUnit();
@@ -424,6 +440,16 @@ public class COLLADAReader extends AbstractStagedReader implements AnimatableRea
             stagedHierarchy = staged.getScene();
             return staged;
         }
+    }
+
+    /**
+     * Gets the maximum number of joints of a chunk of a skinned instance, which is the one that has been set.
+     *
+     * @return maximum number of joints, or {@link #UNLIMITED_JOINTS}.
+     */
+    @Override
+    int getMaxJointsOfStagedChunk() {
+        return maxJointsInChunk;
     }
 
     /**

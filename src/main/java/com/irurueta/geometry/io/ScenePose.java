@@ -747,6 +747,23 @@ public final class ScenePose {
     }
 
     /**
+     * Sets some consecutive weights of the morph targets of a node in this pose, and keeps the others.
+     *
+     * @param node        index of the node.
+     * @param firstWeight first weight that is set.
+     * @param weightCount number of weights that are set.
+     * @param values      array containing the values, which are copied.
+     * @param offset      position of the values.
+     * @throws IllegalArgumentException if there is no node with the given index, the weights are not in the node, the
+     *                                  array is null, the range does not fit in it or a value is not finite. The pose
+     *                                  is not changed in that case.
+     */
+    void setMorphWeightRange(final int node, final int firstWeight, final int weightCount, final double[] values,
+                             final int offset) {
+        morphs.set(node, firstWeight, weightCount, values, offset);
+    }
+
+    /**
      * Checks that a range fits in an array of values given by the caller.
      *
      * @param values array, which can be null.

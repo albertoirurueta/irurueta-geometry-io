@@ -22,7 +22,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
@@ -136,6 +135,11 @@ final class COLLADAAnimationParser {
     private final COLLADAXml parser;
 
     /**
+     * Parser of the arrays of names.
+     */
+    private final COLLADASources sourceParser;
+
+    /**
      * Sources of all animations by identifier.
      */
     private final Map<String, Source> sources = new HashMap<>();
@@ -199,6 +203,7 @@ final class COLLADAAnimationParser {
     COLLADAAnimationParser(final XMLStreamReader xml, final COLLADAXml parser) {
         this.xml = xml;
         this.parser = parser;
+        sourceParser = new COLLADASources(xml, parser);
     }
 
     /**
@@ -376,57 +381,9 @@ final class COLLADAAnimationParser {
      */
     private String[] readNameArray() throws XMLStreamException, GeometryDataException {
         final var result = new ArrayList<String>();
-        final var token = new StringBuilder();
-        while (xml.hasNext()) {
-            final var event = xml.next();
-            if (event == XMLStreamConstants.END_ELEMENT) {
-                break;
-            }
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                parser.skip();
-            } else if (COLLADAXml.isText(event)) {
-                splitNames(token, result);
-            }
-        }
-        addName(token, result);
+        sourceParser.readNames(name -> result.add(names.computeIfAbsent(name, key -> key)));
         valuesRead += result.size();
         return result.toArray(String[]::new);
-    }
-
-    /**
-     * Splits the text of the current event into names. A name can continue in the next event.
-     *
-     * @param token  characters of the name being read.
-     * @param result names.
-     * @throws GeometryDataException if a name is too long.
-     */
-    private void splitNames(final StringBuilder token, final List<String> result) throws GeometryDataException {
-        final var chars = xml.getTextCharacters();
-        final var start = xml.getTextStart();
-        final var end = start + xml.getTextLength();
-        for (var i = start; i < end; i++) {
-            if (chars[i] <= ' ') {
-                addName(token, result);
-            } else {
-                if (token.length() == MAX_NAME_LENGTH) {
-                    throw new GeometryDataException("A name is longer than " + MAX_NAME_LENGTH + " characters");
-                }
-                token.append(chars[i]);
-            }
-        }
-    }
-
-    /**
-     * Adds the name being read, if any.
-     *
-     * @param token  characters of the name, which are removed.
-     * @param result names.
-     */
-    private void addName(final StringBuilder token, final List<String> result) {
-        if (!token.isEmpty()) {
-            result.add(names.computeIfAbsent(token.toString(), name -> name));
-            token.setLength(0);
-        }
     }
 
     /**

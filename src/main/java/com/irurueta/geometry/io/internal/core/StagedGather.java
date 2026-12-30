@@ -131,6 +131,26 @@ public final class StagedGather {
     }
 
     /**
+     * Reads unsigned shorts from a staging whose file access is open.
+     *
+     * @param staging staging.
+     * @param offset  position of the first value, in bytes.
+     * @param count   number of values.
+     * @return the values, to be read as unsigned.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before the values.
+     */
+    static short[] readShorts(final ChunkStaging staging, final long offset, final int count)
+            throws IOException, GeometryDataException {
+        final var values = staging.readInts(offset, Short.BYTES, count);
+        final var result = new short[count];
+        for (var i = 0; i < count; i++) {
+            result[i] = (short) values[i];
+        }
+        return result;
+    }
+
+    /**
      * Reads values of an array from a file.
      */
     @FunctionalInterface

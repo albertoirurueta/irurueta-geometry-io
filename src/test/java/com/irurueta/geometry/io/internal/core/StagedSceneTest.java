@@ -17,10 +17,13 @@ package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Scene;
+import java.nio.file.Files;
+import java.util.List;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -131,6 +134,54 @@ class StagedSceneTest {
 
             assertSame(nodes, scene.getScene());
         }
+    }
+
+    /**
+     * Checks that an instance keeps its deformation, and that one added without it has none.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void add_whenDeformation_instanceKeepsIt() throws Exception {
+        final var deformation = new StagedDeformation(null, null, List.of());
+        try (var scene = new StagedScene()) {
+            scene.add(triangle(), null, null, null, NODE, deformation);
+            scene.add(triangle(), null, null, null, NODE);
+
+            assertSame(deformation, scene.getInstances().getFirst().deformation());
+            assertNull(scene.getInstances().get(1).deformation());
+        }
+    }
+
+    /**
+     * Checks that closing deletes the files of the meshes of the instances and those that are owned, once each, also
+     * when a mesh is both, and that it can be repeated.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void close_whenOwnedFiles_deletesThem() throws Exception {
+        final var scene = new StagedScene();
+        final var instanced = triangle();
+        final var owned = triangle();
+        final var staging = new ChunkStaging();
+        staging.begin();
+        staging.end();
+        final var path = staging.getPath();
+        final var instancedPath = instanced.getPositions().staging().getPath();
+        final var ownedPath = owned.getPositions().staging().getPath();
+        scene.add(instanced, null, null, null);
+        scene.own(instanced);
+        scene.own(owned);
+        scene.own(staging);
+        scene.own(staging);
+
+        scene.close();
+        scene.close();
+
+        assertFalse(Files.exists(path));
+        assertFalse(Files.exists(instancedPath));
+        assertFalse(Files.exists(ownedPath));
     }
 
     /**
