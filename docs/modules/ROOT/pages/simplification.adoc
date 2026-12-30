@@ -129,8 +129,9 @@ The skin is not applied: the surface is simplified, and its error is measured, i
 shape), so the error in other poses can be larger. The transformation of a skinned chunk is ignored, and kept in the
 result: its vertices are placed by the joint matrices, not by the transformation of its node. So skinned chunks of nodes
 with different transformations that touch in the bind shape are simplified as one surface, without a gap, and their
-error is a distance in the space of the mesh. A writer with a simplifier is not a way to keep them, so to use a simplified skinned mesh call
-`simplify` on the chunks of an animated reading, not `setSimplifier`.
+error is a distance in the space of the mesh. Only `BinaryWriter` (version 3) and `JsonWriter` (version 2) with `setScene`
+write the skin of simplified chunks (see xref:format-binary.adoc#_scene_and_animations[scene and animations]). With any
+other writer, call `simplify` on the chunks of an animated reading instead of `setSimplifier`.
 
 === Morphed chunks
 
@@ -141,8 +142,8 @@ normal deltas are not normalised). They stay in the space of the mesh of their c
 
 The targets are not applied: the surface is simplified, and its error is measured, in the base shape. So the error of a
 morphed shape can be larger than the one requested, and a detail that only a target gives to a flat area of the base shape
-can be lost. A writer with a simplifier is not a way to keep them, so to use a simplified morphed mesh call `simplify` on the chunks of an
-animated reading, not `setSimplifier`.
+can be lost. Only `BinaryWriter` (version 3) and `JsonWriter` (version 2) with `setScene` write the morph targets of
+simplified chunks. With any other writer, call `simplify` on the chunks of an animated reading instead of `setSimplifier`.
 
 == Limits
 

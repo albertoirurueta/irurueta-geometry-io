@@ -264,8 +264,12 @@ public abstract class GeometryWriter {
      * The node and the skin of each chunk are looked up by identity in the scene that is set here. When they are not
      * found there, they are matched by index using the current scene of the reader, provided that both scenes have the
      * same structure: nodes with the same parents, skins with the same joints and the same number of materials. A
-     * reference that cannot be resolved makes writing fail with a {@link GeometryDataException}. The materials of the
-     * scene are stored first.
+     * reference that cannot be resolved makes writing fail with a {@link GeometryDataException}.
+     * <p>
+     * The materials of the scene that is set here are stored first, so a material that was replaced or edited in it
+     * is the one written. When chunks are matched by index, a texture map of such a material is only stored if the
+     * material of the reader at the same index also has it, because a texture that could not be written is removed
+     * from the materials of the reader and is not in the output.
      * <p>
      * The scene is used by reference.
      *

@@ -262,7 +262,8 @@ public final class BinaryV3Writer implements Closeable {
 
     /**
      * Sets the scene to write. Its materials become the first ones of the file, in order and without merging those
-     * with the same content, so that the index of a material in the file is its index in the scene. It must be called
+     * with the same content, so that the index of a material in the file is its index in the scene. Only the texture
+     * maps that the material shared with the chunks also has are written. It must be called
      * once, before the first chunk is written. Chunks written afterwards store their node, skin, joint palette,
      * influences and morph targets.
      *
@@ -276,15 +277,17 @@ public final class BinaryV3Writer implements Closeable {
         }
         scene = newScene;
         sceneReferences = references;
-        for (final var material : references.materials()) {
-            sceneMaterialIndices.put(material, materials.size());
-            materials.add(encodeMaterial(material));
+        final var sceneMaterials = references.materials();
+        for (var i = 0; i < sceneMaterials.size(); i++) {
+            // chunks refer to the materials that the reader shares with them
+            final var shared = references.sharedMaterial(i);
+            sceneMaterialIndices.put(shared, i);
+            materials.add(encodeMaterial(sceneMaterials.get(i), shared));
         }
         sceneMaterialCount = materials.size();
         // chunks can also refer to the materials of the scene that was set
-        final var ownMaterials = newScene.getMaterials();
-        for (var i = 0; i < ownMaterials.size(); i++) {
-            sceneMaterialIndices.putIfAbsent(ownMaterials.get(i), i);
+        for (var i = 0; i < sceneMaterials.size(); i++) {
+            sceneMaterialIndices.putIfAbsent(sceneMaterials.get(i), i);
         }
     }
 
@@ -640,7 +643,7 @@ public final class BinaryV3Writer implements Closeable {
         if (sceneIndex != null) {
             return sceneIndex;
         }
-        final var bytes = encodeMaterial(material);
+        final var bytes = encodeMaterial(material, material);
         final var key = ByteBuffer.wrap(bytes);
         final var existing = materialIndices.get(key);
         if (existing != null) {
@@ -697,9 +700,11 @@ public final class BinaryV3Writer implements Closeable {
      * Encodes a material section.
      *
      * @param material material to encode.
+     * @param shared   material whose texture maps decide which ones are written, which is the same material unless
+     *                 it is a material of the scene.
      * @return bytes of the section.
      */
-    private byte[] encodeMaterial(final Material material) {
+    private byte[] encodeMaterial(final Material material, final Material shared) {
         final var properties = new ArrayList<byte[]>();
         if (material.isAmbientColorAvailable()) {
             properties.add(colorProperty(BinaryV3Format.PROPERTY_AMBIENT_COLOR, material.getAmbientRedColor(),
@@ -728,7 +733,7 @@ public final class BinaryV3Writer implements Closeable {
             properties.add(property(BinaryV3Format.PROPERTY_ILLUMINATION, BinaryV3Format.TYPE_INT, 1, data));
         }
         addPbrProperties(properties, material);
-        addTextureProperties(properties, material);
+        addTextureProperties(properties, material, shared);
 
         var size = BinaryV3Format.MATERIAL_HEADER_SIZE;
         for (final var property : properties) {
@@ -778,24 +783,48 @@ public final class BinaryV3Writer implements Closeable {
     }
 
     /**
-     * Adds the properties of the texture maps that are available, each followed by its sampling properties when they
-     * are not the default.
+     * Adds the properties of the texture maps that are available in both materials, each followed by its sampling
+     * properties when they are not the default.
      *
      * @param properties list of encoded properties.
      * @param material   material to encode.
+     * @param shared     material that must also have a texture map for it to be written.
      */
-    private void addTextureProperties(final List<byte[]> properties, final Material material) {
-        addTexture(properties, BinaryV3Format.PROPERTY_AMBIENT_TEXTURE, material.getAmbientTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE, material.getDiffuseTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_SPECULAR_TEXTURE, material.getSpecularTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_ALPHA_TEXTURE, material.getAlphaTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_BUMP_TEXTURE, material.getBumpTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE, material.getBaseColorTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_METALLIC_TEXTURE, material.getMetallicTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE, material.getRoughnessTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE, material.getEmissiveTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_NORMAL_TEXTURE, material.getNormalTextureMap());
-        addTexture(properties, BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE, material.getOcclusionTextureMap());
+    private void addTextureProperties(final List<byte[]> properties, final Material material,
+                                      final Material shared) {
+        addTexture(properties, BinaryV3Format.PROPERTY_AMBIENT_TEXTURE,
+                kept(material.getAmbientTextureMap(), shared.getAmbientTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE,
+                kept(material.getDiffuseTextureMap(), shared.getDiffuseTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_SPECULAR_TEXTURE,
+                kept(material.getSpecularTextureMap(), shared.getSpecularTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_ALPHA_TEXTURE,
+                kept(material.getAlphaTextureMap(), shared.getAlphaTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_BUMP_TEXTURE,
+                kept(material.getBumpTextureMap(), shared.getBumpTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE,
+                kept(material.getBaseColorTextureMap(), shared.getBaseColorTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_METALLIC_TEXTURE,
+                kept(material.getMetallicTextureMap(), shared.getMetallicTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE,
+                kept(material.getRoughnessTextureMap(), shared.getRoughnessTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE,
+                kept(material.getEmissiveTextureMap(), shared.getEmissiveTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_NORMAL_TEXTURE,
+                kept(material.getNormalTextureMap(), shared.getNormalTextureMap()));
+        addTexture(properties, BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE,
+                kept(material.getOcclusionTextureMap(), shared.getOcclusionTextureMap()));
+    }
+
+    /**
+     * Returns a texture map of a material if the material shared with the chunks also has that map.
+     *
+     * @param texture texture map of the material to encode, or null.
+     * @param shared  the same map of the shared material, or null if it does not have it.
+     * @return the texture map to write, or null.
+     */
+    private static Texture kept(final Texture texture, final Texture shared) {
+        return shared != null ? texture : null;
     }
 
     /**

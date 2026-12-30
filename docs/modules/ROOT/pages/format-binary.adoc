@@ -646,7 +646,8 @@ control times, start control values, end control times and end control values
 [#_animation_data_of_a_chunk]
 ===== Animation data of a chunk
 
-These attributes use 32-byte descriptors and are written only when the file has a scene and the chunk has that data.
+These attributes use the descriptor size of their chunk (32 bytes, or 40 if the chunk has extra vertex attributes) and are
+written only when the file has a scene and the chunk has that data.
 
 [cols="1,3,2,2", options="header"]
 |===
@@ -720,6 +721,9 @@ the same number of materials). So an edited copy of a scene can be written, for 
 reference that cannot be resolved makes `write()` throw `GeometryDataException`; so do a chunk with a skin and no node,
 and joints that its skin does not have.
 * The materials of the scene are stored first, in order and without merging equal ones, so each keeps its animations.
+They are those of the scene given to `setScene`, so a material that was replaced or edited in it is the one stored. Only
+its texture maps depend on the reader: a map is stored if the material of the reader at the same index also has it,
+because a texture that could not be written is removed from the materials of the reader and is not in the file.
 Other materials are merged by content, as without a scene.
 * If animated reading is not enabled in the source reader, its chunks are already flattened: they are written without
 node, next to the scene. This is not an error.
@@ -755,7 +759,9 @@ selects or pads them.
 
 The scene, with all its keyframes, is held in the heap, both when it is written and when it is read, so its memory grows
 with the number of nodes and keyframes. The data of the vertices is never held beyond one chunk. A chunk over the limit
-of vertices or joints is divided from the file without loading it whole. A transform of a node is normalised again when
+of vertices is divided from the file without loading it whole. A chunk that fits by vertices is loaded, with its animation
+data, before its joints are counted: if it is over the limit of joints, it is dropped and divided from the file. So the
+limit of vertices is what bounds memory. A transform of a node is normalised again when
 it is read (see <<_notes>>).
 
 ===== Measurements

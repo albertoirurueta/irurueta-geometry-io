@@ -1831,6 +1831,27 @@ class JsonV2ParserTest {
     }
 
     /**
+     * Checks that a scene between the chunks and the materials of a document with a footer is not read, and that the
+     * document is rejected when its chunks end, because with a footer the materials must follow the chunks.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
+     */
+    @Test
+    void hasNextChunk_whenFooterIsUsedAndSceneIsBeforeTheMaterials_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
+        final var body = HEAD + "\"textures\":[],\"chunks\":[" + POINTS + "],\"scene\":{},\"materials\":[],"
+                + "\"footerOffset\":";
+        final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
+        parser.readStructure();
+        parser.readMaterials();
+
+        assertTrue(parser.isFooterUsed());
+        assertNull(parser.readScene());
+        assertThrows(GeometryDataException.class, () -> readAll(parser));
+    }
+
+    /**
      * Checks that readChunk reads the chunks when when footer is used and the materials follow the chunks.
      *
      * @throws IOException if an I/O error occurs.

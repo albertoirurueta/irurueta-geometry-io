@@ -171,6 +171,9 @@ with animated reading disabled, which skip the new members. Version 1 has no sce
 `visible` is `true`, no `far` is infinite, no `aspectRatio` is not available. A channel without `operation` targets no
 operation, without `firstComponent` starts at `0`, and without `componentCount` has all the components of its property.
 * Members can be in any order and unknown ones are skipped. A repeated member, `scene` itself included, is an error.
+* In a document with `footerOffset`, `scene` must be after `materials`, as `JsonWriter` writes it. A `scene` between
+`chunks` and `materials` is not read, and the document is rejected with `GeometryDataException`: when its chunks end,
+because other members follow them, or before if a chunk refers to a node.
 * Names have at most 65535 characters and the values of the transforms must be finite; `write()` throws
 `GeometryDataException` otherwise.
 

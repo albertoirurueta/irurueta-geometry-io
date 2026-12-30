@@ -1023,6 +1023,11 @@ public class BinaryReaderTest {
     private static final int GRID_MAX_JOINTS = 3 * SceneTestSources.GRID_INFLUENCES;
 
     /**
+     * Metallic factor given to a material of the scene that is set, and not to that of the source.
+     */
+    private static final float EDITED_METALLIC = 0.25f;
+
+    /**
      * Index of a node or skin that is not in the sample scene.
      */
     private static final int MISSING_INDEX = 99;
@@ -1084,28 +1089,110 @@ public class BinaryReaderTest {
     private final Map<Integer, File> binTextures = new HashMap<>();
 
     /**
-     * Checks that the settings of animated reading have the defaults of {@link AnimatableReader} and can be changed.
-     *
-     * @throws Exception if the reader is locked.
+     * Checks that the settings of animated reading have the defaults of {@link AnimatableReader}.
      */
     @Test
-    void setAnimationEnabled_whenNotLocked_changesSettings() throws Exception {
+    void constructor_whenNoArguments_hasDefaultAnimationSettings() {
         final var reader = new BinaryReader();
 
         assertFalse(reader.isAnimationEnabled());
         assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, reader.getInfluencesPerVertex());
         assertEquals(AnimatableReader.UNLIMITED_JOINTS, reader.getMaxJointsInChunk());
         assertNull(reader.getScene());
+    }
+
+    /**
+     * Checks that animated reading can be enabled.
+     *
+     * @throws LockedException if the reader is locked.
+     */
+    @Test
+    void setAnimationEnabled_whenNotLocked_enablesAnimatedReading() throws LockedException {
+        final var reader = new BinaryReader();
 
         reader.setAnimationEnabled(true);
-        reader.setInfluencesPerVertex(SceneTestSources.GRID_INFLUENCES);
-        reader.setMaxJointsInChunk(GRID_MAX_JOINTS);
 
         assertTrue(reader.isAnimationEnabled());
+    }
+
+    /**
+     * Checks that the number of influences per vertex can be changed.
+     *
+     * @throws LockedException if the reader is locked.
+     */
+    @Test
+    void setInfluencesPerVertex_whenNotLocked_changesInfluences() throws LockedException {
+        final var reader = new BinaryReader();
+
+        reader.setInfluencesPerVertex(SceneTestSources.GRID_INFLUENCES);
+
         assertEquals(SceneTestSources.GRID_INFLUENCES, reader.getInfluencesPerVertex());
-        assertEquals(GRID_MAX_JOINTS, reader.getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that a number of influences per vertex under 1 is rejected.
+     */
+    @Test
+    void setInfluencesPerVertex_whenZero_throwsIllegalArgumentException() {
+        final var reader = new BinaryReader();
+
         assertThrows(IllegalArgumentException.class, () -> reader.setInfluencesPerVertex(0));
+    }
+
+    /**
+     * Checks that the limit of joints of a chunk can be changed.
+     *
+     * @throws LockedException if the reader is locked.
+     */
+    @Test
+    void setMaxJointsInChunk_whenNotLocked_changesLimit() throws LockedException {
+        final var reader = new BinaryReader();
+
+        reader.setMaxJointsInChunk(GRID_MAX_JOINTS);
+
+        assertEquals(GRID_MAX_JOINTS, reader.getMaxJointsInChunk());
+    }
+
+    /**
+     * Checks that a limit of joints that cannot hold one vertex is rejected.
+     */
+    @Test
+    void setMaxJointsInChunk_whenOne_throwsIllegalArgumentException() {
+        final var reader = new BinaryReader();
+
         assertThrows(IllegalArgumentException.class, () -> reader.setMaxJointsInChunk(1));
+    }
+
+    /**
+     * Checks that a material edited in the scene that is set, and not in the scene of the source, is the one stored.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void read_whenMaterialOfSceneWasEdited_returnsEditedMaterial() throws Exception {
+        final var sourceBuilder = new Scene.Builder();
+        sourceBuilder.addMaterial(new Material());
+        final var sourceScene = sourceBuilder.build();
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0.0f, 0.0f, 0.0f});
+        chunk.setMaterial(sourceScene.getMaterials().getFirst());
+        final var edited = new Material();
+        edited.setMetallicFactor(EDITED_METALLIC);
+        final var builder = new Scene.Builder();
+        builder.addMaterial(edited);
+        final var file = tempDir.resolve("edited.bin").toFile();
+        final var writer = new BinaryWriter(SceneTestSources.source(sourceScene, List.of(chunk)), file);
+        writer.setScene(builder.build());
+        writer.write();
+
+        try (final var reader = new BinaryReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var read = reader.read().next();
+
+            final var result = reader.getScene().getMaterials().getFirst();
+            assertSame(result, read.getMaterial());
+            assertEquals(EDITED_METALLIC, result.getMetallicFactor());
+        }
     }
 
     /**
@@ -1412,6 +1499,8 @@ public class BinaryReaderTest {
         chunk.setSkin(null);
         final var references = mock(SceneReferences.class);
         when(references.materials()).thenReturn(scene.getMaterials());
+        when(references.sharedMaterial(anyInt()))
+                .thenAnswer(call -> scene.getMaterials().get(call.<Integer>getArgument(0)));
         when(references.nodeOf(chunk)).thenReturn(node);
         when(references.skinOf(chunk)).thenReturn(skin);
         final var file = tempDir.resolve("references.bin").toFile();

@@ -133,14 +133,15 @@ class ChunkInfluencesTest {
     }
 
     /**
-     * Checks that a chunk without joints or weights is left as it is.
+     * Checks that a chunk without joints or weights only loses its palette, so that a reading without a limit of joints
+     * never returns one.
      *
      * @param hasJoints true to set joints and no weights, false to set weights and no joints.
      * @throws GeometryDataException if the chunk is not valid.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void adapt_whenChunkHasNoInfluences_doesNotChangeIt(final boolean hasJoints) throws GeometryDataException {
+    void adapt_whenChunkHasNoInfluences_onlyRemovesPalette(final boolean hasJoints) throws GeometryDataException {
         final var joints = hasJoints ? new short[INFLUENCES] : null;
         final var weights = hasJoints ? null : new float[INFLUENCES];
         final var chunk = chunk(joints, weights, PALETTE);
@@ -149,7 +150,7 @@ class ChunkInfluencesTest {
 
         assertSame(joints, chunk.getJointIndicesData());
         assertSame(weights, chunk.getJointWeightsData());
-        assertSame(PALETTE, chunk.getJointPalette());
+        assertNull(chunk.getJointPalette());
         assertEquals(INFLUENCES, chunk.getInfluencesPerVertex());
     }
 

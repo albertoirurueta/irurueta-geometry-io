@@ -34,8 +34,8 @@ import java.util.Map;
  * have the same structure: nodes with the same parents, skins with the same joints and the same number of materials.
  * A reference that cannot be resolved is an error, so that nothing is lost silently.
  * <p>
- * The materials of chunks are not checked: writers store those that are not in {@link #materials()} as they do without
- * a scene.
+ * The materials of chunks are not checked: writers store those that are neither in {@link #materials()} nor a
+ * {@link #sharedMaterial(int)} as they do without a scene.
  */
 public final class SceneReferences {
 
@@ -149,14 +149,27 @@ public final class SceneReferences {
     }
 
     /**
-     * Returns the materials of the scene to be written, in the order of the scene. They are those of the source scene
-     * if it has the same structure as the scene that was set, because they are the instances that chunks share and
-     * textures may have been removed from them. Otherwise they are those of the scene that was set.
+     * Returns the materials of the scene to be written, in the order of the scene. They are those of the scene that
+     * was set, so a material that was replaced or edited in it is the one that is written.
      *
      * @return materials of the scene.
      */
     public List<Material> materials() {
-        return matchingSource != null ? matchingSource.getMaterials() : scene.getMaterials();
+        return scene.getMaterials();
+    }
+
+    /**
+     * Returns the material that the chunks of the reader share for a material of the scene. It is the material at the
+     * same index of the source scene if it has the same structure as the scene that was set, and otherwise the
+     * material of the scene that was set. A writer must give its chunks the index of the material of the scene, and
+     * must only write the texture maps that this material has, because a texture that could not be written was removed
+     * from it and is not in the output.
+     *
+     * @param index index of a material of {@link #materials()}.
+     * @return material that chunks share for that index.
+     */
+    public Material sharedMaterial(final int index) {
+        return (matchingSource != null ? matchingSource : scene).getMaterials().get(index);
     }
 
     /**

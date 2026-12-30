@@ -213,6 +213,7 @@ public final class JsonV2Writer {
     /**
      * Sets the scene to be written by {@link #finish()}. Its materials are registered first, in the order of the scene
      * and without merging those that are equal, so the index of a material in the document is its index in the scene.
+     * Only the texture maps that the material shared with the chunks also has are written.
      * It must be called once, before {@link #beginChunks()}.
      *
      * @param newScene   scene to be written.
@@ -227,9 +228,14 @@ public final class JsonV2Writer {
         JsonV2SceneWriter.check(newScene);
         final var sceneMaterials = references.materials();
         for (var i = 0; i < sceneMaterials.size(); i++) {
-            materials.add(encodeMaterial(sceneMaterials.get(i)));
-            sceneMaterialIndices.put(sceneMaterials.get(i), i);
-            sceneMaterialIndices.putIfAbsent(newScene.getMaterials().get(i), i);
+            // chunks refer to the materials that the reader shares with them
+            final var shared = references.sharedMaterial(i);
+            materials.add(encodeMaterial(sceneMaterials.get(i), shared));
+            sceneMaterialIndices.put(shared, i);
+        }
+        // chunks can also refer to the materials of the scene that was set
+        for (var i = 0; i < sceneMaterials.size(); i++) {
+            sceneMaterialIndices.putIfAbsent(sceneMaterials.get(i), i);
         }
         sceneMaterialCount = sceneMaterials.size();
         scene = newScene;
@@ -553,7 +559,7 @@ public final class JsonV2Writer {
         if (sceneIndex != null) {
             return sceneIndex;
         }
-        final var text = encodeMaterial(material);
+        final var text = encodeMaterial(material, material);
         final var existing = materialIndices.get(text);
         if (existing != null) {
             return existing;
@@ -568,9 +574,11 @@ public final class JsonV2Writer {
      * Encodes a material.
      *
      * @param material material to encode.
+     * @param shared   material whose texture maps decide which ones are written, which is the same material unless
+     *                 it is a material of the scene.
      * @return JSON object of the material.
      */
-    private static String encodeMaterial(final Material material) {
+    private static String encodeMaterial(final Material material, final Material shared) {
         final var builder = new StringBuilder();
         builder.append('{').append(firstKey(JsonV2Format.KEY_ID)).append(material.getId());
         if (material.isAmbientColorAvailable()) {
@@ -597,7 +605,7 @@ public final class JsonV2Writer {
                     .append(JsonText.quote(material.getIllumination().name()));
         }
         appendPbr(builder, material);
-        appendTextures(builder, material);
+        appendTextures(builder, material, shared);
         return builder.append('}').toString();
     }
 
@@ -637,31 +645,55 @@ public final class JsonV2Writer {
     }
 
     /**
-     * Appends the texture references of a material.
+     * Appends the references to the textures that are available in both materials.
      *
      * @param builder  destination.
      * @param material material to encode.
+     * @param shared   material that must also have a texture map for it to be written.
      */
-    private static void appendTextures(final StringBuilder builder, final Material material) {
+    private static void appendTextures(final StringBuilder builder, final Material material,
+                                       final Material shared) {
         final var start = builder.length();
         builder.append(nextKey(JsonV2Format.KEY_MATERIAL_TEXTURES)).append('{');
         final var first = builder.length();
-        appendTexture(builder, first, JsonV2Format.MAP_AMBIENT, material.getAmbientTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_DIFFUSE, material.getDiffuseTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_SPECULAR, material.getSpecularTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_ALPHA, material.getAlphaTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_BUMP, material.getBumpTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_BASE_COLOR, material.getBaseColorTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_METALLIC, material.getMetallicTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_ROUGHNESS, material.getRoughnessTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_EMISSIVE, material.getEmissiveTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_NORMAL, material.getNormalTextureMap());
-        appendTexture(builder, first, JsonV2Format.MAP_OCCLUSION, material.getOcclusionTextureMap());
+        appendTexture(builder, first, JsonV2Format.MAP_AMBIENT,
+                kept(material.getAmbientTextureMap(), shared.getAmbientTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_DIFFUSE,
+                kept(material.getDiffuseTextureMap(), shared.getDiffuseTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_SPECULAR,
+                kept(material.getSpecularTextureMap(), shared.getSpecularTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_ALPHA,
+                kept(material.getAlphaTextureMap(), shared.getAlphaTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_BUMP,
+                kept(material.getBumpTextureMap(), shared.getBumpTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_BASE_COLOR,
+                kept(material.getBaseColorTextureMap(), shared.getBaseColorTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_METALLIC,
+                kept(material.getMetallicTextureMap(), shared.getMetallicTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_ROUGHNESS,
+                kept(material.getRoughnessTextureMap(), shared.getRoughnessTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_EMISSIVE,
+                kept(material.getEmissiveTextureMap(), shared.getEmissiveTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_NORMAL,
+                kept(material.getNormalTextureMap(), shared.getNormalTextureMap()));
+        appendTexture(builder, first, JsonV2Format.MAP_OCCLUSION,
+                kept(material.getOcclusionTextureMap(), shared.getOcclusionTextureMap()));
         if (builder.length() == first) {
             builder.setLength(start);
         } else {
             builder.append('}');
         }
+    }
+
+    /**
+     * Returns a texture map of a material if the material shared with the chunks also has that map.
+     *
+     * @param texture texture map of the material to encode, or null.
+     * @param shared  the same map of the shared material, or null if it does not have it.
+     * @return the texture map to write, or null.
+     */
+    private static Texture kept(final Texture texture, final Texture shared) {
+        return shared != null ? texture : null;
     }
 
     /**

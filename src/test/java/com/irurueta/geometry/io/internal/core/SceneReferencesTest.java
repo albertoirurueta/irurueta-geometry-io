@@ -82,7 +82,8 @@ class SceneReferencesTest {
     }
 
     /**
-     * A chunk of another reading with the same structure is resolved by index, and materials are those of the source.
+     * A chunk of another reading with the same structure is resolved by index, and the shared material is that of the
+     * source.
      *
      * @throws GeometryDataException never.
      */
@@ -95,7 +96,7 @@ class SceneReferencesTest {
 
         assertEquals(NODE, references.nodeOf(chunk));
         assertEquals(SKIN, references.skinOf(chunk));
-        assertSame(source.getMaterials(), references.materials());
+        assertSame(source.getMaterials().getFirst(), references.sharedMaterial(0));
     }
 
     /**
@@ -114,7 +115,7 @@ class SceneReferencesTest {
 
         assertEquals(NODE, references.nodeOf(chunk));
         assertEquals(SKIN, references.skinOf(chunk));
-        assertSame(source.getMaterials(), references.materials());
+        assertSame(source.getMaterials().getFirst(), references.sharedMaterial(0));
     }
 
     /**
@@ -140,7 +141,7 @@ class SceneReferencesTest {
      * Another parent, other joints or another number of materials or skins are different structures.
      */
     @Test
-    void materials_whenParentsJointsMaterialsOrSkinsDiffer_returnsThoseOfTheScene() {
+    void sharedMaterial_whenParentsJointsMaterialsOrSkinsDiffer_returnsThatOfTheScene() {
         final var scene = createScene();
 
         final var otherParent = new Scene.Builder();
@@ -165,8 +166,46 @@ class SceneReferencesTest {
         otherSkins.addMaterial(new Material());
 
         for (final var builder : List.of(otherParent, otherJoints, otherJointCount, otherMaterials, otherSkins)) {
-            assertSame(scene.getMaterials(), new SceneReferences(scene, builder.build()).materials());
+            assertSame(scene.getMaterials().getFirst(),
+                    new SceneReferences(scene, builder.build()).sharedMaterial(0));
         }
+    }
+
+    /**
+     * The materials to write are those of the scene that was set, also when the source scene has the same structure,
+     * so that an edited material is written.
+     */
+    @Test
+    void materials_whenEqualStructureFromAnotherReading_returnsThoseOfTheScene() {
+        final var scene = createScene();
+
+        final var references = new SceneReferences(scene, createScene());
+
+        assertSame(scene.getMaterials(), references.materials());
+    }
+
+    /**
+     * The material that chunks share is the one of the source scene when it has the same structure.
+     */
+    @Test
+    void sharedMaterial_whenEqualStructureFromAnotherReading_returnsThatOfTheSource() {
+        final var source = createScene();
+
+        final var references = new SceneReferences(createScene(), source);
+
+        assertSame(source.getMaterials().getFirst(), references.sharedMaterial(0));
+    }
+
+    /**
+     * Without a source scene, the material that chunks share is the one of the scene that was set.
+     */
+    @Test
+    void sharedMaterial_whenNoSource_returnsThatOfTheScene() {
+        final var scene = createScene();
+
+        final var references = new SceneReferences(scene, null);
+
+        assertSame(scene.getMaterials().getFirst(), references.sharedMaterial(0));
     }
 
     /**

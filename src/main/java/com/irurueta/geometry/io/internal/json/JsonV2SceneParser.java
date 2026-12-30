@@ -34,7 +34,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -170,7 +169,7 @@ final class JsonV2SceneParser {
      * @throws GeometryDataException if the object is not valid or a known member is repeated.
      */
     private void readObject(final MemberReader members) throws IOException, GeometryDataException {
-        final Set<String> seen = new HashSet<>();
+        final var seen = new HashSet<String>();
         parser.beginObject();
         while (parser.hasNext()) {
             final var name = parser.nextName();

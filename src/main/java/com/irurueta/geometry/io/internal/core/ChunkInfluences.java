@@ -43,7 +43,7 @@ public final class ChunkInfluences {
      * replaced in place with joints of the skin (a place whose weight is not over 0 gets joint 0) and the palette is
      * removed. Then, if the chunk does not have the requested number of influences per vertex, new arrays are set
      * with the influences selected or padded by {@link InfluenceSelector}; otherwise weights do not change. A chunk
-     * without joint indices or weights is left as it is.
+     * without joint indices or weights only loses its palette, which has nothing to resolve.
      *
      * @param chunk      chunk to be converted.
      * @param influences requested number of influences per vertex.
@@ -59,6 +59,7 @@ public final class ChunkInfluences {
         final var joints = chunk.getJointIndicesData();
         final var weights = chunk.getJointWeightsData();
         if (joints == null || weights == null) {
+            chunk.setJointPalette(null);
             return;
         }
 

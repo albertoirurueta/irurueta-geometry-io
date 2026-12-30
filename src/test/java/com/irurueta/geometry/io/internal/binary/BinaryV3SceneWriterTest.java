@@ -21,7 +21,6 @@ import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.SceneSamples;
 import com.irurueta.geometry.io.internal.core.SceneReferences;
-import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -234,7 +233,7 @@ class BinaryV3SceneWriterTest {
      */
     private byte[] write(final Scene scene, final ByteOrder order, final boolean crc)
             throws IOException, GeometryDataException {
-        final File file = tempDir.resolve("scene.bin").toFile();
+        final var file = tempDir.resolve("scene.bin").toFile();
         try (final var writer = new BinaryV3Writer(file, order, crc)) {
             writer.setScene(scene, new SceneReferences(scene, null));
             for (final var chunk : SceneSamples.chunks(scene)) {
