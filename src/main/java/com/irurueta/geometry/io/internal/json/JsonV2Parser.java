@@ -18,6 +18,7 @@ package com.irurueta.geometry.io.internal.json;
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.Texture;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -31,8 +32,8 @@ import java.util.stream.Stream;
  * Reads a JSON v2 document (see {@link JsonV2Format}) through a {@link JsonParser}.
  * <p>
  * The document is read in the order that a reader needs: {@link #readStructure()} checks the format and the version
- * and finds where the textures, the chunks and the materials are, {@link #readTextures(TextureHandler)} and
- * {@link #readMaterials()} read them, and {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time.
+ * and finds where the textures, the chunks, the materials and the scene are, {@link #readTextures(TextureHandler)},
+ * {@link #readMaterials()} and {@link #readScene()} read them, and {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time.
  * The materials, the counts and the global bounding box are written after the chunks, so the structure uses the
  * {@code footerOffset} member, which is the position of the key of the materials: the last bytes of the file are
  * read, the position is checked (the key must be exactly there and after the start of the chunks) and the document
@@ -90,13 +91,19 @@ public final class JsonV2Parser extends AbstractJsonGeometryParser {
     private static final Set<String> TOP_KEYS = Set.of(JsonV2Format.KEY_FORMAT, JsonV2Format.KEY_VERSION,
             JsonV2Format.KEY_TEXTURES, JsonV2Format.KEY_CHUNKS, JsonV2Format.KEY_MATERIALS,
             JsonV2Format.KEY_CHUNK_COUNT, JsonV2Format.KEY_MATERIAL_COUNT, JsonV2Format.KEY_TEXTURE_COUNT,
-            JsonV2Format.KEY_MIN_CORNER, JsonV2Format.KEY_MAX_CORNER, JsonV2Format.KEY_FOOTER_OFFSET);
+            JsonV2Format.KEY_MIN_CORNER, JsonV2Format.KEY_MAX_CORNER, JsonV2Format.KEY_FOOTER_OFFSET,
+            JsonV2Format.KEY_SCENE);
 
     /**
      * Keys of a material that cannot be repeated.
      */
     private static final Set<String> MATERIAL_KEYS = Stream.concat(COMMON_MATERIAL_KEYS.stream(),
             Stream.of(JsonV2Format.KEY_MATERIAL_TEXTURES)).collect(Collectors.toUnmodifiableSet());
+
+    /**
+     * Position of the value of the scene, or -1 if there is none.
+     */
+    private long scenePosition = -1;
 
     /**
      * Constructor.
@@ -108,6 +115,29 @@ public final class JsonV2Parser extends AbstractJsonGeometryParser {
      */
     public JsonV2Parser(final AbstractFileAccess fileAccess, final long start, final long end) {
         super(fileAccess, start, end);
+    }
+
+    /**
+     * Reads the scene of the document. {@link #readMaterials()} must have been called, because the materials of the
+     * scene are the first ones of the document, which are the instances that chunks share.
+     *
+     * @return the scene, or null if the document does not have one.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene is not valid.
+     * @throws IllegalStateException if the structure or the materials have not been read, or chunks are being
+     *                               iterated.
+     */
+    @Override
+    public Scene readScene() throws IOException, GeometryDataException {
+        requireIdle();
+        if (materials == null) {
+            throw new IllegalStateException("The materials have not been read");
+        }
+        if (scenePosition < 0) {
+            return null;
+        }
+        parser.seek(scenePosition, TOP_DEPTH);
+        return new JsonV2SceneParser(parser, materials).parse();
     }
 
     /**
@@ -196,11 +226,11 @@ public final class JsonV2Parser extends AbstractJsonGeometryParser {
      * Gets the key of a member of a chunk, which is the same as in this version.
      *
      * @param name name of the member of the chunk, as it is in the document.
-     * @return the name, or null if it is not a known key.
+     * @return the name, or null if it is not a known key, or it is animation data and animated reading is disabled.
      */
     @Override
     String chunkKey(final String name) {
-        return CHUNK_KEYS.contains(name) ? name : null;
+        return CHUNK_KEYS.contains(name) || (isAnimationEnabled() && ANIMATION_KEYS.contains(name)) ? name : null;
     }
 
     /**
@@ -241,6 +271,7 @@ public final class JsonV2Parser extends AbstractJsonGeometryParser {
         chunksPosition = -1;
         materialsPosition = -1;
         footerPosition = -1;
+        scenePosition = -1;
         chunkCount = -1;
         materialCount = -1;
         textureCount = -1;
@@ -289,6 +320,10 @@ public final class JsonV2Parser extends AbstractJsonGeometryParser {
             }
             case JsonV2Format.KEY_MATERIALS -> {
                 materialsPosition = parser.getPosition();
+                parser.skipValue();
+            }
+            case JsonV2Format.KEY_SCENE -> {
+                scenePosition = parser.getPosition();
                 parser.skipValue();
             }
             case JsonV2Format.KEY_CHUNKS -> skipChunks(allowFooter);

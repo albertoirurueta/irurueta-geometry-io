@@ -23,17 +23,24 @@ import com.irurueta.geometry.io.BinaryWriterTest;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneSamples;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -57,6 +64,26 @@ import static org.mockito.Mockito.verify;
  * caused with real files are checked with mocks. Files are also checked through {@link BinaryWriterTest}.
  */
 class BinaryV3WriterTest {
+
+    /**
+     * Value of a joint that does not fit in an unsigned short.
+     */
+    private static final int JOINT_OVER_UNSIGNED_SHORT = 65536;
+
+    /**
+     * Name of a morph target of the tests, with characters outside of ASCII.
+     */
+    private static final String TARGET_NAME = "sonrisa ñ";
+
+    /**
+     * Default weight of a morph target of the tests.
+     */
+    private static final double TARGET_WEIGHT = 0.375;
+
+    /**
+     * Deltas of the vertices of a triangle.
+     */
+    private static final float[] DELTAS = {1, 2, 3, 4, 5, 6, 7, 8, 9};
 
     /**
      * Size in pixels of the texture.
@@ -598,6 +625,130 @@ class BinaryV3WriterTest {
     }
 
     /**
+     * Checks that every animated chunk written with a scene is read back with its node, skin, palette, influences and
+     * morph targets.
+     *
+     * @param bigEndian true to write the file in big-endian order.
+     * @param crc       true to write CRC32.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void writeChunk_whenThereIsScene_storesAnimationDataOfChunks(final boolean bigEndian, final boolean crc)
+            throws Exception {
+        final var scene = SceneSamples.scene();
+        final var chunks = SceneSamples.chunks(scene);
+        final var file = writeWithScene(scene, chunks, order(bigEndian), crc);
+
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = new BinaryV3Decoder(fileAccess, file.length(), progress -> { });
+            decoder.setAnimationEnabled(true);
+            decoder.readHeader();
+            decoder.readMaterials();
+            for (var i = 0; i < chunks.size(); i++) {
+                final var expected = chunks.get(i);
+                final var stored = decoder.readStoredChunk(i);
+                final var animation = decoder.readStoredAnimation();
+                final var actual = decoder.readChunk(stored);
+                decoder.readAnimation(animation, actual);
+
+                assertEquals(expected.getNode().getIndex(), animation.node());
+                assertEquals(expected.getSkin() != null ? scene.getSkins().indexOf(expected.getSkin()) : -1,
+                        animation.skin());
+                assertArrayEquals(expected.getVerticesCoordinatesData(), actual.getVerticesCoordinatesData());
+                assertSameAnimationData(expected, actual);
+            }
+        }
+    }
+
+    /**
+     * Checks that targets without position deltas, without normal deltas or without any of them, and names that are
+     * null or not ASCII, are read back.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void writeChunk_whenMorphTargetsMissDeltas_readsThemBack() throws Exception {
+        final var chunk = createTriangle();
+        chunk.setMorphTargets(List.of(new MorphTarget(TARGET_NAME, TARGET_WEIGHT, DELTAS, null),
+                new MorphTarget(null, -TARGET_WEIGHT, null, DELTAS), new MorphTarget("", 0.0, null, null)));
+        final var file = writeWithScene(SceneSamples.scene(), List.of(chunk), ByteOrder.LITTLE_ENDIAN, true);
+
+        try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var decoder = new BinaryV3Decoder(fileAccess, file.length(), progress -> { });
+            decoder.setAnimationEnabled(true);
+            decoder.readHeader();
+            decoder.readMaterials();
+            final var actual = decoder.readChunk(decoder.readStoredChunk(0));
+            decoder.readAnimation(decoder.readStoredAnimation(), actual);
+
+            assertEquals(-1, decoder.readStoredAnimation().node());
+            assertSameAnimationData(chunk, actual);
+        }
+    }
+
+    /**
+     * Checks that without a scene the animation data of a chunk is not written.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void writeChunk_whenThereIsNoScene_doesNotWriteAnimationData() throws Exception {
+        final var animated = SceneSamples.skinnedMorphedChunk(SceneSamples.scene(), true);
+        final var still = SceneSamples.skinnedMorphedChunk(SceneSamples.scene(), true);
+        still.setNode(null);
+        still.setSkin(null);
+        still.setJointPalette(null);
+        still.setJointIndicesData(null);
+        still.setJointWeightsData(null);
+        still.setMorphTargets(null);
+
+        assertArrayEquals(write(still, ByteOrder.LITTLE_ENDIAN, true),
+                write(animated, ByteOrder.LITTLE_ENDIAN, true));
+    }
+
+    /**
+     * Checks that a joint of a palette that does not fit in an unsigned short is rejected.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void writeChunk_whenPaletteJointDoesNotFitInUnsignedShort_throwsGeometryDataException() throws Exception {
+        final var chunk = createTriangle();
+        chunk.setJointPalette(new int[]{JOINT_OVER_UNSIGNED_SHORT});
+
+        assertThrows(GeometryDataException.class, () -> writeWithScene(SceneSamples.scene(), List.of(chunk),
+                ByteOrder.LITTLE_ENDIAN, false));
+    }
+
+    /**
+     * Checks that a negative joint of a palette is rejected.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void writeChunk_whenPaletteJointIsNegative_throwsGeometryDataException() throws Exception {
+        final var chunk = createTriangle();
+        chunk.setJointPalette(new int[]{-1});
+
+        assertThrows(GeometryDataException.class, () -> writeWithScene(SceneSamples.scene(), List.of(chunk),
+                ByteOrder.LITTLE_ENDIAN, false));
+    }
+
+    /**
+     * Checks that a chunk whose node is not in the scene is rejected.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void writeChunk_whenNodeIsNotInScene_throwsGeometryDataException() throws Exception {
+        final var chunk = SceneSamples.rigidChunk(SceneSamples.scene());
+
+        assertThrows(GeometryDataException.class, () -> writeWithScene(SceneSamples.scene(), List.of(chunk),
+                ByteOrder.LITTLE_ENDIAN, false));
+    }
+
+    /**
      * Writes a chunk and checks that no exception is thrown.
      *
      * @param chunk chunk to write.
@@ -624,6 +775,53 @@ class BinaryV3WriterTest {
             writer.finish();
         }
         return Files.readAllBytes(file);
+    }
+
+    /**
+     * Writes a file with a scene and chunks.
+     *
+     * @param scene  scene to be written.
+     * @param chunks chunks to be written.
+     * @param order  byte order.
+     * @param crc    true to write CRC32.
+     * @return written file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private File writeWithScene(final Scene scene, final List<DataChunk> chunks, final ByteOrder order,
+                                final boolean crc) throws Exception {
+        final var file = tempDir.resolve("scene-" + System.nanoTime() + ".bin").toFile();
+        try (var writer = new BinaryV3Writer(file, order, crc)) {
+            writer.setScene(scene, new SceneReferences(scene, null));
+            for (final var chunk : chunks) {
+                writer.writeChunk(chunk);
+            }
+            writer.finish();
+        }
+        return file;
+    }
+
+    /**
+     * Checks that two chunks have the same influences, palette and morph targets.
+     *
+     * @param expected expected chunk.
+     * @param actual   actual chunk.
+     */
+    private static void assertSameAnimationData(final DataChunk expected, final DataChunk actual) {
+        assertArrayEquals(expected.getJointPalette(), actual.getJointPalette());
+        assertArrayEquals(expected.getJointIndicesData(), actual.getJointIndicesData());
+        assertArrayEquals(expected.getJointWeightsData(), actual.getJointWeightsData());
+        if (expected.getJointIndicesData() != null) {
+            assertEquals(expected.getInfluencesPerVertex(), actual.getInfluencesPerVertex());
+        }
+        assertEquals(expected.getMorphTargets().size(), actual.getMorphTargets().size());
+        for (var i = 0; i < expected.getMorphTargets().size(); i++) {
+            final var expectedTarget = expected.getMorphTargets().get(i);
+            final var actualTarget = actual.getMorphTargets().get(i);
+            assertEquals(expectedTarget.getName(), actualTarget.getName());
+            assertEquals(expectedTarget.getDefaultWeight(), actualTarget.getDefaultWeight());
+            assertArrayEquals(expectedTarget.getPositionDeltas(), actualTarget.getPositionDeltas());
+            assertArrayEquals(expectedTarget.getNormalDeltas(), actualTarget.getNormalDeltas());
+        }
     }
 
     /**

@@ -135,7 +135,8 @@ skinner.skin(chunk, pose, positions, 0, null, 0);   // for a chunk with chunk.ge
 
 Morph targets (blend shapes) are read too: each chunk has the position and normal deltas of its targets
 (`getMorphTargets()`), and `ScenePose.getMorphWeights` gives the weights of its node, for a vertex shader. `ChunkMorpher`
-applies them on the CPU, and `ChunkSkinner` already morphs the chunks that it skins. Writers do not write morph targets:
+applies them on the CPU, and `ChunkSkinner` already morphs the chunks that it skins. Only binary v3 and JSON v2 write
+morph targets, with the scene given to `setScene`:
 
 ```java
 final var morpher = new ChunkMorpher();

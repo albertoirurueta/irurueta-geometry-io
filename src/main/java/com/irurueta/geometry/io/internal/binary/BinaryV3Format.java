@@ -442,6 +442,277 @@ public final class BinaryV3Format {
     static final int TEXTURE_HEADER_SIZE = 24;
 
     /**
+     * Type of the section of the scene. There is at most one.
+     */
+    static final int SECTION_SCENE = 4;
+
+    /**
+     * Type of the section of an animation. There is one for each animation, in order.
+     */
+    static final int SECTION_ANIMATION = 5;
+
+    /**
+     * Semantic of the node and the skin of a chunk.
+     */
+    static final int SEMANTIC_SCENE_REFERENCES = 11;
+
+    /**
+     * Semantic of the joint palette.
+     */
+    static final int SEMANTIC_JOINT_PALETTE = 12;
+
+    /**
+     * Semantic of the joint indices of the influences.
+     */
+    static final int SEMANTIC_JOINT_INDICES = 13;
+
+    /**
+     * Semantic of the joint weights of the influences.
+     */
+    static final int SEMANTIC_JOINT_WEIGHTS = 14;
+
+    /**
+     * Semantic of the description of the morph targets.
+     */
+    static final int SEMANTIC_MORPH_TARGETS = 15;
+
+    /**
+     * Semantic of the position deltas of a morph target, which is repeated.
+     */
+    static final int SEMANTIC_MORPH_POSITIONS = 16;
+
+    /**
+     * Semantic of the normal deltas of a morph target, which is repeated.
+     */
+    static final int SEMANTIC_MORPH_NORMALS = 17;
+
+    /**
+     * Size in bytes of the header of the section of the scene.
+     */
+    static final int SCENE_HEADER_SIZE = 24;
+
+    /**
+     * Size in bytes of the header of the description of the morph targets of a chunk.
+     */
+    static final int MORPH_DESCRIPTION_HEADER_SIZE = 8;
+
+    /**
+     * Size in bytes of the fixed part of the description of a morph target: default weight, flags and length of the
+     * name.
+     */
+    static final int MORPH_TARGET_HEADER_SIZE = 16;
+
+    /**
+     * Flag of a morph target that has position deltas.
+     */
+    static final int MORPH_FLAG_POSITIONS = 1;
+
+    /**
+     * Flag of a morph target that has normal deltas.
+     */
+    static final int MORPH_FLAG_NORMALS = 2;
+
+    /**
+     * Length of a string that is null ({@code 0xffffffff}).
+     */
+    static final int NULL_STRING_LENGTH = -1;
+
+    /**
+     * Code of a perspective camera.
+     */
+    static final int CAMERA_PERSPECTIVE = 0;
+
+    /**
+     * Code of an orthographic camera.
+     */
+    static final int CAMERA_ORTHOGRAPHIC = 1;
+
+    /**
+     * Flag of a camera defined by its horizontal field of view.
+     */
+    static final int CAMERA_FLAG_HORIZONTAL = 1;
+
+    /**
+     * Flag of a camera with an aspect ratio.
+     */
+    static final int CAMERA_FLAG_ASPECT_RATIO = 2;
+
+    /**
+     * Code of a transform of translation, rotation and scale.
+     */
+    static final int TRANSFORM_TRANSLATION_ROTATION_SCALE = 0;
+
+    /**
+     * Code of a transform given by a matrix.
+     */
+    static final int TRANSFORM_MATRIX = 1;
+
+    /**
+     * Code of a transform given by operations.
+     */
+    static final int TRANSFORM_OPERATIONS = 2;
+
+    /**
+     * Flag of a visible node.
+     */
+    static final int NODE_FLAG_VISIBLE = 1;
+
+    /**
+     * Code of a translation operation.
+     */
+    static final int OPERATION_TRANSLATION = 0;
+
+    /**
+     * Code of a rotation operation around an axis.
+     */
+    static final int OPERATION_AXIS_ROTATION = 1;
+
+    /**
+     * Code of a rotation operation given by a quaternion.
+     */
+    static final int OPERATION_QUATERNION_ROTATION = 2;
+
+    /**
+     * Code of a scale operation.
+     */
+    static final int OPERATION_SCALE = 3;
+
+    /**
+     * Code of a matrix operation.
+     */
+    static final int OPERATION_MATRIX = 4;
+
+    /**
+     * Code of a skew operation.
+     */
+    static final int OPERATION_SKEW = 5;
+
+    /**
+     * Code of a look at operation.
+     */
+    static final int OPERATION_LOOK_AT = 6;
+
+    /**
+     * Code of the animated translation.
+     */
+    static final int PROPERTY_CODE_TRANSLATION = 0;
+
+    /**
+     * Code of the animated rotation.
+     */
+    static final int PROPERTY_CODE_ROTATION = 1;
+
+    /**
+     * Code of the animated scale.
+     */
+    static final int PROPERTY_CODE_SCALE = 2;
+
+    /**
+     * Code of the animated visibility.
+     */
+    static final int PROPERTY_CODE_VISIBILITY = 3;
+
+    /**
+     * Code of the animated base colour.
+     */
+    static final int PROPERTY_CODE_BASE_COLOR = 4;
+
+    /**
+     * Code of the animated emissive colour.
+     */
+    static final int PROPERTY_CODE_EMISSIVE_COLOR = 5;
+
+    /**
+     * Code of the animated ambient colour.
+     */
+    static final int PROPERTY_CODE_AMBIENT_COLOR = 6;
+
+    /**
+     * Code of the animated diffuse colour.
+     */
+    static final int PROPERTY_CODE_DIFFUSE_COLOR = 7;
+
+    /**
+     * Code of the animated specular colour.
+     */
+    static final int PROPERTY_CODE_SPECULAR_COLOR = 8;
+
+    /**
+     * Code of the animated vertical field of view.
+     */
+    static final int PROPERTY_CODE_VERTICAL_FIELD_OF_VIEW = 9;
+
+    /**
+     * Code of the animated aspect ratio.
+     */
+    static final int PROPERTY_CODE_ASPECT_RATIO = 10;
+
+    /**
+     * Code of the animated half width.
+     */
+    static final int PROPERTY_CODE_HALF_WIDTH = 11;
+
+    /**
+     * Code of the animated half height.
+     */
+    static final int PROPERTY_CODE_HALF_HEIGHT = 12;
+
+    /**
+     * Code of the animated near distance.
+     */
+    static final int PROPERTY_CODE_NEAR = 13;
+
+    /**
+     * Code of the animated far distance.
+     */
+    static final int PROPERTY_CODE_FAR = 14;
+
+    /**
+     * Code of the animated morph weights.
+     */
+    static final int PROPERTY_CODE_MORPH_WEIGHTS = 15;
+
+    /**
+     * Code of an animated transform operation.
+     */
+    static final int PROPERTY_CODE_OPERATION = 16;
+
+    /**
+     * Code of the animated opacity.
+     */
+    static final int PROPERTY_CODE_OPACITY = 17;
+
+    /**
+     * Code of the animated horizontal field of view.
+     */
+    static final int PROPERTY_CODE_HORIZONTAL_FIELD_OF_VIEW = 18;
+
+    /**
+     * Code of the step interpolation.
+     */
+    static final int INTERPOLATION_STEP = 0;
+
+    /**
+     * Code of the linear interpolation.
+     */
+    static final int INTERPOLATION_LINEAR = 1;
+
+    /**
+     * Code of the cubic spline interpolation.
+     */
+    static final int INTERPOLATION_CUBICSPLINE = 2;
+
+    /**
+     * Code of the B&eacute;zier interpolation.
+     */
+    static final int INTERPOLATION_BEZIER = 3;
+
+    /**
+     * Code of the Hermite interpolation.
+     */
+    static final int INTERPOLATION_HERMITE = 4;
+
+    /**
      * Constructor. Prevents instantiation of this utility class.
      */
     private BinaryV3Format() {

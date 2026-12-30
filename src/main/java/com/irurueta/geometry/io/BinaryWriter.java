@@ -17,6 +17,7 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.io.internal.binary.BinaryV3Writer;
 import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
 import java.io.BufferedOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
@@ -33,6 +34,9 @@ import java.util.EnumSet;
  * chooses 16 or 32-bit indices for each chunk, stores materials and textures once and supports both byte orders.
  * Version 2 is kept to write files for old readers, and it fails with a {@link GeometryDataException} when a chunk has
  * more than {@link GeometryReader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
+ * <p>
+ * Version 3 also stores the scene given with {@link #setScene(Scene)}, with the node, skin, joint palette, influences and
+ * morph targets of each chunk. Version 2 ignores it. Without a scene, none of that is written.
  * <p>
  * The file can not be the one that the reader is reading.
  */
@@ -363,6 +367,7 @@ public class BinaryWriter extends GeometryWriter {
 
             final var iter = readChunks();
             writeDeclaredTextures();
+            setSceneOf(writer);
 
             while (iter.hasNext()) {
                 final var chunk = iter.next();
@@ -379,6 +384,20 @@ public class BinaryWriter extends GeometryWriter {
             }
 
             writer.finish();
+        }
+    }
+
+    /**
+     * Gives the writer of version 3 the scene to be stored, if there is one. It must be called once the source has been
+     * read, so that its own scene, which its chunks refer to, is available.
+     *
+     * @param writer writer of version 3.
+     */
+    private void setSceneOf(final BinaryV3Writer writer) {
+        final var scene = getScene();
+        if (scene != null) {
+            final var sourceScene = reader instanceof final AnimatableReader animatable ? animatable.getScene() : null;
+            writer.setScene(scene, new SceneReferences(scene, sourceScene));
         }
     }
 

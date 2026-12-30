@@ -25,6 +25,7 @@ import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
@@ -34,12 +35,14 @@ import com.irurueta.geometry.io.internal.core.Base64Sink;
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
 import com.irurueta.geometry.io.internal.core.ChunkChecks;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.StoredAnimation;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -127,6 +130,14 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             JsonV2Format.KEY_NORMALS, JsonV2Format.KEY_TEXTURE_COORDS, JsonV2Format.KEY_COLOR_COMPONENTS,
             JsonV2Format.KEY_COLORS, JsonV2Format.KEY_TEXTURE_COORDS_2, JsonV2Format.KEY_FLOAT_COLORS,
             JsonV2Format.KEY_ATTRIBUTES);
+
+    /**
+     * Keys of the animation data of a chunk, which are only read with animated reading enabled, and cannot be
+     * repeated then.
+     */
+    static final Set<String> ANIMATION_KEYS = Set.of(JsonV2Format.KEY_NODE, JsonV2Format.KEY_SKIN,
+            JsonV2Format.KEY_INFLUENCES_PER_VERTEX, JsonV2Format.KEY_JOINT_PALETTE, JsonV2Format.KEY_JOINT_INDICES,
+            JsonV2Format.KEY_JOINT_WEIGHTS, JsonV2Format.KEY_MORPH_TARGETS);
 
     /**
      * Nesting level of the members of a texture of the array of textures.
@@ -296,6 +307,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     protected boolean structureRead;
 
     /**
+     * Indicates that the animation data of chunks is read.
+     */
+    private boolean animationEnabled;
+
+    /**
      * Indicates that chunks are being iterated.
      */
     private boolean iterating;
@@ -393,6 +409,16 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     @Override
     public boolean isFooterUsed() {
         return footerPosition >= 0;
+    }
+
+    /**
+     * Enables or disables the reading of the animation data of chunks.
+     *
+     * @param animationEnabled true to read the animation data of chunks.
+     */
+    @Override
+    public final void setAnimationEnabled(final boolean animationEnabled) {
+        this.animationEnabled = animationEnabled;
     }
 
     /**
@@ -535,13 +561,15 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
                 continue;
             }
             checkRepeated(CHUNK_KEYS, seen, key);
+            checkRepeated(ANIMATION_KEYS, seen, key);
+            state.animated |= ANIMATION_KEYS.contains(key);
             if (staging != null && JsonChunkStager.isArray(key)) {
                 if (stager == null && (state.vertexCount < 0 || state.vertexCount > maxVertices)) {
                     stager = new JsonChunkStager(parser, staging, isBase64Allowed(), end);
                 }
                 if (stager != null) {
                     stager.stage(key, state.vertexCount, state.indexCount, state.colorComponents,
-                            state.indexComponentType);
+                            state.indexComponentType, state.influences);
                     continue;
                 }
             }
@@ -551,7 +579,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
         if (stager == null) {
             completeChunk(chunk, state);
             chunksRead++;
-            return new ChunkResult(chunk, null);
+            return new ChunkResult(chunk, null, state.animation());
         }
         return finishStaged(chunk, state, stager, maxVertices);
     }
@@ -788,6 +816,29 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     }
 
     /**
+     * Checks that the structure has been read and that chunks are not being iterated.
+     *
+     * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
+     */
+    final void requireIdle() {
+        if (!structureRead) {
+            throw new IllegalStateException("The structure has not been read");
+        }
+        if (iterating) {
+            throw new IllegalStateException("Chunks are being iterated");
+        }
+    }
+
+    /**
+     * Indicates if the animation data of chunks is read.
+     *
+     * @return true if animated reading is enabled.
+     */
+    final boolean isAnimationEnabled() {
+        return animationEnabled;
+    }
+
+    /**
      * Reads an integer that is not negative.
      *
      * @param name name of the member, for messages.
@@ -887,20 +938,6 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     }
 
     /**
-     * Checks that the structure has been read and that chunks are not being iterated.
-     *
-     * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
-     */
-    private void requireIdle() {
-        if (!structureRead) {
-            throw new IllegalStateException("The structure has not been read");
-        }
-        if (iterating) {
-            throw new IllegalStateException("Chunks are being iterated");
-        }
-    }
-
-    /**
      * Finishes a chunk whose arrays have been copied to the staging file: when it fits in the limit it is read back,
      * and otherwise it is described so that it can be divided.
      *
@@ -927,9 +964,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
         if (vertexCount <= maxVertices) {
             stager.fill(chunk);
             completeChunk(chunk, state);
-            result = new ChunkResult(chunk, null);
+            result = new ChunkResult(chunk, null, state.animation());
         } else {
-            result = new ChunkResult(null, stager.describe(chunk, vertexCount, state.colorComponents));
+            final var stored = stager.describe(chunk, vertexCount, state.colorComponents);
+            result = new ChunkResult(null, stored, state.animated
+                    ? stager.describeAnimation(state.node, state.skin, chunk, state.influences, vertexCount) : null);
         }
         chunksRead++;
         return result;
@@ -1127,8 +1166,115 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             case JsonV2Format.KEY_FLOAT_COLORS ->
                     chunk.setFloatColorData(readFloats(expected(state.vertexCount, state.colorComponents)));
             case JsonV2Format.KEY_ATTRIBUTES -> readAttributes(chunk, state);
+            default -> readAnimationMember(name, chunk, state);
+        }
+    }
+
+    /**
+     * Reads the value of a member of the animation data of a chunk, or skips an unknown member.
+     *
+     * @param name  name of the member, already consumed.
+     * @param chunk chunk to be updated.
+     * @param state values of the chunk that are not stored in it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    private void readAnimationMember(final String name, final DataChunk chunk, final ChunkState state)
+            throws IOException, GeometryDataException {
+        switch (name) {
+            case JsonV2Format.KEY_NODE -> state.node = readNonNegativeInt(name);
+            case JsonV2Format.KEY_SKIN -> state.skin = readNonNegativeInt(name);
+            case JsonV2Format.KEY_INFLUENCES_PER_VERTEX -> {
+                state.influences = parser.nextInt();
+                if (state.influences < DataChunk.MIN_INFLUENCES_PER_VERTEX) {
+                    throw new GeometryDataException("Invalid number of influences " + state.influences);
+                }
+            }
+            case JsonV2Format.KEY_JOINT_PALETTE -> chunk.setJointPalette(readPalette());
+            case JsonV2Format.KEY_JOINT_INDICES ->
+                    chunk.setJointIndicesData(readShorts(expected(state.vertexCount, state.influences)));
+            case JsonV2Format.KEY_JOINT_WEIGHTS ->
+                    chunk.setJointWeightsData(readFloats(expected(state.vertexCount, state.influences)));
+            case JsonV2Format.KEY_MORPH_TARGETS -> chunk.setMorphTargets(readMorphTargets(state.vertexCount));
             default -> parser.skipValue();
         }
+    }
+
+    /**
+     * Reads a joint palette.
+     *
+     * @return joints of the palette.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the palette is not valid.
+     */
+    private int[] readPalette() throws IOException, GeometryDataException {
+        final var values = readShorts(-1);
+        final var result = new int[values.length];
+        for (var i = 0; i < values.length; i++) {
+            result[i] = Short.toUnsignedInt(values[i]);
+        }
+        return result;
+    }
+
+    /**
+     * Reads unsigned shorts, written as numbers or as base64.
+     *
+     * @param elements expected number of values, or -1.
+     * @return the values, whose bits are those of the unsigned shorts.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private short[] readShorts(final long elements) throws IOException, GeometryDataException {
+        final var expected = arrayLength(elements);
+        if (isBase64Allowed() && parser.peek() == JsonParser.Token.STRING) {
+            checkBase64Capacity(expected, SHORT_BYTES);
+            final var sink = new ShortSink(expected);
+            parser.nextBase64(sink);
+            return sink.result();
+        }
+        final var values = parser.nextInts(expected);
+        final var result = new short[values.length];
+        for (var i = 0; i < values.length; i++) {
+            if (values[i] < 0 || values[i] > SHORT_MASK) {
+                throw new GeometryDataException("Joint out of the range 0 to " + SHORT_MASK);
+            }
+            result[i] = (short) values[i];
+        }
+        return result;
+    }
+
+    /**
+     * Reads the morph targets of a chunk held in the heap.
+     *
+     * @param vertexCount declared number of vertices, or -1.
+     * @return the morph targets.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a morph target is not valid.
+     */
+    private List<MorphTarget> readMorphTargets(final int vertexCount) throws IOException, GeometryDataException {
+        final var targets = JsonMorphTarget.parse(parser, () -> readDeltas(vertexCount));
+        final var result = new ArrayList<MorphTarget>(targets.size());
+        for (final var target : targets) {
+            result.add(new MorphTarget(target.name(), target.defaultWeight(), target.positions(),
+                    target.normals()));
+        }
+        return result;
+    }
+
+    /**
+     * Reads an array of deltas of a morph target.
+     *
+     * @param vertexCount declared number of vertices, or -1.
+     * @return the deltas.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private float[] readDeltas(final int vertexCount) throws IOException, GeometryDataException {
+        final var result = readFloats(expected(vertexCount, XYZ));
+        if (result.length % XYZ != 0) {
+            throw new GeometryDataException("The length of the deltas is not a multiple of 3");
+        }
+        return result;
     }
 
     /**
@@ -1338,6 +1484,9 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
         if (state.colorComponents >= 0) {
             chunk.setColorComponents(state.colorComponents);
         }
+        if (state.influences >= 0) {
+            chunk.setInfluencesPerVertex(state.influences);
+        }
         if (!chunk.isPrimitiveTypeAvailable()) {
             chunk.setPrimitiveType(indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS);
         }
@@ -1511,6 +1660,35 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
          * Declared maximum corner, or null.
          */
         private float[] maxCorner;
+
+        /**
+         * Indicates that the chunk has some member of animation data.
+         */
+        private boolean animated;
+
+        /**
+         * Index of the node, or -1.
+         */
+        private int node = -1;
+
+        /**
+         * Index of the skin, or -1.
+         */
+        private int skin = -1;
+
+        /**
+         * Declared number of influences of each vertex, or -1.
+         */
+        private int influences = -1;
+
+        /**
+         * Gets the animation data of a chunk held in the heap.
+         *
+         * @return node and skin of the chunk, or null if the chunk does not have animation data.
+         */
+        private StoredAnimation animation() {
+            return animated ? new StoredAnimation(node, skin, null, null, null, List.of()) : null;
+        }
     }
 
     /**
@@ -1653,31 +1831,32 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     }
 
     /**
-     * Sink of unsigned bytes, as shorts.
+     * Sink whose values are kept in an array of shorts.
      */
-    private static final class ByteSink extends ArraySink {
+    private abstract static class ShortArraySink extends ArraySink {
 
         /**
-         * Values received.
+         * Values decoded so far.
          */
         private short[] values;
 
         /**
          * Constructor.
          *
-         * @param expected expected number of elements, or -1 if it is not known.
+         * @param elementSize size of each value in bytes.
+         * @param expected    expected number of values, or -1.
          */
-        ByteSink(final int expected) {
-            super(1, expected);
+        ShortArraySink(final int elementSize, final int expected) {
+            super(elementSize, expected);
         }
 
         /**
-         * Gets the values.
+         * Gets the decoded values.
          *
-         * @return array with exactly the values received.
-         * @throws GeometryDataException if the number of values is not the expected one.
+         * @return the values.
+         * @throws GeometryDataException if there are less values than expected.
          */
-        short[] result() throws GeometryDataException {
+        final short[] result() throws GeometryDataException {
             final var count = finish();
             if (values == null) {
                 return new short[0];
@@ -1685,20 +1864,65 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             return count == values.length ? values : Arrays.copyOf(values, count);
         }
 
+        /**
+         * Gets the array where values are decoded.
+         *
+         * @return the array, which is null until the first block is accepted.
+         */
+        final short[] target() {
+            return values;
+        }
+
         @Override
-        void allocate(final int capacity) {
+        final void allocate(final int capacity) {
             values = values == null ? new short[capacity] : Arrays.copyOf(values, capacity);
         }
 
         @Override
-        int capacity() {
+        final int capacity() {
             return values == null ? 0 : values.length;
+        }
+    }
+
+    /**
+     * Sink of unsigned shorts in little-endian.
+     */
+    private static final class ShortSink extends ShortArraySink {
+
+        /**
+         * Constructor.
+         *
+         * @param expected expected number of values, or -1.
+         */
+        ShortSink(final int expected) {
+            super(Short.BYTES, expected);
+        }
+
+        @Override
+        void copy(final byte[] block, final int length, final int offset) {
+            ByteBuffer.wrap(block, 0, length).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                    .get(target(), offset, length / Short.BYTES);
+        }
+    }
+
+    /**
+     * Sink of unsigned bytes.
+     */
+    private static final class ByteSink extends ShortArraySink {
+
+        /**
+         * Constructor.
+         *
+         * @param expected expected number of values, or -1.
+         */
+        ByteSink(final int expected) {
+            super(1, expected);
         }
 
         @Override
         void copy(final byte[] block, final int length, final int offset) {
             for (var i = 0; i < length; i++) {
-                values[offset + i] = (short) (block[i] & BYTE_MASK);
+                target()[offset + i] = (short) (block[i] & BYTE_MASK);
             }
         }
     }

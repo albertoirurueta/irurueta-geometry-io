@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -1580,6 +1581,109 @@ class FormatConversionTest {
             """;
 
     /**
+     * glTF document with node animation, a skin, a morph target, a camera, an animated colour and an animated
+     * visibility. Its buffer is inserted as a data URI.
+     */
+    private static final String ANIMATED_GLTF = """
+            {"asset":{"version":"2.0"},
+            "extensionsUsed":["KHR_animation_pointer","KHR_node_visibility"],
+            "scene":0,"scenes":[{"nodes":[0,1,3]}],
+            "nodes":[
+            {"name":"body","mesh":0,"skin":0,"extensions":{"KHR_node_visibility":{"visible":true}}},
+            {"name":"hip","children":[2],"translation":[0.1,0.2,0.3],"rotation":[0.0,0.6,0.0,0.8]},
+            {"name":"knee","translation":[0.0,1.0,0.0],"scale":[1.0,2.0,1.0]},
+            {"name":"eye","camera":0,"translation":[0.0,0.0,5.0]}],
+            "cameras":[{"type":"perspective","perspective":{"yfov":0.8,"aspectRatio":1.5,"znear":0.1,"zfar":50.0}}],
+            "skins":[{"joints":[1,2]}],
+            "materials":[{"name":"paint","pbrMetallicRoughness":{"baseColorFactor":[1.0,0.5,0.25,1.0]}}],
+            "meshes":[{"weights":[0.25],"primitives":[{"material":0,"indices":4,
+            "attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"targets":[{"POSITION":3}]}]}],
+            "animations":[{"name":"walk",
+            "samplers":[{"input":5,"output":6},{"input":5,"output":7},{"input":5,"output":8},
+            {"input":5,"output":9,"interpolation":"STEP"}],
+            "channels":[
+            {"sampler":0,"target":{"node":2,"path":"translation"}},
+            {"sampler":1,"target":{"node":0,"path":"weights"}},
+            {"sampler":2,"target":{"path":"pointer","extensions":{"KHR_animation_pointer":
+            {"pointer":"/materials/0/pbrMetallicRoughness/baseColorFactor"}}}},
+            {"sampler":3,"target":{"path":"pointer","extensions":{"KHR_animation_pointer":
+            {"pointer":"/nodes/0/extensions/KHR_node_visibility/visible"}}}}]}],
+            "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+            {"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},
+            {"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"},
+            {"bufferView":3,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[0,0,1]},
+            {"bufferView":4,"componentType":5123,"count":3,"type":"SCALAR"},
+            {"bufferView":5,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},
+            {"bufferView":6,"componentType":5126,"count":2,"type":"VEC3"},
+            {"bufferView":7,"componentType":5126,"count":2,"type":"SCALAR"},
+            {"bufferView":8,"componentType":5126,"count":2,"type":"VEC4"},
+            {"bufferView":9,"componentType":5121,"count":2,"type":"SCALAR"}],
+            "bufferViews":[
+            {"buffer":0,"byteOffset":0,"byteLength":36},
+            {"buffer":0,"byteOffset":36,"byteLength":12},
+            {"buffer":0,"byteOffset":48,"byteLength":48},
+            {"buffer":0,"byteOffset":96,"byteLength":36},
+            {"buffer":0,"byteOffset":132,"byteLength":6},
+            {"buffer":0,"byteOffset":140,"byteLength":8},
+            {"buffer":0,"byteOffset":148,"byteLength":24},
+            {"buffer":0,"byteOffset":172,"byteLength":8},
+            {"buffer":0,"byteOffset":180,"byteLength":32},
+            {"buffer":0,"byteOffset":212,"byteLength":2}],
+            "buffers":[{"byteLength":216,"uri":"data:application/octet-stream;base64,%s"}]}
+            """;
+
+    /**
+     * Size of the buffer of {@link #ANIMATED_GLTF}.
+     */
+    private static final int ANIMATED_GLTF_BUFFER_SIZE = 216;
+
+    /**
+     * Name of the file of {@link #ANIMATED_GLTF}.
+     */
+    private static final String ANIMATED_GLTF_NAME = "animated.gltf";
+
+    /**
+     * Positions of the three vertices of {@link #ANIMATED_GLTF}.
+     */
+    private static final float[] ANIMATED_POSITIONS = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+
+    /**
+     * Joints of the three vertices of {@link #ANIMATED_GLTF}.
+     */
+    private static final byte[] ANIMATED_JOINTS = {0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0};
+
+    /**
+     * Weights of the three vertices of {@link #ANIMATED_GLTF}.
+     */
+    private static final float[] ANIMATED_WEIGHTS = {1.0f, 0.0f, 0.0f, 0.0f, 0.25f, 0.75f, 0.0f, 0.0f, 1.0f, 0.0f,
+            0.0f, 0.0f};
+
+    /**
+     * Position deltas of the morph target of {@link #ANIMATED_GLTF}.
+     */
+    private static final float[] ANIMATED_DELTAS = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f};
+
+    /**
+     * Indices of the triangle of {@link #ANIMATED_GLTF}, padded to 4 bytes.
+     */
+    private static final short[] ANIMATED_INDICES = {0, 1, 2, 0};
+
+    /**
+     * Keyframes of {@link #ANIMATED_GLTF}: two times, two translations, two morph weights and two colours.
+     */
+    private static final float[] ANIMATED_KEYFRAMES = {
+            0.0f, 1.0f,
+            0.0f, 1.0f, 0.0f, 0.5f, 1.5f, 0.25f,
+            0.0f, 1.0f,
+            1.0f, 0.5f, 0.25f, 1.0f, 0.0f, 0.25f, 1.0f, 0.5f};
+
+    /**
+     * Visibility keyframes of {@link #ANIMATED_GLTF}, visible and then hidden, padded to 4 bytes.
+     */
+    private static final byte[] ANIMATED_VISIBILITY = {1, 0, 0, 0};
+
+    /**
      * Folder where the files are created.
      */
     @TempDir
@@ -2471,6 +2575,36 @@ class FormatConversionTest {
     }
 
     /**
+     * Checks that a scene with node animation, a skin, a morph target, a camera, an animated colour and an animated
+     * visibility gives the same poses at several times after converting glTF to binary, to JSON and to binary again.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenAnimatedGltfGoesThroughBinaryAndJson_keepsScenePoses() throws Exception {
+        final var source = createAnimatedGltf(folder);
+
+        assertSceneKeptThroughBinaryAndJson(source);
+    }
+
+    /**
+     * Checks that the scenes of glTF samples give the same poses at several times after converting glTF to binary, to
+     * JSON and to binary again.
+     *
+     * @param name sample to be converted.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"gltf/RiggedSimple.glb", "gltf/RiggedFigure.glb", "gltf/SimpleSkin.gltf",
+        "gltf/AnimatedMorphCube.glb", "gltf/SimpleMorph.gltf", "gltf/BoxAnimated.glb",
+        "gltf/InterpolationTest.glb", "gltf/AnimatedColorsCube.glb", "gltf/CubeVisibility.glb"})
+    void write_whenGltfSampleGoesThroughBinaryAndJson_keepsScenePoses(final String name) throws Exception {
+        final var source = TestFiles.get(name);
+
+        assertSceneKeptThroughBinaryAndJson(source);
+    }
+
+    /**
      * Gets the name of a chunk.
      *
      * @param chunk chunk to be read.
@@ -2515,6 +2649,41 @@ class FormatConversionTest {
             }
         }
         return result;
+    }
+
+    /**
+     * Writes a glTF file with the features of {@link #ANIMATED_GLTF}.
+     *
+     * @param dir folder of the file.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File createAnimatedGltf(final Path dir) throws IOException {
+        final var buffer = ByteBuffer.allocate(ANIMATED_GLTF_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        putFloats(buffer, ANIMATED_POSITIONS);
+        buffer.put(ANIMATED_JOINTS);
+        putFloats(buffer, ANIMATED_WEIGHTS);
+        putFloats(buffer, ANIMATED_DELTAS);
+        for (final var index : ANIMATED_INDICES) {
+            buffer.putShort(index);
+        }
+        putFloats(buffer, ANIMATED_KEYFRAMES);
+        buffer.put(ANIMATED_VISIBILITY);
+
+        return writeText(dir, ANIMATED_GLTF_NAME,
+                String.format(ANIMATED_GLTF, Base64.getEncoder().encodeToString(buffer.array())));
+    }
+
+    /**
+     * Puts floats in a buffer.
+     *
+     * @param buffer buffer.
+     * @param values values.
+     */
+    private static void putFloats(final ByteBuffer buffer, final float... values) {
+        for (final var value : values) {
+            buffer.putFloat(value);
+        }
     }
 
     /**
@@ -2748,6 +2917,65 @@ class FormatConversionTest {
     private static boolean isPointCloud(final Target target) {
         return target == Target.XYZ || target == Target.PCD_ASCII || target == Target.PCD_BINARY
                 || target == Target.LAS || target == Target.E57 || target == Target.SPLAT || target == Target.SPZ;
+    }
+
+    /**
+     * Converts an animated file to binary, the result to JSON and the result to binary again, and checks the scene and
+     * the chunks of both binary files against those of the source, with matrices compared within 1e-12, and that both
+     * files have the same length.
+     *
+     * @param source animated file.
+     * @throws Exception if something fails.
+     */
+    private void assertSceneKeptThroughBinaryAndJson(final File source) throws Exception {
+        final var first = folder.resolve("first.bin").toFile();
+        final var json = folder.resolve("middle.json").toFile();
+        final var second = folder.resolve("second.bin").toFile();
+        final Scene scene;
+        final List<DataChunk> chunks;
+        try (final var reader = SceneTestSources.animatedReader(source)) {
+            chunks = SceneTestSources.readAll(reader);
+            scene = ((AnimatableReader) reader).getScene();
+        }
+
+        try (final var reader = SceneTestSources.animatedReader(source)) {
+            final var writer = new BinaryWriter(reader, first);
+            writer.setScene(scene);
+            writer.write();
+        }
+        try (final var reader = new BinaryReader(first); final var out = new FileOutputStream(json)) {
+            reader.setAnimationEnabled(true);
+            SceneTestSources.readAll(reader);
+            final var readScene = reader.getScene();
+            final var writer = new JsonWriter(reader, out);
+            writer.setScene(readScene);
+            writer.write();
+        }
+        try (final var reader = new JsonReader(json)) {
+            reader.setAnimationEnabled(true);
+            SceneTestSources.readAll(reader);
+            final var readScene = reader.getScene();
+            final var writer = new BinaryWriter(reader, second);
+            writer.setScene(readScene);
+            writer.write();
+        }
+
+        for (final var file : List.of(first, second)) {
+            try (final var reader = new BinaryReader(file)) {
+                reader.setAnimationEnabled(true);
+                final var actual = SceneTestSources.readAll(reader);
+                final var actualScene = reader.getScene();
+
+                SceneSamples.assertSameScene(scene, actualScene);
+                SceneSamples.assertSamePoses(scene, actualScene);
+                assertEquals(chunks.size(), actual.size());
+                for (var i = 0; i < actual.size(); i++) {
+                    SceneTestSources.assertAnimatedChunk(scene, chunks.get(i), actualScene, actual.get(i));
+                }
+            }
+        }
+        // the bytes can differ in the last bit of transforms, which are normalized again each time they are read
+        assertEquals(first.length(), second.length());
     }
 
     /**

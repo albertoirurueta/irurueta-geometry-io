@@ -21,12 +21,14 @@ import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
 import com.irurueta.geometry.io.internal.core.ChunkChecks;
 import com.irurueta.geometry.io.internal.core.ChunkTransformer;
 import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -40,6 +42,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
@@ -50,6 +53,9 @@ import java.util.zip.CRC32;
  * The file is written through a single reusable buffer, so memory does not depend on the size of the mesh. The only
  * data that grows with the file are the entries of the table of contents (24 bytes per chunk). The header is written
  * last, and it is made of zeros until then, so a file whose writing failed is never taken as valid.
+ * <p>
+ * A scene set with {@link #setScene(Scene, SceneReferences)} is written by {@link #finish()} after the materials, and
+ * chunks written after it also store their node, skin, joint palette, influences and morph targets.
  * <p>
  * Sections are written in the order they arrive. The materials are kept in memory (encoded and by content, so they
  * are stored once) until {@link #finish()} writes them, followed by the table of contents and the header.
@@ -165,6 +171,26 @@ public final class BinaryV3Writer implements Closeable {
     private final Map<ByteBuffer, Integer> materialIndices = new HashMap<>();
 
     /**
+     * Index of each material of the scene, by instance. It is empty without a scene.
+     */
+    private final Map<Material, Integer> sceneMaterialIndices = new IdentityHashMap<>();
+
+    /**
+     * Scene to write, or null if there is none.
+     */
+    private Scene scene;
+
+    /**
+     * Resolution of the chunks to the scene, or null if there is no scene.
+     */
+    private SceneReferences sceneReferences;
+
+    /**
+     * Number of materials of the scene, which are the first ones of the file.
+     */
+    private int sceneMaterialCount;
+
+    /**
      * CRC32 of the section being written.
      */
     private final CRC32 sectionCrc = new CRC32();
@@ -235,11 +261,41 @@ public final class BinaryV3Writer implements Closeable {
     }
 
     /**
+     * Sets the scene to write. Its materials become the first ones of the file, in order and without merging those
+     * with the same content, so that the index of a material in the file is its index in the scene. It must be called
+     * once, before the first chunk is written. Chunks written afterwards store their node, skin, joint palette,
+     * influences and morph targets.
+     *
+     * @param newScene   scene to write. Must not be null.
+     * @param references resolution of the chunks to the scene, which gives the materials to store.
+     * @throws IllegalStateException if a material or a chunk has been added already.
+     */
+    public void setScene(final Scene newScene, final SceneReferences references) {
+        if (scene != null || chunkEntries.count > 0 || !materials.isEmpty()) {
+            throw new IllegalStateException("The scene must be set once, before writing any chunk");
+        }
+        scene = newScene;
+        sceneReferences = references;
+        for (final var material : references.materials()) {
+            sceneMaterialIndices.put(material, materials.size());
+            materials.add(encodeMaterial(material));
+        }
+        sceneMaterialCount = materials.size();
+        // chunks can also refer to the materials of the scene that was set
+        final var ownMaterials = newScene.getMaterials();
+        for (var i = 0; i < ownMaterials.size(); i++) {
+            sceneMaterialIndices.putIfAbsent(ownMaterials.get(i), i);
+        }
+    }
+
+    /**
      * Writes a chunk as a section.
      *
      * @param chunk chunk to write.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the chunk is not consistent.
+     * @throws GeometryDataException if the chunk is not consistent or, when there is a scene, if its node or skin are
+     *                               not in the scene or its joint palette has a value that does not fit in an unsigned
+     *                               short.
      */
     public void writeChunk(final DataChunk chunk) throws IOException, GeometryDataException {
         final var coords = chunk.getVerticesCoordinatesData();
@@ -304,6 +360,9 @@ public final class BinaryV3Writer implements Closeable {
             attribute.bytes = extraNames.get(i);
             attributes.add(attribute);
         }
+        if (sceneReferences != null) {
+            addAnimatedAttributes(attributes, chunk, vertexCount);
+        }
 
         final var withNames = !extraAttributes.isEmpty();
         final var descriptorSize = withNames ? BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME
@@ -359,6 +418,10 @@ public final class BinaryV3Writer implements Closeable {
 
         for (final var attribute : attributes) {
             writeZeros(start + attribute.offset - position);
+            if (attribute.content != null) {
+                attribute.content.write();
+                continue;
+            }
             switch (attribute.semantic) {
                 case BinaryV3Format.SEMANTIC_POSITIONS -> writeFloats(coords);
                 case BinaryV3Format.SEMANTIC_NORMALS -> writeFloats(normals);
@@ -412,7 +475,8 @@ public final class BinaryV3Writer implements Closeable {
     }
 
     /**
-     * Writes the materials, the table of contents and the header. The file is complete after this method.
+     * Writes the materials, the scene and its animations if there is one, the table of contents and the header. The
+     * file is complete after this method.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -424,11 +488,20 @@ public final class BinaryV3Writer implements Closeable {
             endSection(materialEntries, start);
         }
 
-        final var entryCount = chunkEntries.count + materialEntries.count + textureEntries.count;
+        final var sceneEntries = new Entries();
+        final var animationEntries = new Entries();
+        if (scene != null) {
+            writeScene(sceneEntries, animationEntries);
+        }
+
+        final var entryCount = chunkEntries.count + materialEntries.count + textureEntries.count
+                + sceneEntries.count + animationEntries.count;
         final var tocOffset = beginSection();
         writeEntries(BinaryV3Format.SECTION_CHUNK, chunkEntries);
         writeEntries(BinaryV3Format.SECTION_MATERIAL, materialEntries);
         writeEntries(BinaryV3Format.SECTION_TEXTURE, textureEntries);
+        writeEntries(BinaryV3Format.SECTION_SCENE, sceneEntries);
+        writeEntries(BinaryV3Format.SECTION_ANIMATION, animationEntries);
         final var tocCrc = flushSection();
         flush();
 
@@ -458,12 +531,115 @@ public final class BinaryV3Writer implements Closeable {
     }
 
     /**
-     * Registers a material, which is stored once by content.
+     * Writes zeros up to the next aligned position.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void writePadding() throws IOException {
+        writeZeros(BinaryV3Format.align(position) - position);
+    }
+
+    /**
+     * Writes a 32-bit integer.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    void putInt(final int value) throws IOException {
+        ensure(Integer.BYTES);
+        buffer.putInt(value);
+        position += Integer.BYTES;
+    }
+
+    /**
+     * Writes a 64-bit float.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    void putDouble(final double value) throws IOException {
+        ensure(Double.BYTES);
+        buffer.putDouble(value);
+        position += Double.BYTES;
+    }
+
+    /**
+     * Writes a 16-bit integer.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    void putShort(final short value) throws IOException {
+        ensure(Short.BYTES);
+        buffer.putShort(value);
+        position += Short.BYTES;
+    }
+
+    /**
+     * Writes floats, using a view of the buffer.
+     *
+     * @param values values to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    void writeFloats(final float[] values) throws IOException {
+        var done = 0;
+        while (done < values.length) {
+            ensure(Float.BYTES);
+            final var n = Math.min(values.length - done, buffer.remaining() / Float.BYTES);
+            buffer.asFloatBuffer().put(values, done, n);
+            buffer.position(buffer.position() + n * Float.BYTES);
+            position += (long) n * Float.BYTES;
+            done += n;
+        }
+    }
+
+    /**
+     * Writes zeros.
+     *
+     * @param count number of zeros.
+     * @throws IOException if an I/O error occurs.
+     */
+    void writeZeros(final long count) throws IOException {
+        var remaining = count;
+        while (remaining > 0) {
+            ensure(1);
+            final var n = (int) Math.min(remaining, buffer.remaining());
+            final var start = buffer.position();
+            Arrays.fill(buffer.array(), start, start + n, (byte) 0);
+            buffer.position(start + n);
+            position += n;
+            remaining -= n;
+        }
+    }
+
+    /**
+     * Writes bytes.
+     *
+     * @param bytes bytes to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    void writeBytes(final byte[] bytes) throws IOException {
+        var done = 0;
+        while (done < bytes.length) {
+            ensure(1);
+            final var n = Math.min(bytes.length - done, buffer.remaining());
+            buffer.put(bytes, done, n);
+            position += n;
+            done += n;
+        }
+    }
+
+    /**
+     * Registers a material, which is stored once by content. Materials of the scene keep their own position.
      *
      * @param material material to register.
      * @return position of the material among the materials of the file.
      */
     private int registerMaterial(final Material material) {
+        final var sceneIndex = sceneMaterialIndices.get(material);
+        if (sceneIndex != null) {
+            return sceneIndex;
+        }
         final var bytes = encodeMaterial(material);
         final var key = ByteBuffer.wrap(bytes);
         final var existing = materialIndices.get(key);
@@ -474,6 +650,47 @@ public final class BinaryV3Writer implements Closeable {
         materials.add(bytes);
         materialIndices.put(key, index);
         return index;
+    }
+
+    /**
+     * Adds the descriptors of the animation data of a chunk.
+     *
+     * @param attributes  list of descriptors.
+     * @param chunk       chunk, already checked.
+     * @param vertexCount number of vertices of the chunk.
+     * @throws GeometryDataException if the node or the skin are not in the scene, or the joint palette is not valid.
+     */
+    private void addAnimatedAttributes(
+            final List<Attribute> attributes, final DataChunk chunk, final int vertexCount)
+            throws GeometryDataException {
+        final var node = sceneReferences.nodeOf(chunk);
+        final var skin = sceneReferences.skinOf(chunk);
+        for (final var array : BinaryV3ChunkAnimationWriter.arraysOf(this, chunk, node, skin, vertexCount, order)) {
+            final var attribute = new Attribute(array.semantic(), array.type(), array.components(), array.count(),
+                    array.size());
+            attribute.content = array.content();
+            attributes.add(attribute);
+        }
+    }
+
+    /**
+     * Writes the section of the scene and one section for each of its animations.
+     *
+     * @param sceneEntries     entries where the section of the scene is added.
+     * @param animationEntries entries where the sections of the animations are added.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeScene(final Entries sceneEntries, final Entries animationEntries) throws IOException {
+        final var sceneWriter = new BinaryV3SceneWriter(this);
+        final var start = beginSection();
+        sceneWriter.writeScene(scene, sceneMaterialCount);
+        endSection(sceneEntries, start);
+
+        for (final var animation : scene.getAnimations()) {
+            final var animationStart = beginSection();
+            sceneWriter.writeAnimation(animation);
+            endSection(animationEntries, animationStart);
+        }
     }
 
     /**
@@ -826,18 +1043,6 @@ public final class BinaryV3Writer implements Closeable {
     }
 
     /**
-     * Writes a 32-bit integer.
-     *
-     * @param value value.
-     * @throws IOException if an I/O error occurs.
-     */
-    private void putInt(final int value) throws IOException {
-        ensure(Integer.BYTES);
-        buffer.putInt(value);
-        position += Integer.BYTES;
-    }
-
-    /**
      * Writes a 64-bit integer.
      *
      * @param value value.
@@ -859,72 +1064,6 @@ public final class BinaryV3Writer implements Closeable {
         ensure(Float.BYTES);
         buffer.putFloat(value);
         position += Float.BYTES;
-    }
-
-    /**
-     * Writes a 64-bit float.
-     *
-     * @param value value.
-     * @throws IOException if an I/O error occurs.
-     */
-    private void putDouble(final double value) throws IOException {
-        ensure(Double.BYTES);
-        buffer.putDouble(value);
-        position += Double.BYTES;
-    }
-
-    /**
-     * Writes zeros.
-     *
-     * @param count number of zeros.
-     * @throws IOException if an I/O error occurs.
-     */
-    private void writeZeros(final long count) throws IOException {
-        var remaining = count;
-        while (remaining > 0) {
-            ensure(1);
-            final var n = (int) Math.min(remaining, buffer.remaining());
-            final var start = buffer.position();
-            Arrays.fill(buffer.array(), start, start + n, (byte) 0);
-            buffer.position(start + n);
-            position += n;
-            remaining -= n;
-        }
-    }
-
-    /**
-     * Writes bytes.
-     *
-     * @param bytes bytes to write.
-     * @throws IOException if an I/O error occurs.
-     */
-    private void writeBytes(final byte[] bytes) throws IOException {
-        var done = 0;
-        while (done < bytes.length) {
-            ensure(1);
-            final var n = Math.min(bytes.length - done, buffer.remaining());
-            buffer.put(bytes, done, n);
-            position += n;
-            done += n;
-        }
-    }
-
-    /**
-     * Writes floats, using a view of the buffer.
-     *
-     * @param values values to write.
-     * @throws IOException if an I/O error occurs.
-     */
-    private void writeFloats(final float[] values) throws IOException {
-        var done = 0;
-        while (done < values.length) {
-            ensure(Float.BYTES);
-            final var n = Math.min(values.length - done, buffer.remaining() / Float.BYTES);
-            buffer.asFloatBuffer().put(values, done, n);
-            buffer.position(buffer.position() + n * Float.BYTES);
-            position += (long) n * Float.BYTES;
-            done += n;
-        }
     }
 
     /**
@@ -1053,6 +1192,11 @@ public final class BinaryV3Writer implements Closeable {
          * Offset of the name of an extra attribute from the start of the section.
          */
         private long nameOffset;
+
+        /**
+         * Writer of the array, for the arrays of the animation data, or null.
+         */
+        private BinaryV3ChunkAnimationWriter.Content content;
 
         /**
          * Constructor.

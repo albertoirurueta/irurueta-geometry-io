@@ -20,7 +20,9 @@ import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.VertexAttribute;
@@ -28,6 +30,7 @@ import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
 import com.irurueta.geometry.io.internal.core.BoundingBox;
 import com.irurueta.geometry.io.internal.core.ChunkChecks;
 import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,7 +43,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.IntUnaryOperator;
 
 /**
  * Writes a JSON v2 document to a stream, in the order of the specification: format and version, textures, chunks,
@@ -71,6 +77,11 @@ public final class JsonV2Writer {
      * Maximum value of a colour component.
      */
     private static final int MAX_COLOR = 255;
+
+    /**
+     * Maximum value of a joint of a palette.
+     */
+    private static final int MAX_JOINT = 0xFFFF;
 
     /**
      * Size of the side of a transform matrix.
@@ -133,6 +144,11 @@ public final class JsonV2Writer {
     private final HashMap<String, Integer> materialIndices = new HashMap<>();
 
     /**
+     * Index of each material of the scene, by instance. They are not merged by content.
+     */
+    private final Map<Material, Integer> sceneMaterialIndices = new IdentityHashMap<>();
+
+    /**
      * Bounding box of all chunks.
      */
     private final BoundingBox boundingBox = new BoundingBox();
@@ -168,6 +184,21 @@ public final class JsonV2Writer {
     private boolean hasVertices;
 
     /**
+     * Scene that is written, or null.
+     */
+    private Scene scene;
+
+    /**
+     * Resolves the references of chunks to the scene, or null if there is no scene.
+     */
+    private SceneReferences sceneReferences;
+
+    /**
+     * Number of materials of the scene, which are the first ones of the document.
+     */
+    private int sceneMaterialCount;
+
+    /**
      * Constructor.
      *
      * @param stream       stream where the document is written. It is not closed.
@@ -177,6 +208,32 @@ public final class JsonV2Writer {
     public JsonV2Writer(final OutputStream stream, final boolean base64Arrays) {
         this.stream = stream;
         this.base64Arrays = base64Arrays;
+    }
+
+    /**
+     * Sets the scene to be written by {@link #finish()}. Its materials are registered first, in the order of the scene
+     * and without merging those that are equal, so the index of a material in the document is its index in the scene.
+     * It must be called once, before {@link #beginChunks()}.
+     *
+     * @param newScene   scene to be written.
+     * @param references resolves the references of chunks to the scene, and gives its materials.
+     * @throws GeometryDataException if a name of the scene is too long or a transform has a value that is not finite.
+     * @throws IllegalStateException if a scene has been set already, or chunks have been started or written.
+     */
+    public void setScene(final Scene newScene, final SceneReferences references) throws GeometryDataException {
+        if (state > STATE_TEXTURES || scene != null) {
+            throw new IllegalStateException("The scene must be set once and before the chunks");
+        }
+        JsonV2SceneWriter.check(newScene);
+        final var sceneMaterials = references.materials();
+        for (var i = 0; i < sceneMaterials.size(); i++) {
+            materials.add(encodeMaterial(sceneMaterials.get(i)));
+            sceneMaterialIndices.put(sceneMaterials.get(i), i);
+            sceneMaterialIndices.putIfAbsent(newScene.getMaterials().get(i), i);
+        }
+        sceneMaterialCount = sceneMaterials.size();
+        scene = newScene;
+        sceneReferences = references;
     }
 
     /**
@@ -245,7 +302,8 @@ public final class JsonV2Writer {
      * @param chunk chunk to write.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the chunk is not consistent, has colours out of 0 to 255, a name that is too
-     *                               long or a transform with non-finite values.
+     *                               long or a transform with non-finite values, or, with a scene, a reference that
+     *                               cannot be resolved or a joint of the palette over 65535.
      * @throws IllegalStateException if chunks cannot be written now.
      */
     public void writeChunk(final DataChunk chunk) throws IOException, GeometryDataException {
@@ -261,6 +319,13 @@ public final class JsonV2Writer {
         final var indices = chunk.getIndicesData();
         final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()
                 : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;
+        var nodeIndex = -1;
+        var skinIndex = -1;
+        if (scene != null) {
+            nodeIndex = sceneReferences.nodeOf(chunk);
+            skinIndex = sceneReferences.skinOf(chunk);
+            checkAnimation(chunk);
+        }
         final var material = chunk.getMaterial();
         final var materialIndex = material != null ? registerMaterial(material) : -1;
 
@@ -308,12 +373,15 @@ public final class JsonV2Writer {
         if (chunk.areVertexAttributesAvailable()) {
             writeAttributes(chunk.getVertexAttributes());
         }
+        if (scene != null) {
+            writeAnimation(chunk, nodeIndex, skinIndex);
+        }
         writeByte('}');
         chunkCount++;
     }
 
     /**
-     * Closes the array of chunks and writes the materials, the counts, the global bounding box and the position of
+     * Closes the array of chunks and writes the materials, the scene if there is one, the counts, the global bounding box and the position of
      * the materials. The stream is flushed but not closed.
      *
      * @throws IOException if an I/O error occurs.
@@ -335,7 +403,12 @@ public final class JsonV2Writer {
             }
             writeText(materials.get(i));
         }
-        writeText(']' + nextKey(JsonV2Format.KEY_CHUNK_COUNT) + chunkCount
+        writeByte(']');
+        if (scene != null) {
+            writeText(nextKey(JsonV2Format.KEY_SCENE));
+            new JsonV2SceneWriter(this::writeText).write(scene, sceneMaterialCount);
+        }
+        writeText(nextKey(JsonV2Format.KEY_CHUNK_COUNT) + chunkCount
                 + nextKey(JsonV2Format.KEY_MATERIAL_COUNT) + materials.size()
                 + nextKey(JsonV2Format.KEY_TEXTURE_COUNT) + textureCount);
         if (hasVertices) {
@@ -356,7 +429,7 @@ public final class JsonV2Writer {
      * @param key name of the key.
      * @return comma, quoted key and colon.
      */
-    private static String nextKey(final String key) {
+    static String nextKey(final String key) {
         return COMMA + firstKey(key);
     }
 
@@ -366,7 +439,7 @@ public final class JsonV2Writer {
      * @param key name of the key.
      * @return quoted key and colon.
      */
-    private static String firstKey(final String key) {
+    static String firstKey(final String key) {
         return '"' + key + "\":";
     }
 
@@ -431,6 +504,28 @@ public final class JsonV2Writer {
     }
 
     /**
+     * Checks what the animation data of a chunk can have that the reader does not accept.
+     *
+     * @param chunk chunk to check.
+     * @throws GeometryDataException if a name of a morph target is too long or a joint of the palette is over 65535.
+     */
+    private static void checkAnimation(final DataChunk chunk) throws GeometryDataException {
+        for (final var target : chunk.getMorphTargets()) {
+            if (target.getName() != null) {
+                checkNameLength(target.getName(), "name of a morph target");
+            }
+        }
+        final var palette = chunk.getJointPalette();
+        if (palette != null) {
+            for (final var joint : palette) {
+                if (joint < 0 || joint > MAX_JOINT) {
+                    throw new GeometryDataException("The joint " + joint + " of a palette is over " + MAX_JOINT);
+                }
+            }
+        }
+    }
+
+    /**
      * Checks that all values of a transform are finite.
      *
      * @param matrix matrix of the transform.
@@ -447,12 +542,17 @@ public final class JsonV2Writer {
     }
 
     /**
-     * Registers a material, which is stored once by content (its encoded text).
+     * Registers a material, which is stored once by content (its encoded text). Materials of the scene keep their
+     * own position.
      *
      * @param material material to register.
      * @return position of the material among the materials of the document.
      */
     private int registerMaterial(final Material material) {
+        final var sceneIndex = sceneMaterialIndices.get(material);
+        if (sceneIndex != null) {
+            return sceneIndex;
+        }
         final var text = encodeMaterial(material);
         final var existing = materialIndices.get(text);
         if (existing != null) {
@@ -827,6 +927,101 @@ public final class JsonV2Writer {
                     + nextKey(JsonV2Format.KEY_COMPONENTS) + attribute.getComponents()
                     + nextKey(JsonV2Format.KEY_VALUES));
             writeFloats(attribute.getValues());
+            writeByte('}');
+        }
+        writeByte(']');
+    }
+
+    /**
+     * Writes the animation data of a chunk: its node and skin, its influences and its morph targets.
+     *
+     * @param chunk     chunk being written.
+     * @param nodeIndex index of its node, or -1.
+     * @param skinIndex index of its skin, or -1.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeAnimation(final DataChunk chunk, final int nodeIndex, final int skinIndex)
+            throws IOException {
+        if (nodeIndex >= 0) {
+            writeText(nextKey(JsonV2Format.KEY_NODE) + nodeIndex);
+        }
+        if (skinIndex >= 0) {
+            writeText(nextKey(JsonV2Format.KEY_SKIN) + skinIndex);
+        }
+        final var joints = chunk.getJointIndicesData();
+        if (joints != null) {
+            writeText(nextKey(JsonV2Format.KEY_INFLUENCES_PER_VERTEX) + chunk.getInfluencesPerVertex());
+        }
+        final var palette = chunk.getJointPalette();
+        if (palette != null) {
+            writeText(nextKey(JsonV2Format.KEY_JOINT_PALETTE));
+            writeShorts(palette.length, i -> palette[i]);
+        }
+        if (joints != null) {
+            writeText(nextKey(JsonV2Format.KEY_JOINT_INDICES));
+            writeShorts(joints.length, i -> Short.toUnsignedInt(joints[i]));
+        }
+        writeFloatArray(JsonV2Format.KEY_JOINT_WEIGHTS, chunk.getJointWeightsData());
+        final var targets = chunk.getMorphTargets();
+        if (!targets.isEmpty()) {
+            writeMorphTargets(targets);
+        }
+    }
+
+    /**
+     * Writes unsigned shorts as a JSON array or as a base64 string.
+     *
+     * @param length number of values.
+     * @param values value at each position, from 0 to 65535.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeShorts(final int length, final IntUnaryOperator values) throws IOException {
+        if (base64Arrays) {
+            writeByte('"');
+            final var bytes = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+            final var perBlock = BASE64_BLOCK / Short.BYTES;
+            for (var start = 0; start < length; start += perBlock) {
+                final var end = Math.min(length, start + perBlock);
+                bytes.clear();
+                for (var i = start; i < end; i++) {
+                    bytes.putShort((short) values.applyAsInt(i));
+                }
+                writeBase64(bytes.position());
+            }
+            writeByte('"');
+        } else {
+            writeByte('[');
+            for (var i = 0; i < length; i++) {
+                if (i > 0) {
+                    writeByte(COMMA);
+                }
+                writeText(Integer.toString(values.applyAsInt(i)));
+            }
+            writeByte(']');
+        }
+    }
+
+    /**
+     * Writes the morph targets.
+     *
+     * @param targets morph targets to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeMorphTargets(final List<MorphTarget> targets) throws IOException {
+        writeText(nextKey(JsonV2Format.KEY_MORPH_TARGETS) + '[');
+        var first = true;
+        for (final var target : targets) {
+            if (!first) {
+                writeByte(COMMA);
+            }
+            first = false;
+            writeByte('{');
+            if (target.getName() != null) {
+                writeText(firstKey(JsonV2Format.KEY_NAME) + JsonText.quote(target.getName()) + COMMA);
+            }
+            writeText(firstKey(JsonV2Format.KEY_DEFAULT_WEIGHT) + target.getDefaultWeight());
+            writeFloatArray(JsonV2Format.KEY_POSITIONS, target.getPositionDeltas());
+            writeFloatArray(JsonV2Format.KEY_NORMALS, target.getNormalDeltas());
             writeByte('}');
         }
         writeByte(']');

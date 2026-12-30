@@ -17,13 +17,14 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
+import com.irurueta.geometry.io.internal.json.JsonV2Writer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -366,6 +367,16 @@ class JsonReaderTest {
     private static final int HAND_LIMIT = 3;
 
     /**
+     * Limit of joints of the chunks of the big grid, which is the joints of a triangle with its influences.
+     */
+    private static final int GRID_MAX_JOINTS = 3 * SceneTestSources.GRID_INFLUENCES;
+
+    /**
+     * Limit of vertices that splits the chunks of the sample scene.
+     */
+    private static final int SCENE_SPLIT_VERTICES = 3;
+
+    /**
      * Number of vertices of the documents written by hand.
      */
     private static final int SIX = 6;
@@ -390,6 +401,353 @@ class JsonReaderTest {
      */
     @TempDir
     Path tempDir;
+
+    /**
+     * Checks that the settings of animated reading have the defaults of {@link AnimatableReader} and can be changed.
+     *
+     * @throws Exception if the reader is locked.
+     */
+    @Test
+    void setAnimationEnabled_whenNotLocked_changesSettings() throws Exception {
+        final var reader = new JsonReader();
+
+        assertFalse(reader.isAnimationEnabled());
+        assertEquals(DataChunk.DEFAULT_INFLUENCES_PER_VERTEX, reader.getInfluencesPerVertex());
+        assertEquals(AnimatableReader.UNLIMITED_JOINTS, reader.getMaxJointsInChunk());
+        assertNull(reader.getScene());
+
+        reader.setAnimationEnabled(true);
+        reader.setInfluencesPerVertex(SceneTestSources.GRID_INFLUENCES);
+        reader.setMaxJointsInChunk(GRID_MAX_JOINTS);
+
+        assertTrue(reader.isAnimationEnabled());
+        assertEquals(SceneTestSources.GRID_INFLUENCES, reader.getInfluencesPerVertex());
+        assertEquals(GRID_MAX_JOINTS, reader.getMaxJointsInChunk());
+        assertThrows(IllegalArgumentException.class, () -> reader.setInfluencesPerVertex(0));
+        assertThrows(IllegalArgumentException.class, () -> reader.setMaxJointsInChunk(1));
+    }
+
+    /**
+     * Checks that no setting of animated reading can be changed while reading.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void setAnimationEnabled_whenReading_throwsLockedException() throws Exception {
+        try (final var reader = new JsonReader(writeSampleScene(false))) {
+            reader.read();
+
+            assertThrows(LockedException.class, () -> reader.setAnimationEnabled(true));
+            assertThrows(LockedException.class, () -> reader.setInfluencesPerVertex(1));
+            assertThrows(LockedException.class, () -> reader.setMaxJointsInChunk(GRID_MAX_JOINTS));
+        }
+    }
+
+    /**
+     * Checks that disabling animated reading discards the scene.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void setAnimationEnabled_whenDisabledAfterReading_discardsScene() throws Exception {
+        try (final var reader = new JsonReader(writeSampleScene(false))) {
+            reader.setAnimationEnabled(true);
+            SceneTestSources.readAll(reader);
+            assertNotNull(reader.getScene());
+
+            reader.setAnimationEnabled(false);
+
+            assertNull(reader.getScene());
+        }
+    }
+
+    /**
+     * Checks that a document with a scene is read with the same scene, poses and animation data of its chunks, with
+     * numbers and base64 arrays.
+     *
+     * @param base64 true to write arrays as base64.
+     * @throws Exception if writing or reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenAnimationEnabled_returnsSceneAndChunks(final boolean base64) throws Exception {
+        final var expectedScene = SceneSamples.scene();
+        final var expected = SceneTestSources.sampleChunks(expectedScene);
+        try (final var reader = new JsonReader(writeSampleScene(base64))) {
+            reader.setAnimationEnabled(true);
+
+            final var iterator = reader.read();
+            final var scene = reader.getScene();
+
+            SceneSamples.assertSameScene(expectedScene, scene);
+            SceneSamples.assertSamePoses(expectedScene, scene);
+            for (final var chunk : expected) {
+                SceneTestSources.assertAnimatedChunk(expectedScene, chunk, scene, iterator.next());
+            }
+            assertFalse(iterator.hasNext());
+            assertSame(scene, reader.getScene());
+        }
+    }
+
+    /**
+     * Checks that a static reading of a document with a scene gives chunks without animation data, with the arrays and
+     * transform that were stored.
+     *
+     * @param base64 true to write arrays as base64.
+     * @throws Exception if writing or reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenAnimationDisabled_returnsStaticChunks(final boolean base64) throws Exception {
+        final var expected = SceneTestSources.sampleChunks(SceneSamples.scene());
+        try (final var reader = new JsonReader(writeSampleScene(base64))) {
+            final var chunks = SceneTestSources.readAll(reader);
+
+            assertNull(reader.getScene());
+            assertEquals(expected.size(), chunks.size());
+            for (var i = 0; i < chunks.size(); i++) {
+                final var chunk = chunks.get(i);
+                assertNull(chunk.getNode());
+                assertNull(chunk.getSkin());
+                assertNull(chunk.getJointIndicesData());
+                assertNull(chunk.getJointWeightsData());
+                assertNull(chunk.getJointPalette());
+                assertTrue(chunk.getMorphTargets().isEmpty());
+                SceneTestSources.assertStaticArrays(expected.get(i), chunk);
+            }
+        }
+    }
+
+    /**
+     * Checks that stored chunks with more vertices than the limit are divided, and every piece keeps its node, skin and
+     * morph targets.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void next_whenSceneChunksExceedVertexLimit_splitsThemKeepingAnimationData() throws Exception {
+        final var expected = SceneTestSources.sampleChunks(SceneSamples.scene());
+        try (final var reader = new JsonReader(writeSampleScene(false))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(SCENE_SPLIT_VERTICES);
+
+            final var chunks = SceneTestSources.readAll(reader);
+
+            assertEquals(2 * expected.size(), chunks.size());
+            for (var i = 0; i < chunks.size(); i++) {
+                final var original = expected.get(i / 2);
+                final var chunk = chunks.get(i);
+                assertEquals(original.getNode().getIndex(), chunk.getNode().getIndex());
+                assertEquals(original.getSkin() == null, chunk.getSkin() == null);
+                assertEquals(original.getJointIndicesData() == null, chunk.getJointIndicesData() == null);
+                assertNull(chunk.getJointPalette());
+                assertEquals(original.getMorphTargets().size(), chunk.getMorphTargets().size());
+            }
+            assertNull(reader.getStagingPath());
+        }
+    }
+
+    /**
+     * Checks that a skinned and morphed chunk of more than 65535 vertices is read without gaps, and that no temporary
+     * file is left.
+     *
+     * @param base64      true to write arrays as base64.
+     * @param maxVertices maximum number of vertices of a chunk.
+     * @param maxJoints   maximum number of joints of a chunk.
+     * @throws Exception if writing or reading fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"false,65535,2147483647", "false,2147483647,2147483647", "false,65535,18", "false,2147483647,18",
+        "true,65535,2147483647", "true,2147483647,2147483647", "true,65535,18", "true,2147483647,18"})
+    void next_whenBigSkinnedAndMorphedChunk_returnsChunksWithoutGaps(
+            final boolean base64, final int maxVertices, final int maxJoints) throws Exception {
+        final var scene = SceneTestSources.gridScene();
+        final var original = SceneTestSources.gridChunk(scene);
+        final var file = writeGrid(scene, original, base64);
+
+        try (final var reader = new JsonReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setInfluencesPerVertex(SceneTestSources.GRID_INFLUENCES);
+            reader.setMaxJointsInChunk(maxJoints);
+            reader.setMaxVerticesInChunk(maxVertices);
+
+            final var chunks = SceneTestSources.readAll(reader);
+
+            assertTrue(chunks.size() > 1 || maxVertices == GeometryReader.UNLIMITED_VERTICES
+                    && maxJoints == AnimatableReader.UNLIMITED_JOINTS);
+            SceneTestSources.assertGridEquals(scene, original, reader.getScene(), chunks, maxVertices, maxJoints);
+            assertNull(reader.getStagingPath());
+        }
+    }
+
+    /**
+     * Checks that the temporary file used to divide a chunk that uses too many joints is deleted when the reader is
+     * closed before the last piece.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void close_whenChunkWithTooManyJointsIsBeingDivided_deletesTemporaryFile() throws Exception {
+        final var scene = SceneTestSources.gridScene();
+        final var file = writeGrid(scene, SceneTestSources.gridChunk(scene), true);
+        final var reader = new JsonReader(file);
+        reader.setAnimationEnabled(true);
+        reader.setInfluencesPerVertex(SceneTestSources.GRID_INFLUENCES);
+        reader.setMaxJointsInChunk(GRID_MAX_JOINTS);
+        reader.read().next();
+        final var staging = reader.getStagingPath();
+        assertTrue(Files.exists(staging));
+
+        reader.close();
+
+        assertFalse(Files.exists(staging));
+        assertNull(reader.getStagingPath());
+    }
+
+    /**
+     * Checks that glTF and COLLADA files with skins and morph targets are converted keeping their scene and chunks.
+     *
+     * @param name name of the test file.
+     * @throws Exception if converting or reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"gltf/RiggedSimple.glb", "gltf/RiggedFigure.glb", "gltf/SimpleSkin.gltf",
+        "gltf/AnimatedMorphCube.glb", "gltf/SimpleMorph.gltf", "collada/authored-skinned-morphed.dae",
+        "collada/authored-skinned-sid.dae", "collada/authored-morphed.dae"})
+    void read_whenConvertedFromAnimatedSample_returnsItsSceneAndChunks(final String name) throws Exception {
+        final var input = TestFiles.get(name);
+        final var file = tempDir.resolve("converted.json").toFile();
+        final Scene expectedScene;
+        final List<DataChunk> expected;
+        try (final var source = SceneTestSources.animatedReader(input)) {
+            expected = SceneTestSources.readAll(source);
+            expectedScene = ((AnimatableReader) source).getScene();
+        }
+        try (final var source = SceneTestSources.animatedReader(input);
+             final var stream = Files.newOutputStream(file.toPath())) {
+            final var writer = new JsonWriter(source, stream);
+            // the scene of an earlier reading is matched by index with the one of the reading of the writer
+            writer.setScene(expectedScene);
+            writer.write();
+        }
+
+        try (final var reader = new JsonReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var chunks = SceneTestSources.readAll(reader);
+            final var scene = reader.getScene();
+
+            SceneSamples.assertSameScene(expectedScene, scene);
+            SceneSamples.assertSamePoses(expectedScene, scene);
+            assertEquals(expected.size(), chunks.size());
+            for (var i = 0; i < chunks.size(); i++) {
+                SceneTestSources.assertAnimatedChunk(expectedScene, expected.get(i), scene, chunks.get(i));
+            }
+        }
+    }
+
+    /**
+     * Checks that an invalid scene makes an animated reading fail, and not a static one.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void read_whenSceneIsNotValid_failsOnlyInAnimatedReading() throws Exception {
+        final var file = writeSampleScene(false);
+        final var text = Files.readString(file.toPath());
+        assertTrue(text.contains("\"PERSPECTIVE\""));
+        // the replacement has the same length, so that the position of the footer does not change
+        Files.writeString(file.toPath(), text.replace("\"PERSPECTIVE\"", "\"PERSPECTIVX\""));
+
+        try (final var reader = new JsonReader(file)) {
+            assertEquals(SceneTestSources.sampleChunks(SceneSamples.scene()).size(),
+                    SceneTestSources.readAll(reader).size());
+
+            reader.setAnimationEnabled(true);
+            assertThrows(GeometryDataException.class, reader::read);
+            assertNull(reader.getScene());
+            assertFalse(reader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that chunks whose references or joints are not those of the scene are rejected, and that no temporary
+     * file is left.
+     *
+     * @param node    index of the node stored for the chunk.
+     * @param skin    index of the skin stored for the chunk.
+     * @param joint   joint of the chunk or of its palette.
+     * @param palette true to store the joint in a palette.
+     * @param limit   maximum number of vertices of the chunks read.
+     * @throws Exception if writing or reading fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"99,-1,0,false,100", "6,99,0,false,100", "-1,0,0,false,100", "6,0,99,false,100",
+        "6,0,99,true,100", "6,0,99,false,3", "6,0,99,true,3"})
+    void next_whenReferencesAreNotInScene_throwsGeometryDataException(
+            final int node, final int skin, final int joint, final boolean palette, final int limit)
+            throws Exception {
+        final var scene = SceneSamples.scene();
+        final var chunk = SceneSamples.skinnedChunk(scene, false);
+        final var joints = new short[chunk.getJointIndicesData().length];
+        if (palette) {
+            chunk.setJointPalette(new int[]{joint});
+        } else {
+            Arrays.fill(joints, (short) joint);
+        }
+        chunk.setJointIndicesData(joints);
+        // without its skin, the writer does not check the joints of the chunk
+        chunk.setSkin(null);
+        final var references = mock(SceneReferences.class);
+        when(references.materials()).thenReturn(scene.getMaterials());
+        when(references.nodeOf(chunk)).thenReturn(node);
+        when(references.skinOf(chunk)).thenReturn(skin);
+        final var file = tempDir.resolve("references.json").toFile();
+        try (final var stream = Files.newOutputStream(file.toPath())) {
+            final var writer = new JsonV2Writer(stream, false);
+            writer.setScene(scene, references);
+            writer.beginChunks();
+            writer.writeChunk(chunk);
+            writer.finish();
+        }
+
+        try (final var reader = new JsonReader(file)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVerticesInChunk(limit);
+            final var iterator = reader.read();
+
+            assertThrows(GeometryDataException.class, iterator::next);
+            assertFalse(reader.isLocked());
+            assertNull(reader.getStagingPath());
+        }
+    }
+
+    /**
+     * Checks that documents of version 1 and documents without a scene give none in an animated reading.
+     *
+     * @param version version of the JSON format.
+     * @throws Exception if writing or reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {JsonWriter.VERSION_1, JsonWriter.VERSION_2})
+    void getScene_whenDocumentHasNoScene_returnsNull(final int version) throws Exception {
+        final var chunk = SceneSamples.rigidChunk(SceneSamples.scene());
+        chunk.setNode(null);
+        final var file = tempDir.resolve("static.json").toFile();
+        try (final var stream = Files.newOutputStream(file.toPath())) {
+            final var writer = new JsonWriter(SceneTestSources.source(null, List.of(chunk)), stream);
+            writer.setVersion(version);
+            writer.write();
+        }
+
+        try (final var reader = new JsonReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var chunks = SceneTestSources.readAll(reader);
+
+            assertNull(reader.getScene());
+            assertEquals(1, chunks.size());
+            assertNull(chunks.getFirst().getNode());
+        }
+    }
 
     /**
      * Checks the state of a reader without file.
@@ -1905,6 +2263,53 @@ class JsonReaderTest {
             assertFalse(reader.isLocked());
             assertNull(reader.getStagingPath());
         }
+    }
+
+    /**
+     * Writes the sample scene and its chunks.
+     *
+     * @param base64 true to write arrays as base64.
+     * @return written file.
+     * @throws Exception if writing fails.
+     */
+    private File writeSampleScene(final boolean base64) throws Exception {
+        final var scene = SceneSamples.scene();
+        return writeScene("scene.json", scene, SceneTestSources.sampleChunks(scene), base64);
+    }
+
+    /**
+     * Writes the big grid and its scene.
+     *
+     * @param scene  scene of the grid.
+     * @param chunk  chunk of the grid.
+     * @param base64 true to write arrays as base64.
+     * @return written file.
+     * @throws Exception if writing fails.
+     */
+    private File writeGrid(final Scene scene, final DataChunk chunk, final boolean base64) throws Exception {
+        return writeScene("grid.json", scene, List.of(chunk), base64);
+    }
+
+    /**
+     * Writes a scene and its chunks.
+     *
+     * @param name   name of the file.
+     * @param scene  scene.
+     * @param chunks chunks.
+     * @param base64 true to write arrays as base64.
+     * @return written file.
+     * @throws Exception if writing fails.
+     */
+    private File writeScene(final String name, final Scene scene, final List<DataChunk> chunks, final boolean base64)
+            throws Exception {
+        final var file = tempDir.resolve(name).toFile();
+        try (final var stream = Files.newOutputStream(file.toPath())) {
+            final var writer = new JsonWriter(SceneTestSources.source(scene, chunks), stream);
+            writer.setBase64ArraysEnabled(base64);
+            writer.setScene(scene);
+            writer.write();
+        }
+        return file;
     }
 
     /**

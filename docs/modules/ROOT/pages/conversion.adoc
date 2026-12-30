@@ -432,6 +432,29 @@ the data, so its chunks have none. 3MF holds them as the `transform` of the comp
 positive determinant, and otherwise `ThreeMFWriter` applies them to the coordinates, so `TRANSFORMS` is not reported either;
 `ThreeMFReader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZReader` applies those of every ancestor, so its chunks have none. `OFFWriter` and `VTKWriter` apply them to the coordinates, and `COLLADAReader` (by default), `DXFReader` and `X3DReader` apply those of the scene, so their chunks have none. With animated reading, `COLLADAReader` keeps the global matrix of the node as the transform of the chunk, as `GLTFReader` does. The readers of XYZ, PCD, LAS and E57 return chunks without a transform (E57 applies the pose of each scan), and their writers add the origin of the source reader back to the coordinates.
 
+== Scenes, skins and morph targets
+
+The scene of a source (nodes, skins, cameras, animations, animated colours and visibility), and the node, skin, joints,
+joint palette and morph targets of its chunks, are not features of a chunk in the table above. Only two outputs keep
+them:
+
+[cols="3,2,3", options="header"]
+|===
+| Output | Scene, skins and morph targets | How
+
+| xref:format-binary.adoc#_scene_and_animations[Binary v3] and xref:format-json.adoc#_scenes_and_animations[JSON v2]
+| kept
+| `GeometryWriter.setScene`, with animated reading enabled in the source reader
+
+| Every other writer, binary v2 and JSON v1 included
+| dropped, *without being reported* by `getLostFeatures()` or failing in strict mode
+| `setScene` is ignored
+|===
+
+The sources that give them are `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading
+enabled (xref:animations.adoc[]). Without `setScene`, binary v3 and JSON v2 write the same bytes as before. Reporting the
+loss in the other writers is pending (https://github.com/albertoirurueta/irurueta-geometry-io/issues/99[issue 99]).
+
 == Conversion matrix
 
 Each row is a source read with every opt-in setting on (names, lines and points, edges) and with every feature that its

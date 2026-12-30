@@ -210,30 +210,30 @@ attribute with an existing name replaces it. See <<_extra_vertex_attributes>>.
 
 | `getNode()`
 | `SceneNode` of the chunk, `null` if not available (`isNodeAvailable()`), see xref:animations.adoc[].
-| `GLTFReader` and `COLLADAReader` with animated reading.
+| `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading.
 
 | `getSkin()`
 | `SceneSkin` that deforms the chunk, `null` if not available (`isSkinAvailable()`), see
 xref:animations.adoc#_skinned_meshes[skinned meshes].
-| `GLTFReader` with animated reading.
+| `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading.
 
 | `getJointIndicesData()`
 | `short[]`, unsigned, `getInfluencesPerVertex()` joints for each vertex, as positions in the joints of the skin or, with
 a palette, in the palette. `null` if not available.
-| `GLTFReader` with animated reading (`JOINTS_n`).
+| `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading (`JOINTS_n`).
 
 | `getJointWeightsData()`
 | `float[]`, the weight of each of those joints; the weights of a vertex add up to 1. `null` if not available.
-| `GLTFReader` with animated reading (`WEIGHTS_n`).
+| `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading (`WEIGHTS_n`).
 
 | `getInfluencesPerVertex()`
 | Number of joints for each vertex, 4 by default.
-| `GLTFReader` with animated reading (`setInfluencesPerVertex`).
+| `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading (`setInfluencesPerVertex`).
 
 | `getJointPalette()`
 | `int[]`, joints of the skin that the joint indices refer to. `null` if not available (`isJointPaletteAvailable()`), see
 xref:animations.adoc#_joint_palettes[joint palettes].
-| `GLTFReader` with animated reading and a limit of joints (`setMaxJointsInChunk`).
+| `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading and a limit of joints (`setMaxJointsInChunk`).
 
 | `getJointCount()`
 | Number of joint matrices of the chunk: length of the palette, else joints of the skin, else 0.
@@ -242,7 +242,7 @@ xref:animations.adoc#_joint_palettes[joint palettes].
 | `getMorphTargets()`
 | Unmodifiable list of `MorphTarget` (name, default weight, position and normal deltas), empty if there are none, see
 xref:animations.adoc#_morph_targets[morph targets].
-| `GLTFReader` with animated reading (`targets`).
+| `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading (`targets`).
 
 | `getMinX()` ... `getMaxZ()`
 | Local bounding box of the vertices (of the bind shape for a skinned chunk, and of the base shape for a morphed one).
