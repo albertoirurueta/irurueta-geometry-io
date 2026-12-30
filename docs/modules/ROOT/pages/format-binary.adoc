@@ -727,8 +727,9 @@ because a texture that could not be written is removed from the materials of the
 Other materials are merged by content, as without a scene.
 * If animated reading is not enabled in the source reader, its chunks are already flattened: they are written without
 node, next to the scene. This is not an error.
-* `setScene` is used by binary v3 and xref:format-json.adoc[JSON v2]. Every other writer, binary v2 included, ignores it
-without reporting it in `getLostFeatures()`.
+* `setScene` is used by binary v3, xref:format-json.adoc[JSON v2] and xref:format-gltf.adoc#_writing_a_scene[glTF]. Every
+other writer, binary v2 included, writes the xref:conversion.adoc#_the_rest_pose[rest pose] and reports what the scene has
+in `getLostFeatures()`.
 
 ===== Reading a scene
 

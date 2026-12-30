@@ -355,7 +355,8 @@ With a PLY source, the live heap is that of the cache of `PLYReader` (bounded, a
 
 === glTF: memory and speed
 
-`GLTFWriter` and `GLTFReader` use bounded memory whatever the size of the mesh. Measured with JDK 21 and `-Xmx200m` on an Apple silicon Mac with a local SSD, from a PLY mesh of 8000 x 8000 vertices (64 million vertices, 128 million triangles, 2.43 GB), with the default limit of 65535 vertices in a chunk (the read time is that of reading the output back with the library and counting its vertices and triangles). `random` has the faces permuted, so every chunk refers to vertices scattered over the whole file.
+`GLTFWriter` and `GLTFReader` use bounded memory whatever the size of the mesh (a scene and its keyframes are held in the
+heap, see below). Measured with JDK 21 and `-Xmx200m` on an Apple silicon Mac with a local SSD, from a PLY mesh of 8000 x 8000 vertices (64 million vertices, 128 million triangles, 2.43 GB), with the default limit of 65535 vertices in a chunk (the read time is that of reading the output back with the library and counting its vertices and triangles). `random` has the faces permuted, so every chunk refers to vertices scattered over the whole file.
 
 [cols="2,2,1,2,1,1", options="header"]
 |===
@@ -381,6 +382,30 @@ With a limit of 200000 vertices in a chunk the times are 76.5 s (binary v3), 87.
 * A `.glb` cannot exceed 4 GiB (2^32 - 1 bytes): the writing fails as soon as the data exceeds it, so use `SEPARATE` or `EMBEDDED` for such meshes. In `SEPARATE`, a new `.bin` is started before the current one would exceed 1 GiB.
 * A limit of 1 000 000 vertices in a chunk does not fit in 200 MB for any writer, because a chunk lives in the heap (the source `PLYReader` runs out of memory for binary v3 as well). With `-Xmx700m` it works: `.glb` 72.8 s, binary v3 79 s, both 2.31 GB, read in 3.4 s.
 * Files written for every source and storage mode were validated with the Khronos `glTF-Validator` (0 errors and 0 warnings), loaded by three.js and imported by Blender (`bpy` 5.3.1) with the same vertices, triangles and bounding boxes.
+
+==== Animated scenes
+
+With `setScene` (xref:format-gltf.adoc#_writing_a_scene[writing a scene]) vertices are still held one chunk at a time, but
+the scene, the keyframes and the JSON of nodes and accessors are in the heap. Measured with `-Xmx200m` and binary PLY of
+2.5 GB (50 million vertices, 100 million faces), comparing the version before this feature with the current one, without a
+scene:
+
+[cols="2,1,1", options="header"]
+|===
+| Conversion | Before (s) | Now (s)
+
+| `GLB`, faces in order | 6.8 to 7.1 | 6.7 to 7.1
+| Legacy binary VTK, faces in order | 9.7 to 10.0 | 9.3 to 9.5
+| Legacy binary VTK, faces in random order | 65.6 | 67.8
+| Separate glTF, faces in random order | 42.9 | 41.4
+|===
+
+The output is identical, and with faces in order the heap pools stay at most at 110 MB. A skinned and morphed scene (6
+influences, 2 targets) written as `GLB` took 0.4, 1.2 and 2.1 s for 1.7, 6.9 and 13.8 million vertices, with 135 MB of heap
+pools.
+
+A scene converted from COLLADA keeps world positions within 7.5e-5 of the size of the scene in the measured files, see
+xref:format-gltf.adoc#_measured_conversion_error[measured conversion error].
 
 === 3MF: memory and speed
 

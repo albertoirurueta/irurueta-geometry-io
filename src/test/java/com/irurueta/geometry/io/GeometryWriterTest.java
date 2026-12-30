@@ -31,7 +31,9 @@ import java.nio.file.Files;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -133,6 +135,28 @@ class GeometryWriterTest {
      * Name of the node of the scene set to writers.
      */
     private static final String SCENE_NODE_NAME = "node";
+
+    /**
+     * Features that the sample scene has, which a writer that cannot hold it reports.
+     */
+    private static final Set<GeometryFeature> SAMPLE_SCENE_FEATURES = EnumSet.of(GeometryFeature.SCENE_HIERARCHY,
+            GeometryFeature.ANIMATIONS, GeometryFeature.SKINNING, GeometryFeature.MORPH_TARGETS,
+            GeometryFeature.SCENE_CAMERAS);
+
+    /**
+     * Translation along X of the node of the scene used to check the rest pose.
+     */
+    private static final double NODE_TRANSLATION = 5.0;
+
+    /**
+     * Index of the last column of a homogeneous matrix.
+     */
+    private static final int HOMOGENEOUS_LAST = 3;
+
+    /**
+     * Tolerance of the position of a simplified mesh.
+     */
+    private static final double TRANSLATION_TOLERANCE = 1e-5;
 
     /**
      * Temporary folder where files are created.
@@ -1869,6 +1893,170 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that a writer that cannot hold a scene reports everything that the scene has before the operation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenSceneNotHeld_reportsSceneFeaturesBeforeOperation() throws Exception {
+        writer.setScene(SceneSamples.scene());
+        final var before = new AtomicReference<Set<GeometryFeature>>();
+
+        writer.runWriting(() -> before.set(writer.getLostFeatures()));
+
+        assertEquals(SAMPLE_SCENE_FEATURES, before.get());
+        assertEquals(SAMPLE_SCENE_FEATURES, writer.getLostFeatures());
+        for (final var feature : SAMPLE_SCENE_FEATURES) {
+            verify(listener).onFeatureLost(writer, feature);
+        }
+    }
+
+    /**
+     * Checks that only the kinds of elements that the scene has are reported.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenSceneOnlyHasNodes_reportsHierarchyOnly() throws Exception {
+        writer.setScene(translatedScene());
+
+        writer.runWriting(() -> { });
+
+        assertEquals(EnumSet.of(GeometryFeature.SCENE_HIERARCHY), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that an empty scene loses nothing.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenEmptyScene_reportsNothing() throws Exception {
+        writer.setScene(new Scene.Builder().build());
+
+        writer.runWriting(() -> { });
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that nothing is reported without a scene.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenNoScene_reportsNothing() throws Exception {
+        writer.runWriting(() -> { });
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a writer that holds scenes reports nothing.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenSceneHeld_reportsNothing() throws Exception {
+        doReturn(true).when(writer).holdsScene();
+        writer.setScene(SceneSamples.scene());
+
+        writer.runWriting(() -> { });
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a strict writer fails before the operation that writes.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenStrictAndSceneNotHeld_throwsBeforeOperation() throws Exception {
+        writer.setStrict(true);
+        writer.setScene(SceneSamples.scene());
+        final var operation = mock(GeometryWriter.WritingOperation.class);
+
+        assertThrows(LostDataException.class, () -> writer.runWriting(operation));
+        verifyNoInteractions(operation);
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that by default scenes are not held.
+     */
+    @Test
+    void holdsScene_whenNotOverridden_returnsFalse() {
+        assertFalse(writer.holdsScene());
+    }
+
+    /**
+     * Checks that without a scene the iterator is not wrapped.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void restPose_whenNoScene_returnsSameIterator() throws Exception {
+        final var iterator = mock(DataChunkIterator.class);
+
+        assertSame(iterator, writer.restPose(iterator));
+    }
+
+    /**
+     * Checks that a writer that holds the scene receives the chunks as they are.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void restPose_whenSceneHeld_returnsSameIterator() throws Exception {
+        doReturn(true).when(writer).holdsScene();
+        writer.setScene(translatedScene());
+        final var iterator = mock(DataChunkIterator.class);
+
+        assertSame(iterator, writer.restPose(iterator));
+    }
+
+    /**
+     * Checks that with a scene that is not held the chunks are given in their rest pose.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void readChunks_whenSceneNotHeld_returnsRestPoseIterator() throws Exception {
+        when(reader.read()).thenReturn(mock(DataChunkIterator.class));
+        writer.setScene(translatedScene());
+
+        assertInstanceOf(RestPoseChunkIterator.class, writer.readChunks());
+    }
+
+    /**
+     * Checks that chunks are placed in the rest pose before they are simplified.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void readChunks_whenSceneAndSimplifier_simplifiesPlacedChunks() throws Exception {
+        final var scene = translatedScene();
+        final var chunk = SimplifierTestData.grid(0.0f);
+        chunk.setNode(scene.getNode(0));
+        final var source = SimplifierTestData.reader(chunk);
+        final var sceneWriter = createWriter(source, stream, listener);
+        sceneWriter.setScene(scene);
+        sceneWriter.setSimplifier(SimplifierTestData.simplifier());
+
+        final var iterator = sceneWriter.readChunks();
+        final var result = iterator.next();
+
+        assertInstanceOf(SimplifyingChunkIterator.class, iterator);
+        assertTrue(result.getIndicesData().length < chunk.getIndicesData().length);
+        assertNull(result.getNode());
+        // the homogeneous matrix may have been normalised
+        final var matrix = result.getTransform().asMatrix();
+        assertEquals(NODE_TRANSLATION, matrix.getElementAt(0, HOMOGENEOUS_LAST)
+                / matrix.getElementAt(HOMOGENEOUS_LAST, HOMOGENEOUS_LAST), TRANSLATION_TOLERANCE);
+    }
+
+    /**
      * Creates a material with a diffuse texture.
      *
      * @return new material.
@@ -1984,6 +2172,18 @@ class GeometryWriterTest {
         return mock(GeometryWriter.class, withSettings().useConstructor(source, target, writerListener)
                 .defaultAnswer(CALLS_REAL_METHODS));
     }
+    /**
+     * Creates a scene with one translated node.
+     *
+     * @return a new scene.
+     */
+    private static Scene translatedScene() {
+        final var builder = new Scene.Builder();
+        builder.addNode(SCENE_NODE_NAME, Scene.NO_PARENT, NodeTransform.ofTranslationRotationScale(
+                new double[]{NODE_TRANSLATION, 0.0, 0.0}, null, null));
+        return builder.build();
+    }
+
     /**
      * Writes an OBJ file into OBJ format.
      *

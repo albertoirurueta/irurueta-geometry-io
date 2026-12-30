@@ -110,6 +110,26 @@ final class SceneTestSources {
     private static final double TRANSFORM_TOLERANCE = 1e-12;
 
     /**
+     * Tolerance of the coordinates of placed vertices.
+     */
+    private static final float PLACEMENT_TOLERANCE = 1e-5f;
+
+    /**
+     * Translation of the node of the translated scene.
+     */
+    private static final double[] NODE_TRANSLATION = {1.0, 2.0, 3.0};
+
+    /**
+     * Vertices of the chunk of the translated scene.
+     */
+    private static final float[] MESH_VERTICES = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+
+    /**
+     * Vertices of the chunk of the translated scene once placed by its node.
+     */
+    private static final float[] PLACED_VERTICES = {1.0f, 2.0f, 3.0f, 2.0f, 2.0f, 3.0f, 1.0f, 3.0f, 3.0f};
+
+    /**
      * Constructor.
      */
     private SceneTestSources() {
@@ -407,6 +427,80 @@ final class SceneTestSources {
             assertArrayEquals(first.getPositionDeltas(), second.getPositionDeltas());
             assertArrayEquals(first.getNormalDeltas(), second.getNormalDeltas());
         }
+    }
+
+    /**
+     * Checks that chunks have the vertices of other chunks placed by the global rest matrix of their nodes. The
+     * transform of each actual chunk, when it has one, is applied to its vertices.
+     *
+     * @param scene    scene of the nodes.
+     * @param original chunks in mesh space, with their nodes.
+     * @param actual   chunks to be checked, without nodes.
+     */
+    static void assertPlacedAtRest(final Scene scene, final List<DataChunk> original, final List<DataChunk> actual) {
+        assertEquals(original.size(), actual.size());
+        final var pose = new ScenePose(scene);
+        final var matrix = new float[HOMOGENEOUS_SIZE * HOMOGENEOUS_SIZE];
+        for (var i = 0; i < original.size(); i++) {
+            final var source = original.get(i);
+            pose.getGlobalMatrix(source.getNode().getIndex(), matrix, 0);
+            final var positions = source.getVerticesCoordinatesData();
+            final var expected = new float[positions.length];
+            for (var vertex = 0; vertex < positions.length / XYZ; vertex++) {
+                for (var row = 0; row < XYZ; row++) {
+                    var value = matrix[HOMOGENEOUS_SIZE * XYZ + row];
+                    for (var column = 0; column < XYZ; column++) {
+                        value += matrix[HOMOGENEOUS_SIZE * column + row] * positions[XYZ * vertex + column];
+                    }
+                    expected[XYZ * vertex + row] = value;
+                }
+            }
+            final var chunk = actual.get(i);
+            assertNull(chunk.getNode());
+            assertArrayEquals(expected, chunk.withTransformApplied().getVerticesCoordinatesData(),
+                    PLACEMENT_TOLERANCE);
+        }
+    }
+
+    /**
+     * Creates a scene with a single translated node.
+     *
+     * @return a new scene.
+     */
+    static Scene translatedScene() {
+        final var builder = new Scene.Builder();
+        builder.addNode("moved", Scene.NO_PARENT,
+                NodeTransform.ofTranslationRotationScale(NODE_TRANSLATION.clone(), null, null));
+        return builder.build();
+    }
+
+    /**
+     * Creates a chunk with one triangle of the node of the translated scene.
+     *
+     * @param scene a scene created by {@link #translatedScene()}.
+     * @return a new chunk.
+     */
+    static DataChunk translatedChunk(final Scene scene) {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(MESH_VERTICES.clone());
+        chunk.setIndicesData(new int[]{0, 1, 2});
+        chunk.setMaxX(1.0f);
+        chunk.setMaxY(1.0f);
+        chunk.setNode(scene.getNode(0));
+        return chunk;
+    }
+
+    /**
+     * Checks that the only chunk has the vertices of {@link #translatedChunk(Scene)} placed by its node.
+     *
+     * @param actual chunks to be checked.
+     */
+    static void assertTranslated(final List<DataChunk> actual) {
+        assertEquals(1, actual.size());
+        final var chunk = actual.getFirst();
+        assertNull(chunk.getNode());
+        assertArrayEquals(PLACED_VERTICES, chunk.withTransformApplied().getVerticesCoordinatesData(),
+                PLACEMENT_TOLERANCE);
     }
 
     /**

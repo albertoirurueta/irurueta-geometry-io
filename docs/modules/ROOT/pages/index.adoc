@@ -206,7 +206,7 @@ attribute with an existing name replaces it. See <<_extra_vertex_attributes>>.
 | `getTransform()`
 | `ProjectiveTransformation3D` (`irurueta-geometry`), the node transformation. `null` (the default) is the identity. See
 <<_node_transform>>.
-| Binary and JSON, and `GLTFReader` and `COLLADAReader` with animated reading (the global matrix of the node in the rest pose). By default `GLTFReader` applies the transforms of the nodes to the data, so its chunks have none. `GLTFWriter` writes them as the `matrix` of the node.
+| Binary and JSON, and `GLTFReader` and `COLLADAReader` with animated reading (the global matrix of the node in the rest pose). By default `GLTFReader` applies the transforms of the nodes to the data, so its chunks have none. `GLTFWriter` writes them as the `matrix` of the node (with a scene, the nodes of the scene are written instead, see xref:format-gltf.adoc#_writing_a_scene[writing a scene]).
 
 | `getNode()`
 | `SceneNode` of the chunk, `null` if not available (`isNodeAvailable()`), see xref:animations.adoc[].

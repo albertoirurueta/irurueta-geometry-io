@@ -72,6 +72,10 @@ as lost.
 | A texture map has `isSamplingDefault() == false`.
 |===
 
+`CAMERAS` and `LENS_DISTORTION` are described in <<_structure_from_motion_sources>>, and the features of scenes
+(`SCENE_HIERARCHY`, `ANIMATIONS`, `SKINNING`, `MORPH_TARGETS`, `SCENE_CAMERAS` and `VERTEX_ANIMATIONS`) in
+<<_features_of_a_scene>>.
+
 == What each format holds
 
 [cols="2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
@@ -435,25 +439,74 @@ positive determinant, and otherwise `ThreeMFWriter` applies them to the coordina
 == Scenes, skins and morph targets
 
 The scene of a source (nodes, skins, cameras, animations, animated colours and visibility), and the node, skin, joints,
-joint palette and morph targets of its chunks, are not features of a chunk in the table above. Only two outputs keep
-them:
+joint palette and morph targets of its chunks, are only converted when the writer is given the scene with
+`GeometryWriter.setScene`, with animated reading enabled in the source reader (`GLTFReader`, `COLLADAReader`,
+`BinaryReader` or `JsonReader`, see xref:animations.adoc[]). Without `setScene`, every writer gives the same bytes and the
+same report as before, also for an animated reader.
 
-[cols="3,2,3", options="header"]
+=== What each output keeps of an animated scene
+
+[cols="3,3,3", options="header"]
 |===
-| Output | Scene, skins and morph targets | How
+| Output | Kept | Reported as lost
 
 | xref:format-binary.adoc#_scene_and_animations[Binary v3] and xref:format-json.adoc#_scenes_and_animations[JSON v2]
-| kept
-| `GeometryWriter.setScene`, with animated reading enabled in the source reader
+| Everything, as it is
+| Nothing of the scene
 
-| Every other writer, binary v2 and JSON v1 included
-| dropped, *without being reported* by `getLostFeatures()` or failing in strict mode
-| `setScene` is ignored
+| xref:format-gltf.adoc#_writing_a_scene[glTF]
+| Hierarchy, visibility, skins, morph targets, cameras, animations and material colours, converting what glTF does not
+have (xref:format-gltf.adoc#_conversion_of_the_animations[conversions])
+| Only what glTF cannot hold (xref:format-gltf.adoc#_what_a_scene_loses_in_gltf[losses])
+
+| Every other writer: OBJ, PLY, STL, binary v2, JSON v1, 3MF, USD, XYZ, PCD, LAS, E57, OFF, VTK, `.splat`, SPZ and COLMAP
+| The rest pose only
+| What the scene has, among the features below
 |===
 
-The sources that give them are `GLTFReader`, `COLLADAReader`, `BinaryReader` and `JsonReader` with animated reading
-enabled (xref:animations.adoc[]). Without `setScene`, binary v3 and JSON v2 write the same bytes as before. Reporting the
-loss in the other writers is pending (https://github.com/albertoirurueta/irurueta-geometry-io/issues/99[issue 99]).
+=== Features of a scene
+
+They are only reported when a scene was set.
+
+[cols="2,3", options="header"]
+|===
+| `GeometryFeature` | Reported by a writer that cannot hold scenes when
+
+| `SCENE_HIERARCHY`
+| The scene has nodes. It includes their names, local transforms and visibility.
+
+| `ANIMATIONS`
+| The scene has animations.
+
+| `SKINNING`
+| The scene has skins, or a chunk has a skin, joints, weights or a joint palette.
+
+| `MORPH_TARGETS`
+| A node has morph targets, or a chunk has them.
+
+| `SCENE_CAMERAS`
+| The scene has cameras. The cameras of photographs are `CAMERAS` (see <<_structure_from_motion_sources>>).
+
+| `VERTEX_ANIMATIONS`
+| Never yet: the model has no vertex animations.
+|===
+
+What the scene has is reported before anything is written, so a strict writer fails at once.
+
+=== The rest pose
+
+A writer that cannot hold the scene writes it as it is at rest:
+
+* a chunk with a node is placed by the *global rest matrix of that node*, taken from the scene that was set (so an edited
+scene is respected), and loses its node;
+* skinned and morphed chunks are treated in the same way: *joint matrices and morph weights are not applied* to the
+vertices, which are those of the bind pose and base shape placed by the node;
+* hidden nodes are written, as in a static reading;
+* a chunk without node keeps its transform, and only loses its skin and morph targets.
+
+Each format then treats that transform as any other: it applies it to the coordinates or stores it. Binary v2, which drops
+transforms, writes the placed coordinates when a scene is set and does not report `TRANSFORMS`. The simplifier receives the
+chunks already placed.
 
 == Conversion matrix
 

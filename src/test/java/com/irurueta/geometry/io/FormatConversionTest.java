@@ -44,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -81,6 +82,35 @@ import static org.mockito.Mockito.mock;
  * {@link OFFWriter} holds no texture coordinates or attributes and, when the source has faces, no points.
  */
 class FormatConversionTest {
+
+    /**
+     * Number of times, evenly spaced, at which the vertices of an animation are compared.
+     */
+    private static final int SCENE_TIME_SAMPLES = 500;
+
+    /**
+     * Largest distance between the vertices of a scene and those of the same scene after storing it in other formats,
+     * relative to the size of the scene, when no keyframe has to be resampled.
+     */
+    private static final double EXACT_SCENE_ERROR = 1e-6;
+
+    /**
+     * Largest distance between the world positions of the points of a scene and those of the same scene once
+     * {@link GLTFWriter} has converted what glTF cannot express directly, relative to the size of the scene. The writer
+     * adds keyframes until the error of each channel is at most 1e-4 of its range (1e-4 rad for rotations), and these
+     * errors add up along the hierarchy of nodes.
+     */
+    private static final double GLTF_RESAMPLING_ERROR = 2e-4;
+
+    /**
+     * Number of elements of a homogeneous matrix.
+     */
+    private static final int MATRIX_ELEMENTS = 16;
+
+    /**
+     * Points that are placed by every node of a scene without geometry: the origin and one along each axis.
+     */
+    private static final float[] NODE_POINTS = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
 
     /**
      * Red component of the diffuse colour of the wood material of the 3DS source.
@@ -2605,6 +2635,413 @@ class FormatConversionTest {
     }
 
     /**
+     * Checks that a scene with node animation, a skin, a morph target, a camera, an animated colour and an animated
+     * visibility, stored in glTF, binary version 3 and JSON version 2 in any order, has the same poses, and the same
+     * skinned and morphed vertices, at several times.
+     *
+     * @param order order of the formats.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @MethodSource("sceneStorageOrders")
+    void write_whenAnimatedGltfGoesThroughGltfBinaryAndJson_keepsScene(final List<SceneStorage> order)
+            throws Exception {
+        final var source = createAnimatedGltf(folder);
+
+        assertSceneKeptThrough(source, order);
+    }
+
+    /**
+     * Checks that the scenes of glTF samples, stored in glTF, binary version 3 and JSON version 2 in any order, have
+     * the same poses, and the same skinned and morphed vertices, at several times.
+     *
+     * @param name  sample to be converted.
+     * @param order order of the formats.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @MethodSource("gltfSamplesAndSceneStorageOrders")
+    void write_whenGltfSampleGoesThroughGltfBinaryAndJson_keepsScene(final String name,
+                                                                     final List<SceneStorage> order)
+            throws Exception {
+        assertSceneKeptThrough(TestFiles.get(name), order);
+    }
+
+    /**
+     * Checks that a scene that has every kind of element, stored in glTF, binary version 3 and JSON version 2 in any
+     * order, keeps the world positions of its vertices at several times of each animation. glTF does not hold names of
+     * chunks, lists of operations or every animated property, so only the positions of the vertices, which it holds,
+     * are compared. Chunks are matched by their material, skin and morph targets.
+     *
+     * @param order order of the formats.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @MethodSource("sceneStorageOrders")
+    void write_whenSceneSamplesGoesThroughGltfBinaryAndJson_keepsVertexPositions(final List<SceneStorage> order)
+            throws Exception {
+        final var scene = SceneSamples.scene();
+        final var chunks = SceneSamples.chunks(scene);
+        var reader = SceneTestSources.source(scene, chunks);
+        var readScene = scene;
+        File file = null;
+        for (final var storage : order) {
+            file = folder.resolve("samples-" + storage.ordinal() + storage.extension).toFile();
+            try (final var input = reader) {
+                storage.write(input, readScene, file);
+            }
+            reader = animatedReader(storage, file);
+            SceneTestSources.readAll(reader);
+            readScene = ((AnimatableReader) reader).getScene();
+        }
+
+        final List<DataChunk> actual;
+        try (final var input = reader) {
+            actual = SceneTestSources.readAll(input);
+            readScene = ((AnimatableReader) input).getScene();
+        }
+        assertEquals(chunks.size(), actual.size());
+        // the last animation has no channels, and glTF needs one
+        assertEquals(scene.getAnimations().size() - 1, readScene.getAnimations().size());
+        var largest = 0.0;
+        for (var animation = 0; animation < readScene.getAnimations().size(); animation++) {
+            final var duration = scene.getAnimations().get(animation).getDuration();
+            for (var i = 0; i <= SCENE_TIME_SAMPLES; i++) {
+                final var time = duration * i / SCENE_TIME_SAMPLES;
+                final var expected = worldVertices(scene, chunks, animation, time);
+                final var found = worldVertices(readScene, actual, animation, time);
+                final var size = sizeOf(expected);
+                for (var c = 0; c < actual.size(); c++) {
+                    final var key = chunkKey(readScene, actual.get(c));
+                    var error = Double.POSITIVE_INFINITY;
+                    for (var e = 0; e < chunks.size(); e++) {
+                        if (key.equals(chunkKey(scene, chunks.get(e)))) {
+                            error = Math.min(error, distance(expected.get(e), found.get(c)));
+                        }
+                    }
+                    largest = Math.max(largest, error / size);
+                }
+            }
+        }
+        assertTrue(largest <= GLTF_RESAMPLING_ERROR, "measured relative error " + largest);
+    }
+
+    /**
+     * Checks that a COLLADA file with operation lists and channels of every interpolation, written as glTF, evaluates
+     * to the same world positions of its vertices (of points placed by its nodes if it has no geometry) within {@link #GLTF_RESAMPLING_ERROR}. The vertices of a node with shear are not
+     * compared, because glTF cannot hold shear and it is reported as {@link GeometryFeature#SCENE_HIERARCHY}.
+     *
+     * @param name     file to be converted.
+     * @param shear    name of the node with shear, or an empty string.
+     * @param expected features that the writer must report, separated by spaces.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"collada/authored-animated-hierarchy.dae, skewed, NAMES SCENE_HIERARCHY",
+        "collada/authored-animated-scene.dae, '', ''", "collada/authored-animation-targets.dae, '', ''",
+        "collada/authored-skeleton.dae, '', ''", "collada/authored-skinned-morphed.dae, '', ''"})
+    void write_whenColladaSceneToGltf_keepsWorldPositions(final String name, final String shear,
+                                                          final String expected) throws Exception {
+        final var source = TestFiles.get(name);
+        final var output = folder.resolve("collada.glb").toFile();
+        try (final var reader = SceneTestSources.animatedReader(source)) {
+            SceneTestSources.readAll(reader);
+            final var writer = new GLTFWriter(reader, output);
+            writer.setStorageMode(GLTFStorageMode.GLB);
+            writer.setScene(((AnimatableReader) reader).getScene());
+            writer.write();
+
+            final var lost = EnumSet.noneOf(GeometryFeature.class);
+            Stream.of(expected.split(" ")).filter(value -> !value.isEmpty()).map(GeometryFeature::valueOf)
+                    .forEach(lost::add);
+            assertEquals(lost, writer.getLostFeatures());
+        }
+
+        final Scene scene;
+        final List<DataChunk> chunks;
+        try (final var reader = SceneTestSources.animatedReader(source)) {
+            chunks = SceneTestSources.readAll(reader);
+            scene = ((AnimatableReader) reader).getScene();
+        }
+        final Scene readScene;
+        final List<DataChunk> actual;
+        try (final var reader = SceneTestSources.animatedReader(output)) {
+            actual = SceneTestSources.readAll(reader);
+            readScene = ((AnimatableReader) reader).getScene();
+        }
+
+        assertEquals(chunks.size(), actual.size());
+        assertEquals(scene.getAnimations().size(), readScene.getAnimations().size());
+        var error = 0.0;
+        var size = 0.0;
+        for (var animation = 0; animation < scene.getAnimations().size(); animation++) {
+            for (final var time : sampleTimes(scene.getAnimations().get(animation))) {
+                final var positions = chunks.isEmpty() ? worldNodePoints(scene, animation, time)
+                        : worldVertices(scene, chunks, animation, time);
+                final var found = chunks.isEmpty() ? worldNodePoints(readScene, animation, time)
+                        : worldVertices(readScene, actual, animation, time);
+                size = Math.max(size, sizeOf(positions));
+                assertEquals(positions.size(), found.size());
+                for (var i = 0; i < positions.size(); i++) {
+                    final var node = chunks.isEmpty() ? scene.getNode(i) : chunks.get(i).getNode();
+                    final var path = pathOf(node);
+                    assertEquals(path, pathOf(chunks.isEmpty() ? readScene.getNode(i) : actual.get(i).getNode()));
+                    if (shear.isEmpty() || !path.endsWith(shear)) {
+                        error = Math.max(error, distance(positions.get(i), found.get(i)));
+                    }
+                }
+            }
+        }
+        assertTrue(error / size <= GLTF_RESAMPLING_ERROR, "measured relative error " + error / size);
+    }
+
+    /**
+     * Gets every order of the formats that store scenes.
+     *
+     * @return the six orders.
+     */
+    private static Stream<List<SceneStorage>> sceneStorageOrders() {
+        final var formats = SceneStorage.values();
+        return Stream.of(formats).flatMap(first -> Stream.of(formats).filter(second -> second != first)
+                .flatMap(second -> Stream.of(formats).filter(third -> third != first && third != second)
+                        .map(third -> List.of(first, second, third))));
+    }
+
+    /**
+     * Gets every animated glTF sample with every order of the formats that store scenes.
+     *
+     * @return arguments of the test.
+     */
+    private static Stream<Arguments> gltfSamplesAndSceneStorageOrders() {
+        return Stream.of("gltf/RiggedSimple.glb", "gltf/RiggedFigure.glb", "gltf/SimpleSkin.gltf",
+                        "gltf/AnimatedMorphCube.glb", "gltf/SimpleMorph.gltf", "gltf/BoxAnimated.glb",
+                        "gltf/InterpolationTest.glb", "gltf/AnimatedColorsCube.glb", "gltf/CubeVisibility.glb")
+                .flatMap(name -> sceneStorageOrders().map(order -> Arguments.of(name, order)));
+    }
+
+    /**
+     * Converts an animated glTF file to each format in turn and checks the poses of the last one, and the positions of
+     * its vertices at several times, against those of the source.
+     *
+     * @param source animated file.
+     * @param order  formats in which the scene is stored.
+     * @throws Exception if something fails.
+     */
+    private void assertSceneKeptThrough(final File source, final List<SceneStorage> order) throws Exception {
+        final Scene scene;
+        final List<DataChunk> chunks;
+        try (final var reader = SceneTestSources.animatedReader(source)) {
+            chunks = SceneTestSources.readAll(reader);
+            scene = ((AnimatableReader) reader).getScene();
+        }
+
+        var file = source;
+        var reader = SceneTestSources.animatedReader(source);
+        for (final var storage : order) {
+            file = folder.resolve("scene-" + storage.ordinal() + storage.extension).toFile();
+            try (final var input = reader) {
+                SceneTestSources.readAll(input);
+                storage.write(input, ((AnimatableReader) input).getScene(), file);
+            }
+            reader = animatedReader(storage, file);
+        }
+
+        try (final var input = reader) {
+            final var actual = SceneTestSources.readAll(input);
+            final var actualScene = ((AnimatableReader) input).getScene();
+
+            // glTF gives a material to the chunks that have none, to replace its metallic default
+            final var added = chunks.stream().anyMatch(chunk -> chunk.getMaterial() == null) ? 1 : 0;
+            SceneSamples.assertSamePosesWithAddedMaterials(scene, actualScene, added);
+            assertEquals(chunks.size(), actual.size());
+            for (var animation = 0; animation < scene.getAnimations().size(); animation++) {
+                for (final var time : sampleTimes(scene.getAnimations().get(animation))) {
+                    final var expected = worldVertices(scene, chunks, animation, time);
+                    final var found = worldVertices(actualScene, actual, animation, time);
+                    final var size = sizeOf(expected);
+                    for (var i = 0; i < actual.size(); i++) {
+                        final var error = distance(expected.get(i), found.get(i)) / size;
+                        assertTrue(error <= EXACT_SCENE_ERROR, "relative error " + error + " at " + time);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Gets the times at which an animation is compared: evenly spaced ones and those of its keyframes.
+     *
+     * @param animation animation.
+     * @return times in seconds.
+     */
+    private static List<Double> sampleTimes(final Animation animation) {
+        final var result = new ArrayList<Double>();
+        for (var i = 0; i <= SCENE_TIME_SAMPLES; i++) {
+            result.add(animation.getDuration() * i / SCENE_TIME_SAMPLES);
+        }
+        for (final var channel : animation.getChannels()) {
+            for (final var time : channel.getTimes()) {
+                result.add(time);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the world positions of the vertices of each chunk at a time of an animation, morphed and skinned on the CPU.
+     *
+     * @param scene     scene of the chunks.
+     * @param chunks    chunks with their nodes.
+     * @param animation index of the animation.
+     * @param time      time in seconds.
+     * @return positions of each chunk.
+     * @throws Exception if the vertices cannot be deformed.
+     */
+    private static List<float[]> worldVertices(final Scene scene, final List<DataChunk> chunks, final int animation,
+                                               final double time) throws Exception {
+        final var pose = new ScenePose(scene);
+        new AnimationSampler(scene, scene.getAnimations().get(animation)).sample(time, pose);
+        final var result = new ArrayList<float[]>();
+        final var matrix = new float[MATRIX_ELEMENTS];
+        for (final var chunk : chunks) {
+            var positions = chunk.getVerticesCoordinatesData().clone();
+            if (chunk.getSkin() != null) {
+                new ChunkSkinner().skin(chunk, pose, positions, 0, null, 0);
+            } else {
+                if (chunk.areMorphTargetsAvailable()) {
+                    new ChunkMorpher().morph(chunk, pose, positions, 0, null, 0);
+                }
+                pose.getGlobalMatrix(chunk.getNode().getIndex(), matrix, 0);
+                positions = placed(matrix, positions);
+            }
+            result.add(positions);
+        }
+        return result;
+    }
+
+    /**
+     * Gets the world positions of {@link #NODE_POINTS} placed by each node at a time of an animation.
+     *
+     * @param scene     scene.
+     * @param animation index of the animation.
+     * @param time      time in seconds.
+     * @return positions for each node.
+     */
+    private static List<float[]> worldNodePoints(final Scene scene, final int animation, final double time) {
+        final var pose = new ScenePose(scene);
+        new AnimationSampler(scene, scene.getAnimations().get(animation)).sample(time, pose);
+        final var result = new ArrayList<float[]>();
+        final var matrix = new float[MATRIX_ELEMENTS];
+        for (var i = 0; i < scene.getNodeCount(); i++) {
+            pose.getGlobalMatrix(i, matrix, 0);
+            result.add(placed(matrix, NODE_POINTS));
+        }
+        return result;
+    }
+
+    /**
+     * Transforms points with a matrix.
+     *
+     * @param matrix    affine matrix in column-major order.
+     * @param positions coordinates of the points.
+     * @return transformed coordinates.
+     */
+    private static float[] placed(final float[] matrix, final float[] positions) {
+        final var result = new float[positions.length];
+        for (var i = 0; i < positions.length; i += XYZ) {
+            for (var row = 0; row < XYZ; row++) {
+                var value = matrix[(XYZ + 1) * XYZ + row];
+                for (var column = 0; column < XYZ; column++) {
+                    value += matrix[(XYZ + 1) * column + row] * positions[i + column];
+                }
+                result[i + row] = value;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the diagonal of the bounding box of the vertices of every chunk.
+     *
+     * @param chunks positions of each chunk.
+     * @return size of the scene.
+     */
+    private static double sizeOf(final List<float[]> chunks) {
+        final var min = new double[XYZ];
+        final var max = new double[XYZ];
+        Arrays.fill(min, Double.POSITIVE_INFINITY);
+        Arrays.fill(max, Double.NEGATIVE_INFINITY);
+        for (final var positions : chunks) {
+            for (var i = 0; i < positions.length; i++) {
+                min[i % XYZ] = Math.min(min[i % XYZ], positions[i]);
+                max[i % XYZ] = Math.max(max[i % XYZ], positions[i]);
+            }
+        }
+        return Math.sqrt(Math.pow(max[0] - min[0], 2) + Math.pow(max[1] - min[1], 2)
+                + Math.pow(max[2] - min[2], 2));
+    }
+
+    /**
+     * Gets the largest distance between the vertices with the same index of two arrays of positions.
+     *
+     * @param first  positions.
+     * @param second other positions.
+     * @return largest distance, or infinity if the arrays have different lengths.
+     */
+    private static double distance(final float[] first, final float[] second) {
+        if (first.length != second.length) {
+            return Double.POSITIVE_INFINITY;
+        }
+        var result = 0.0;
+        for (var i = 0; i < first.length; i += XYZ) {
+            result = Math.max(result, Math.sqrt(Math.pow(first[i] - second[i], 2)
+                    + Math.pow(first[i + 1] - second[i + 1], 2) + Math.pow(first[i + 2] - second[i + 2], 2)));
+        }
+        return result;
+    }
+
+    /**
+     * Gets what identifies a chunk of the sample scene when its name is lost.
+     *
+     * @param scene scene of the chunk.
+     * @param chunk chunk.
+     * @return material, skin and morph targets of the chunk.
+     */
+    private static String chunkKey(final Scene scene, final DataChunk chunk) {
+        return scene.getMaterialIndex(chunk.getMaterial()) + " " + (chunk.getSkin() != null) + " "
+                + chunk.areMorphTargetsAvailable();
+    }
+
+    /**
+     * Gets the names of a node and of its ancestors.
+     *
+     * @param node node.
+     * @return path of the node.
+     */
+    private static String pathOf(final SceneNode node) {
+        return node.getParent() == null ? String.valueOf(node.getName())
+                : pathOf(node.getParent()) + "/" + node.getName();
+    }
+
+    /**
+     * Creates a reader of a file that stores a scene, with animated reading enabled.
+     *
+     * @param storage format of the file.
+     * @param file    file to be read.
+     * @return the reader.
+     * @throws Exception if the reader cannot be created.
+     */
+    private static GeometryReader animatedReader(final SceneStorage storage, final File file) throws Exception {
+        final var reader = switch (storage) {
+            case GLTF -> new GLTFReader(file);
+            case BINARY_V3 -> new BinaryReader(file);
+            case JSON_V2 -> new JsonReader(file);
+        };
+        ((AnimatableReader) reader).setAnimationEnabled(true);
+        return reader;
+    }
+
+    /**
      * Gets the name of a chunk.
      *
      * @param chunk chunk to be read.
@@ -4093,6 +4530,63 @@ class FormatConversionTest {
                 }
             }
             return summary;
+        }
+    }
+
+    /**
+     * Formats that store scenes.
+     */
+    private enum SceneStorage {
+        /**
+         * glTF binary.
+         */
+        GLTF(".glb"),
+
+        /**
+         * Binary version 3.
+         */
+        BINARY_V3(".bin"),
+
+        /**
+         * JSON version 2.
+         */
+        JSON_V2(".json");
+
+        /**
+         * Extension of the files of the format.
+         */
+        private final String extension;
+
+        /**
+         * Constructor.
+         *
+         * @param extension extension of the files.
+         */
+        SceneStorage(final String extension) {
+            this.extension = extension;
+        }
+
+        /**
+         * Writes a file of the format with a scene.
+         *
+         * @param reader reader of the chunks.
+         * @param scene  scene of the chunks.
+         * @param file   file to be written.
+         * @throws Exception if writing fails.
+         */
+        private void write(final GeometryReader reader, final Scene scene, final File file) throws Exception {
+            try (final var stream = new FileOutputStream(file)) {
+                final var writer = switch (this) {
+                    case GLTF -> new GLTFWriter(reader, stream);
+                    case BINARY_V3 -> new BinaryWriter(reader, file);
+                    case JSON_V2 -> new JsonWriter(reader, stream);
+                };
+                if (writer instanceof final GLTFWriter gltf) {
+                    gltf.setStorageMode(GLTFStorageMode.GLB);
+                }
+                writer.setScene(scene);
+                writer.write();
+            }
         }
     }
 }

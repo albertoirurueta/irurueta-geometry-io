@@ -117,7 +117,8 @@ is the link:{attachmentsdir}/mesh-v2.schema.json[JSON Schema] (draft 2020-12), c
 `JsonWriter` version 2 stores the scene given with `setScene`, and `JsonReader` is an xref:animations.adoc[`AnimatableReader`].
 A document with a scene has a member `scene` after `materials` and before `chunkCount`, and more members in its chunks.
 A document without a scene is the same as before, and both are read by previous versions of the library and by a reader
-with animated reading disabled, which skip the new members. Version 1 has no scene: `setScene` is ignored.
+with animated reading disabled, which skip the new members. Version 1 has no scene: with `setScene`
+it writes the xref:conversion.adoc#_the_rest_pose[rest pose] and reports what the scene has as lost.
 
 [source,json]
 ----

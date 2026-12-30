@@ -36,7 +36,8 @@ import java.util.EnumSet;
  * more than {@link GeometryReader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
  * <p>
  * Version 3 also stores the scene given with {@link #setScene(Scene)}, with the node, skin, joint palette, influences and
- * morph targets of each chunk. Version 2 ignores it. Without a scene, none of that is written.
+ * morph targets of each chunk. Version 2 cannot hold it: it reports what the scene has as lost and writes the rest pose, with
+ * the transformation of each node applied to its vertices. Without a scene, none of that is written.
  * <p>
  * The file can not be the one that the reader is reading.
  */
@@ -335,6 +336,16 @@ public class BinaryWriter extends GeometryWriter {
     }
 
     /**
+     * {@inheritDoc}
+     * <p>
+     * Only version 3 of the format stores the scene.
+     */
+    @Override
+    boolean holdsScene() {
+        return version == VERSION_3;
+    }
+
+    /**
      * Reports the features of a chunk that the version to write cannot hold.
      *
      * @param chunk chunk about to be written.
@@ -423,10 +434,13 @@ public class BinaryWriter extends GeometryWriter {
             // cannot rely on ignoreTextureValidation, which is already set when chunks are simplified
             var texturesEnded = false;
             while (iter.hasNext()) {
-                final var chunk = iter.next();
+                final var next = iter.next();
                 if (listener != null) {
-                    listener.onChunkAvailable(this, chunk);
+                    listener.onChunkAvailable(this, next);
                 }
+
+                // version 2 has no node transformations, so the rest pose of a scene is written with placed vertices
+                final var chunk = getScene() != null ? next.withTransformApplied() : next;
 
                 final var coords = chunk.getVerticesCoordinatesData();
                 final var colors = chunk.getColorData();

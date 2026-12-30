@@ -15,8 +15,10 @@
  */
 package com.irurueta.geometry.io;
 
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -27,7 +29,12 @@ class GeometryFeatureTest {
     /**
      * Number of features that writers can report.
      */
-    private static final int FEATURE_COUNT = 19;
+    private static final int FEATURE_COUNT = 25;
+
+    /**
+     * Number of features of scenes, which are the last ones.
+     */
+    private static final int SCENE_FEATURE_COUNT = 6;
 
     /**
      * Verifies the number of values.
@@ -38,14 +45,27 @@ class GeometryFeatureTest {
     }
 
     /**
-     * Verifies that the camera related features are the last ones, in order.
+     * Verifies that the camera related features are the last ones before those of scenes, in order.
      */
     @Test
     void values_whenCalled_endsWithCameraFeatures() {
         final var values = GeometryFeature.values();
 
-        assertEquals(GeometryFeature.CAMERAS, values[FEATURE_COUNT - 2]);
-        assertEquals(GeometryFeature.LENS_DISTORTION, values[FEATURE_COUNT - 1]);
+        assertEquals(GeometryFeature.CAMERAS, values[FEATURE_COUNT - SCENE_FEATURE_COUNT - 2]);
+        assertEquals(GeometryFeature.LENS_DISTORTION, values[FEATURE_COUNT - SCENE_FEATURE_COUNT - 1]);
+    }
+
+    /**
+     * Verifies that the features of scenes are the last ones, in order.
+     */
+    @Test
+    void values_whenCalled_endsWithSceneFeatures() {
+        final var values = GeometryFeature.values();
+
+        assertArrayEquals(new GeometryFeature[]{GeometryFeature.SCENE_HIERARCHY, GeometryFeature.ANIMATIONS,
+            GeometryFeature.SKINNING, GeometryFeature.MORPH_TARGETS, GeometryFeature.SCENE_CAMERAS,
+            GeometryFeature.VERTEX_ANIMATIONS},
+                Arrays.copyOfRange(values, FEATURE_COUNT - SCENE_FEATURE_COUNT, values.length));
     }
 
     /**

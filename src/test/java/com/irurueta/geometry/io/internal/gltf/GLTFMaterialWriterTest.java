@@ -17,19 +17,24 @@ package com.irurueta.geometry.io.internal.gltf;
 
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.OBJMaterial;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.ThreeDSMaterial;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -106,6 +111,21 @@ class GLTFMaterialWriterTest {
      * Transparency in percent.
      */
     private static final short TRANSPARENCY = 50;
+
+    /**
+     * Animated emissive peak over 1.
+     */
+    private static final float PEAK = 4.0f;
+
+    /**
+     * JSON of a rough material.
+     */
+    private static final String ROUGH = "{\"pbrMetallicRoughness\":{\"roughnessFactor\":0.5}}";
+
+    /**
+     * JSON of a metallic material.
+     */
+    private static final String METALLIC = "{\"pbrMetallicRoughness\":{\"metallicFactor\":0.5}}";
 
     /**
      * Writer under test.
@@ -441,5 +461,337 @@ class GLTFMaterialWriterTest {
 
         assertEquals("{\"name\":\"a\\\"b\\\\c\\n\\u0001\"}", writer.getMaterials().get(0));
         assertEquals("{\"name\":\"it's \\\"x\\\"\"}", writer.getMaterials().get(1));
+    }
+
+    /**
+     * Checks that two equal scene materials keep their own positions and do not absorb other materials.
+     */
+    @Test
+    void register_whenSceneMaterialsAreEqual_keepsThemApart() {
+        final var first = rough();
+        final var second = rough();
+        setScene(List.of(first, second));
+
+        assertEquals(0, writer.register(first, true, true).index());
+        assertEquals(1, writer.register(second, true, true).index());
+        assertEquals(2, writer.register(rough(), true, true).index());
+        assertEquals(2, writer.register(rough(), true, true).index());
+        assertEquals(List.of(ROUGH, ROUGH, ROUGH), writer.getMaterials());
+    }
+
+    /**
+     * Checks that positions follow the scene when chunks use the materials in reverse order.
+     */
+    @Test
+    void register_whenSceneMaterialsAreUsedInReverse_keepsSceneOrder() {
+        final var first = rough();
+        final var second = metallic();
+        setScene(List.of(first, second));
+
+        assertEquals(1, writer.register(second, true, true).index());
+        assertEquals(0, writer.register(first, true, true).index());
+        assertEquals(List.of(ROUGH, METALLIC), writer.getMaterials());
+    }
+
+    /**
+     * Checks that the instance that chunks share and the one of the scene resolve to the same entry, with the values
+     * of the scene.
+     */
+    @Test
+    void register_whenChunkUsesSharedMaterial_writesSceneValues() {
+        final var edited = rough();
+        final var shared = metallic();
+        writer.setSceneMaterials(List.of(edited), List.of(shared), Map.of(), Set.of());
+
+        assertEquals(0, writer.register(shared, true, true).index());
+        assertEquals(0, writer.register(edited, true, true).index());
+        assertEquals(List.of(ROUGH), writer.getMaterials());
+    }
+
+    /**
+     * Checks that only the texture maps of the shared material are written.
+     */
+    @Test
+    void register_whenSharedMaterialLacksMap_omitsMap() {
+        final var edited = new Material();
+        edited.setNormalTextureMap(new Texture(IMAGE_A, ID_A));
+        edited.setOcclusionTextureMap(new Texture(IMAGE_A, ID_A));
+        final var shared = new Material();
+        shared.setOcclusionTextureMap(new Texture(IMAGE_A, ID_A));
+        writer.setSceneMaterials(List.of(edited), List.of(shared), Map.of(), Set.of());
+
+        writer.register(shared, true, true);
+
+        assertEquals(List.of("{\"occlusionTexture\":{\"index\":0}}"), writer.getMaterials());
+    }
+
+    /**
+     * Checks that a use with other texture coordinates gives a variant after the scene materials.
+     */
+    @Test
+    void register_whenSceneMaterialIsUsedWithOtherCoordinates_addsVariant() {
+        final var textured = new Material();
+        textured.setNormalTextureMap(new Texture(IMAGE_A, ID_A));
+        final var other = rough();
+        setScene(List.of(textured, other));
+
+        assertEquals(0, writer.register(textured, true, false).index());
+        final var variant = writer.register(textured, false, false);
+        assertEquals(2, variant.index());
+        assertEquals(Set.of(GeometryFeature.TEXTURES), variant.lostFeatures());
+        assertEquals(2, writer.register(textured, false, false).index());
+        assertEquals(0, writer.register(textured, true, false).index());
+        assertEquals(List.of(0, 2), writer.indicesOf(0));
+        assertTrue(writer.indicesOf(1).isEmpty());
+    }
+
+    /**
+     * Checks that materials that no chunk used are written when finishing.
+     */
+    @Test
+    void finishSceneMaterials_whenMaterialsAreUnused_writesThem() {
+        final var phong = new Material();
+        phong.setDiffuseColor((short) 0, (short) 0, (short) 0);
+        final var used = rough();
+        setScene(List.of(phong, used));
+        writer.register(used, true, true);
+
+        final var lost = writer.finishSceneMaterials();
+
+        assertEquals(Set.of(GeometryFeature.MATERIALS), lost);
+        assertEquals(2, writer.getMaterials().size());
+        assertEquals(ROUGH, writer.getMaterials().getLast());
+        assertEquals(List.of(0), writer.indicesOf(0));
+    }
+
+    /**
+     * Checks that an animated emissive color over 1 raises the strength and divides the rest color.
+     */
+    @Test
+    void register_whenAnimatedEmissiveIsOverOne_raisesStrength() {
+        final var material = new Material();
+        material.setEmissiveColor(1.0f, HALF, 0.0f);
+        writer.setSceneMaterials(List.of(material), List.of(material), Map.of(0, PEAK), Set.of());
+
+        writer.register(material, true, true);
+
+        assertEquals(PEAK, writer.emissiveStrengthOf(0));
+        assertEquals("{\"emissiveFactor\":[0.25,0.125,0.0],\"extensions\":{\"KHR_materials_emissive_strength\":"
+                + "{\"emissiveStrength\":4.0}}}", writer.getMaterials().getFirst());
+        assertEquals(List.of(STRENGTH), writer.getExtensionsUsed());
+    }
+
+    /**
+     * Checks that an emissive map without color keeps its rest appearance when the strength is raised.
+     */
+    @Test
+    void register_whenAnimatedEmissiveRaisesStrengthOfMap_dividesWhiteFactor() {
+        final var material = new Material();
+        material.setEmissiveTextureMap(new Texture(IMAGE_A, ID_A));
+        writer.setSceneMaterials(List.of(material), List.of(material), Map.of(0, PEAK), Set.of());
+
+        writer.register(material, true, true);
+
+        assertTrue(writer.getMaterials().getFirst().contains("\"emissiveFactor\":[0.25,0.25,0.25]"));
+    }
+
+    /**
+     * Checks that the strength is not written when the animated values and the rest color do not exceed 1.
+     */
+    @Test
+    void emissiveStrengthOf_whenValuesDoNotExceedOne_returnsOneWithoutExtension() {
+        final var material = new Material();
+        material.setEmissiveColor(HALF, HALF, HALF);
+        writer.setSceneMaterials(List.of(material), List.of(material), Map.of(0, HALF), Set.of());
+
+        writer.register(material, true, true);
+
+        assertEquals(1.0f, writer.emissiveStrengthOf(0));
+        assertTrue(writer.getExtensionsUsed().isEmpty());
+    }
+
+    /**
+     * Checks that an animated translucency writes the blend mode only if the material sets no mode.
+     */
+    @Test
+    void register_whenOpacityIsAnimatedBelowOne_writesBlendUnlessModeIsSet() {
+        final var unset = new Material();
+        final var phong = new Material();
+        phong.setDiffuseColor((short) 0, (short) 0, (short) 0);
+        final var opaque = new Material();
+        opaque.setAlphaMode(AlphaMode.OPAQUE);
+        final var materials = List.of(unset, phong, opaque);
+        writer.setSceneMaterials(materials, materials, Map.of(), Set.of(0, 1, 2));
+
+        writer.finishSceneMaterials();
+
+        assertEquals("{\"alphaMode\":\"BLEND\"}", writer.getMaterials().get(0));
+        assertTrue(writer.getMaterials().get(1).contains("\"alphaMode\":\"BLEND\""));
+        assertEquals("{}", writer.getMaterials().get(2));
+    }
+
+    /**
+     * Checks that the lists of scene and shared materials must have the same size.
+     */
+    @Test
+    void setSceneMaterials_whenSizesDiffer_throwsIllegalArgumentException() {
+        final var materials = List.of(new Material());
+        final var shared = List.<Material>of();
+        final var peaks = Map.<Integer, Float>of();
+        final var translucent = Set.<Integer>of();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> writer.setSceneMaterials(materials, shared, peaks, translucent));
+    }
+
+    /**
+     * Checks that scene materials cannot be set after a material has been registered.
+     */
+    @Test
+    void setSceneMaterials_whenMaterialWasRegistered_throwsIllegalStateException() {
+        writer.registerDefault();
+        final var materials = List.of(new Material());
+
+        assertThrows(IllegalStateException.class, () -> setScene(materials));
+    }
+
+    /**
+     * Checks that any single Phong property or diffuse map makes a material a Phong one.
+     */
+    @Test
+    void hasPhongProperty_whenOnlyOneIsSet_returnsTrue() {
+        final var texture = new Texture(IMAGE_A, ID_A);
+        final List<Consumer<Material>> setters = List.of(
+                material -> material.setAmbientRedColor((short) 1),
+                material -> material.setAmbientGreenColor((short) 1),
+                material -> material.setAmbientBlueColor((short) 1),
+                material -> material.setDiffuseRedColor((short) 1),
+                material -> material.setDiffuseGreenColor((short) 1),
+                material -> material.setDiffuseBlueColor((short) 1),
+                material -> material.setSpecularRedColor((short) 1),
+                material -> material.setSpecularGreenColor((short) 1),
+                material -> material.setSpecularBlueColor((short) 1),
+                material -> material.setSpecularCoefficient(HALF),
+                material -> material.setTransparency(TRANSPARENCY),
+                material -> material.setIllumination(Illumination.values()[0]),
+                material -> material.setAmbientTextureMap(texture),
+                material -> material.setDiffuseTextureMap(texture),
+                material -> material.setSpecularTextureMap(texture),
+                material -> material.setAlphaTextureMap(texture),
+                material -> material.setBumpTextureMap(texture));
+
+        assertFalse(GLTFMaterialWriter.hasPhongProperty(new Material()));
+        for (final var setter : setters) {
+            final var material = new Material();
+            setter.accept(material);
+
+            assertTrue(GLTFMaterialWriter.hasPhongProperty(material));
+        }
+    }
+
+    /**
+     * Checks that materials of formats with names that have none give no name.
+     */
+    @Test
+    void nameOf_whenNamedFormatMaterialHasNoName_returnsNull() {
+        assertNull(GLTFMaterialWriter.nameOf(new OBJMaterial((String) null)));
+        assertNull(GLTFMaterialWriter.nameOf(new ThreeDSMaterial((String) null)));
+    }
+
+    /**
+     * Checks that numbers that are not finite are written as zero.
+     */
+    @Test
+    void number_whenValueIsNotFinite_returnsZero() {
+        assertEquals("0.0", GLTFMaterialWriter.number(Float.NaN));
+    }
+
+    /**
+     * Checks that carriage returns and tabs are escaped.
+     */
+    @Test
+    void quote_whenTextHasReturnsAndTabs_escapesThem() {
+        assertEquals("\"a\\rb\\tc\"", GLTFMaterialWriter.quote("a\rb\tc"));
+    }
+
+    /**
+     * Checks that an animated or resting emissive value that is not finite does not raise the strength.
+     */
+    @Test
+    void emissiveStrengthOf_whenValuesAreNotFinite_returnsOne() {
+        final var material = new Material();
+        material.setEmissiveColor(Float.POSITIVE_INFINITY, Float.NaN, HALF);
+        writer.setSceneMaterials(List.of(material), List.of(material), Map.of(0, Float.POSITIVE_INFINITY), Set.of());
+
+        writer.register(material, true, true);
+
+        assertEquals(1.0f, writer.emissiveStrengthOf(0));
+        assertTrue(writer.getMaterials().getFirst().contains("\"emissiveFactor\":["));
+    }
+
+    /**
+     * Checks that any single change of scale or offset writes the texture transform.
+     */
+    @Test
+    void register_whenOnlyOneTextureTransformValueChanges_writesTransform() {
+        final List<Consumer<Texture>> setters = List.of(
+                texture -> texture.setScaleU(OVER),
+                texture -> texture.setScaleV(OVER),
+                texture -> texture.setOffsetU(HALF),
+                texture -> texture.setOffsetV(HALF));
+
+        for (final var setter : setters) {
+            final var texture = new Texture(IMAGE_A, ID_A);
+            setter.accept(texture);
+            final var material = new Material();
+            material.setNormalTextureMap(texture);
+
+            final var result = writer.register(material, true, true);
+
+            assertTrue(writer.getMaterials().get(result.index()).contains(TRANSFORM));
+        }
+    }
+
+    /**
+     * Checks that an alpha map with the image of the base color is lost when that image is not registered.
+     */
+    @Test
+    void register_whenAlphaAndBaseColorImageIsNotRegistered_losesTextures() {
+        final var material = new Material();
+        material.setBaseColorTextureMap(new Texture("missing.gif", ID_A));
+        material.setAlphaTextureMap(new Texture("missing.gif", ID_A));
+
+        assertTrue(writer.register(material, true, true).lostFeatures().contains(GeometryFeature.TEXTURES));
+    }
+
+    /**
+     * Sets scene materials that chunks share, without animated values.
+     *
+     * @param materials materials of the scene.
+     */
+    private void setScene(final List<Material> materials) {
+        writer.setSceneMaterials(materials, materials, Map.of(), Set.of());
+    }
+
+    /**
+     * Creates a rough material.
+     *
+     * @return new material.
+     */
+    private static Material rough() {
+        final var material = new Material();
+        material.setRoughnessFactor(HALF);
+        return material;
+    }
+
+    /**
+     * Creates a metallic material.
+     *
+     * @return new material.
+     */
+    private static Material metallic() {
+        final var material = new Material();
+        material.setMetallicFactor(HALF);
+        return material;
     }
 }

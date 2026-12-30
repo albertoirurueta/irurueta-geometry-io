@@ -16,8 +16,10 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
 import com.irurueta.geometry.io.internal.core.TextureOutput;
 import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.gltf.GLTFAnimationWriter;
 import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
 import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
 import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
@@ -41,8 +43,23 @@ import java.util.Set;
 
 /**
  * Writes a mesh as a glTF 2.0 file, either to a file or to a stream. The mesh is read once from the reader, one
- * chunk at a time, so memory does not depend on the number of vertices or faces: every {@link DataChunk} becomes a node
- * with a mesh with a single primitive.
+ * chunk at a time, so memory does not depend on the number of vertices or faces: without a scene, every
+ * {@link DataChunk} becomes a node with a mesh with a single primitive.
+ * <p>
+ * The scene given with {@link #setScene(Scene)} is written too: node hierarchy, skins, morph targets, cameras,
+ * animations and the colours of its materials. The nodes, cameras, skins and first materials of the file are those of
+ * the scene, in order. What glTF does not have is converted: lists of operations and matrices become translation,
+ * rotation and scale, Hermite and B&eacute;zier interpolations become cubic splines, and what has no exact equivalent
+ * is resampled with linear keyframes whose error is at most 1e-4 of the range of the values (1e-4 radians for
+ * rotations). Colours, visibilities and cameras are animated with {@code KHR_animation_pointer}, and visibility is
+ * stored with {@code KHR_node_visibility}; both are listed in {@code extensionsUsed} only. What cannot be written is
+ * reported as lost: shear ({@link GeometryFeature#SCENE_HIERARCHY} at rest, {@link GeometryFeature#ANIMATIONS} when
+ * animated), ambient and specular colours, and properties that glTF does not have
+ * ({@link GeometryFeature#ANIMATIONS}), the animated opacity of a material whose alpha mode is explicitly
+ * {@code OPAQUE} ({@link GeometryFeature#ANIMATIONS}, since it keeps its mode), animations without any channel left,
+ * cameras that are changed ({@link GeometryFeature#SCENE_CAMERAS}) and morph weights of nodes without morphed meshes
+ * ({@link GeometryFeature#MORPH_TARGETS}). Vertices are not kept in the heap beyond one chunk, but the scene, its
+ * keyframes and the JSON of nodes and accessors are.
  * <p>
  * There are three storage modes (see {@link GLTFStorageMode}):
  * <ul>
@@ -352,8 +369,9 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Writes the mesh read by the reader.
      *
-     * @throws GeometryDataException if reading fails, a {@code .glb} exceeds 4 GiB, or writing to a stream in
-     *                               {@code SEPARATE} mode without a {@link GLTFWriterListener}.
+     * @throws GeometryDataException if reading fails, a {@code .glb} exceeds 4 GiB, writing to a stream in
+     *                               {@code SEPARATE} mode without a {@link GLTFWriterListener}, or the scene cannot be
+     *                               written (for example, an animated value does not fit in a {@code float}).
      * @throws IOException           if an I/O error occurs, or the output would overwrite the file read by the reader.
      * @throws NotReadyException     if this writer is not ready.
      * @throws LockedException       if this writer is locked.
@@ -387,6 +405,16 @@ public class GLTFWriter extends GeometryWriter {
             deleteTemporaryTexture(textureFile);
             closeTextureStream();
         }
+    }
+
+    /**
+     * Indicates that glTF holds scenes.
+     *
+     * @return true.
+     */
+    @Override
+    boolean holdsScene() {
+        return true;
     }
 
     /**
@@ -506,7 +534,9 @@ public class GLTFWriter extends GeometryWriter {
             open();
             final var iter = readChunks();
             writeDeclaredTextures();
+            setSceneOfWriters();
             writeChunks(iter);
+            writeSceneData();
             output.align();
             chunkWriter.alignBufferLengths();
             final var dataLength = output.getPosition();
@@ -548,6 +578,51 @@ public class GLTFWriter extends GeometryWriter {
     }
 
     /**
+     * Gives the scene, if there is one, to the writers of chunks and materials. It must be called after reading has
+     * started, because the reader gives its scene then.
+     *
+     * @throws GeometryIOException if a feature is lost in strict mode.
+     */
+    private void setSceneOfWriters() throws GeometryIOException {
+        final var scene = getScene();
+        if (scene == null) {
+            return;
+        }
+        final var sourceScene = reader instanceof final AnimatableReader animatable ? animatable.getScene() : null;
+        final var references = new SceneReferences(scene, sourceScene);
+        report(chunkWriter.setScene(scene, references));
+        GLTFAnimationWriter.setSceneMaterials(materials, references, scene);
+    }
+
+    /**
+     * Writes what goes after the chunks: the materials of the scene that no chunk used, the skins and the animations.
+     *
+     * @throws GeometryIOException if a feature is lost in strict mode or a {@code .glb} is too large.
+     * @throws IOException         if the data cannot be written.
+     */
+    private void writeSceneData() throws GeometryIOException, IOException {
+        if (getScene() == null) {
+            return;
+        }
+        report(chunkWriter.writeSkins());
+        report(materials.finishSceneMaterials());
+        report(chunkWriter.writeAnimations());
+        checkLimit();
+    }
+
+    /**
+     * Reports features as lost.
+     *
+     * @param features features.
+     * @throws LostDataException if this writer is strict.
+     */
+    private void report(final Set<GeometryFeature> features) throws LostDataException {
+        for (final var feature : features) {
+            reportLost(feature);
+        }
+    }
+
+    /**
      * Writes the chunks of the mesh to the destination of the data.
      *
      * @param iter iterator of the chunks.
@@ -567,9 +642,7 @@ public class GLTFWriter extends GeometryWriter {
             ignoreTextureValidation = true;
 
             throwPendingLoss();
-            for (final var feature : chunkWriter.writeChunk(chunk)) {
-                reportLost(feature);
-            }
+            report(chunkWriter.writeChunk(chunk));
             checkLimit();
         }
     }

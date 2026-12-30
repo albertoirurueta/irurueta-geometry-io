@@ -36,6 +36,7 @@ import java.util.Base64;
 import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -266,12 +267,35 @@ class JsonWriterTest {
     }
 
     /**
-     * Checks that version 1 ignores the scene.
+     * Checks that version 1 writes the vertices of a chunk placed by the matrix of its node.
      *
-     * @throws Exception if writing fails.
+     * @throws Exception if writing or reading fails.
      */
     @Test
-    void write_whenSceneIsSetForVersion1_ignoresIt() throws Exception {
+    void write_whenNodeIsTranslatedForVersion1_placesVertices() throws Exception {
+        final var scene = SceneTestSources.translatedScene();
+        final var chunk = SceneTestSources.translatedChunk(scene);
+        final var file = tempDir.resolve("translated.json");
+        try (final var stream = Files.newOutputStream(file)) {
+            final var writer = new JsonWriter(SceneTestSources.source(scene, List.of(chunk)), stream);
+            writer.setVersion(JsonWriter.VERSION_1);
+            writer.setScene(scene);
+            writer.write();
+
+            assertEquals(Set.of(GeometryFeature.SCENE_HIERARCHY), writer.getLostFeatures());
+        }
+
+        SceneTestSources.assertTranslated(SceneTestSources.readAll(new JsonReader(file.toFile())));
+    }
+
+    /**
+     * Checks that version 1 reports the scene as lost and writes the rest pose, and that without setting a scene the
+     * output does not depend on the source having one.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSceneIsSetForVersion1_writesRestPose() throws Exception {
         final var scene = SceneSamples.scene();
         final var chunks = SceneSamples.chunks(scene);
         final var expected = new ByteArrayOutputStream();
@@ -280,12 +304,26 @@ class JsonWriterTest {
         writer.setVersion(JsonWriter.VERSION_1);
         writer.write();
 
-        final var sceneWriter = new JsonWriter(SceneTestSources.source(scene, chunks), actual);
-        sceneWriter.setVersion(JsonWriter.VERSION_1);
-        sceneWriter.setScene(scene);
-        sceneWriter.write();
+        final var plainWriter = new JsonWriter(SceneTestSources.source(scene, chunks), actual);
+        plainWriter.setVersion(JsonWriter.VERSION_1);
+        plainWriter.write();
 
         assertArrayEquals(expected.toByteArray(), actual.toByteArray());
+
+        final var file = tempDir.resolve("restPose.json");
+        try (final var stream = Files.newOutputStream(file)) {
+            final var sceneWriter = new JsonWriter(SceneTestSources.source(scene, chunks), stream);
+            sceneWriter.setVersion(JsonWriter.VERSION_1);
+            sceneWriter.setScene(scene);
+            sceneWriter.write();
+
+            assertTrue(sceneWriter.getLostFeatures().containsAll(List.of(
+                    GeometryFeature.SCENE_HIERARCHY, GeometryFeature.ANIMATIONS, GeometryFeature.SKINNING,
+                    GeometryFeature.MORPH_TARGETS, GeometryFeature.SCENE_CAMERAS)));
+        }
+
+        SceneTestSources.assertPlacedAtRest(scene, chunks,
+                SceneTestSources.readAll(new JsonReader(file.toFile())));
     }
 
     /**
