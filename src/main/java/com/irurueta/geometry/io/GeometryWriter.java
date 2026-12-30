@@ -84,6 +84,11 @@ public abstract class GeometryWriter {
     private ChunkSimplifier simplifier;
 
     /**
+     * Scene of the source that is stored with the chunks, or null to store none.
+     */
+    private Scene scene;
+
+    /**
      * Failure found by a reader callback (which cannot throw) that must be thrown as soon as possible.
      */
     private LostDataException pendingLoss;
@@ -234,6 +239,48 @@ public abstract class GeometryWriter {
             throw new IllegalArgumentException("At least one stop condition of the simplifier must be set");
         }
         this.simplifier = simplifier;
+    }
+
+    /**
+     * Gets the scene of the source that is stored with the chunks.
+     *
+     * @return scene, or null (default) if no scene is stored.
+     */
+    public Scene getScene() {
+        return scene;
+    }
+
+    /**
+     * Sets the scene of the source, to be stored in the output together with the chunks.
+     * <p>
+     * Only {@link BinaryWriter} in version 3 of its format and {@link JsonWriter} in version 2 of its format store
+     * the scene. Other writers, including those two in their older versions (binary version 2 and JSON version 1),
+     * ignore it.
+     * <p>
+     * {@link #write()} reads the source itself, so the scene must be obtained before with another reading of the same
+     * source. The reader of this writer must have animated reading enabled for its chunks to be linked to the nodes of
+     * the scene, otherwise chunks are written without node next to the scene.
+     * <p>
+     * The node and the skin of each chunk are looked up by identity in the scene that is set here. When they are not
+     * found there, they are matched by index using the current scene of the reader, provided that both scenes have the
+     * same structure: nodes with the same parents, skins with the same joints and the same number of materials. A
+     * reference that cannot be resolved makes writing fail with a {@link GeometryDataException}.
+     * <p>
+     * The materials of the scene that is set here are stored first, so a material that was replaced or edited in it
+     * is the one written. When chunks are matched by index, a texture map of such a material is only stored if the
+     * material of the reader at the same index also has it, because a texture that could not be written is removed
+     * from the materials of the reader and is not in the output.
+     * <p>
+     * The scene is used by reference.
+     *
+     * @param scene scene of the source, or null to remove it.
+     * @throws LockedException if this instance is locked because this mesh writer is already processing a file.
+     */
+    public void setScene(final Scene scene) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.scene = scene;
     }
 
     /**

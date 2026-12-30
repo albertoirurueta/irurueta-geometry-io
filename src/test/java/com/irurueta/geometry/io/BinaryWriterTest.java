@@ -31,9 +31,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
@@ -2666,6 +2668,78 @@ public class BinaryWriterTest {
     }
 
     /**
+     * Checks that a writer without a scene writes the same bytes as develop, which does not know about scenes, for
+     * static and animated sources. The digests are those of the files written by a build of develop.
+     *
+     * @param name     name of the source file.
+     * @param animated true to enable animated reading of the source.
+     * @param mode     little-endian version 3, big-endian version 3 with CRC, or version 2.
+     * @param digest   SHA-256 of the file written by develop.
+     * @throws Exception if writing fails.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "obj/pitcher.obj,false,le,40aaf8f7e2dc522a164b8692828f76d6a57dc001216614420675bc6d3ba20784",
+        "obj/pitcher.obj,false,be-crc,e96819dbd4b3a43a890569c29519c7bf2cb4a4ea8059858af3649e76a8e87081",
+        "obj/pitcher.obj,false,v2,5e1c2ed72d91feb257566199120a5d6d66f1900a2d05991779125ce268f9df99",
+        "gltf/SimpleSkin.gltf,true,le,a1b5505d247d7b1d4c4da6e4658eef5ca2eee6948127f77a705d61ea378f03e0",
+        "gltf/RiggedSimple.glb,false,le,1e43004b03c5d97ad2e07bf1119e9ff7812023eb3b1108e3d9c4aac2abcd8c7a",
+        "gltf/RiggedSimple.glb,true,le,3a649a425333b96dbc455ebdb2d92abc05e0b3933d028e0b3f347b81c0897c7a",
+        "gltf/RiggedSimple.glb,true,be-crc,2c44404dc87afa97c1c27d161e3382f13e1cd107238066f540214852e313f92e",
+        "gltf/RiggedSimple.glb,true,v2,7a86791f4b7bff837085d9af0585e760c96da0ff37c10905e12042f95134cb97",
+        "gltf/AnimatedMorphCube.glb,true,le,513fab4aa9e2edc4f9dffd39db5df39f7c4ee4ad9b6c34014065c79bc7f396c6",
+        "gltf/AnimatedMorphCube.glb,true,be-crc,b1fbffd98878c7c3139590d6ca3311ce891aced25b4a01fd6871170e014c9ee8",
+        "collada/authored-skinned-morphed.dae,false,le,"
+                + "1eee4a32d64a7c2bc5c4223c5973ab9cfbf55b76f697263b5e851d4142dc586d",
+        "collada/authored-skinned-morphed.dae,true,le,b48fd88fdc6185b140d4b5c7541f389464ffe8afef078c07d964ef35abaf7d3b",
+        "collada/authored-skinned-morphed.dae,true,be-crc,"
+                + "d2387beae9ec82b88cc0bfedefe605c2a048072567366809d7361bc71c898bae"})
+    void write_whenNoSceneIsSet_writesSameBytesAsDevelop(
+            final String name, final boolean animated, final String mode, final String digest) throws Exception {
+        assertEquals(digest, digestOfConversion(name, animated, mode, false));
+        assertEquals(digest, digestOfConversion(name, animated, mode, true));
+    }
+
+    /**
+     * Checks that version 2 ignores the scene.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSceneIsSetForVersion2_ignoresIt() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var chunk = SceneSamples.rigidChunk(scene);
+        final var plain = tempDir.resolve("plain2.bin").toFile();
+        final var withScene = tempDir.resolve("scene2.bin").toFile();
+        for (final var file : List.of(plain, withScene)) {
+            final var writer = new BinaryWriter(SceneTestSources.source(scene, List.of(chunk)), file);
+            writer.setVersion(BinaryWriter.VERSION_2);
+            if (file == withScene) {
+                writer.setScene(scene);
+            }
+            writer.write();
+        }
+
+        assertArrayEquals(Files.readAllBytes(plain.toPath()), Files.readAllBytes(withScene.toPath()));
+    }
+
+    /**
+     * Checks that a chunk that refers to a node that is not in the scene makes writing fail.
+     *
+     * @throws Exception if the writer cannot be configured.
+     */
+    @Test
+    void write_whenNodeOfChunkIsNotInScene_throwsGeometryDataException() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var chunk = SceneSamples.rigidChunk(SceneSamples.scene());
+        final var writer = new BinaryWriter(SceneTestSources.source(null, List.of(chunk)),
+                tempDir.resolve("foreign.bin").toFile());
+        writer.setScene(scene);
+
+        assertThrows(GeometryDataException.class, writer::write);
+    }
+
+    /**
      * Creates the reader matching the extension of a mesh file.
      *
      * @param file mesh file.
@@ -2964,6 +3038,40 @@ public class BinaryWriterTest {
         final var writer = new BinaryWriter(reader, out);
         holder.set(writer);
         return writer;
+    }
+
+    /**
+     * Converts a test file to binary and computes the digest of the result.
+     *
+     * @param name       name of the source file.
+     * @param animated   true to enable animated reading of the source.
+     * @param mode       little-endian version 3, big-endian version 3 with CRC, or version 2.
+     * @param setNoScene true to set a null scene.
+     * @return SHA-256 of the written file, in hexadecimal.
+     * @throws Exception if writing fails.
+     */
+    private String digestOfConversion(final String name, final boolean animated, final String mode,
+                                      final boolean setNoScene) throws Exception {
+        final var input = TestFiles.get(name);
+        final var file = tempDir.resolve("digest.bin").toFile();
+        try (final var source = name.endsWith(".dae") ? new COLLADAReader(input)
+                : name.endsWith(".obj") ? new OBJReader(input) : new GLTFReader(input)) {
+            if (animated) {
+                ((AnimatableReader) source).setAnimationEnabled(true);
+            }
+            final var writer = new BinaryWriter(source, file);
+            if ("be-crc".equals(mode)) {
+                writer.setEndianType(EndianType.BIG_ENDIAN_TYPE);
+                writer.setChecksumEnabled(true);
+            } else if ("v2".equals(mode)) {
+                writer.setVersion(BinaryWriter.VERSION_2);
+            }
+            if (setNoScene) {
+                writer.setScene(null);
+            }
+            writer.write();
+        }
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file.toPath())));
     }
 
     /**

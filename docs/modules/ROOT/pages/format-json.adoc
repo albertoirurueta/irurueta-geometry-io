@@ -7,7 +7,9 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 `JsonWriter` re-encodes a mesh into a JSON document and `JsonReader` reads it back, so a mesh goes through JSON and returns
 without loss. Version 2 of the format has the same data model as xref:format-binary.adoc[binary v3]: primitive types,
 names, second texture coordinates, float colours, extra attributes, node transforms, PBR materials and the sampling of
-textures. A binary v3 file converted to JSON v2 and back to binary v3 gives the same bytes.
+textures, and the same <<_scenes_and_animations,scenes and animations>>. A binary v3 file converted to JSON v2 and back to
+binary v3 keeps its data; the bytes are usually equal, but the last bit of some doubles of transforms can change, because
+they are normalised again each time they are read (see xref:format-binary.adoc#_notes[the notes of binary v3]).
 
 IMPORTANT: *The default output of `JsonWriter` is now version 2.* Version 1 (the output of previous releases) is still
 written with `setVersion(JsonWriter.VERSION_1)`, and `JsonReader` reads both versions. Code that consumed the v1
@@ -109,6 +111,161 @@ members and any white space, ignores unknown members and rejects repeated known 
 is the link:{attachmentsdir}/mesh-v2.schema.json[JSON Schema] (draft 2020-12), checked against files written by
 `JsonWriter` in both encodings (see <<_json_schema>>).
 
+[#_scenes_and_animations]
+=== Scenes and animations
+
+`JsonWriter` version 2 stores the scene given with `setScene`, and `JsonReader` is an xref:animations.adoc[`AnimatableReader`].
+A document with a scene has a member `scene` after `materials` and before `chunkCount`, and more members in its chunks.
+A document without a scene is the same as before, and both are read by previous versions of the library and by a reader
+with animated reading disabled, which skip the new members. Version 1 has no scene: `setScene` is ignored.
+
+[source,json]
+----
+"scene":{"materialCount":1,
+ "cameras":[{"type":"PERSPECTIVE","name":"main","verticalFieldOfView":0.8,"aspectRatio":1.5,"near":0.1,"far":100.0}],
+ "nodes":[{"translation":[0.0,0.0,0.0],"rotation":[1.0,0.0,0.0,0.0],"scale":[1.0,1.0,1.0],"name":"arm"},
+   {"matrix":[1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0,0.0,2.0,0.0,0.0,1.0],"parent":0,"camera":0,"visible":false},
+   {"operations":[{"type":"AXIS_ROTATION","name":"rotateX","values":[1.0,0.0,0.0,0.5]}],"morphWeights":[0.0]}],
+ "skins":[{"joints":[0,1],"name":"s","inverseBindMatrices":[...32 numbers],"skeletonRoot":0}],
+ "animations":[{"duration":2.0,"name":"walk","channels":[
+   {"property":"TRANSLATION","index":1,"interpolation":"LINEAR","times":[0.0,2.0],"values":[0.0,0.0,0.0,1.0,0.0,0.0]}]}]}
+----
+
+(Wrapped and abbreviated.) Numbers of the scene are always plain numbers, never base64.
+
+[cols="1,5", options="header"]
+|===
+| Object | Members
+
+| `scene`
+| `materialCount` (the first materials of the document are those of the scene, in order), `cameras`, `nodes`, `skins`,
+`animations`
+
+| camera
+| `type` (`PERSPECTIVE` or `ORTHOGRAPHIC`), `name`; a perspective one has `verticalFieldOfView` or
+`horizontalFieldOfView` and `aspectRatio`, an orthographic one `halfWidth` and `halfHeight`; `near`, `far`
+
+| node
+| `translation`, `rotation` (quaternion, scalar first) and `scale`, or `matrix` (16 numbers, column-major), or
+`operations`; `name`, `parent`, `camera`, `visible`, `morphWeights`
+
+| operation
+| `type` (`TRANSLATION`, `AXIS_ROTATION`, `QUATERNION_ROTATION`, `SCALE`, `MATRIX`, `SKEW`, `LOOK_AT`), `name`, `values`
+
+| skin
+| `joints` (indices of nodes), `name`, `inverseBindMatrices` (16 numbers for each joint, column-major), `skeletonRoot`
+
+| animation
+| `duration` (seconds), `name`, `channels`
+
+| channel
+| `property`, `index`, `operation`, `firstComponent`, `componentCount`, `interpolation` (`STEP`, `LINEAR`,
+`CUBICSPLINE`, `HERMITE`, `BEZIER`), `times`, `values`; `inTangents` and `outTangents` for `CUBICSPLINE` and `HERMITE`;
+`startControlTimes`, `startControlValues`, `endControlTimes` and `endControlValues` for `BEZIER`
+|===
+
+* The `property` of a channel is `TRANSLATION`, `ROTATION`, `SCALE`, `VISIBILITY`, `BASE_COLOR`, `EMISSIVE_COLOR`,
+`AMBIENT_COLOR`, `DIFFUSE_COLOR`, `SPECULAR_COLOR`, `VERTICAL_FIELD_OF_VIEW`, `HORIZONTAL_FIELD_OF_VIEW`,
+`ASPECT_RATIO`, `HALF_WIDTH`, `HALF_HEIGHT`, `NEAR`, `FAR`, `MORPH_WEIGHTS`, `OPERATION` or `OPACITY`.
+* Omitted members have these meanings: no `name` is a null name, no `parent`, `camera` or `skeletonRoot` is `-1`, no
+`visible` is `true`, no `far` is infinite, no `aspectRatio` is not available. A channel without `operation` targets no
+operation, without `firstComponent` starts at `0`, and without `componentCount` has all the components of its property.
+* Members can be in any order and unknown ones are skipped. A repeated member, `scene` itself included, is an error.
+* In a document with `footerOffset`, `scene` must be after `materials`, as `JsonWriter` writes it. A `scene` between
+`chunks` and `materials` is not read, and the document is rejected with `GeometryDataException`: when its chunks end,
+because other members follow them, or before if a chunk refers to a node.
+* Names have at most 65535 characters and the values of the transforms must be finite; `write()` throws
+`GeometryDataException` otherwise.
+
+A chunk adds these members, only with a scene. Arrays are numbers, or base64 of little-endian values with
+`setBase64ArraysEnabled(true)`:
+
+[cols="2,5", options="header"]
+|===
+| Member | Value
+
+| `node`, `skin`
+| Indices in the scene
+
+| `influencesPerVertex`
+| Influences of each vertex, with `jointIndices`
+
+| `jointPalette`
+| Joints of the skin that the joint indices refer to (u16)
+
+| `jointIndices`, `jointWeights`
+| `influencesPerVertex` values for each vertex (u16 and float32)
+
+| `morphTargets`
+| Array of objects with `name`, `defaultWeight` (`0` when missing), `positions` and `normals` (3 float32 values for each
+vertex)
+|===
+
+==== Writing and reading a scene
+
+Writing and reading work as in xref:format-binary.adoc#_scene_and_animations[binary v3]: the same way of matching chunks
+to the scene, the same rules for palettes and influences, and the same static reading of a file with a scene.
+
+[source,java]
+----
+final var file = new File("model.glb");
+final Scene scene;
+try (final var reader = new GLTFReader(file)) {
+    reader.setAnimationEnabled(true);
+    reader.read();
+    scene = reader.getScene();
+}
+try (final var reader = new GLTFReader(file); final var out = new FileOutputStream("model.json")) {
+    reader.setAnimationEnabled(true);
+    final var writer = new JsonWriter(reader, out);
+    writer.setScene(scene);
+    writer.write();
+}
+
+final var jsonReader = new JsonReader(new File("model.json"));
+jsonReader.setAnimationEnabled(true);
+final var iterator = jsonReader.read();
+final var readScene = jsonReader.getScene();   // null if the document has no scene
+----
+
+The scene and its keyframes are held in the heap, so their memory grows with the number of keyframes. A chunk that is
+over the limit of vertices or of joints is staged in the temporary file and divided there.
+
+==== Measurements
+
+Measured as for xref:format-binary.adoc#_scene_and_animations[binary v3] (same machine and data, `-Xmx200m`), comparing with
+the previous version of the library. Static documents have the same bytes in both. Times are medians of 4 runs, or the range of the runs when they depend on the
+disk.
+
+[cols="3,1,1,1,1", options="header"]
+|===
+| Static data | Size | Previous (s) | With scenes (s) | Peak heap (MB), both
+
+| Write v2 numbers (random order faces) | 4.42 GB | 16.3 | 16.3 | 134
+| Read v2 numbers | 4.42 GB | 12.4 | 12.1 | 108
+| Write v2 base64 (faces in order) | 2.36 GB | 1.0 to 4.1 | 1.1 to 4.1 | 151
+| Read v2 base64 | 2.36 GB | 4.5 | 4.5 | 94
+| Write v1 (random order faces) | 4.42 GB | 21.3 | 21.9 | 134
+| Read v1 | 4.42 GB | 12.7 | 12.2 | 139
+|===
+
+A skinned and morphed document with 4.19 million vertices, 256 joints, 4 influences and 2 morph targets (585 MB with
+numbers in 64 chunks, 633 MB in a single one), written with the scene in 2.0 s and 2.6 s:
+
+[cols="3,2,1,1,1", options="header"]
+|===
+| Reading | Setting | Time (s) | Chunks read | Peak heap (MB)
+
+| 64 chunks, static | | 1.5 | 64 | 93
+| 64 chunks, animated | | 1.5 | 64 | 95
+| 64 chunks, animated | 65535 vertices | 2.2 | 128 | 107
+| 64 chunks, animated | 65535 vertices, 64 joints | 3.0 | 69376 | 131
+| 1 chunk, static (`-Xmx2g`) | | 1.6 | 1 | 201
+| 1 chunk, animated (`-Xmx2g`) | | 1.5 | 1 | 513
+| 1 chunk, animated | 65535 vertices | 2.0 | 67 | 101
+| 1 chunk, animated | 65535 vertices, 64 joints | 3.0 | 8700 | 128
+|===
+
 === Rules
 
 * Members without data are omitted. `textures`, `chunks`, `materials`, the three counts and `footerOffset` are always
@@ -165,6 +322,9 @@ It was validated with Ajv 8 (run from a scratch folder, no dependency of the pro
 65535 vertices (32-bit indices), every material field, sampling, embedded images, remote URL and id, `null` values, and
 the documents read and written again by `JsonReader`. All of them are valid, and documents with another version,
 format, a missing member, a wrong primitive type, a malformed base64 string or a negative index are rejected.
+The members of <<_scenes_and_animations,scenes and animations>> were checked in the same way, against 58 files with and
+without a scene (18 of them with one), and documents with a wrong camera type, a negative node, a translation of 2 values,
+an unknown interpolation, a missing `nodes` or a joint over 65535 are rejected.
 
 == Reading a JSON file
 
@@ -319,6 +479,14 @@ from real values, and are read back as they are.
 | `JsonWriterListener`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonWriterListener.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonWriterListener.html[Javadoc]
+
+| `AnimatableReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimatableReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimatableReader.html[Javadoc]
+
+| `Scene`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Scene.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Scene.html[Javadoc]
 
 | `GeometryDataException`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java[Source]

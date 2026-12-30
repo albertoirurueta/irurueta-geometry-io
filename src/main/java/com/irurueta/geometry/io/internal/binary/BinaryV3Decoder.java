@@ -24,12 +24,15 @@ import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.StoredAnimation;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -353,6 +356,11 @@ public final class BinaryV3Decoder {
     private long entrySize;
 
     /**
+     * Number of entries of the table of contents.
+     */
+    private long entryCount;
+
+    /**
      * Number of chunks.
      */
     private long chunkCount;
@@ -371,6 +379,21 @@ public final class BinaryV3Decoder {
      * Materials read by {@link #readMaterials()}, shared by the chunks that refer to them.
      */
     private Material[] materials = new Material[0];
+
+    /**
+     * Indicates whether the animation data of chunks is read.
+     */
+    private boolean animationEnabled;
+
+    /**
+     * Collector of the animation descriptors of the chunk being described, or null if they are skipped.
+     */
+    private BinaryV3ChunkAnimationDecoder animationDescriptors;
+
+    /**
+     * Animation data of the last chunk described, or null.
+     */
+    private StoredAnimation storedAnimation;
 
     /**
      * Offset of the last entry read.
@@ -409,6 +432,58 @@ public final class BinaryV3Decoder {
      */
     public long getChunkCount() {
         return chunkCount;
+    }
+
+    /**
+     * Sets whether the animation data of chunks (node, skin, joint palette, influences and morph targets) is read. It
+     * is disabled by default, and then that data is skipped without being validated.
+     *
+     * @param enabled true to read the animation data.
+     */
+    public void setAnimationEnabled(final boolean enabled) {
+        animationEnabled = enabled;
+    }
+
+    /**
+     * Gets the description of the animation data of the last chunk described with {@link #readStoredChunk(long)}.
+     *
+     * @return animation data of the chunk, or null if the chunk has none or animation is not enabled.
+     */
+    public StoredAnimation readStoredAnimation() {
+        return storedAnimation;
+    }
+
+    /**
+     * Reads the influences, joint palette and morph targets of a chunk whose arrays fit in memory, and sets them into
+     * it. The node and the skin are not set, because they are only known by their index.
+     *
+     * @param animation description of the animation data of the chunk, or null, in which case nothing changes.
+     * @param chunk     chunk to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    public void readAnimation(final StoredAnimation animation, final DataChunk chunk)
+            throws IOException, GeometryDataException {
+        if (animation == null) {
+            return;
+        }
+        chunk.setJointPalette(animation.palette());
+        final var joints = animation.joints();
+        if (joints != null) {
+            chunk.setInfluencesPerVertex(joints.components());
+            chunk.setJointIndicesData(readShorts(joints));
+            notifyProgress();
+            chunk.setJointWeightsData(readFloats(animation.weights()));
+            notifyProgress();
+        }
+        final var targets = new ArrayList<MorphTarget>(animation.morphTargets().size());
+        for (final var target : animation.morphTargets()) {
+            final var positions = target.positions() != null ? readFloats(target.positions()) : null;
+            final var normals = target.normals() != null ? readFloats(target.normals()) : null;
+            targets.add(new MorphTarget(target.name(), target.defaultWeight(), positions, normals));
+            notifyProgress();
+        }
+        chunk.setMorphTargets(targets);
     }
 
     /**
@@ -470,7 +545,7 @@ public final class BinaryV3Decoder {
         if (byteBuffer.getLong(BinaryV3Format.HEADER_FILE_LENGTH_OFFSET) != fileLength) {
             throw new GeometryDataException("The file is truncated or its length is not the declared one");
         }
-        final var entryCount = unsigned(BinaryV3Format.HEADER_ENTRY_COUNT_OFFSET);
+        entryCount = unsigned(BinaryV3Format.HEADER_ENTRY_COUNT_OFFSET);
         entrySize = unsigned(BinaryV3Format.HEADER_ENTRY_SIZE_OFFSET);
         if (entrySize < BinaryV3Format.ENTRY_SIZE) {
             throw new GeometryDataException("Invalid entry size " + entrySize);
@@ -512,6 +587,51 @@ public final class BinaryV3Decoder {
     }
 
     /**
+     * Reads the scene of the file and its animations, which are the sections of those types found after the
+     * textures. Sections of unknown types are skipped. It must be called after {@link #readHeader()} and
+     * {@link #readMaterials()}. The materials of the scene are the same instances that chunks refer to.
+     *
+     * @return the scene, or null if the file has none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene is not valid.
+     */
+    public Scene readScene() throws IOException, GeometryDataException {
+        final var first = chunkCount + materialCount + textureCount;
+        var sceneIndex = -1L;
+        var hasAnimations = false;
+        for (var i = first; i < entryCount; i++) {
+            final var type = readEntryType(i);
+            if (type == BinaryV3Format.SECTION_SCENE) {
+                if (sceneIndex >= 0) {
+                    throw new GeometryDataException("The file has more than one scene");
+                }
+                sceneIndex = i;
+            } else if (type == BinaryV3Format.SECTION_ANIMATION) {
+                hasAnimations = true;
+            }
+        }
+        if (sceneIndex < 0) {
+            if (hasAnimations) {
+                throw new GeometryDataException("The file has animations but no scene");
+            }
+            return null;
+        }
+
+        final var sceneDecoder = new BinaryV3SceneDecoder(fileAccess, byteBuffer.order());
+        readEntry(sceneIndex, BinaryV3Format.SECTION_SCENE);
+        verifyEntryCrc("scene");
+        sceneDecoder.readScene(entryOffset, entryDataSize, materials);
+        for (var i = first; i < entryCount; i++) {
+            if (readEntryType(i) == BinaryV3Format.SECTION_ANIMATION) {
+                readEntry(i, BinaryV3Format.SECTION_ANIMATION);
+                verifyEntryCrc("animation in entry " + i);
+                sceneDecoder.readAnimation(entryOffset, entryDataSize);
+            }
+        }
+        return sceneDecoder.build();
+    }
+
+    /**
      * Reads every texture, passing it to a handler that finds the file access positioned at the first byte of the
      * image. It must be called after {@link #readHeader()}.
      *
@@ -547,6 +667,9 @@ public final class BinaryV3Decoder {
     /**
      * Reads the description of a chunk, without reading its arrays. It must be called after
      * {@link #readHeader()} and {@link #readMaterials()}.
+     * <p>
+     * If animation is enabled, the description of the animation data of the chunk is then given by
+     * {@link #readStoredAnimation()}.
      *
      * @param index position of the chunk, from zero.
      * @return description of the chunk.
@@ -554,6 +677,7 @@ public final class BinaryV3Decoder {
      * @throws GeometryDataException if the chunk is not valid.
      */
     public ChunkSplitter.StoredChunk readStoredChunk(final long index) throws IOException, GeometryDataException {
+        storedAnimation = null;
         readEntry(index, BinaryV3Format.SECTION_CHUNK);
         verifyEntryCrc("chunk " + index);
         final var sectionOffset = entryOffset;
@@ -589,10 +713,15 @@ public final class BinaryV3Decoder {
         final var material = materialIndex != BinaryV3Format.NO_MATERIAL ? materials[materialIndex] : null;
 
         final var extras = new ArrayList<ChunkSplitter.StoredAttribute>();
+        animationDescriptors = animationEnabled ? new BinaryV3ChunkAnimationDecoder(sectionOffset, sectionSize,
+                BinaryV3Format.CHUNK_HEADER_SIZE + attributeCount * descriptorSize, vertexCount) : null;
         final var descriptors = readDescriptors(sectionOffset, sectionSize, vertexCount, indexCount, attributeCount,
                 descriptorSize, extras);
         final var name = readName(descriptors[BinaryV3Format.SEMANTIC_NAME]);
         final var transform = readTransform(descriptors[BinaryV3Format.SEMANTIC_TRANSFORM]);
+        if (animationDescriptors != null) {
+            storedAnimation = animationDescriptors.build(this, byteBuffer.order());
+        }
         return new ChunkSplitter.StoredChunk(material, box, primitiveType, vertexCount, indexCount,
                 byteBuffer.order(), descriptors[BinaryV3Format.SEMANTIC_POSITIONS],
                 descriptors[BinaryV3Format.SEMANTIC_COLORS], descriptors[BinaryV3Format.SEMANTIC_INDICES],
@@ -666,6 +795,28 @@ public final class BinaryV3Decoder {
      */
     DataChunk readChunk(final long index) throws IOException, GeometryDataException {
         return readChunk(readStoredChunk(index));
+    }
+
+    /**
+     * Reads bytes of the file through the buffer.
+     *
+     * @param offset position of the first byte.
+     * @param length number of bytes, which must be inside the file.
+     * @return the bytes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    byte[] readBytes(final long offset, final int length) throws IOException, GeometryDataException {
+        final var result = new byte[length];
+        fileAccess.seek(offset);
+        var done = 0;
+        while (done < length) {
+            final var n = Math.min(length - done, BUFFER_SIZE);
+            readFully(n);
+            System.arraycopy(buffer, 0, result, done, n);
+            done += n;
+        }
+        return result;
     }
 
     /**
@@ -816,6 +967,20 @@ public final class BinaryV3Decoder {
                 || entryDataSize > fileLength - entryOffset) {
             throw new GeometryDataException("Section of entry " + index + " is out of the file");
         }
+    }
+
+    /**
+     * Reads the type of an entry of the table of contents.
+     *
+     * @param index position of the entry.
+     * @return type of the section.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private long readEntryType(final long index) throws IOException, GeometryDataException {
+        fileAccess.seek(tocOffset + index * entrySize);
+        readFully(BinaryV3Format.ENTRY_SIZE);
+        return unsigned(0);
     }
 
     /**
@@ -1105,7 +1270,8 @@ public final class BinaryV3Decoder {
 
     /**
      * Reads the descriptors of the arrays of a chunk, validating them. Descriptors of unknown semantics are skipped.
-     * The extra attributes, which can be repeated, are added to a list with their names.
+     * The extra attributes, which can be repeated, are added to a list with their names, and the descriptors of the
+     * animation data are given to {@link #animationDescriptors}, if it is not null.
      *
      * @param sectionOffset  offset of the chunk section.
      * @param sectionSize    size of the chunk section.
@@ -1131,6 +1297,12 @@ public final class BinaryV3Decoder {
             fileAccess.seek(sectionOffset + BinaryV3Format.CHUNK_HEADER_SIZE + i * descriptorSize);
             readFully((int) readSize);
             final var semantic = unsigned(DESCRIPTOR_SEMANTIC_OFFSET);
+            if (animationDescriptors != null && BinaryV3ChunkAnimationDecoder.isAnimationSemantic(semantic)) {
+                animationDescriptors.add((int) semantic, (int) unsigned(DESCRIPTOR_TYPE_OFFSET),
+                        unsigned(DESCRIPTOR_COMPONENTS_OFFSET), unsigned(DESCRIPTOR_COUNT_OFFSET),
+                        byteBuffer.getLong(DESCRIPTOR_OFFSET_OFFSET), byteBuffer.getLong(DESCRIPTOR_SIZE_OFFSET));
+                continue;
+            }
             if (semantic < BinaryV3Format.SEMANTIC_POSITIONS || semantic > BinaryV3Format.SEMANTIC_EXTRA) {
                 continue;
             }
@@ -1355,6 +1527,29 @@ public final class BinaryV3Decoder {
                     throw new GeometryDataException("Index " + result[i] + " out of range");
                 }
             }
+            done += n;
+        }
+        return result;
+    }
+
+    /**
+     * Reads an array of unsigned shorts.
+     *
+     * @param descriptor descriptor of the array.
+     * @return array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private short[] readShorts(final ChunkSplitter.StoredArray descriptor) throws IOException, GeometryDataException {
+        final var result = new short[descriptor.length()];
+        fileAccess.seek(descriptor.offset());
+        final var step = BUFFER_SIZE / Short.BYTES;
+        var done = 0;
+        while (done < result.length) {
+            final var n = Math.min(result.length - done, step);
+            readFully(n * Short.BYTES);
+            shortView.clear();
+            shortView.get(result, done, n);
             done += n;
         }
         return result;

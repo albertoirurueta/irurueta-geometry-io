@@ -8,7 +8,8 @@ By default every reader flattens the hierarchy of a file: the transformations of
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
 A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials,
 the skins, the morph targets and the animations of the file. `GLTFReader` and `COLLADAReader` do, see
-xref:format-gltf.adoc[] and xref:format-collada.adoc[].
+xref:format-gltf.adoc[] and xref:format-collada.adoc[], and so do `BinaryReader` and `JsonReader` with the files of the
+library that were written with a scene, see <<_storing_a_scene>>.
 
 == What the library does and what the renderer does
 
@@ -194,6 +195,8 @@ classDiagram
     }
     AnimatableReader <|.. GLTFReader
     AnimatableReader <|.. COLLADAReader
+    AnimatableReader <|.. BinaryReader
+    AnimatableReader <|.. JsonReader
     AnimationChannel "1" --> "1" AnimationTarget
     AnimatableReader ..> Scene
     Scene "1" --> "0..*" SceneNode
@@ -1451,6 +1454,39 @@ public final class AnimationExample {
 in each frame. Sampling, blending, computing the matrices and joint matrices and reading colours and visibility allocate
 nothing.
 
+== Storing a scene
+
+Parsing a glTF or COLLADA file again each time is not needed: binary v3 and JSON v2 store the scene and the animated data
+of the chunks. Read the scene, give it to `BinaryWriter` or `JsonWriter` with `setScene`, and read the file back with
+`BinaryReader` or `JsonReader`, which are `AnimatableReader`:
+
+[source,java]
+----
+final var file = new File("model.glb");
+final Scene scene;
+try (final var reader = new GLTFReader(file)) {
+    reader.setAnimationEnabled(true);
+    reader.read();
+    scene = reader.getScene();
+}
+try (final var reader = new GLTFReader(file)) {
+    reader.setAnimationEnabled(true);
+    final var writer = new BinaryWriter(reader, new File("model.bin"));
+    writer.setScene(scene);
+    writer.write();
+}
+
+final var binaryReader = new BinaryReader(new File("model.bin"));
+binaryReader.setAnimationEnabled(true);
+final var iterator = binaryReader.read();
+final var readScene = binaryReader.getScene();   // the same model, without parsing the glTF file
+----
+
+The scene read back evaluates to the same poses. A file with a scene is still a static file when animated reading is
+disabled, and for previous versions of the library. See xref:format-binary.adoc#_scene_and_animations[binary v3] and
+xref:format-json.adoc#_scenes_and_animations[JSON v2] for the layout, how chunks are matched to the scene, the limits and
+the measurements.
+
 == Things to take care of
 
 Mirrored nodes::
@@ -1475,9 +1511,11 @@ A sampler also keeps, for each node with animated operations, the values of all 
 the matrix of each one. Channels created with `withTarget` share their keyframes.
 
 Conversion::
-Writers still place each rigid chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each
-chunk is written as before. They do not write morph targets: a morphed chunk is written in its base shape, whatever its
-default weights. They do not write skins either, and `getLostFeatures()` does not report it: a skinned chunk
+Binary v3 and JSON v2 keep the hierarchy, skins and morph targets when the writer has a scene (<<_storing_a_scene>>). The
+rest of this paragraph is about every other output, those two without a scene included. Writers still place each rigid
+chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each chunk is written as before. They
+do not write morph targets: a morphed chunk is written in its base shape, whatever its default weights. They do not write
+skins either, and `getLostFeatures()` does not report it: a skinned chunk
 read with animated reading is written as its bind shape placed by the transform of its node, which glTF says to ignore for
 skinned meshes. A static reading applies the transform of the node to a skinned mesh, as for any other mesh. With a `ChunkSimplifier` (xref:simplification.adoc[]) the simplified mesh can differ from the one of a
 flattened reading: the simplifier transforms the coordinates of the mesh in `double`, while a flattened reading gives it
@@ -1489,9 +1527,9 @@ as separate surfaces, with a gap between them, see the limit of different transf
 
 Lights of a file are not read. Animations, cameras, skins and morph targets are read from glTF and COLLADA, and
 visibility from glTF only. The xref:format-gltf.adoc#_supported_animation_features[table of animation features of glTF] and
-the xref:format-collada.adoc#_animation_targets[targets of COLLADA] say what is read, skipped and rejected. No writer writes
-animations, cameras, visibility, skins or morph targets, and the binary and JSON formats of the library do not store joints, weights or
-joint palettes.
+the xref:format-collada.adoc#_animation_targets[targets of COLLADA] say what is read, skipped and rejected. Only binary v3
+and JSON v2 write animations, cameras, visibility, skins and morph targets (<<_storing_a_scene>>): `GLTFWriter` and the
+other writers do not.
 
 == Related classes
 

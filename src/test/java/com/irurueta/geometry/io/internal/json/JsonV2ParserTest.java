@@ -25,6 +25,7 @@ import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.MaterialColors;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -380,6 +381,61 @@ class JsonV2ParserTest {
      * Bytes of the image of the texture ({@code AQID}).
      */
     private static final byte[] IMAGE = {1, 2, 3};
+
+    /**
+     * Start of a skinned and morphed chunk without the number of vertices.
+     */
+    private static final String SKINNED_HEAD =
+            "{\"positions\":[0,0,0,1,0,0,0,1,0],\"node\":1,\"skin\":0,";
+
+    /**
+     * Arrays of animation data written before the number of influences.
+     */
+    private static final String ANIMATION_ARRAYS =
+            "\"jointIndices\":[0,1,1,0,1,0],\"jointWeights\":[1,0,0.5,0.5,0.25,0.75],"
+            + "\"jointPalette\":[4,7],\"morphTargets\":[{\"positions\":[1,2,3,4,5,6,7,8,9],\"extra\":1,"
+            + "\"defaultWeight\":0.5,\"name\":\"a\"},{\"normals\":[9,8,7,6,5,4,3,2,1]}],"
+            + "\"influencesPerVertex\":2}";
+
+    /**
+     * Joint indices of the sample chunk.
+     */
+    private static final short[] JOINTS = {0, 1, 1, 0, 1, 0};
+
+    /**
+     * Joint weights of the sample chunk.
+     */
+    private static final float[] WEIGHTS = {1.0f, 0.0f, 0.5f, 0.5f, 0.25f, 0.75f};
+
+    /**
+     * Joint palette of the sample chunk.
+     */
+    private static final int[] PALETTE = {4, 7};
+
+    /**
+     * Position deltas of the sample chunk.
+     */
+    private static final float[] POSITION_DELTAS = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+
+    /**
+     * Normal deltas of the sample chunk.
+     */
+    private static final float[] NORMAL_DELTAS = {9, 8, 7, 6, 5, 4, 3, 2, 1};
+
+    /**
+     * Number of influences of the sample chunk.
+     */
+    private static final int INFLUENCES = 2;
+
+    /**
+     * Limit of vertices that forces a chunk to be staged.
+     */
+    private static final int SMALL_LIMIT = 2;
+
+    /**
+     * Default weight of the first morph target of the sample chunk.
+     */
+    private static final double DEFAULT_WEIGHT = 0.5;
 
     /**
      * Folder for the files.
@@ -1775,6 +1831,27 @@ class JsonV2ParserTest {
     }
 
     /**
+     * Checks that a scene between the chunks and the materials of a document with a footer is not read, and that the
+     * document is rejected when its chunks end, because with a footer the materials must follow the chunks.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
+     */
+    @Test
+    void hasNextChunk_whenFooterIsUsedAndSceneIsBeforeTheMaterials_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
+        final var body = HEAD + "\"textures\":[],\"chunks\":[" + POINTS + "],\"scene\":{},\"materials\":[],"
+                + "\"footerOffset\":";
+        final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
+        parser.readStructure();
+        parser.readMaterials();
+
+        assertTrue(parser.isFooterUsed());
+        assertNull(parser.readScene());
+        assertThrows(GeometryDataException.class, () -> readAll(parser));
+    }
+
+    /**
      * Checks that readChunk reads the chunks when when footer is used and the materials follow the chunks.
      *
      * @throws IOException if an I/O error occurs.
@@ -1812,6 +1889,174 @@ class JsonV2ParserTest {
 
         assertTrue(parser.isFooterUsed());
         verify(handler).onTexture(AFTER_ID, -1, -1, null, null, null);
+    }
+
+    /**
+     * Checks that animation data is skipped, and not validated, when animated reading is disabled.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void readChunk_whenAnimationIsDisabled_skipsAnimationData() throws Exception {
+        final var parser = openChunk(SKINNED_HEAD + "\"jointIndices\":\"wrong\",\"node\":-3,\"morphTargets\":7}");
+
+        final var result = parser.readChunk(Integer.MAX_VALUE, null);
+
+        assertNull(result.animation());
+        assertNull(result.chunk().getJointIndicesData());
+        assertTrue(result.chunk().getMorphTargets().isEmpty());
+    }
+
+    /**
+     * Checks a chunk in the heap whose members are in an unusual order.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void readChunk_whenAnimationMembersAreInAnyOrder_readsThem() throws Exception {
+        final var parser = openChunk(SKINNED_HEAD + ANIMATION_ARRAYS);
+        parser.setAnimationEnabled(true);
+
+        final var result = parser.readChunk(Integer.MAX_VALUE, null);
+
+        assertEquals(1, result.animation().node());
+        assertEquals(0, result.animation().skin());
+        assertNull(result.animation().joints());
+        assertSampleAnimation(result.chunk());
+    }
+
+    /**
+     * Checks that a chunk without animation data has none.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void readChunk_whenThereIsNoAnimationData_returnsNullAnimation() throws Exception {
+        final var parser = openChunk(POINTS);
+        parser.setAnimationEnabled(true);
+
+        assertNull(parser.readChunk(Integer.MAX_VALUE, null).animation());
+    }
+
+    /**
+     * Checks that a staged chunk that fits in the limit is read back with its animation data.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void readChunk_whenStagedChunkFits_readsAnimationData() throws Exception {
+        final var parser = openChunk(SKINNED_HEAD + ANIMATION_ARRAYS);
+        parser.setAnimationEnabled(true);
+
+        final var staging = new ChunkStaging();
+        try {
+            final var result = parser.readChunk(Integer.MAX_VALUE, staging);
+
+            assertEquals(1, result.animation().node());
+            assertSampleAnimation(result.chunk());
+        } finally {
+            staging.close();
+        }
+    }
+
+    /**
+     * Checks that a staged chunk that does not fit is described with the locations of its animation arrays.
+     *
+     * @param base64 true to write arrays as base64.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readChunk_whenChunkDoesNotFit_describesAnimationData(final boolean base64) throws Exception {
+        final var text = base64 ? "{\"influencesPerVertex\":2,\"vertexCount\":3,\"positions\":[0,0,0,1,0,0,0,1,0],"
+                + "\"jointPalette\":\"" + shorts(PALETTE) + "\",\"jointIndices\":\"" + shorts(0, 1, 1, 0, 1, 0)
+                + "\",\"jointWeights\":\"" + floats(WEIGHTS) + "\",\"morphTargets\":[{\"name\":\"a\","
+                + "\"defaultWeight\":0.5,\"positions\":\"" + floats(POSITION_DELTAS) + "\"},{\"normals\":\""
+                + floats(NORMAL_DELTAS) + "\"}]}" : SKINNED_HEAD + ANIMATION_ARRAYS;
+        final var parser = openChunk(text);
+        parser.setAnimationEnabled(true);
+
+        final var staging = new ChunkStaging();
+        try {
+            final var result = parser.readChunk(SMALL_LIMIT, staging);
+
+            assertNull(result.chunk());
+            final var animation = result.animation();
+            assertArrayEquals(PALETTE, animation.palette());
+            assertEquals(INFLUENCES, animation.joints().components());
+            assertEquals(INFLUENCES, animation.weights().components());
+            assertEquals(INFLUENCES, animation.morphTargets().size());
+            final var first = animation.morphTargets().getFirst();
+            final var last = animation.morphTargets().getLast();
+            assertEquals("a", first.name());
+            assertEquals(DEFAULT_WEIGHT, first.defaultWeight());
+            assertNull(first.normals());
+            assertNull(last.name());
+            assertNull(last.positions());
+            staging.openFileAccess();
+            assertArrayEquals(new int[]{0, 1, 1, 0, 1, 0}, staging.readInts(animation.joints().offset(),
+                    animation.joints().componentSize(), animation.joints().length()));
+            assertArrayEquals(WEIGHTS, staging.readFloats(animation.weights().offset(), animation.weights().length()));
+            assertArrayEquals(POSITION_DELTAS,
+                    staging.readFloats(first.positions().offset(), first.positions().length()));
+            assertArrayEquals(NORMAL_DELTAS,
+                    staging.readFloats(last.normals().offset(), last.normals().length()));
+        } finally {
+            staging.close();
+        }
+    }
+
+    /**
+     * Checks that wrong lengths and values are rejected in chunks in the heap and in staged chunks.
+     *
+     * @param members members of animation data of a chunk with 3 vertices.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"node\":-1",
+        "\"skin\":-1",
+        "\"influencesPerVertex\":0",
+        "\"jointIndices\":[0,0,0],\"influencesPerVertex\":1",
+        "\"jointWeights\":[1,1,1],\"influencesPerVertex\":1",
+        "\"influencesPerVertex\":1,\"jointIndices\":[0,0],\"jointWeights\":[1,1,1]",
+        "\"jointIndices\":[0,0,0],\"jointWeights\":[1,1,1],\"influencesPerVertex\":2",
+        "\"influencesPerVertex\":1,\"jointIndices\":[0,0,65536],\"jointWeights\":[1,1,1]",
+        "\"influencesPerVertex\":1,\"jointIndices\":[0,0,-1],\"jointWeights\":[1,1,1]",
+        "\"influencesPerVertex\":1,\"jointIndices\":\"AAA=\",\"jointWeights\":[1,1,1]",
+        "\"influencesPerVertex\":1,\"jointIndices\":\"AAAA\",\"jointWeights\":[1,1,1]",
+        "\"jointPalette\":[65536]",
+        "\"morphTargets\":[{\"positions\":[1,2,3]}]",
+        "\"morphTargets\":[{\"normals\":[1,2]}]",
+        "\"morphTargets\":[{\"defaultWeight\":1e999}]",
+        "\"morphTargets\":[{\"name\":\"a\",\"name\":\"b\"}]",
+        "\"node\":1,\"node\":2"})
+    void readChunk_whenAnimationDataIsWrong_throwsGeometryDataException(final String members) throws Exception {
+        final var text = "{\"positions\":[0,0,0,1,0,0,0,1,0]," + members + "}";
+        for (final var limit : new int[]{Integer.MAX_VALUE, SMALL_LIMIT}) {
+            final var parser = openChunk(text);
+            parser.setAnimationEnabled(true);
+            final var staging = new ChunkStaging();
+            try {
+                assertThrows(GeometryDataException.class, () -> parser.readChunk(limit, staging));
+            } finally {
+                staging.close();
+            }
+        }
+    }
+
+    /**
+     * Checks that the name of a morph target that is too long is rejected.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void readChunk_whenMorphTargetNameIsTooLong_throwsGeometryDataException() throws Exception {
+        final var name = "n".repeat(BinaryV3Format.MAX_NAME_LENGTH + 1);
+        final var parser = openChunk("{\"morphTargets\":[{\"name\":\"" + name + "\"}]}");
+        parser.setAnimationEnabled(true);
+
+        assertThrows(GeometryDataException.class, parser::readChunk);
     }
 
     /**
@@ -2005,5 +2250,42 @@ class JsonV2ParserTest {
             data[i] = (byte) values[i];
         }
         return Base64.getEncoder().encodeToString(data);
+    }
+
+    /**
+     * Opens a parser over a document with one chunk, ready to read it.
+     *
+     * @param chunk text of the chunk.
+     * @return the parser, at the first chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
+     */
+    private JsonV2Parser openChunk(final String chunk) throws IOException, GeometryDataException {
+        final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
+        parser.readStructure();
+        parser.readMaterials();
+        assertTrue(parser.hasNextChunk());
+        return parser;
+    }
+
+    /**
+     * Checks the animation data of the sample chunk.
+     *
+     * @param chunk chunk that has been read.
+     */
+    private static void assertSampleAnimation(final DataChunk chunk) {
+        assertEquals(INFLUENCES, chunk.getInfluencesPerVertex());
+        assertArrayEquals(JOINTS, chunk.getJointIndicesData());
+        assertArrayEquals(WEIGHTS, chunk.getJointWeightsData());
+        assertArrayEquals(PALETTE, chunk.getJointPalette());
+        final var targets = chunk.getMorphTargets();
+        assertEquals(INFLUENCES, targets.size());
+        assertEquals("a", targets.getFirst().getName());
+        assertEquals(DEFAULT_WEIGHT, targets.getFirst().getDefaultWeight());
+        assertArrayEquals(POSITION_DELTAS, targets.getFirst().getPositionDeltas());
+        assertNull(targets.getFirst().getNormalDeltas());
+        assertNull(targets.getLast().getName());
+        assertNull(targets.getLast().getPositionDeltas());
+        assertArrayEquals(NORMAL_DELTAS, targets.getLast().getNormalDeltas());
     }
 }

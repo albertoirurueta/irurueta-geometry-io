@@ -19,6 +19,7 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.internal.core.BoundingBox;
 import com.irurueta.geometry.io.internal.core.GeometryFeatures;
 import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
 import com.irurueta.geometry.io.internal.json.JsonText;
 import com.irurueta.geometry.io.internal.json.JsonV2Writer;
 import java.io.BufferedWriter;
@@ -42,6 +43,9 @@ import org.apache.commons.codec.binary.Base64;
  * Two versions of the format can be written, see {@link #setVersion(int)}. Version 2 (the default) is always written
  * as UTF-8 and holds the shared materials, the counts and the global bounding box at the end of the document, so no
  * temporary file is needed. Version 1 is the original format.
+ * <p>
+ * Version 2 also stores the scene given with {@link #setScene(Scene)}, with the node, skin, joint palette, influences and
+ * morph targets of each chunk. Version 1 ignores it. Without a scene, none of that is written.
  */
 public class JsonWriter extends GeometryWriter {
 
@@ -484,6 +488,7 @@ public class JsonWriter extends GeometryWriter {
             final var iter = readChunks();
             writeDeclaredTextures();
             throwPendingLoss();
+            setSceneOf(v2Writer);
 
             v2Writer.beginChunks();
             // indicate that no more textures can follow
@@ -501,6 +506,21 @@ public class JsonWriter extends GeometryWriter {
             v2Writer.finish();
         } finally {
             v2Writer = null;
+        }
+    }
+
+    /**
+     * Gives the scene, if there is one, to the writer of version 2. It is called after the source has been read, so
+     * that its own scene, which its chunks refer to, is available.
+     *
+     * @param jsonWriter writer of version 2.
+     * @throws GeometryDataException if the scene cannot be written.
+     */
+    private void setSceneOf(final JsonV2Writer jsonWriter) throws GeometryDataException {
+        final var scene = getScene();
+        if (scene != null) {
+            final var sourceScene = reader instanceof final AnimatableReader animatable ? animatable.getScene() : null;
+            jsonWriter.setScene(scene, new SceneReferences(scene, sourceScene));
         }
     }
 

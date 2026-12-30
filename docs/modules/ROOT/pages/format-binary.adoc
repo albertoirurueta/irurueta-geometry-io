@@ -224,6 +224,8 @@ signed and floating point.
 | Texture sections             |  as the reader delivers them
 | Chunk sections               |  in order
 | Material sections            |
+| Scene section                |  only with a scene
+| Animation sections           |  only with a scene, one each
 | Table of contents            |  pointed at by the header
 +------------------------------+
 ----
@@ -306,7 +308,8 @@ entry of chunk `i` is read directly at `tocOffset + i * entrySize`.
 
 | 0
 | u32
-| Section type: `1` chunk, `2` material, `3` texture. Others are skipped
+| Section type: `1` chunk, `2` material, `3` texture, `4` scene, `5` animation (see <<_scene_and_animation_sections>>). Others are
+skipped
 
 | 4
 | u32
@@ -370,7 +373,8 @@ Then come the attribute descriptors (32 or 40 bytes each, from offset 48), and t
 | 0
 | u32
 | Semantic: `1` positions, `2` normals, `3` texture coordinates, `4` colours, `5` indices, `6` name, `7` second texture
-coordinates, `8` float colours, `9` transform, `10` extra attribute. Others are skipped
+coordinates, `8` float colours, `9` transform, `10` extra attribute, `11` to `17` animation data of the chunk (see
+<<_animation_data_of_a_chunk>>). Others are skipped
 
 | 4
 | u32
@@ -452,6 +456,353 @@ The descriptor of a chunk with extra attributes has 40 bytes, with two more fiel
 
 The UTF-8 names of the extra attributes are placed right after the descriptors and before the arrays. A reader skips
 the attributes whose semantic it does not know, and a chunk without extra attributes keeps 32-byte descriptors.
+
+[#_scene_and_animations]
+==== Scenes and animations
+
+A file written with a scene has one scene section, one section for each animation and, in its chunk sections, the
+animation data of each chunk. The entries of those sections go in the table of contents after the textures, and the
+header does not change: a reader that does not know them ignores them, so a file with a scene is still a static file for
+previous versions of the library and for a reader with animated reading disabled. A file without a scene has exactly the
+same bytes as before. The CRC32 of a chunk section also covers its animation data.
+
+[#_scene_and_animation_sections]
+===== Scene and animation sections
+
+A file has at most one scene section (type `4`). Animation sections (type `5`) are stored in the order of the animations
+of the scene, and a file with animation sections and no scene section is rejected. Bytes of a section after its content
+are ignored. Both use the byte order of the file.
+
+A *string* is a `u32` length in bytes followed by the UTF-8 bytes and zeros up to the next multiple of 8 from the start
+of the section. The length `0xffffffff` is a null string, with no bytes.
+
+The scene section starts with a 24-byte header, followed by the cameras, the nodes and the skins:
+
+[cols="1,1,5", options="header"]
+|===
+| Offset | Type | Value
+
+| 0
+| u32
+| Size of the header, `24`. A larger one is accepted and the rest is skipped
+
+| 4
+| u32
+| Number of materials of the scene, which are the first ones of the file, in the order of the scene
+
+| 8
+| u32
+| Number of cameras
+
+| 12
+| u32
+| Number of nodes
+
+| 16
+| u32
+| Number of skins
+
+| 20
+| u32
+| Reserved, `0`
+|===
+
+.Camera
+[cols="1,5", options="header"]
+|===
+| Type | Value
+
+| u32
+| `0` perspective, `1` orthographic
+
+| u32
+| Flags: `1` the field of view is horizontal, `2` the aspect ratio is available
+
+| string
+| Name
+
+| 4 × f64
+| Perspective: field of view in radians (vertical or horizontal), aspect ratio (`NaN` if not available), near, far.
+Orthographic: half width, half height, near, far. The far plane of a perspective camera can be infinite
+|===
+
+.Node
+[cols="1,5", options="header"]
+|===
+| Type | Value
+
+| i32
+| Index of the parent, `-1` for a root
+
+| i32
+| Index of the camera, `-1` without camera
+
+| u32
+| Transform: `0` translation, rotation and scale, `1` matrix, `2` list of operations
+
+| u32
+| Flags: `1` visible
+
+| u32
+| Number of operations (`0` unless the transform is a list of operations)
+
+| u32
+| Number of morph weights
+
+| string
+| Name
+
+| f64 array
+| Transform `0`: 10 values (translation x, y, z; rotation quaternion a, b, c, d, scalar first; scale x, y, z). Transform
+`1`: 16 values, column-major. Transform `2`: the operations, as below
+
+| f64 array
+| Morph weights
+|===
+
+.Transform operation
+[cols="1,5", options="header"]
+|===
+| Type | Value
+
+| u32
+| `0` translation, `1` axis rotation, `2` quaternion rotation, `3` scale, `4` matrix, `5` skew, `6` look at
+
+| string
+| Name (the padding of the string keeps what follows aligned to 8)
+
+| u32
+| Number of values
+
+| 4 bytes
+| Padding, zeros
+
+| f64 array
+| Values
+|===
+
+.Skin
+[cols="1,5", options="header"]
+|===
+| Type | Value
+
+| u32
+| Number of joints
+
+| i32
+| Index of the node of the skeleton root, `-1` without one
+
+| string
+| Name
+
+| u32 array
+| Index of the node of each joint, padded to 8 bytes
+
+| f64 array
+| 16 values of the inverse bind matrix of each joint, column-major
+|===
+
+An animation section holds its duration in seconds (f64), its number of channels (u32), its name (string) and the
+channels. Each channel is:
+
+[cols="1,5", options="header"]
+|===
+| Type | Value
+
+| u32
+| Property: `0` translation, `1` rotation, `2` scale, `3` visibility, `4` base colour, `5` emissive colour, `6` ambient
+colour, `7` diffuse colour, `8` specular colour, `9` vertical field of view, `10` aspect ratio, `11` half width, `12` half
+height, `13` near, `14` far, `15` morph weights, `16` operation, `17` opacity, `18` horizontal field of view
+
+| u32
+| Index of the target (node, material or camera)
+
+| i32
+| Index of the operation, `-1` when the channel does not target one
+
+| u32
+| First component
+
+| u32
+| Number of components
+
+| u32
+| Interpolation: `0` step, `1` linear, `2` cubic spline, `3` Bézier, `4` Hermite
+
+| u32
+| Number of keyframe times
+
+| u32
+| Number of values
+
+| 2 × u32
+| *Bézier only:* number of control times, and a reserved `0`
+
+| f64 arrays
+| Times and values; then, for cubic spline and Hermite, in and out tangents (as many as values); for Bézier, start
+control times, start control values, end control times and end control values
+|===
+
+[#_animation_data_of_a_chunk]
+===== Animation data of a chunk
+
+These attributes use the descriptor size of their chunk (32 bytes, or 40 if the chunk has extra vertex attributes) and are
+written only when the file has a scene and the chunk has that data.
+
+[cols="1,3,2,2", options="header"]
+|===
+| Semantic | Content | Type and components | Element count
+
+| 11
+| Scene references: index of the node and of the skin, `-1` for none. Written when the chunk has a node or a skin.
+| i32 × 2
+| 1
+
+| 12
+| Joint palette of the chunk: joints of the skin that the joint indices refer to. A joint over 65535 is rejected.
+| u16 × 1
+| Joints
+
+| 13
+| Joint indices
+| u16 × influences
+| Vertices
+
+| 14
+| Joint weights
+| f32 × influences
+| Vertices
+
+| 15
+| Description of the morph targets
+| u8 × 1
+| Bytes of the description
+
+| 16
+| Position deltas of a morph target. Repeated: one for each target that has positions, in the order of the targets.
+| f32 × 3
+| Vertices
+
+| 17
+| Normal deltas of a morph target. Repeated: one for each target that has normals, in the order of the targets.
+| f32 × 3
+| Vertices
+|===
+
+The description of semantic 15 is the number of targets (u32) and a reserved u32, and then for each target its default
+weight (f64), its flags (u32: `1` position deltas, `2` normal deltas), the length of its name (u32, `0xffffffff` for
+none) and the name, padded to 8 bytes.
+
+===== Writing a scene
+
+Give the scene to the writer with `setScene`. `write()` reads the source itself, so the scene comes from another reading
+of the same source, and the reader of the writer needs animated reading enabled for its chunks to be linked to nodes:
+
+[source,java]
+----
+final var file = new File("model.glb");
+final Scene scene;
+try (final var reader = new GLTFReader(file)) {
+    reader.setAnimationEnabled(true);
+    reader.read();                       // the scene is available when read() returns
+    scene = reader.getScene();
+}
+try (final var reader = new GLTFReader(file)) {
+    reader.setAnimationEnabled(true);    // without it, chunks are flattened and written without node
+    final var writer = new BinaryWriter(reader, new File("model.bin"));
+    writer.setScene(scene);
+    writer.write();
+}
+----
+
+* The node, skin and materials of a chunk are searched in the scene by identity, and otherwise by index in the current
+scene of the reader, if both scenes have the same structure (nodes with the same parents, skins with the same joints and
+the same number of materials). So an edited copy of a scene can be written, for example with one more animation. A
+reference that cannot be resolved makes `write()` throw `GeometryDataException`; so do a chunk with a skin and no node,
+and joints that its skin does not have.
+* The materials of the scene are stored first, in order and without merging equal ones, so each keeps its animations.
+They are those of the scene given to `setScene`, so a material that was replaced or edited in it is the one stored. Only
+its texture maps depend on the reader: a map is stored if the material of the reader at the same index also has it,
+because a texture that could not be written is removed from the materials of the reader and is not in the file.
+Other materials are merged by content, as without a scene.
+* If animated reading is not enabled in the source reader, its chunks are already flattened: they are written without
+node, next to the scene. This is not an error.
+* `setScene` is used by binary v3 and xref:format-json.adoc[JSON v2]. Every other writer, binary v2 included, ignores it
+without reporting it in `getLostFeatures()`.
+
+===== Reading a scene
+
+`BinaryReader` is an xref:animations.adoc[`AnimatableReader`]:
+
+[source,java]
+----
+final var reader = new BinaryReader(new File("model.bin"));
+reader.setAnimationEnabled(true);
+final var iterator = reader.read();
+final var scene = reader.getScene();     // null if the file has no scene
+while (iterator.hasNext()) {
+    final var chunk = iterator.next();   // chunk.getNode(), getSkin(), getJointIndicesData(), getMorphTargets()
+}
+----
+
+* With animated reading disabled (the default) the scene is not read and chunks have no node, skin, joints nor morph
+targets. Their vertices and transform are those stored: the vertices are not moved by the nodes of the scene. CRC32
+checks of the chunk sections work as before.
+* The stored joint palettes are not handed over: joint indices are first resolved to joints of the skin. Without a limit
+(`setMaxJointsInChunk`) chunks have no palette, and with one each chunk gets a new palette within the limit, dividing
+the chunk if needed.
+* A chunk with `getInfluencesPerVertex()` influences (4 by default) keeps its weights bit by bit. Otherwise the reader
+selects or pads them.
+* `setMaxVerticesInChunk` divides chunks with their joints and morph deltas.
+
+===== Limits and memory
+
+The scene, with all its keyframes, is held in the heap, both when it is written and when it is read, so its memory grows
+with the number of nodes and keyframes. The data of the vertices is never held beyond one chunk. A chunk over the limit
+of vertices is divided from the file without loading it whole. A chunk that fits by vertices is loaded, with its animation
+data, before its joints are counted: if it is over the limit of joints, it is dropped and divided from the file. So the
+limit of vertices is what bounds memory. A transform of a node is normalised again when
+it is read (see <<_notes>>).
+
+===== Measurements
+
+Measured with JDK 21, macOS, 10 cores, 32 GB and a local SSD, comparing with the previous version of the library (before
+scenes could be stored). Static files have the same bytes in both, and were compared with `-Xmx200m`: a 45.5 million vertex
+grid with the faces in order (binary PLY source of 2.27 GB) and a 16 million vertex grid with the faces in random order.
+Times are medians of 4 runs, alternating which version ran first, except where a range is given: the time of those writes
+depends on the disk still flushing earlier output, and goes from the lowest to the highest run for both versions.
+
+[cols="3,1,1,1,1", options="header"]
+|===
+| Static data | Output size | Previous (s) | With scenes (s) | Peak heap (MB), both
+
+| Write, PLY to v3, faces in order | 1.77 GB | 7.0 to 14.2 | 7.1 to 14.3 | 111 or less
+| Write, PLY to v3, faces in random order | 2.50 GB | 12.1 | 12.0 | 111 or less
+| Read v3, faces in order | 1.77 GB | 0.31 (best) | 0.31 (best) | 93
+| Read v3, faces in random order | 2.50 GB | 0.32 | 0.32 | 108
+|===
+
+A skinned and morphed file with 4.19 million vertices, 256 joints, 4 influences and 2 morph targets (452 MB), either in
+64 chunks or in a single one:
+
+[cols="3,2,1,1,1", options="header"]
+|===
+| Reading | Setting | Time (s) | Chunks read | Peak heap (MB)
+
+| 64 chunks, static | | 0.05 | 64 | 93
+| 64 chunks, animated | | 0.09 | 64 | 94
+| 64 chunks, animated | 65535 vertices | 0.4 | 128 | 105
+| 64 chunks, animated | 65535 vertices, 64 joints | 1.3 | 69376 | 131
+| 1 chunk, static (`-Xmx2g`) | | 0.06 | 1 | 201
+| 1 chunk, animated (`-Xmx2g`) | | 0.11 | 1 | 448
+| 1 chunk, animated | 65535 vertices | 0.35 | 67 | 99
+| 1 chunk, animated | 65535 vertices, 64 joints | 0.86 | 8700 | 127
+|===
+
+All rows but the two with `-Xmx2g` used `-Xmx200m`. Without a limit the single chunk does not fit in 200 MB
+(`OutOfMemoryError`), so set `setMaxVerticesInChunk` for large meshes. A limit of joints can give many small chunks and
+about twice the vertices, as here, where each row of triangles uses all the joints.
+Writing these files with the scene took 0.7 s.
 
 === Material section
 
@@ -667,6 +1018,14 @@ colours, 16-bit indices, texture coordinates, normals and bounding box. Use v3 f
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryReaderListener.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryReaderListener.html[Javadoc]
 
+| `AnimatableReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimatableReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimatableReader.html[Javadoc]
+
+| `Scene`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Scene.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Scene.html[Javadoc]
+
 | `GeometryDataException`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html[Javadoc]
@@ -688,6 +1047,9 @@ colours, 16-bit indices, texture coordinates, normals and bounding box. Use v3 f
 * Files are memory-mapped by default, like every other reader in this library (see
   xref:index.adoc[]).
 * xref:format-json.adoc[JSON v2] has the same data model as binary v3 and can be read back by `JsonReader`: binary v3 to
-  JSON v2 and back to binary v3 gives the same bytes (with `setBase64ArraysEnabled(true)` also for non-finite values). Binary
+  JSON v2 and back to binary v3 keeps the data (with `setBase64ArraysEnabled(true)` also non-finite values). The bytes are
+  usually equal, but not always: a transform is normalised again each time it is read, so the last bit of some doubles of a
+  chunk transform can change, with or without a scene, and so can the last bit of the rotation of a node of a scene. The
+  CRC32 of those sections changes with them. Compare transforms with a tolerance, not byte by byte. Binary
   v3 is much smaller and 8 to 30 times faster to read than JSON; use JSON when the file must be read by web or scripting
   tools.

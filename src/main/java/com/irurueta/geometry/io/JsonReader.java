@@ -15,8 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.AnimationSettings;
+import com.irurueta.geometry.io.internal.core.ChunkRestager;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.SceneChunks;
+import com.irurueta.geometry.io.internal.core.StoredAnimation;
 import com.irurueta.geometry.io.internal.json.JsonGeometryParser;
 import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
 import com.irurueta.geometry.io.internal.json.JsonV1Parser;
@@ -50,8 +54,21 @@ import java.util.Arrays;
  * <p>
  * The reader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
  * again afterwards.
+ * <p>
+ * Version 2 documents written with a scene (see {@link GeometryWriter#setScene(Scene)}) can be read keeping their
+ * hierarchy when animated reading is enabled with {@link #setAnimationEnabled(boolean)}, as described in
+ * {@link AnimatableReader}: {@link #getScene()} gives the scene, with its nodes, skins, cameras, materials and
+ * animations, and each chunk has its node, skin, influences and morph targets. Version 1 documents and version 2
+ * documents without a scene give no scene. In a static reading of a document with a scene, which is the default, the
+ * scene is not parsed and chunks are returned without node, skin, joints nor morph targets, with the arrays and transform
+ * that are stored. The scene and its keyframes are held in the heap, so their memory grows with the number of keyframes.
+ * <p>
+ * The joint palettes of the document are not handed over: joint indices are first resolved to joints of the skin. Then
+ * the influences of each vertex are selected or padded if the document has a number other than
+ * {@link #getInfluencesPerVertex()}, and palettes are computed when the joints are limited. A chunk that fits in the
+ * limit of vertices but uses more joints than the limit is copied to the temporary file to be divided.
  */
-public class JsonReader extends GeometryReader {
+public class JsonReader extends GeometryReader implements AnimatableReader {
 
     /**
      * Last progress notified while reading. Progress never goes back.
@@ -73,6 +90,16 @@ public class JsonReader extends GeometryReader {
      * started.
      */
     private ChunkStaging staging;
+
+    /**
+     * Settings of animated reading.
+     */
+    private final AnimationSettings animationSettings = new AnimationSettings();
+
+    /**
+     * Scene of the last reading, or null if there is none.
+     */
+    private Scene scene;
 
     /**
      * Constructor.
@@ -163,6 +190,107 @@ public class JsonReader extends GeometryReader {
         return JsonHeadScanner.jsonVersion(head, head.length) != 0;
     }
 
+    // CPD-OFF: every animatable reader implements the settings of animated reading of AnimatableReader
+
+    /**
+     * Indicates whether animated reading is enabled. It is false by default.
+     *
+     * @return true if animated reading is enabled, false otherwise.
+     * @see AnimatableReader#isAnimationEnabled()
+     */
+    @Override
+    public boolean isAnimationEnabled() {
+        return animationSettings.isEnabled();
+    }
+
+    /**
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading.
+     *
+     * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
+     * @throws LockedException if a reading is in progress.
+     * @see AnimatableReader#setAnimationEnabled(boolean)
+     */
+    @Override
+    public void setAnimationEnabled(final boolean animationEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setEnabled(animationEnabled);
+        if (!animationEnabled) {
+            scene = null;
+        }
+    }
+
+    /**
+     * Gets the scene of the file, which is available when {@link #read()} returns.
+     *
+     * @return scene of the last file that has been read, or null if animated reading is not enabled, the file has no
+     * scene or no file has been read.
+     * @see AnimatableReader#getScene()
+     */
+    @Override
+    public Scene getScene() {
+        return scene;
+    }
+
+    /**
+     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default.
+     *
+     * @return number of influences of each vertex, at least 1.
+     * @see AnimatableReader#getInfluencesPerVertex()
+     */
+    @Override
+    public int getInfluencesPerVertex() {
+        return animationSettings.getInfluencesPerVertex();
+    }
+
+    /**
+     * Sets the number of joint influences that each vertex of a skinned chunk has, which is only used in animated
+     * reading.
+     *
+     * @param influences number of influences of each vertex, at least 1.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the number is less than 1, or if there is a limit of joints and it is less
+     *                                  than 3 times the number.
+     * @see AnimatableReader#setInfluencesPerVertex(int)
+     */
+    @Override
+    public void setInfluencesPerVertex(final int influences) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setInfluencesPerVertex(influences);
+    }
+
+    /**
+     * Gets the maximum number of joints that a skinned chunk uses.
+     *
+     * @return maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}, which is the default.
+     * @see AnimatableReader#getMaxJointsInChunk()
+     */
+    @Override
+    public int getMaxJointsInChunk() {
+        return animationSettings.getMaxJointsInChunk();
+    }
+
+    /**
+     * Sets the maximum number of joints that a skinned chunk uses, which is only used in animated reading.
+     *
+     * @param maxJoints maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is less than 3 times the number of influences of each vertex.
+     * @see AnimatableReader#setMaxJointsInChunk(int)
+     */
+    @Override
+    public void setMaxJointsInChunk(final int maxJoints) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setMaxJointsInChunk(maxJoints);
+    }
+
+    // CPD-ON
+
     /**
      * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
@@ -177,10 +305,13 @@ public class JsonReader extends GeometryReader {
     @Override
     public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareReading();
+        // the scene of a previous reading is discarded, also if this reading fails
+        scene = null;
         lastProgress = 0.0f;
 
         // do not leave this reader locked if file cannot be read
         final var iterator = readReleasingLockOnFailure(this::startReading);
+        scene = iterator.fileScene;
         if (!iterator.hasNext()) {
             // a file without chunks ends at once
             iterator.finish();
@@ -261,7 +392,7 @@ public class JsonReader extends GeometryReader {
     }
 
     /**
-     * Reads the structure and the textures and the materials, and creates the iterator.
+     * Reads the structure, the textures, the materials and, in animated reading, the scene, and creates the iterator.
      *
      * @return iterator over the chunks.
      * @throws IOException           if an I/O error occurs.
@@ -271,9 +402,11 @@ public class JsonReader extends GeometryReader {
         final var meshParser = openMeshParser();
         meshParser.readTextures(this::processTexture);
         meshParser.readMaterials();
+        meshParser.setAnimationEnabled(animationSettings.isEnabled());
+        final var fileScene = animationSettings.isEnabled() ? meshParser.readScene() : null;
         releaseStaging();
         staging = new ChunkStaging();
-        return new JsonReaderIterator(meshParser, createRestartingIteratorListener());
+        return new JsonReaderIterator(meshParser, fileScene, createRestartingIteratorListener());
     }
 
     /**
@@ -400,16 +533,34 @@ public class JsonReader extends GeometryReader {
         private long splitEnd;
 
         /**
+         * Node of the chunk being split, or null.
+         */
+        private SceneNode splitNode;
+
+        /**
+         * Skin of the chunk being split, or null.
+         */
+        private SceneSkin splitSkin;
+
+        /**
+         * Scene of the document, or null if it has none or it is not read.
+         */
+        private final Scene fileScene;
+
+        /**
          * Constructor.
          *
          * @param meshParser             parser of the document, whose textures and materials have been read.
+         * @param fileScene              scene of the document, or null.
          * @param iteratorListener       listener to be notified when all chunks have been read.
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if the chunks are not valid.
          */
-        JsonReaderIterator(final JsonGeometryParser meshParser, final DataChunkIteratorListener iteratorListener)
+        JsonReaderIterator(final JsonGeometryParser meshParser, final Scene fileScene,
+                           final DataChunkIteratorListener iteratorListener)
                 throws IOException, GeometryDataException {
             this.meshParser = meshParser;
+            this.fileScene = fileScene;
             this.iteratorListener = iteratorListener;
             more = meshParser.hasNextChunk();
         }
@@ -458,8 +609,8 @@ public class JsonReader extends GeometryReader {
         }
 
         /**
-         * Reads next chunk, which is a piece of a stored chunk when this one has more vertices than the limit. The
-         * temporary file is deleted if reading fails.
+         * Reads next chunk, which is a piece of a stored chunk when this one has more vertices or uses more joints than
+         * the limits. The temporary file is deleted if reading fails.
          *
          * @return next chunk.
          * @throws GeometryDataException if file data is corrupt or cannot be understood.
@@ -478,23 +629,52 @@ public class JsonReader extends GeometryReader {
         /**
          * Reads a chunk from the document, and looks up the following one.
          *
-         * @return the chunk, or the first piece of it if it has more vertices than the limit.
+         * @return the chunk, or the first piece of it if it has more vertices or uses more joints than the limits.
          * @throws GeometryDataException if file data is corrupt or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         private DataChunk readFromDocument() throws GeometryDataException, IOException {
-            // the user does not want chunks to be divided when the limit is not set
+            // the user does not want chunks to be divided by vertices when the limit is not set
             final var limited = getMaxVerticesInChunk() != UNLIMITED_VERTICES;
             splitStart = meshParser.getPosition();
             final var result = meshParser.readChunk(getEffectiveMaxVerticesInChunk(), limited ? staging : null);
             more = meshParser.hasNextChunk();
             splitEnd = meshParser.getPosition();
-            if (result.stored() == null) {
-                notifyProgress((float) ((double) splitEnd / file.length()));
-                return result.chunk();
+            // null in a static reading and for chunks without animation data
+            final var animation = result.animation();
+            splitNode = SceneChunks.nodeOf(fileScene, animation);
+            splitSkin = SceneChunks.skinOf(fileScene, animation);
+            if (result.stored() != null) {
+                return startSplitting(result.stored(), animation);
             }
 
-            splitter = new ChunkSplitter(staging.openFileAccess(), result.stored(), getEffectiveMaxVerticesInChunk());
+            final var chunk = result.chunk();
+            if (animation == null || SceneChunks.adapt(chunk, splitSkin, animationSettings)) {
+                SceneChunks.place(chunk, splitNode, splitSkin);
+                notifyProgress((float) ((double) splitEnd / file.length()));
+                return chunk;
+            }
+
+            // the chunk uses too many joints, and the document cannot be read again cheaply to divide it
+            final var restaged = ChunkRestager.restage(chunk, animation.node(), animation.skin(), staging);
+            return startSplitting(restaged.chunk(), restaged.animation());
+        }
+
+        /**
+         * Starts returning a chunk of the temporary file in several pieces.
+         *
+         * @param stored    description of the staged chunk.
+         * @param animation description of its animation data, or null.
+         * @return first piece.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk startSplitting(final ChunkSplitter.StoredChunk stored, final StoredAnimation animation)
+                throws GeometryDataException, IOException {
+            splitter = new ChunkSplitter(staging.openFileAccess(), stored, getEffectiveMaxVerticesInChunk());
+            if (animation != null) {
+                SceneChunks.configure(splitter, animation, animationSettings);
+            }
             return nextPiece();
         }
 
@@ -507,6 +687,8 @@ public class JsonReader extends GeometryReader {
          */
         private DataChunk nextPiece() throws GeometryDataException, IOException {
             final var piece = splitter.next();
+            SceneChunks.checkJoints(piece, splitSkin);
+            SceneChunks.place(piece, splitNode, splitSkin);
             final var done = splitStart + (splitEnd - splitStart) * splitter.getProgress();
             notifyProgress((float) (done / file.length()));
             if (!splitter.hasNext()) {

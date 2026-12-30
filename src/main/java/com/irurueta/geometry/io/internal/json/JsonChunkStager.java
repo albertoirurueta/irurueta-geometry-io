@@ -17,12 +17,14 @@ package com.irurueta.geometry.io.internal.json;
 
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
 import com.irurueta.geometry.io.internal.core.ChunkChecks;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.StoredAnimation;
 import java.io.IOException;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -66,6 +68,11 @@ final class JsonChunkStager {
      * Maximum value of a colour component.
      */
     private static final int MAX_COLOR = 255;
+
+    /**
+     * Maximum value of a joint.
+     */
+    private static final int MAX_JOINT = 0xFFFF;
 
     /**
      * Keys of the members of an attribute that cannot be repeated.
@@ -134,6 +141,21 @@ final class JsonChunkStager {
     private StagedValues indices;
 
     /**
+     * Joint indices, or null if there are none.
+     */
+    private StagedValues joints;
+
+    /**
+     * Joint weights, or null if there are none.
+     */
+    private StagedValues weights;
+
+    /**
+     * Morph targets.
+     */
+    private List<JsonMorphTarget<StagedValues>> morphTargets = List.of();
+
+    /**
      * Indicates that {@link ChunkStaging#begin()} has been called for this chunk.
      */
     private boolean started;
@@ -164,7 +186,8 @@ final class JsonChunkStager {
         return switch (key) {
             case JsonV2Format.KEY_POSITIONS, JsonV2Format.KEY_NORMALS, JsonV2Format.KEY_TEXTURE_COORDS,
                  JsonV2Format.KEY_COLORS, JsonV2Format.KEY_TEXTURE_COORDS_2, JsonV2Format.KEY_FLOAT_COLORS,
-                 JsonV2Format.KEY_INDICES, JsonV2Format.KEY_ATTRIBUTES -> true;
+                 JsonV2Format.KEY_INDICES, JsonV2Format.KEY_ATTRIBUTES, JsonV2Format.KEY_JOINT_INDICES,
+                 JsonV2Format.KEY_JOINT_WEIGHTS, JsonV2Format.KEY_MORPH_TARGETS -> true;
             default -> false;
         };
     }
@@ -177,11 +200,12 @@ final class JsonChunkStager {
      * @param indexCount      declared number of indices, or -1.
      * @param colorComponents declared number of colour components, or -1.
      * @param indexType       declared component type of base64 indices, or -1.
+     * @param influences      declared number of influences of each vertex, or -1.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the value is not valid.
      */
     void stage(final String key, final int vertexCount, final int indexCount, final int colorComponents,
-               final int indexType) throws IOException, GeometryDataException {
+               final int indexType, final int influences) throws IOException, GeometryDataException {
         if (!started) {
             staging.begin();
             started = true;
@@ -200,6 +224,12 @@ final class JsonChunkStager {
             case JsonV2Format.KEY_FLOAT_COLORS ->
                     floatColors = stageFloats(AbstractJsonGeometryParser.expected(vertexCount, colorComponents));
             case JsonV2Format.KEY_INDICES -> indices = stageIndices(indexCount, indexType);
+            case JsonV2Format.KEY_JOINT_INDICES ->
+                    joints = stageShorts(AbstractJsonGeometryParser.expected(vertexCount, influences));
+            case JsonV2Format.KEY_JOINT_WEIGHTS ->
+                    weights = stageFloats(AbstractJsonGeometryParser.expected(vertexCount, influences));
+            case JsonV2Format.KEY_MORPH_TARGETS ->
+                    morphTargets = JsonMorphTarget.parse(parser, () -> stageDeltas(vertexCount));
             default -> stageAttributes(vertexCount);
         }
     }
@@ -278,6 +308,7 @@ final class JsonChunkStager {
                 chunk.addVertexAttribute(new VertexAttribute(attribute.name(), attribute.components(),
                         readFloats(attribute.values())));
             }
+            fillAnimation(chunk);
         } finally {
             staging.closeFileAccess();
         }
@@ -325,6 +356,124 @@ final class JsonChunkStager {
                 chunk.isNameAvailable() ? chunk.getName() : null,
                 chunk.isTransformAvailable() ? chunk.getTransform() : null, array(texCoords2, UV),
                 array(floatColors, components), extras);
+    }
+
+    /**
+     * Describes the animation data of the staged chunk, after checking the lengths of its arrays.
+     *
+     * @param node        index of the node, or -1.
+     * @param skin        index of the skin, or -1.
+     * @param chunk       chunk with the joint palette, if it has one.
+     * @param influences  declared number of influences of each vertex, or -1.
+     * @param vertexCount number of vertices.
+     * @return description of the animation data.
+     * @throws GeometryDataException if the lengths of the arrays are not consistent.
+     */
+    StoredAnimation describeAnimation(final int node, final int skin, final DataChunk chunk, final int influences,
+                                      final int vertexCount) throws GeometryDataException {
+        final var components = influences >= 0 ? influences : chunk.getInfluencesPerVertex();
+        if ((joints == null) != (weights == null)) {
+            throw new GeometryDataException("Joint indices and joint weights must be both present or both absent");
+        }
+        check(joints, vertexCount, components, "joint indices");
+        check(weights, vertexCount, components, "joint weights");
+        final var targets = new ArrayList<ChunkSplitter.StoredMorphTarget>(morphTargets.size());
+        for (final var target : morphTargets) {
+            check(target.positions(), vertexCount, XYZ, "position deltas");
+            check(target.normals(), vertexCount, XYZ, "normal deltas");
+            targets.add(new ChunkSplitter.StoredMorphTarget(target.name(), target.defaultWeight(),
+                    array(target.positions(), XYZ), array(target.normals(), XYZ)));
+        }
+        return new StoredAnimation(node, skin, chunk.getJointPalette(), array(joints, components),
+                array(weights, components), targets);
+    }
+
+    /**
+     * Reads the staged animation data into a chunk.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging file is not valid.
+     */
+    private void fillAnimation(final DataChunk chunk) throws IOException, GeometryDataException {
+        if (joints != null) {
+            final var values = staging.readInts(joints.offset(), joints.size(),
+                    AbstractJsonGeometryParser.arrayLength(joints.count()));
+            final var result = new short[values.length];
+            for (var i = 0; i < values.length; i++) {
+                result[i] = (short) values[i];
+            }
+            chunk.setJointIndicesData(result);
+        }
+        if (weights != null) {
+            chunk.setJointWeightsData(readFloats(weights));
+        }
+        final var targets = new ArrayList<MorphTarget>(morphTargets.size());
+        for (final var target : morphTargets) {
+            targets.add(new MorphTarget(target.name(), target.defaultWeight(), readDeltas(target.positions()),
+                    readDeltas(target.normals())));
+        }
+        chunk.setMorphTargets(targets);
+    }
+
+    /**
+     * Reads a staged array of deltas.
+     *
+     * @param values array, or null.
+     * @return the deltas, or null if there is no array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging file is not valid or the length is not a multiple of 3.
+     */
+    private float[] readDeltas(final StagedValues values) throws IOException, GeometryDataException {
+        if (values == null) {
+            return null;
+        }
+        if (values.count() % XYZ != 0) {
+            throw new GeometryDataException("The length of the deltas is not a multiple of 3");
+        }
+        return readFloats(values);
+    }
+
+    /**
+     * Copies an array of deltas of a morph target.
+     *
+     * @param vertexCount declared number of vertices, or -1.
+     * @return location of the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private StagedValues stageDeltas(final int vertexCount) throws IOException, GeometryDataException {
+        return stageFloats(AbstractJsonGeometryParser.expected(vertexCount, XYZ));
+    }
+
+    /**
+     * Copies an array of joints, which are unsigned shorts.
+     *
+     * @param elements expected number of values, or -1.
+     * @return location of the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private StagedValues stageShorts(final long elements) throws IOException, GeometryDataException {
+        final var expected = AbstractJsonGeometryParser.arrayLength(elements);
+        final var start = staging.position();
+        if (base64Allowed && parser.peek() == JsonParser.Token.STRING) {
+            return new StagedValues(start, Short.BYTES, stageBase64(Short.BYTES, expected));
+        }
+        parser.beginArray();
+        var count = 0L;
+        while (parser.hasNext()) {
+            checkNotFull(count, expected);
+            final var value = parser.nextInt();
+            if (value < 0 || value > MAX_JOINT) {
+                throw new GeometryDataException("Joint out of the range 0 to " + MAX_JOINT);
+            }
+            staging.putShort(value);
+            count++;
+        }
+        parser.endArray();
+        checkCount(count, expected);
+        return new StagedValues(start, Short.BYTES, count);
     }
 
     /**

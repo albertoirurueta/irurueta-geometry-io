@@ -20,24 +20,30 @@ import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.FileAccess;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.SceneSamples;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +52,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -194,6 +201,22 @@ class JsonV2WriterTest {
      * Maximum z of a chunk that extends the global box.
      */
     private static final float OTHER_MAX_Z = 5.0f;
+
+    /**
+     * Number of chunks of the sample scene.
+     */
+    private static final int SAMPLE_CHUNKS = 6;
+
+    /**
+     * Joint that does not fit in 16 bits.
+     */
+    private static final int HUGE_JOINT = 65536;
+
+    /**
+     * Members of animation data that a chunk can have.
+     */
+    private static final String[] ANIMATION_MEMBERS = {"\"node\":", "\"skin\":", "\"influencesPerVertex\":",
+            "\"jointPalette\":", "\"jointIndices\":", "\"jointWeights\":", "\"morphTargets\":"};
 
     /**
      * Temporary folder.
@@ -881,6 +904,164 @@ class JsonV2WriterTest {
     }
 
     /**
+     * Checks that without a scene no member of animation data is written, even if chunks have it.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void writeChunk_whenThereIsNoScene_omitsAnimationData() throws Exception {
+        final var scene = SceneSamples.scene();
+        writer.beginChunks();
+        for (final var chunk : SceneSamples.chunks(scene)) {
+            writer.writeChunk(chunk);
+        }
+        writer.finish();
+
+        final var text = text();
+        for (final var member : ANIMATION_MEMBERS) {
+            assertEquals(0, count(text, member), member);
+        }
+    }
+
+    /**
+     * Checks the members of a skinned and morphed chunk written as numbers.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void writeChunk_whenThereIsSceneAndNumbers_writesAnimationDataAsNumbers() throws Exception {
+        final var scene = SceneSamples.scene();
+        writer.setScene(scene, new SceneReferences(scene, null));
+        writer.beginChunks();
+
+        writer.writeChunk(SceneSamples.skinnedMorphedChunk(scene, true));
+
+        writer.finish();
+        final var text = text();
+        for (final var member : ANIMATION_MEMBERS) {
+            assertEquals(1, count(text.substring(0, text.indexOf("\"materials\":")), member), member);
+        }
+        assertTrue(text.contains("\"influencesPerVertex\":4,\"jointPalette\":[2,1],\"jointIndices\":[0,0,0,0,0,1,"));
+        assertTrue(text.contains(
+                "\"morphTargets\":[{\"name\":\"smile \u263a\",\"defaultWeight\":0.25,\"positions\":["));
+        assertTrue(text.contains("{\"defaultWeight\":-0.5,\"positions\":["));
+        assertTrue(text.contains("{\"name\":\"normals\",\"defaultWeight\":1.0,\"normals\":["));
+    }
+
+    /**
+     * Checks that joints are written as base64 of 16-bit values.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void writeChunk_whenThereIsSceneAndBase64_writesAnimationDataAsBase64() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var other = new JsonV2Writer(output, true);
+        other.setScene(scene, new SceneReferences(scene, null));
+        other.beginChunks();
+
+        other.writeChunk(SceneSamples.skinnedChunk(scene, true));
+
+        other.finish();
+        assertTrue(text().contains("\"jointPalette\":\"" + base64Shorts(2, 1) + "\",\"jointIndices\":\""));
+        assertTrue(text().contains("\"jointWeights\":\""));
+    }
+
+    /**
+     * Checks that a rigid chunk only has its node, and a chunk without node has no member of animation data.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void writeChunk_whenChunkIsNotDeformed_writesOnlyItsNode() throws Exception {
+        final var scene = SceneSamples.scene();
+        writer.setScene(scene, new SceneReferences(scene, null));
+        writer.beginChunks();
+        writer.writeChunk(SceneSamples.rigidChunk(scene));
+        writer.writeChunk(triangle());
+        writer.finish();
+
+        final var text = text();
+        final var chunks = text.substring(0, text.indexOf("\"materials\":"));
+        assertEquals(1, count(chunks, ANIMATION_MEMBERS[0]));
+        for (var i = 1; i < ANIMATION_MEMBERS.length; i++) {
+            assertEquals(0, count(chunks, ANIMATION_MEMBERS[i]), ANIMATION_MEMBERS[i]);
+        }
+    }
+
+    /**
+     * Checks that a joint of the palette that does not fit in 16 bits is not written.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void writeChunk_whenPaletteHasHugeJoint_throwsGeometryDataException() throws Exception {
+        final var scene = SceneSamples.scene();
+        writer.setScene(scene, new SceneReferences(scene, null));
+        writer.beginChunks();
+        final var chunk = SceneSamples.skinnedChunk(scene, true);
+        chunk.setSkin(null);
+        chunk.setJointPalette(new int[]{2, HUGE_JOINT});
+
+        assertThrows(GeometryDataException.class, () -> writer.writeChunk(chunk));
+    }
+
+    /**
+     * Checks that a name of a morph target that the reader would reject is not written.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void writeChunk_whenMorphTargetNameIsTooLong_throwsGeometryDataException() throws Exception {
+        final var scene = SceneSamples.scene();
+        writer.setScene(scene, new SceneReferences(scene, null));
+        writer.beginChunks();
+        final var chunk = SceneSamples.morphedChunk(scene);
+        final var name = "n".repeat(BinaryV3Format.MAX_NAME_LENGTH + 1);
+        chunk.setMorphTargets(List.of(new MorphTarget(name, 0.0, null, null)));
+
+        assertThrows(GeometryDataException.class, () -> writer.writeChunk(chunk));
+    }
+
+    /**
+     * Checks that every chunk of the sample scene is read back with the same animation data.
+     *
+     * @param base64 true to write arrays as base64.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void writeChunk_whenSampleChunks_theyAreReadBack(final boolean base64) throws Exception {
+        final var scene = SceneSamples.scene();
+        final var other = new JsonV2Writer(output, base64);
+        other.setScene(scene, new SceneReferences(scene, null));
+        other.beginChunks();
+        final var chunks = SceneSamples.chunks(scene);
+        for (final var chunk : chunks) {
+            other.writeChunk(chunk);
+        }
+        other.finish();
+
+        final var file = Files.createTempFile(folder, "scene", ".json");
+        Files.write(file, output.toByteArray());
+        try (var fileAccess = new FileAccess(file.toFile(), FileChannel.MapMode.READ_ONLY)) {
+            final var parser = new JsonV2Parser(fileAccess, 0, output.size());
+            parser.setAnimationEnabled(true);
+            parser.readStructure();
+            parser.readMaterials();
+            var index = 0;
+            while (parser.hasNextChunk()) {
+                final var expected = chunks.get(index++);
+                final var result = parser.readChunk(Integer.MAX_VALUE, null);
+                assertEquals(expected.getNode().getIndex(), result.animation().node());
+                assertEquals(expected.getSkin() != null ? 0 : -1, result.animation().skin());
+                assertAnimationData(expected, result.chunk());
+            }
+            assertEquals(SAMPLE_CHUNKS, index);
+        }
+    }
+
+    /**
      * Returns the text written so far.
      *
      * @return UTF-8 text of the output.
@@ -1169,5 +1350,27 @@ class JsonV2WriterTest {
             buffer.putInt(value);
         }
         return Base64.getEncoder().encodeToString(buffer.array());
+    }
+
+    /**
+     * Checks the influences, palette and morph targets of a chunk.
+     *
+     * @param expected expected chunk.
+     * @param actual   actual chunk.
+     */
+    private static void assertAnimationData(final DataChunk expected, final DataChunk actual) {
+        assertEquals(expected.getInfluencesPerVertex(), actual.getInfluencesPerVertex());
+        assertArrayEquals(expected.getJointPalette(), actual.getJointPalette());
+        assertArrayEquals(expected.getJointIndicesData(), actual.getJointIndicesData());
+        assertArrayEquals(expected.getJointWeightsData(), actual.getJointWeightsData());
+        assertEquals(expected.getMorphTargets().size(), actual.getMorphTargets().size());
+        for (var i = 0; i < expected.getMorphTargets().size(); i++) {
+            final var first = expected.getMorphTargets().get(i);
+            final var second = actual.getMorphTargets().get(i);
+            assertEquals(first.getName(), second.getName());
+            assertEquals(first.getDefaultWeight(), second.getDefaultWeight());
+            assertArrayEquals(first.getPositionDeltas(), second.getPositionDeltas());
+            assertArrayEquals(first.getNormalDeltas(), second.getNormalDeltas());
+        }
     }
 }

@@ -17,9 +17,11 @@ package com.irurueta.geometry.io.internal.json;
 
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.StoredAnimation;
 import java.io.IOException;
 
 /**
@@ -127,6 +129,15 @@ public interface JsonGeometryParser {
     boolean hasNextChunk() throws IOException, GeometryDataException;
 
     /**
+     * Enables or disables the reading of the animation data of chunks (node, skin, joint palette, influences and morph
+     * targets), which is disabled by default, so that those members are skipped. It must be set before reading the
+     * chunks. Version 1 does not have animation data.
+     *
+     * @param animationEnabled true to read the animation data of chunks.
+     */
+    void setAnimationEnabled(boolean animationEnabled);
+
+    /**
      * Reads the next chunk. {@link #hasNextChunk()} must have returned true.
      *
      * @return the chunk, which is consistent: array lengths, indices and colours have been checked.
@@ -151,13 +162,39 @@ public interface JsonGeometryParser {
     ChunkResult readChunk(int maxVertices, ChunkStaging staging) throws IOException, GeometryDataException;
 
     /**
+     * Reads the scene of the document. {@link #readMaterials()} must have been called. Only version 2 stores scenes.
+     *
+     * @return the scene, or null if the document does not have one.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene is not valid.
+     * @throws IllegalStateException if the structure or the materials have not been read, or chunks are being
+     *                               iterated.
+     */
+    default Scene readScene() throws IOException, GeometryDataException {
+        return null;
+    }
+
+    /**
      * Result of reading a chunk with a limit of vertices.
      *
      * @param chunk  chunk that fits in the limit, or null if it has been staged.
      * @param stored description of the staged chunk, whose arrays are in the staging file, or null if the chunk
      *               has been returned whole.
+     * @param animation animation data of the chunk, or null if animated reading is disabled or the chunk has none. For
+     *                  a chunk held in the heap only its node and skin are meaningful, because the rest is in the
+     *                  chunk. For a staged chunk it also has its palette and the locations of its arrays.
      */
-    record ChunkResult(DataChunk chunk, ChunkSplitter.StoredChunk stored) {
+    record ChunkResult(DataChunk chunk, ChunkSplitter.StoredChunk stored, StoredAnimation animation) {
+
+        /**
+         * Constructor of a chunk without animation data.
+         *
+         * @param chunk  chunk held in the heap, or null if it has been staged.
+         * @param stored description of the staged chunk, or null.
+         */
+        ChunkResult(final DataChunk chunk, final ChunkSplitter.StoredChunk stored) {
+            this(chunk, stored, null);
+        }
     }
 
     /**

@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -121,6 +123,16 @@ class GeometryWriterTest {
      * Name of a converted texture file.
      */
     private static final String CONVERTED_FILE_NAME = "converted.jpg";
+
+    /**
+     * Name of the source file written by the test of writers that do not store scenes.
+     */
+    private static final String SCENE_SOURCE_FILE_NAME = "scene.obj";
+
+    /**
+     * Name of the node of the scene set to writers.
+     */
+    private static final String SCENE_NODE_NAME = "node";
 
     /**
      * Temporary folder where files are created.
@@ -1794,6 +1806,69 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that there is no scene by default.
+     */
+    @Test
+    void getScene_whenDefault_returnsNull() {
+        assertNull(writer.getScene());
+    }
+
+    /**
+     * Checks that a scene can be set and removed.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void setScene_whenNotLocked_setsAndRemovesScene() throws LockedException {
+        final var scene = new Scene.Builder().build();
+
+        writer.setScene(scene);
+        assertSame(scene, writer.getScene());
+
+        writer.setScene(null);
+        assertNull(writer.getScene());
+    }
+
+    /**
+     * Checks that the scene cannot be changed from a listener while writing.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setScene_whenCalledFromListenerWhileWriting_throwsLockedException() throws Exception {
+        final var scene = new Scene.Builder().build();
+        doAnswer(invocation -> {
+            assertThrows(LockedException.class, () -> writer.setScene(scene));
+            return null;
+        }).when(listener).onWriteStart(writer);
+
+        writer.runWriting(() -> { });
+
+        verify(listener).onWriteStart(writer);
+        assertNull(writer.getScene());
+    }
+
+    /**
+     * Checks that a writer that cannot store scenes writes the same bytes with and without one.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setScene_whenWriterDoesNotStoreScenes_writesSameBytes() throws Exception {
+        final var source = new File(tempDir, SCENE_SOURCE_FILE_NAME);
+        Files.writeString(source.toPath(), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        final var builder = new Scene.Builder();
+        builder.addNode(SCENE_NODE_NAME, -1, NodeTransform.IDENTITY);
+        builder.addMaterial(new Material());
+
+        final var expected = writeAsObj(source, null);
+        final var result = writeAsObj(source, builder.build());
+
+        assertTrue(expected.length > 0);
+        assertArrayEquals(expected, result);
+    }
+
+    /**
      * Creates a material with a diffuse texture.
      *
      * @return new material.
@@ -1908,5 +1983,22 @@ class GeometryWriterTest {
                                        final GeometryWriterListener writerListener) {
         return mock(GeometryWriter.class, withSettings().useConstructor(source, target, writerListener)
                 .defaultAnswer(CALLS_REAL_METHODS));
+    }
+    /**
+     * Writes an OBJ file into OBJ format.
+     *
+     * @param source file to be read.
+     * @param scene  scene set to the writer, or null to set none.
+     * @return written bytes.
+     * @throws Exception never happens.
+     */
+    private static byte[] writeAsObj(final File source, final Scene scene) throws Exception {
+        final var result = new ByteArrayOutputStream();
+        try (final var objReader = new OBJReader(source)) {
+            final var objWriter = new OBJWriter(objReader, result);
+            objWriter.setScene(scene);
+            objWriter.write();
+        }
+        return result.toByteArray();
     }
 }

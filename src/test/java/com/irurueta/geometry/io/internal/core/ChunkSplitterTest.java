@@ -283,6 +283,26 @@ class ChunkSplitterTest {
     private static final boolean[] TARGET_HAS_NORMALS = {true, false, true, false};
 
     /**
+     * Stored joint palette, whose joints are not in order and include one that does not fit in a signed short.
+     */
+    private static final int[] STORED_PALETTE = {7, 3, 40_000, 11, 0, 25, 13};
+
+    /**
+     * Position out of the stored palette.
+     */
+    private static final int OUT_OF_PALETTE = 99;
+
+    /**
+     * Weight of the first influence of a vertex of the files with a stored palette.
+     */
+    private static final float STORED_WEIGHT = 0.3f;
+
+    /**
+     * Limit of joints of a triangle whose vertices have one weighted joint each.
+     */
+    private static final int THREE_JOINTS = 3;
+
+    /**
      * Folder where files are created.
      */
     @TempDir
@@ -888,6 +908,121 @@ class ChunkSplitterTest {
 
             assertTrue(splitter.next().getMorphTargets().isEmpty());
         }
+    }
+
+    /**
+     * Checks that the positions of a stored palette are resolved to joints of the skin, keeping the bits of the
+     * weights when the number of influences does not change.
+     *
+     * @param indexed true if the stored chunk has indices.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenStoredPaletteWithoutJointLimit_returnsJointsOfSkinAndSameWeights(final boolean indexed)
+            throws Exception {
+        final var layout = new SkinLayout(ByteOrder.LITTLE_ENDIAN, FOUR_INFLUENCES, false, indexed);
+
+        final var pieces = splitStored(layout, STORED_PALETTE, 0, 0);
+
+        assertStoredPieces(pieces, layout, STORED_PALETTE, FOUR_INFLUENCES, 0);
+    }
+
+    /**
+     * Checks that influences are selected or padded to the requested number.
+     *
+     * @param influences requested number of influences.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {SINGLE_INFLUENCE, SKIN_INFLUENCES, SIX_INFLUENCES})
+    void next_whenInfluencesPerVertexDiffer_returnsSelectedOrPaddedInfluences(final int influences)
+            throws Exception {
+        final var layout = new SkinLayout(ByteOrder.LITTLE_ENDIAN, FOUR_INFLUENCES, false, true);
+
+        final var pieces = splitStored(layout, null, influences, 0);
+
+        assertStoredPieces(pieces, layout, null, influences, 0);
+    }
+
+    /**
+     * Checks that a stored palette is resolved before new palettes within the limit are computed with the influences
+     * that are returned.
+     *
+     * @param indexed true if the stored chunk has indices.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenStoredPaletteWithJointLimit_returnsNewPalettesWithinLimit(final boolean indexed)
+            throws Exception {
+        final var layout = new SkinLayout(ByteOrder.LITTLE_ENDIAN, SKIN_INFLUENCES, false, indexed);
+
+        final var pieces = splitStored(layout, STORED_PALETTE, 0, THREE_JOINTS);
+
+        assertTrue(pieces.size() > 1);
+        assertStoredPieces(pieces, layout, STORED_PALETTE, SKIN_INFLUENCES, THREE_JOINTS);
+    }
+
+    /**
+     * Checks that the palettes only hold the joints of the influences that are kept.
+     *
+     * @param indexed true if the stored chunk has indices.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenInfluencesAreReducedWithJointLimit_countsOnlyKeptJoints(final boolean indexed) throws Exception {
+        final var layout = new SkinLayout(ByteOrder.LITTLE_ENDIAN, SIX_INFLUENCES, false, indexed);
+
+        final var pieces = splitStored(layout, STORED_PALETTE, SINGLE_INFLUENCE, THREE_JOINTS);
+
+        assertStoredPieces(pieces, layout, STORED_PALETTE, SINGLE_INFLUENCE, THREE_JOINTS);
+    }
+
+    /**
+     * Checks the conversion of constant arrays of a big-endian file.
+     *
+     * @param influences requested number of influences.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {SKIN_INFLUENCES, FOUR_INFLUENCES, SIX_INFLUENCES})
+    void next_whenBigEndianConstantInfluencesHaveStoredPalette_returnsConvertedInfluences(final int influences)
+            throws Exception {
+        final var layout = new SkinLayout(ByteOrder.BIG_ENDIAN, FOUR_INFLUENCES, true, true);
+
+        final var pieces = splitStored(layout, STORED_PALETTE, influences, MAX_JOINTS);
+
+        assertStoredPieces(pieces, layout, STORED_PALETTE, influences, MAX_JOINTS);
+    }
+
+    /**
+     * Checks that a joint out of the stored palette is reported, with and without a limit of joints.
+     *
+     * @param maxJoints limit of joints, or 0 for none.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {0, MAX_JOINTS})
+    void next_whenJointIsOutOfStoredPalette_throwsGeometryDataException(final int maxJoints) throws Exception {
+        final var layout = new SkinLayout(ByteOrder.LITTLE_ENDIAN, FOUR_INFLUENCES, false, true);
+        final var shortPalette = new int[]{STORED_PALETTE[0]};
+
+        assertThrows(GeometryDataException.class, () -> splitStored(layout, shortPalette, 0, maxJoints));
+    }
+
+    /**
+     * Checks that at least one influence per vertex is required.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setInfluencesPerVertex_whenZero_throwsIllegalArgumentException() throws Exception {
+        final var splitter = new ChunkSplitter(mock(AbstractFileAccess.class),
+                storedChunk(positions(), null, 0), TRIANGLE_LIMIT);
+
+        assertThrows(IllegalArgumentException.class, () -> splitter.setInfluencesPerVertex(0));
     }
 
     /**
@@ -1512,5 +1647,187 @@ class ChunkSplitterTest {
             }
         }
         return result.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /**
+     * Gets the stored joint, which is a position of the stored palette, of an influence of a stored vertex. The last
+     * influence of a vertex has no weight and a position out of the palette.
+     *
+     * @param layout    layout of the file.
+     * @param element   stored element.
+     * @param influence influence of the vertex.
+     * @return stored joint.
+     */
+    private static int storedJoint(final SkinLayout layout, final int element, final int influence) {
+        return influence == layout.influences() - 1
+                ? OUT_OF_PALETTE : (element / 2 + influence) % STORED_PALETTE.length;
+    }
+
+    /**
+     * Gets the stored weight of an influence.
+     *
+     * @param layout    layout of the file.
+     * @param influence influence of the vertex.
+     * @return weight, which is 0 for the last influence.
+     */
+    private static float storedWeight(final SkinLayout layout, final int influence) {
+        return influence == layout.influences() - 1 ? 0.0f : STORED_WEIGHT / (influence + 1);
+    }
+
+    /**
+     * Writes a file with positions, joints, weights and indices, and splits it.
+     *
+     * @param layout        layout of the file.
+     * @param storedPalette stored palette, or null.
+     * @param influences    requested number of influences, or 0 to keep the stored one.
+     * @param maxJoints     limit of joints, or 0 for none.
+     * @return every piece.
+     * @throws Exception if the file cannot be written or split.
+     */
+    private List<DataChunk> splitStored(final SkinLayout layout, final int[] storedPalette, final int influences,
+                                        final int maxJoints) throws Exception {
+        final var elements = layout.constant() ? 1 : FULL_VERTEX_COUNT;
+        final var values = elements * layout.influences();
+        final var indices = layout.indexed() ? fullIndices(PrimitiveType.TRIANGLES) : new int[0];
+        final var buffer = ByteBuffer.allocate(FULL_VERTEX_COUNT * XYZ * Float.BYTES
+                        + values * (Short.BYTES + Float.BYTES) + indices.length * Integer.BYTES)
+                .order(layout.order());
+        for (var v = 0; v < FULL_VERTEX_COUNT; v++) {
+            for (var k = 0; k < XYZ; k++) {
+                buffer.putFloat(v * POSITION_FACTOR + k);
+            }
+        }
+        for (var v = 0; v < elements; v++) {
+            for (var k = 0; k < layout.influences(); k++) {
+                // without a palette stored joints are joints of the skin, so any value is valid
+                buffer.putShort((short) storedJoint(layout, v, k));
+            }
+        }
+        for (var v = 0; v < elements; v++) {
+            for (var k = 0; k < layout.influences(); k++) {
+                buffer.putFloat(storedWeight(layout, k));
+            }
+        }
+        for (final var index : indices) {
+            buffer.putInt(index);
+        }
+        final var file = tempDir.resolve("stored.bin").toFile();
+        Files.write(file.toPath(), buffer.array());
+
+        final var jointsOffset = (long) FULL_VERTEX_COUNT * XYZ * Float.BYTES;
+        final var weightsOffset = jointsOffset + (long) values * Short.BYTES;
+        final var indicesOffset = weightsOffset + (long) values * Float.BYTES;
+        final var stored = new StoredChunk(null, null, PrimitiveType.TRIANGLES, FULL_VERTEX_COUNT, indices.length,
+                layout.order(), new StoredArray(0, Float.BYTES, XYZ, FULL_VERTEX_COUNT * XYZ), null,
+                layout.indexed() ? new StoredArray(indicesOffset, Integer.BYTES, 1, indices.length) : null,
+                null, null, null, null, null, null, List.of());
+        final var result = new ArrayList<DataChunk>();
+        try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var splitter = new ChunkSplitter(fileAccess, stored, FULL_LIMIT);
+            splitter.setInfluences(
+                    new StoredArray(jointsOffset, Short.BYTES, layout.influences(), values, layout.constant()),
+                    new StoredArray(weightsOffset, Float.BYTES, layout.influences(), values, layout.constant()));
+            splitter.setStoredPalette(storedPalette);
+            if (influences > 0) {
+                splitter.setInfluencesPerVertex(influences);
+            }
+            if (maxJoints > 0) {
+                splitter.setMaxJoints(maxJoints);
+            }
+            while (splitter.hasNext()) {
+                result.add(splitter.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Checks that every vertex of the pieces has the converted influences of its stored vertex, and that palettes are
+     * within the limit and only have used joints.
+     *
+     * @param pieces        pieces of the split chunk.
+     * @param layout        layout of the file.
+     * @param storedPalette stored palette, or null.
+     * @param influences    expected number of influences.
+     * @param maxJoints     limit of joints, or 0 for none.
+     * @throws GeometryDataException if the expected influences cannot be computed.
+     */
+    private static void assertStoredPieces(
+            final List<DataChunk> pieces, final SkinLayout layout, final int[] storedPalette, final int influences,
+            final int maxJoints) throws GeometryDataException {
+        assertFalse(pieces.isEmpty());
+        for (final var piece : pieces) {
+            final var positions = piece.getVerticesCoordinatesData();
+            final var palette = piece.getJointPalette();
+            final var joints = piece.getJointIndicesData();
+            final var weights = piece.getJointWeightsData();
+            final var used = new TreeSet<Integer>();
+            assertEquals(influences, piece.getInfluencesPerVertex());
+            assertEquals(positions.length / XYZ * influences, joints.length);
+            assertEquals(joints.length, weights.length);
+            for (var j = 0; j < positions.length / XYZ; j++) {
+                final var vertex = (int) (positions[j * XYZ] / POSITION_FACTOR);
+                final var expected = expectedInfluences(layout, layout.constant() ? 0 : vertex, storedPalette,
+                        influences);
+                for (var k = 0; k < influences; k++) {
+                    final var weight = expected.getJointWeightsData()[k];
+                    var joint = Short.toUnsignedInt(joints[j * influences + k]);
+                    if (maxJoints > 0) {
+                        joint = weight > 0.0f ? palette[joint] : joint;
+                    }
+                    assertEquals(Float.floatToRawIntBits(weight),
+                            Float.floatToRawIntBits(weights[j * influences + k]));
+                    if (weight > 0.0f) {
+                        assertEquals(Short.toUnsignedInt(expected.getJointIndicesData()[k]), joint);
+                        used.add(joint);
+                    }
+                }
+            }
+            if (maxJoints > 0) {
+                assertTrue(palette.length <= maxJoints);
+                assertArrayEquals(used.stream().mapToInt(Integer::intValue).toArray(), palette);
+            } else {
+                assertNull(palette);
+            }
+        }
+    }
+
+    /**
+     * Computes the influences expected for a stored element, converted in the heap.
+     *
+     * @param layout        layout of the file.
+     * @param element       stored element.
+     * @param storedPalette stored palette, or null.
+     * @param influences    requested number of influences.
+     * @return chunk of one vertex with the expected influences.
+     * @throws GeometryDataException if a joint is out of the palette.
+     */
+    private static DataChunk expectedInfluences(final SkinLayout layout, final int element,
+                                                final int[] storedPalette, final int influences)
+            throws GeometryDataException {
+        final var joints = new short[layout.influences()];
+        final var weights = new float[layout.influences()];
+        for (var k = 0; k < layout.influences(); k++) {
+            joints[k] = (short) storedJoint(layout, element, k);
+            weights[k] = storedWeight(layout, k);
+        }
+        final var chunk = new DataChunk();
+        chunk.setInfluencesPerVertex(layout.influences());
+        chunk.setJointIndicesData(joints);
+        chunk.setJointWeightsData(weights);
+        chunk.setJointPalette(storedPalette);
+        ChunkInfluences.adapt(chunk, influences);
+        return chunk;
+    }
+
+    /**
+     * Layout of the influences of a file with a stored chunk.
+     *
+     * @param order      byte order.
+     * @param influences stored influences per vertex.
+     * @param constant   true if all the vertices share one element of influences.
+     * @param indexed    true if the chunk has indices.
+     */
+    private record SkinLayout(ByteOrder order, int influences, boolean constant, boolean indexed) {
     }
 }

@@ -29,10 +29,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,6 +44,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -216,6 +219,90 @@ class JsonWriterTest {
      */
     @TempDir
     Path tempDir;
+
+    /**
+     * Checks that a writer without a scene writes the same bytes as develop, which does not know about scenes, for
+     * static and animated sources. The digests are those of the documents written by a build of develop.
+     *
+     * @param name     name of the source file.
+     * @param animated true to enable animated reading of the source.
+     * @param mode     version 2 with numbers, version 2 with base64 arrays, or version 1.
+     * @param digest   SHA-256 of the document written by develop.
+     * @throws Exception if writing fails.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "obj/pitcher.obj,false,numbers,144568556e333d284cab285c0dd6d09f15e3ec5d8e52a69faa8e4d142495c184",
+        "obj/pitcher.obj,false,base64,bd800208563f38f9922c5fea314e6ec475a69ecc4c2a03a2987cf27122d5dd1e",
+        "obj/pitcher.obj,false,v1,3929c0a35eb2a64db3ac673ba07bc2e77ff03a58c4fbf4974e50ba6f4fc13011",
+        "gltf/SimpleSkin.gltf,true,numbers,876d39f5cb7e820b8e3c09f7b38893c04dfa9246b94097a7c6bb99adc523ca31",
+        "gltf/SimpleSkin.gltf,true,base64,18c63b2f6c7a9c2770ce9b3162c06c5f387294a1879f922797d9f29ce8395dd4",
+        "gltf/SimpleSkin.gltf,true,v1,b03d76a574ba63028210233ab5c10bd3482a210eb30ea03799746c194a68bfdd",
+        "gltf/RiggedSimple.glb,false,numbers,b1b8d4aa302c9c8298724c160acdd6fa55b2fde4c4c057f95ad4c560b9b2d089",
+        "gltf/RiggedSimple.glb,false,base64,be80a3b5adeb4815cd9ffb667af5b4b08a8a04b8b5d9bb14f970d49c577a474a",
+        "gltf/RiggedSimple.glb,false,v1,3dde636fb27e6ae6b7d2436ac6e3a1c8f7b7b2cf25eaaa64dfce851e34cce828",
+        "gltf/RiggedSimple.glb,true,numbers,afc3fd0abcbe635664b42270342d77084687f8450bc97ab1053fdf6cafced844",
+        "gltf/RiggedSimple.glb,true,base64,e02d0958693f32dc8af710df898ea5ac7d6ccb18cc06dec5390e772418e12bad",
+        "gltf/RiggedSimple.glb,true,v1,d8939117dcae96c694c5b891f26aa9e967aa21f03fb07193c67848794ede4e08",
+        "gltf/AnimatedMorphCube.glb,true,numbers,1222df04e958050a22dbe8fb4674c25270c7082f2cb2e28a342abc37ec4f152e",
+        "gltf/AnimatedMorphCube.glb,true,base64,c505322d66e3fbdc3c0d73ccf20d760c2f9d2e5e0164e50ea2e0aaeba8db6d8f",
+        "gltf/AnimatedMorphCube.glb,true,v1,8408b1b482a4b2a28138cf2c940ef44b6117727569d5522bb9a931e4f00f2852",
+        "collada/authored-skinned-morphed.dae,false,numbers,"
+                + "7862039a16f56d4b7b68cb5c231f4d393eb7a9a122c3890d2481091494af479f",
+        "collada/authored-skinned-morphed.dae,false,base64,"
+                + "92a58239af462dd4787b331f5cf8795b0319f7f004eac058143c23d50b89be97",
+        "collada/authored-skinned-morphed.dae,false,v1,"
+                + "5c93c08880583b269f52c1bac9a272c3ec2bae8017f9eaa1c9fd4ab9bb331930",
+        "collada/authored-skinned-morphed.dae,true,numbers,"
+                + "0231dce29fa64980c85cba26bc1bc13e18bd7127887364f3e6e015ed9c888a18",
+        "collada/authored-skinned-morphed.dae,true,base64,"
+                + "8cf2533e0e1df225fe20ff640209b323d782420134b17c70412c5ef73c1ae389",
+        "collada/authored-skinned-morphed.dae,true,v1,"
+                + "da4c27a7fe5a83c2f06b83998a891de19fd651cd8338801a2e2535ae0989a1a5"})
+    void write_whenNoSceneIsSet_writesSameBytesAsDevelop(
+            final String name, final boolean animated, final String mode, final String digest) throws Exception {
+        assertEquals(digest, digestOfConversion(name, animated, mode, false));
+        assertEquals(digest, digestOfConversion(name, animated, mode, true));
+    }
+
+    /**
+     * Checks that version 1 ignores the scene.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSceneIsSetForVersion1_ignoresIt() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var chunks = SceneSamples.chunks(scene);
+        final var expected = new ByteArrayOutputStream();
+        final var actual = new ByteArrayOutputStream();
+        final var writer = new JsonWriter(SceneTestSources.source(null, chunks), expected);
+        writer.setVersion(JsonWriter.VERSION_1);
+        writer.write();
+
+        final var sceneWriter = new JsonWriter(SceneTestSources.source(scene, chunks), actual);
+        sceneWriter.setVersion(JsonWriter.VERSION_1);
+        sceneWriter.setScene(scene);
+        sceneWriter.write();
+
+        assertArrayEquals(expected.toByteArray(), actual.toByteArray());
+    }
+
+    /**
+     * Checks that a chunk whose node is not in the scene makes writing fail.
+     *
+     * @throws Exception if the writer cannot be configured.
+     */
+    @Test
+    void write_whenNodeOfChunkIsNotInScene_throwsGeometryDataExceptionAndUnlocks() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var chunk = SceneSamples.rigidChunk(SceneSamples.scene());
+        final var writer = new JsonWriter(SceneTestSources.source(null, List.of(chunk)), new ByteArrayOutputStream());
+        writer.setScene(scene);
+
+        assertThrows(GeometryDataException.class, writer::write);
+        assertFalse(writer.isLocked());
+    }
 
     /**
      * Checks that a writer built without listener has the expected initial state.
@@ -2249,5 +2336,39 @@ class JsonWriterTest {
         Files.copy(TestFiles.get(SOURCE_TEXTURE_NAME).toPath(), tempDir.resolve(TEXTURE_NAME),
                 StandardCopyOption.REPLACE_EXISTING);
         return objFile.toFile();
+    }
+
+    /**
+     * Converts a test file to JSON and computes the digest of the result.
+     *
+     * @param name       name of the source file.
+     * @param animated   true to enable animated reading of the source.
+     * @param mode       version 2 with numbers, version 2 with base64 arrays, or version 1.
+     * @param setNoScene true to set a null scene.
+     * @return SHA-256 of the written document, in hexadecimal.
+     * @throws Exception if writing fails.
+     */
+    private static String digestOfConversion(final String name, final boolean animated, final String mode,
+                                             final boolean setNoScene) throws Exception {
+        final var input = TestFiles.get(name);
+        final var stream = new ByteArrayOutputStream();
+        try (final var source = name.endsWith(".dae") ? new COLLADAReader(input)
+                : name.endsWith(".obj") ? new OBJReader(input) : new GLTFReader(input)) {
+            if (animated) {
+                ((AnimatableReader) source).setAnimationEnabled(true);
+            }
+            final var writer = new JsonWriter(source, stream);
+            if ("base64".equals(mode)) {
+                writer.setBase64ArraysEnabled(true);
+            } else if ("v1".equals(mode)) {
+                writer.setVersion(JsonWriter.VERSION_1);
+                writer.setCharset(StandardCharsets.UTF_8);
+            }
+            if (setNoScene) {
+                writer.setScene(null);
+            }
+            writer.write();
+        }
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(stream.toByteArray()));
     }
 }

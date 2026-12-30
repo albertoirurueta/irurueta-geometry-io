@@ -40,6 +40,9 @@
         "$ref": "#/$defs/material"
       }
     },
+    "scene": {
+      "$ref": "#/$defs/scene"
+    },
     "chunkCount": {
       "type": "integer",
       "minimum": 0
@@ -330,6 +333,75 @@
               }
             }
           }
+        },
+        "node": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Index of the node in the scene."
+        },
+        "skin": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Index of the skin in the scene."
+        },
+        "influencesPerVertex": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "jointPalette": {
+          "description": "Joints of the skin. Numbers or base64 of little-endian unsigned 16 bits.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "jointIndices": {
+          "description": "influencesPerVertex values for each vertex. Numbers or base64 of little-endian unsigned 16 bits.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "jointWeights": {
+          "description": "influencesPerVertex values for each vertex. Numbers or base64 of little-endian float32.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "morphTargets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/morphTarget"
+          }
         }
       }
     },
@@ -515,6 +587,391 @@
         "textureCoordinatesSet": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "morphTarget": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 65535
+        },
+        "defaultWeight": {
+          "type": "number"
+        },
+        "positions": {
+          "description": "3 deltas for each vertex.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "normals": {
+          "description": "3 deltas for each vertex.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "required": [
+        "materialCount",
+        "cameras",
+        "nodes",
+        "skins",
+        "animations"
+      ],
+      "properties": {
+        "materialCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cameras": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/camera"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "skins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skin"
+          }
+        },
+        "animations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/animation"
+          }
+        }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "required": [
+        "type",
+        "near"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "PERSPECTIVE",
+            "ORTHOGRAPHIC"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 65535
+        },
+        "verticalFieldOfView": {
+          "type": "number"
+        },
+        "horizontalFieldOfView": {
+          "type": "number"
+        },
+        "aspectRatio": {
+          "type": "number"
+        },
+        "halfWidth": {
+          "type": "number"
+        },
+        "halfHeight": {
+          "type": "number"
+        },
+        "near": {
+          "type": "number"
+        },
+        "far": {
+          "type": "number"
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "translation": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "rotation": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "Quaternion, scalar first."
+        },
+        "scale": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "matrix": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 16,
+          "maxItems": 16,
+          "description": "Column-major 4x4 matrix."
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/operation"
+          }
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 65535
+        },
+        "parent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "camera": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "morphWeights": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "required": [
+        "type",
+        "values"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "TRANSLATION",
+            "AXIS_ROTATION",
+            "QUATERNION_ROTATION",
+            "SCALE",
+            "MATRIX",
+            "SKEW",
+            "LOOK_AT"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 65535
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "skin": {
+      "type": "object",
+      "required": [
+        "joints",
+        "inverseBindMatrices"
+      ],
+      "properties": {
+        "joints": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 65535
+        },
+        "inverseBindMatrices": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "16 values for each joint, column-major."
+        },
+        "skeletonRoot": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "animation": {
+      "type": "object",
+      "required": [
+        "duration",
+        "channels"
+      ],
+      "properties": {
+        "duration": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 65535
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/channel"
+          }
+        }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "required": [
+        "property",
+        "index",
+        "interpolation",
+        "times",
+        "values"
+      ],
+      "properties": {
+        "property": {
+          "enum": [
+            "TRANSLATION",
+            "ROTATION",
+            "SCALE",
+            "VISIBILITY",
+            "BASE_COLOR",
+            "EMISSIVE_COLOR",
+            "AMBIENT_COLOR",
+            "DIFFUSE_COLOR",
+            "SPECULAR_COLOR",
+            "VERTICAL_FIELD_OF_VIEW",
+            "HORIZONTAL_FIELD_OF_VIEW",
+            "ASPECT_RATIO",
+            "HALF_WIDTH",
+            "HALF_HEIGHT",
+            "NEAR",
+            "FAR",
+            "MORPH_WEIGHTS",
+            "OPERATION",
+            "OPACITY"
+          ]
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "operation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "firstComponent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "componentCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "interpolation": {
+          "enum": [
+            "STEP",
+            "LINEAR",
+            "CUBICSPLINE",
+            "HERMITE",
+            "BEZIER"
+          ]
+        },
+        "times": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "inTangents": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "outTangents": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "startControlTimes": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "startControlValues": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "endControlTimes": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "endControlValues": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
         }
       }
     }

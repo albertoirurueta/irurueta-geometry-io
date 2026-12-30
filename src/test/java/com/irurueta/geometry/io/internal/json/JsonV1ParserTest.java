@@ -716,6 +716,27 @@ class JsonV1ParserTest {
     }
 
     /**
+     * Checks that the members of animation data of version 2 are ignored in version 1.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void readChunk_whenAnimationMembersInVersion1_ignoresThem() throws Exception {
+        final var parser = open("{\"version\":1,\"chunks\":[{\"coords\":[0,0,0],\"node\":1,\"skin\":0,"
+                + "\"jointIndices\":[0],\"morphTargets\":[]}]}", true);
+        parser.setAnimationEnabled(true);
+        parser.readStructure();
+        parser.readTextures(mock(JsonGeometryParser.TextureHandler.class));
+        parser.readMaterials();
+        assertTrue(parser.hasNextChunk());
+
+        final var result = parser.readChunk(Integer.MAX_VALUE, null);
+
+        assertNull(result.animation());
+        assertNull(result.chunk().getJointIndicesData());
+    }
+
+    /**
      * Identity transform in column-major order.
      *
      * @return text of the transform.

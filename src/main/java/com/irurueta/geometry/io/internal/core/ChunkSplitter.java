@@ -197,6 +197,17 @@ public final class ChunkSplitter {
     private StoredArray weights;
 
     /**
+     * Stored joint palette, whose values are joints of the skin, or null if the stored joint indices are joints of
+     * the skin.
+     */
+    private int[] storedPalette;
+
+    /**
+     * Number of influences per vertex of the resulting chunks, or 0 to keep the stored one.
+     */
+    private int influencesPerVertex;
+
+    /**
      * Morph targets of the vertices, never null.
      */
     private List<StoredMorphTarget> morphTargets = List.of();
@@ -328,6 +339,36 @@ public final class ChunkSplitter {
     }
 
     /**
+     * Sets the joint palette stored with the chunk, when the stored joint indices are positions in it instead of
+     * joints of the skin. They are resolved to joints of the skin (a place whose weight is not over 0 gets joint 0)
+     * before anything else, so the palette of a resulting chunk, if joints are limited, is computed again. It only has
+     * an effect if the influences are set ({@link #setInfluences(StoredArray, StoredArray)}).
+     *
+     * @param newStoredPalette joints of the skin, kept by reference, or null if there is no stored palette.
+     */
+    public void setStoredPalette(final int[] newStoredPalette) {
+        storedPalette = newStoredPalette;
+        influenceCache = null;
+    }
+
+    /**
+     * Sets the number of influences per vertex of the resulting chunks. If the stored chunk has a different number,
+     * influences are selected or padded with {@link InfluenceSelector}, before the palettes of the resulting chunks
+     * are computed; otherwise weights do not change. By default the stored number is kept. It only has an effect if
+     * the influences are set ({@link #setInfluences(StoredArray, StoredArray)}).
+     *
+     * @param newInfluencesPerVertex number of influences per vertex.
+     * @throws IllegalArgumentException if the number is less than 1.
+     */
+    public void setInfluencesPerVertex(final int newInfluencesPerVertex) {
+        if (newInfluencesPerVertex < 1) {
+            throw new IllegalArgumentException("influences per vertex must be at least 1");
+        }
+        influencesPerVertex = newInfluencesPerVertex;
+        influenceCache = null;
+    }
+
+    /**
      * Sets the maximum number of joints of the resulting chunks. It only has an effect if the influences are set
      * ({@link #setInfluences(StoredArray, StoredArray)}): each chunk then has a joint palette no longer than the
      * limit, and its joint indices are positions in it.
@@ -373,7 +414,8 @@ public final class ChunkSplitter {
      *
      * @return next chunk.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the file is corrupted or a primitive needs more joints than the limit.
+     * @throws GeometryDataException if the file is corrupted, a joint index is out of the stored palette or a
+     *                               primitive needs more joints than the limit.
      */
     public DataChunk next() throws IOException, GeometryDataException {
         if (limitsJoints()) {
@@ -539,6 +581,15 @@ public final class ChunkSplitter {
      */
     private boolean limitsJoints() {
         return palette != null && joints != null;
+    }
+
+    /**
+     * Gets the number of influences per vertex of the resulting chunks. The influences must be set.
+     *
+     * @return requested number of influences, or the stored one if none has been requested.
+     */
+    private int outputInfluences() {
+        return influencesPerVertex != 0 ? influencesPerVertex : joints.components();
     }
 
     /**
@@ -810,15 +861,7 @@ public final class ChunkSplitter {
             chunk.setColorComponents(stored.floatColors().components());
         }
         if (joints != null) {
-            chunk.setInfluencesPerVertex(joints.components());
-            final var jointIndices = readShorts(joints);
-            final var jointWeights = readFloats(weights);
-            if (palette != null) {
-                palette.remap(jointIndices, jointWeights);
-                chunk.setJointPalette(palette.toArray());
-            }
-            chunk.setJointIndicesData(jointIndices);
-            chunk.setJointWeightsData(jointWeights);
+            readInfluences(chunk);
         }
         for (final var extra : stored.extras()) {
             final var array = extra.array();
@@ -827,6 +870,36 @@ public final class ChunkSplitter {
         if (!morphTargets.isEmpty()) {
             chunk.setMorphTargets(readMorphTargets());
         }
+    }
+
+    /**
+     * Reads the joints and weights of the chunk being built, resolving the stored palette and changing the number of
+     * influences when needed, and computes its palette if joints are limited.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached or a joint is out of the stored palette.
+     */
+    private void readInfluences(final DataChunk chunk) throws IOException, GeometryDataException {
+        var jointIndices = readShorts(joints);
+        var jointWeights = readFloats(weights);
+        ChunkInfluences.resolve(jointIndices, jointWeights, storedPalette);
+        final var influences = outputInfluences();
+        if (influences != joints.components()) {
+            final var length = vertexCount * influences;
+            final var target = new InfluenceSelector.Target(new short[length], new float[length], influences);
+            ChunkInfluences.select(jointIndices, jointWeights, new int[jointIndices.length], joints.components(),
+                    target, 0);
+            jointIndices = target.joints();
+            jointWeights = target.weights();
+        }
+        chunk.setInfluencesPerVertex(influences);
+        if (palette != null) {
+            palette.remap(jointIndices, jointWeights);
+            chunk.setJointPalette(palette.toArray());
+        }
+        chunk.setJointIndicesData(jointIndices);
+        chunk.setJointWeightsData(jointWeights);
     }
 
     /**
@@ -1105,14 +1178,45 @@ public final class ChunkSplitter {
         private final ByteBuffer weightView = ByteBuffer.wrap(weightBytes).order(stored.order());
 
         /**
+         * Number of influences of each vertex of the resulting chunks.
+         */
+        private final int outputs = outputInfluences();
+
+        /**
+         * Indicates that the stored influences of a vertex have to be converted before gathering them.
+         */
+        private final boolean converted = storedPalette != null || outputs != components;
+
+        /**
          * Joints of the vertices gathered for a primitive.
          */
-        private final short[] primitiveJoints = new short[primitiveSize * components];
+        private final short[] primitiveJoints = new short[primitiveSize * outputs];
 
         /**
          * Weights of the vertices gathered for a primitive.
          */
-        private final float[] primitiveWeights = new float[primitiveSize * components];
+        private final float[] primitiveWeights = new float[primitiveSize * outputs];
+
+        /**
+         * Stored joints of the vertex being converted.
+         */
+        private final short[] vertexJoints = new short[components];
+
+        /**
+         * Stored weights of the vertex being converted.
+         */
+        private final float[] vertexWeights = new float[components];
+
+        /**
+         * Work array to select the influences of a vertex.
+         */
+        private final int[] candidates = new int[components];
+
+        /**
+         * Gathered influences as the target of a selection.
+         */
+        private final InfluenceSelector.Target selectionTarget =
+                new InfluenceSelector.Target(primitiveJoints, primitiveWeights, outputs);
 
         /**
          * First vertex of the kept block, or -1 if no block has been read.
@@ -1136,7 +1240,7 @@ public final class ChunkSplitter {
          *
          * @param vertex stored index of the vertex.
          * @throws IOException           if an I/O error occurs.
-         * @throws GeometryDataException if the end of the file is reached.
+         * @throws GeometryDataException if the end of the file is reached or a joint is out of the stored palette.
          */
         private void gather(final int vertex) throws IOException, GeometryDataException {
             final var start = vertex - vertex % INFLUENCE_BLOCK;
@@ -1147,11 +1251,38 @@ public final class ChunkSplitter {
                 blockStart = start;
             }
             final var first = (vertex - start) * components;
+            if (converted) {
+                gatherConverted(first);
+                return;
+            }
             for (var c = 0; c < components; c++) {
                 primitiveJoints[gathered] = jointView.getShort((first + c) * Short.BYTES);
                 primitiveWeights[gathered] = weightView.getFloat((first + c) * Float.BYTES);
                 gathered++;
             }
+        }
+
+        /**
+         * Gathers the influences of a vertex of the kept block, converted like those of the resulting chunks.
+         *
+         * @param first position of its first influence in the block.
+         * @throws GeometryDataException if a joint is out of the stored palette.
+         */
+        private void gatherConverted(final int first) throws GeometryDataException {
+            for (var c = 0; c < components; c++) {
+                vertexJoints[c] = jointView.getShort((first + c) * Short.BYTES);
+                vertexWeights[c] = weightView.getFloat((first + c) * Float.BYTES);
+            }
+            ChunkInfluences.resolve(vertexJoints, vertexWeights, storedPalette);
+            if (outputs == components) {
+                System.arraycopy(vertexJoints, 0, primitiveJoints, gathered, outputs);
+                System.arraycopy(vertexWeights, 0, primitiveWeights, gathered, outputs);
+            } else {
+                ChunkInfluences.select(vertexJoints, vertexWeights, candidates, components,
+                        selectionTarget,
+                        gathered / outputs);
+            }
+            gathered += outputs;
         }
 
         /**

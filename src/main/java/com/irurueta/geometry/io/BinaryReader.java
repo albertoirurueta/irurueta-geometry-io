@@ -17,7 +17,10 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.core.AnimationSettings;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.SceneChunks;
+import com.irurueta.geometry.io.internal.core.StoredAnimation;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -30,8 +33,20 @@ import java.util.List;
  * Reads a custom binary file implemented for this library.
  * The binary format has been created to keep 3D data in a more compact way than
  * other formats.
+ * <p>
+ * Version 3 files written with a scene (see {@link GeometryWriter#setScene(Scene)}) can be read keeping their hierarchy
+ * when animated reading is enabled with {@link #setAnimationEnabled(boolean)}, as described in
+ * {@link AnimatableReader}: {@link #getScene()} gives the scene, with its nodes, skins, cameras, materials and
+ * animations, and each chunk has its node, skin, influences and morph targets. Version 2 files and version 3 files
+ * without a scene give no scene. In a static reading of a file with a scene, which is the default, the scene is not
+ * read and chunks are returned without node, skin, joints nor morph targets, with the arrays and transform that are
+ * stored. The scene and its keyframes are held in the heap, so their memory grows with the number of keyframes.
+ * <p>
+ * The joint palettes of the file are not handed over: joint indices are first resolved to joints of the skin. Then the
+ * influences of each vertex are selected or padded if the file has a number other than
+ * {@link #getInfluencesPerVertex()}, and palettes are computed when the joints are limited.
  */
-public class BinaryReader extends GeometryReader {
+public class BinaryReader extends GeometryReader implements AnimatableReader {
 
     /**
      * Buffer size to read input file.
@@ -88,6 +103,16 @@ public class BinaryReader extends GeometryReader {
      * in the order they are stored, so it is kept to never notify a lower value.
      */
     private float lastProgress;
+
+    /**
+     * Settings of animated reading.
+     */
+    private final AnimationSettings animationSettings = new AnimationSettings();
+
+    /**
+     * Scene of the last reading, or null if there is none.
+     */
+    private Scene scene;
 
     /**
      * Constructor.
@@ -214,6 +239,107 @@ public class BinaryReader extends GeometryReader {
         return version == SUPPORTED_VERSION;
     }
 
+    // CPD-OFF: every animatable reader implements the settings of animated reading of AnimatableReader
+
+    /**
+     * Indicates whether animated reading is enabled. It is false by default.
+     *
+     * @return true if animated reading is enabled, false otherwise.
+     * @see AnimatableReader#isAnimationEnabled()
+     */
+    @Override
+    public boolean isAnimationEnabled() {
+        return animationSettings.isEnabled();
+    }
+
+    /**
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading.
+     *
+     * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
+     * @throws LockedException if a reading is in progress.
+     * @see AnimatableReader#setAnimationEnabled(boolean)
+     */
+    @Override
+    public void setAnimationEnabled(final boolean animationEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setEnabled(animationEnabled);
+        if (!animationEnabled) {
+            scene = null;
+        }
+    }
+
+    /**
+     * Gets the scene of the file, which is available when {@link #read()} returns.
+     *
+     * @return scene of the last file that has been read, or null if animated reading is not enabled, the file has no
+     * scene or no file has been read.
+     * @see AnimatableReader#getScene()
+     */
+    @Override
+    public Scene getScene() {
+        return scene;
+    }
+
+    /**
+     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default.
+     *
+     * @return number of influences of each vertex, at least 1.
+     * @see AnimatableReader#getInfluencesPerVertex()
+     */
+    @Override
+    public int getInfluencesPerVertex() {
+        return animationSettings.getInfluencesPerVertex();
+    }
+
+    /**
+     * Sets the number of joint influences that each vertex of a skinned chunk has, which is only used in animated
+     * reading.
+     *
+     * @param influences number of influences of each vertex, at least 1.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the number is less than 1, or if there is a limit of joints and it is less
+     *                                  than 3 times the number.
+     * @see AnimatableReader#setInfluencesPerVertex(int)
+     */
+    @Override
+    public void setInfluencesPerVertex(final int influences) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setInfluencesPerVertex(influences);
+    }
+
+    /**
+     * Gets the maximum number of joints that a skinned chunk uses.
+     *
+     * @return maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}, which is the default.
+     * @see AnimatableReader#getMaxJointsInChunk()
+     */
+    @Override
+    public int getMaxJointsInChunk() {
+        return animationSettings.getMaxJointsInChunk();
+    }
+
+    /**
+     * Sets the maximum number of joints that a skinned chunk uses, which is only used in animated reading.
+     *
+     * @param maxJoints maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is less than 3 times the number of influences of each vertex.
+     * @see AnimatableReader#setMaxJointsInChunk(int)
+     */
+    @Override
+    public void setMaxJointsInChunk(final int maxJoints) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setMaxJointsInChunk(maxJoints);
+    }
+
+    // CPD-ON
+
     /**
      * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
@@ -234,6 +360,8 @@ public class BinaryReader extends GeometryReader {
             throw new NotReadyException();
         }
 
+        // the scene of a previous reading is discarded, also if this reading fails
+        scene = null;
         detectVersion();
         if (version == VERSION_3) {
             return readV3();
@@ -273,6 +401,7 @@ public class BinaryReader extends GeometryReader {
      */
     private DataChunkIterator readV3() throws IOException, GeometryDataException {
         final var v3Decoder = createV3Decoder();
+        v3Decoder.setAnimationEnabled(animationSettings.isEnabled());
         v3Decoder.readHeader();
 
         setLocked(true);
@@ -282,11 +411,13 @@ public class BinaryReader extends GeometryReader {
         }
 
         // do not leave this reader locked if file cannot be read
-        readReleasingLockOnFailure(() -> {
+        final var fileScene = readReleasingLockOnFailure(() -> {
             v3Decoder.readMaterials();
+            final var result = animationSettings.isEnabled() ? v3Decoder.readScene() : null;
             v3Decoder.readTextures(this::processTexture);
-            return null;
+            return result;
         });
+        scene = fileScene;
 
         final var iterator = new BinaryV3ReaderIterator(v3Decoder, new DataChunkIteratorListenerImpl(this));
         if (!iterator.hasNext()) {
@@ -1150,6 +1281,16 @@ public class BinaryReader extends GeometryReader {
         private ChunkSplitter splitter;
 
         /**
+         * Node of the stored chunk being split, or null.
+         */
+        private SceneNode splitNode;
+
+        /**
+         * Skin of the stored chunk being split, or null.
+         */
+        private SceneSkin splitSkin;
+
+        /**
          * Listener to be notified when all chunks have been read.
          */
         private final DataChunkIteratorListener iteratorListener;
@@ -1210,8 +1351,8 @@ public class BinaryReader extends GeometryReader {
         }
 
         /**
-         * Reads next chunk, which is a part of a stored chunk when this one
-         * has more vertices than the limit.
+         * Reads next chunk, which is a part of a stored chunk when this one has more vertices or uses more joints than
+         * the limits.
          *
          * @return next chunk.
          * @throws GeometryDataException if file data is corrupt or cannot be
@@ -1221,22 +1362,56 @@ public class BinaryReader extends GeometryReader {
         private DataChunk readNextChunk() throws GeometryDataException, IOException {
             if (splitter == null) {
                 final var stored = v3Decoder.readStoredChunk(nextIndex);
+                // null in a static reading and for chunks without animation data
+                final var animation = v3Decoder.readStoredAnimation();
+                final var node = SceneChunks.nodeOf(scene, animation);
+                final var skin = SceneChunks.skinOf(scene, animation);
                 final var limit = getEffectiveMaxVerticesInChunk();
                 if (stored.vertexCount() <= limit) {
                     final var chunk = v3Decoder.readChunk(stored);
-                    nextIndex++;
-                    return chunk;
+                    if (animation != null) {
+                        v3Decoder.readAnimation(animation, chunk);
+                    }
+                    // a chunk that uses too many joints is dropped, to be divided from the file
+                    if (animation == null || SceneChunks.adapt(chunk, skin, animationSettings)) {
+                        SceneChunks.place(chunk, node, skin);
+                        nextIndex++;
+                        return chunk;
+                    }
                 }
-                splitter = new ChunkSplitter(fileAccess, stored, limit);
+                splitter = createSplitter(stored, animation, limit);
+                splitNode = node;
+                splitSkin = skin;
             }
 
             final var piece = splitter.next();
+            SceneChunks.checkJoints(piece, splitSkin);
+            SceneChunks.place(piece, splitNode, splitSkin);
             notifySplitProgress(v3Decoder.getSectionOffset(), v3Decoder.getSectionSize(), splitter.getProgress());
             if (!splitter.hasNext()) {
                 splitter = null;
                 nextIndex++;
             }
             return piece;
+        }
+
+        /**
+         * Creates the splitter that returns a stored chunk in several chunks.
+         *
+         * @param stored    description of the chunk.
+         * @param animation description of the animation data of the chunk, or null.
+         * @param limit     maximum number of vertices of a chunk.
+         * @return the splitter.
+         * @throws GeometryDataException if the chunk cannot be split.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private ChunkSplitter createSplitter(final ChunkSplitter.StoredChunk stored, final StoredAnimation animation,
+                                             final int limit) throws GeometryDataException, IOException {
+            final var result = new ChunkSplitter(fileAccess, stored, limit);
+            if (animation != null) {
+                SceneChunks.configure(result, animation, animationSettings);
+            }
+            return result;
         }
     }
 }
