@@ -420,6 +420,30 @@ class COLLADAReaderTest {
     private static final double[] SKIN_ANGLES = {0.0, 45.0, 90.0, 0.0, -90.0};
 
     /**
+     * First influences of the skinned strip, as they are in its file.
+     */
+    private static final String FIRST_INFLUENCES = "<v>0 0 0 0";
+
+    /**
+     * First influences of the skinned strip with its first position bound to the bind shape.
+     */
+    private static final String BIND_SHAPE_INFLUENCES = "<v>-1 0 0 0";
+
+    /**
+     * End of the library of geometries of a document.
+     */
+    private static final String END_OF_GEOMETRIES = "</library_geometries>";
+
+    /**
+     * Geometry without primitives whose positions have two values each, so they cannot be read as positions.
+     */
+    private static final String FLAT_GEOMETRY = "<geometry id=\"flat\"><mesh><source id=\"flat-positions\">"
+            + "<float_array id=\"flat-array\" count=\"4\">0 0 1 1</float_array><technique_common>"
+            + "<accessor source=\"#flat-array\" count=\"2\" stride=\"2\"><param type=\"float\"/>"
+            + "<param type=\"float\"/></accessor></technique_common></source><vertices id=\"flat-vertices\">"
+            + "<input semantic=\"POSITION\" source=\"#flat-positions\"/></vertices></mesh></geometry>";
+
+    /**
      * Number of positions of the skinned strip.
      */
     private static final int STRIP_VERTICES = 6;
@@ -1433,6 +1457,58 @@ class COLLADAReaderTest {
             toGltfCoordinates(positions, unit);
             assertTrue(IntStream.range(0, STRIP_VERTICES).anyMatch(v -> IntStream.range(0, CORNERS).allMatch(
                     i -> Math.abs(positions[v * CORNERS + i] - SKELETON_TIP_AT_ONE[i]) < FLOAT_TOLERANCE)));
+        }
+    }
+
+    /**
+     * Checks that a vertex bound to the bind shape (joint index -1) stays where the bind shape puts it in the scene,
+     * as its neighbours do, although the node of the instance is translated.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenVertexIsBoundToBindShape_doesNotFollowTheNodeOfTheInstance() throws Exception {
+        final var content = Files.readString(TestFiles.get(SKINNED_SID_FILE).toPath());
+        final var bound = content.replace(FIRST_INFLUENCES, BIND_SHAPE_INFLUENCES);
+        assertFalse(content.equals(bound));
+        final var file = write("bound.dae", bound);
+
+        try (final var reader = new COLLADAReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var chunk = readAll(reader).getFirst();
+            final var scene = reader.getScene();
+            final var skin = chunk.getSkin();
+            final var rest = chunk.getVerticesCoordinatesData();
+            final var positions = new float[rest.length];
+
+            new ChunkSkinner().skin(chunk, new ScenePose(scene), positions, 0, null, 0);
+
+            final var bindShape = scene.getNode(skin.getJoint(skin.getJointCount() - 1));
+            assertEquals(CORNERS, skin.getJointCount());
+            assertNull(bindShape.getParent());
+            assertNull(bindShape.getName());
+            assertPositions(rest, positions, FLOAT_TOLERANCE);
+        }
+    }
+
+    /**
+     * Checks that an animated reading does not fail because of a geometry without primitives whose positions cannot
+     * be read, which no controller uses, as a static reading does not.
+     *
+     * @param animationEnabled true for an animated reading.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenUnusedGeometryHasPositionsThatCannotBeRead_ignoresIt(final boolean animationEnabled)
+            throws Exception {
+        final var content = Files.readString(TestFiles.get(SCENE_COLLADA_FILE).toPath());
+        final var file = write("flat.dae", content.replace(END_OF_GEOMETRIES, FLAT_GEOMETRY + END_OF_GEOMETRIES));
+
+        try (final var reader = new COLLADAReader(file)) {
+            reader.setAnimationEnabled(animationEnabled);
+
+            assertEquals(2, readAll(reader).size());
         }
     }
 

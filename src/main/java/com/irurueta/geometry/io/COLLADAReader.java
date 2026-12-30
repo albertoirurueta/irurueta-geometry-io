@@ -54,10 +54,12 @@ import java.nio.file.Files;
  *     {@code BEZIER} and {@code HERMITE}, and can be mixed. Times are in seconds and angles in radians. Animations
  *     never change a {@link Material}.</li>
  *     <li>A skin for each {@code skin} controller that is instanced. Its joints are found by their {@code sid} under
- *     the {@code skeleton} elements of the instance (in the whole scene without them), or else by their {@code id}. The
+ *     the {@code skeleton} elements of the instance (in the whole scene without them), or else by their {@code id},
+ *     or else by their {@code sid} in the whole scene. The
  *     chunks have {@link #getInfluencesPerVertex()} joints and weights per vertex, and a joint palette when there is a
  *     limit of joints (see {@link #setMaxJointsInChunk(int)}). The joint index {@code -1} of the specification, the
- *     bind shape, is one more joint: the node of the instance, with an identity inverse bind matrix. A vertex without a
+ *     bind shape, is one more joint: a root node without name that is added to the scene, with the identity as
+ *     transform and as inverse bind matrix, so that its vertices stay in the space of the scene. A vertex without a
  *     positive weight uses it. A skin without {@code joints} and {@code vertex_weights} is rigid.</li>
  *     <li>The morph targets of each {@code morph} controller, with methods {@code NORMALIZED} and {@code RELATIVE},
  *     and their rest weights in the node of the instance. Targets change positions but not normals: the chunks keep

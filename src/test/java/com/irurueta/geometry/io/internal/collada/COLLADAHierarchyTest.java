@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -213,6 +214,12 @@ class COLLADAHierarchyTest {
      * Number of instances that reach the limit of joints.
      */
     private static final int LIMIT_INSTANCES = COLLADAHierarchy.MAX_SKIN_JOINTS / LIMIT_JOINTS;
+
+    /**
+     * Number of nodes with one scoped identifier, and of instances with their own skeleton, whose product is over the
+     * limit of checks of {@link COLLADAJointFinder}.
+     */
+    private static final int CHECKED_NODES = 4097;
 
     /**
      * Number of positions of a geometry with more positions than the mesh.
@@ -785,13 +792,14 @@ class COLLADAHierarchyTest {
     }
 
     /**
-     * Verifies that the bind shape is one more joint: the node of the instance, with an identity inverse bind matrix,
-     * so that instances in different nodes have their own skins.
+     * Verifies that the bind shape is one more joint: a root node without name and with the identity as transform and
+     * as inverse bind matrix, so that its vertices do not follow the node of the instance, and that instances in
+     * different nodes share the skin.
      *
      * @throws Exception if the test fails.
      */
     @Test
-    void build_whenSkinUsesBindShape_addsTheNodeOfTheInstanceAsJoint() throws Exception {
+    void build_whenSkinUsesBindShape_addsAnIdentityRootNodeAsJoint() throws Exception {
         final var model = read(document(
                 skinController("c", "", "g", false, WITH_BIND_SHAPE, List.of("a"), TRANSLATION_ROWS),
                 "<node sid=\"a\"/>" + instanceController("c") + instanceController("c")));
@@ -799,12 +807,62 @@ class COLLADAHierarchyTest {
         final var scene = build(model).getSceneBuilder().build();
 
         final var matrix = new double[MATRIX_VALUES];
-        final var second = scene.getSkins().get(1);
-        second.getInverseBindMatrix(1, matrix, 0);
-        assertAll(() -> assertEquals(1, scene.getSkins().get(0).getJoint(1)),
-                () -> assertEquals(2, second.getJoint(1)),
-                () -> assertEquals(0, second.getJoint(0)),
+        final var skin = scene.getSkins().getFirst();
+        skin.getInverseBindMatrix(1, matrix, 0);
+        final var bindShape = scene.getNode(skin.getJoint(1));
+        assertAll(() -> assertEquals(1, scene.getSkins().size()),
+                () -> assertEquals(0, skin.getJoint(0)),
+                () -> assertEquals(JOINT_AT_THREE, bindShape.getIndex()),
+                () -> assertEquals(JOINT_AT_FOUR, scene.getNodeCount()),
+                () -> assertNull(bindShape.getParent()),
+                () -> assertNull(bindShape.getName()),
+                () -> assertArrayEquals(IDENTITY, matrixOf(bindShape), TOLERANCE),
                 () -> assertArrayEquals(IDENTITY, matrix, TOLERANCE));
+    }
+
+    /**
+     * Verifies that a joint whose scoped identifier is not under the skeleton of the instance, and that is not an
+     * identifier either, is found in the rest of the scene, so that a wrong skeleton does not make the reading fail.
+     *
+     * @param skeleton identifier of the skeleton: a node without joints, or one that does not exist.
+     * @throws Exception if the test fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"r", "missing"})
+    void build_whenSkeletonDoesNotContainTheJoint_findsItInTheScene(final String skeleton) throws Exception {
+        final var model = read(document(skinController("c", "", "g", false, FIRST_JOINT, List.of("a"), null),
+                "<node id=\"r\"/><node sid=\"a\"/>" + instanceController("c", skeleton)));
+
+        final var scene = build(model).getSceneBuilder().build();
+
+        final var skin = scene.getSkins().getFirst();
+        assertAll(() -> assertEquals(1, skin.getJoint(0)),
+                () -> assertEquals(SceneSkin.NO_SKELETON_ROOT, skin.getSkeletonRoot()));
+    }
+
+    /**
+     * Verifies that the checks of nodes against skeletons have a limit, so that many nodes with one scoped identifier
+     * and many instances with different skeletons cannot take a time that the size of the document does not limit.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void build_whenSkeletonsNeedTooManyChecks_throwsGeometryDataException() throws Exception {
+        final var nodes = new StringBuilder();
+        for (var i = 0; i < CHECKED_NODES; i++) {
+            nodes.append("<node id=\"s").append(i).append("\" sid=\"a\"/>");
+        }
+        for (var i = 0; i < CHECKED_NODES; i++) {
+            nodes.append(instanceController("c", "s" + i));
+        }
+        final var document = document(skinController("c", "", "g", false, FIRST_JOINT, List.of("a"), null),
+                nodes.toString());
+
+        // reading an animated document builds its hierarchy
+        final var error = assertThrows(GeometryDataException.class, () -> read(document));
+
+        assertTrue(error.getMessage().contains(String.valueOf(COLLADAJointFinder.MAX_SEARCH_CHECKS)),
+                error.getMessage());
     }
 
     /**

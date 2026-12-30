@@ -15,8 +15,10 @@
  */
 package com.irurueta.geometry.io.internal.collada;
 
+import com.irurueta.geometry.io.GeometryDataException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,11 +29,17 @@ import java.util.Map;
  * their subtree is complete.
  * <p>
  * A name is first the {@code sid} of a node under the {@code skeleton} elements of the instance (the first of them that
- * has one, or any node of the scene without them), and otherwise its {@code id}. Among several nodes (the copies made
+ * has one, or any node of the scene without them), otherwise its {@code id}, and otherwise the {@code sid} of any node
+ * of the scene, so that a {@code skeleton} that does not contain the joints does not hide them. Among several nodes (the copies made
  * by {@code instance_node}), the one that shares the deepest ancestor with the instance is chosen, and the first one in
  * a tie. This class is not thread safe.
  */
 final class COLLADAJointFinder {
+
+    /**
+     * Maximum number of checks of a node against the roots of a skeleton, in all the searches of a document.
+     */
+    static final long MAX_SEARCH_CHECKS = 16_777_216L;
 
     /**
      * Index of no node.
@@ -77,6 +85,11 @@ final class COLLADAJointFinder {
      * Candidates of each scoped identifier that has been searched, by the skeletons of the search.
      */
     private final Map<List<String>, Map<String, int[]>> sidCandidates = new HashMap<>();
+
+    /**
+     * Number of checks of a node against the roots of a skeleton that have been made.
+     */
+    private long checks;
 
     /**
      * Adds the next node, whose index is the number of nodes added before it.
@@ -125,17 +138,23 @@ final class COLLADAJointFinder {
      *                  identifier.
      * @param skeletons identifiers of the nodes of the {@code skeleton} elements, empty for the whole scene.
      * @return indices of the nodes in order, empty if there is none. It must not be modified.
+     * @throws GeometryDataException if the searches of the document need more than {@link #MAX_SEARCH_CHECKS} checks.
      */
-    int[] candidates(final String name, final boolean byId, final List<String> skeletons) {
-        if (!byId && sidNodes.containsKey(name)) {
-            final var result = sidCandidates.computeIfAbsent(skeletons, key -> new HashMap<>())
-                    .computeIfAbsent(name, key -> underSkeletons(sidNodes.get(key), skeletons));
+    int[] candidates(final String name, final boolean byId, final List<String> skeletons)
+            throws GeometryDataException {
+        final var scoped = byId ? null : sidNodes.get(name);
+        if (scoped != null) {
+            final var result = scopedCandidates(name, scoped, skeletons);
             if (result.length > 0) {
                 return result;
             }
         }
-        return idNodes.containsKey(name)
-                ? idCandidates.computeIfAbsent(name, key -> toArray(idNodes.get(key))) : NO_CANDIDATES;
+        final var identified = idNodes.get(name);
+        if (identified != null) {
+            return idCandidates.computeIfAbsent(name, key -> toArray(identified));
+        }
+        // skeletons that do not contain the joint are ignored, so that a wrong one does not hide it
+        return scoped != null ? scopedCandidates(name, scoped, List.of()) : NO_CANDIDATES;
     }
 
     /**
@@ -182,39 +201,74 @@ final class COLLADAJointFinder {
     }
 
     /**
-     * Keeps the nodes that are under the first skeleton that has any of them.
+     * Gets the nodes with a scoped identifier that are under some skeletons, which are computed once.
+     *
+     * @param name      scoped identifier.
+     * @param nodes     indices of the nodes that have it, in order.
+     * @param skeletons identifiers of the roots of the skeletons, empty for the whole scene.
+     * @return indices of the nodes, empty if none is under the skeletons.
+     * @throws GeometryDataException if the searches of the document need too many checks.
+     */
+    private int[] scopedCandidates(final String name, final List<Integer> nodes, final List<String> skeletons)
+            throws GeometryDataException {
+        final var cache = sidCandidates.computeIfAbsent(skeletons, key -> new HashMap<>());
+        var result = cache.get(name);
+        if (result == null) {
+            result = skeletons.isEmpty() ? toArray(nodes) : underSkeletons(nodes, skeletons);
+            cache.put(name, result);
+        }
+        return result;
+    }
+
+    /**
+     * Keeps the nodes that are under the first skeleton that has any of them. Each node is checked against the roots
+     * of a skeleton with a binary search, so the time does not depend on the depth of the nodes, and every check
+     * counts towards {@link #MAX_SEARCH_CHECKS}: the result depends on each different list of skeletons, so many
+     * nodes with one scoped identifier and many lists would otherwise take a time that the size of the document does
+     * not limit.
      *
      * @param nodes     indices of nodes in order.
-     * @param skeletons identifiers of the roots of the skeletons, empty for the whole scene.
+     * @param skeletons identifiers of the roots of the skeletons, at least one.
      * @return indices of the nodes that are kept.
+     * @throws GeometryDataException if the searches of the document need too many checks.
      */
-    private int[] underSkeletons(final List<Integer> nodes, final List<String> skeletons) {
-        if (skeletons.isEmpty()) {
-            return toArray(nodes);
-        }
-        final var ranks = new HashMap<String, Integer>();
-        for (var i = 0; i < skeletons.size(); i++) {
-            ranks.putIfAbsent(skeletons.get(i), i);
-        }
+    private int[] underSkeletons(final List<Integer> nodes, final List<String> skeletons)
+            throws GeometryDataException {
         final var result = new ArrayList<Integer>();
-        var best = Integer.MAX_VALUE;
-        for (final var node : nodes) {
-            var rank = Integer.MAX_VALUE;
-            for (int current = node; current != NONE; current = parents.get(current)) {
-                final var id = ids.get(current);
-                if (id != null) {
-                    rank = Math.min(rank, ranks.getOrDefault(id, Integer.MAX_VALUE));
+        for (final var skeleton : skeletons) {
+            final var roots = idNodes.get(skeleton);
+            if (roots == null) {
+                continue;
+            }
+            checks += nodes.size();
+            if (checks > MAX_SEARCH_CHECKS) {
+                throw new GeometryDataException("Finding the joints of the skins under their skeletons needs more than "
+                        + MAX_SEARCH_CHECKS + " checks");
+            }
+            for (final var node : nodes) {
+                if (isUnder(roots, node)) {
+                    result.add(node);
                 }
             }
-            if (rank < best) {
-                best = rank;
-                result.clear();
-            }
-            if (rank == best && rank != Integer.MAX_VALUE) {
-                result.add(node);
+            if (!result.isEmpty()) {
+                break;
             }
         }
         return toArray(result);
+    }
+
+    /**
+     * Checks whether a node is in the subtree of one of some roots. Nodes with the same identifier are never inside
+     * each other, because that would be a cycle, so only the last root that is not after the node can contain it.
+     *
+     * @param roots indices of the roots, in order.
+     * @param node  index of the node.
+     * @return true if one of the roots is the node or one of its ancestors.
+     */
+    private boolean isUnder(final List<Integer> roots, final int node) {
+        final var found = Collections.binarySearch(roots, node);
+        final var position = found >= 0 ? found : -found - 2;
+        return position >= 0 && contains(roots.get(position), node);
     }
 
     /**

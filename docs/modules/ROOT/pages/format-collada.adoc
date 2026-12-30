@@ -215,9 +215,10 @@ The values of the sources of a controller, such as inverse bind matrices and mor
   is that node when it contains all the joints. Instances of a controller that have the same joints share the skin.
 * A skin with neither `joints` nor `vertex_weights` does not deform: its mesh stays rigid, as in a static reading.
 
-*Joint index `-1`* means the bind shape in the specification. It becomes one more joint of the skin, after the others: the node
-of the instance, with an identity inverse bind matrix. A vertex without any positive weight uses it too, so it follows the node
-of the instance. The joint is only added when some vertex needs it.
+*Joint index `-1`* means the bind shape in the specification. It becomes one more joint of the skin, after the others: a root
+node without name that is added to the scene, with the identity as transform and as inverse bind matrix. Its vertices stay in the
+space of the scene, as those that the joints move, and do not follow the node of the instance. A vertex without any positive
+weight uses it too. The node is only added when some vertex needs it, once for all the skins.
 
 ==== How joints are found
 
@@ -226,6 +227,8 @@ Joints are searched once the whole scene is known, so a joint can come after the
 . With a `Name_array`, a name is first the `sid` of a node in the subtrees of the `skeleton` roots of the instance (those of the
   first `skeleton` that has it), or of any node of the scene when the instance has no `skeleton`.
 . If no such node has that `sid`, the name is the `id` of a node.
+. If no node has that `id` either, the name is the `sid` of any node of the scene, so that a `skeleton` that does not contain the
+  joints, or that does not exist, does not make the reading fail.
 . With an `IDREF_array`, only ids are searched.
 
 When a name refers to several nodes, such as the copies made by `instance_node`, the one that shares the deepest ancestor with the
@@ -264,7 +267,9 @@ In an animated reading, `read()` throws a `GeometryDataException` whose message 
 * a skin has more than 65 536 joints (`SceneSkin.MAX_JOINTS`, counting the bind shape), a vertex has more than 65 536
   influences, or a joint name is longer than 256 characters;
 * the joints of all the skins add up to more than 1 048 576. Every search of joints counts, not only each distinct skin:
-  instances of a controller search again when the result can depend on their node (a name of several nodes, or the bind shape).
+  instances of a controller search again when a name refers to several nodes, because the result can depend on their node;
+* finding joints under the `skeleton` elements needs more than 16 777 216 checks of a node against a skeleton, which only
+  happens when many nodes share a `sid` and many instances have different lists of `skeleton` elements.
 
 The contents of controllers are checked when the document is read, even if nothing instances them; joints and numbers of
 positions are checked for the instances of the scene. A static reading does not parse them.

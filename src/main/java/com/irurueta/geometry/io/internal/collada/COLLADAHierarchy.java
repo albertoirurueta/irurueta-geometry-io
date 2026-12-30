@@ -211,6 +211,11 @@ final class COLLADAHierarchy {
     private int visits;
 
     /**
+     * Index of the node of the bind shape, or -1 until a skin needs it.
+     */
+    private int bindShapeNode = -1;
+
+    /**
      * Constructor.
      *
      * @param model           document.
@@ -582,8 +587,8 @@ final class COLLADAHierarchy {
                         unambiguous.put(anyNode, joints);
                     }
                 }
-                // the result only depends on the node of the instance with several candidates or the bind shape
-                if (!skin.usesBindShape() && unambiguous.containsKey(anyNode)) {
+                // the result only depends on the node of the instance when a name has several candidates
+                if (unambiguous.containsKey(anyNode)) {
                     search = anyNode;
                 }
                 index = addSkin(pending, joints, skins, indexed);
@@ -643,9 +648,10 @@ final class COLLADAHierarchy {
      * @param skins   indices of the skins of the scene by what identifies them.
      * @param indexed skins of the scene by index, to which the new one is added.
      * @return index of the skin in the scene.
+     * @throws GeometryDataException if the node of the bind shape is needed and there are too many nodes.
      */
     private int addSkin(final PendingSkin pending, final int[] joints, final Map<SkinKey, Integer> skins,
-                        final Map<Integer, SceneSkin> indexed) {
+                        final Map<Integer, SceneSkin> indexed) throws GeometryDataException {
         final var controller = pending.controller();
         final var skin = controller.skin();
         var root = SceneSkin.NO_SKELETON_ROOT;
@@ -655,7 +661,7 @@ final class COLLADAHierarchy {
         var all = joints;
         if (skin.usesBindShape()) {
             all = Arrays.copyOf(joints, joints.length + 1);
-            all[joints.length] = pending.node();
+            all[joints.length] = bindShapeNode();
         }
         final var key = new SkinKey(pending.controllerId(), IntBuffer.wrap(all), root);
         final var existing = skins.get(key);
@@ -668,6 +674,23 @@ final class COLLADAHierarchy {
         skins.put(key, index);
         indexed.put(index, result);
         return index;
+    }
+
+    /**
+     * Gets the node of the bind shape, which is the joint of the vertices that the specification binds to the bind
+     * shape (joint index -1) and of those without weights. It is a root node with the identity as transform, added
+     * the first time that a skin needs it, so that those vertices stay in the space of the scene, as the vertices that
+     * the joints move do, and do not follow the node of the instance.
+     *
+     * @return index of the node.
+     * @throws GeometryDataException if there are too many nodes and instances.
+     */
+    private int bindShapeNode() throws GeometryDataException {
+        if (bindShapeNode < 0) {
+            countVisit();
+            bindShapeNode = addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY, null, null);
+        }
+        return bindShapeNode;
     }
 
     /**

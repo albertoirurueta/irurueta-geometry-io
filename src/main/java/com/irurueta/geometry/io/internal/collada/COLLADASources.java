@@ -132,6 +132,17 @@ final class COLLADASources {
     }
 
     /**
+     * Checks whether a source has numbers and its accessor fits in them, without failing.
+     *
+     * @param source     source.
+     * @param components number of components that are used from each element.
+     * @return true if {@link #copy(SourceData, int, ElementSink)} can read it.
+     */
+    static boolean hasNumbers(final SourceData source, final int components) {
+        return source.staging != null && fits(source, components, source.floatCount);
+    }
+
+    /**
      * Checks that a source has numbers and that its accessor fits in them.
      *
      * @param source     source.
@@ -264,9 +275,21 @@ final class COLLADASources {
      */
     private static void check(final SourceData source, final int components, final long length)
             throws GeometryDataException {
-        if (source.count > 0 && source.offset + (long) (source.count - 1) * source.stride + components > length) {
+        if (!fits(source, components, length)) {
             throw new GeometryDataException("The accessor of " + source.id + " exceeds its array");
         }
+    }
+
+    /**
+     * Checks whether the accessor of a source fits in its array.
+     *
+     * @param source     source.
+     * @param components number of components that are used from each element.
+     * @param length     number of values of the array.
+     * @return true if every element is inside the array.
+     */
+    private static boolean fits(final SourceData source, final int components, final long length) {
+        return source.count <= 0 || source.offset + (long) (source.count - 1) * source.stride + components <= length;
     }
 
     /**

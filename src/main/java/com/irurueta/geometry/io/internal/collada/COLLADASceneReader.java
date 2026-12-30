@@ -2210,11 +2210,12 @@ public final class COLLADASceneReader {
          * mesh without primitives, in a mesh without primitives.
          *
          * @throws IOException           if an I/O error occurs.
-         * @throws GeometryDataException if the accessor of the positions does not fit in its array.
+         * @throws GeometryDataException if the positions cannot be staged.
          */
         private void stagePositions() throws IOException, GeometryDataException {
             final var source = verticesPositions();
-            if (source == null || source.staging() == null) {
+            // positions that cannot be read only matter to a controller that uses them, which then has none
+            if (source == null || !COLLADASources.hasNumbers(source, XYZ)) {
                 return;
             }
             stager.beginMesh(null, 1);
