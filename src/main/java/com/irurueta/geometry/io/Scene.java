@@ -325,7 +325,8 @@ public final class Scene {
      *                          operations.
      * @throws IllegalArgumentException if there is no node, material or camera with the index of the target, the
      *                                  property belongs to another type of camera, the number of morph weights of a
-     *                                  channel is not the number of morph targets of its node, or the rest transform
+     *                                  channel of all of them is not the number of morph targets of its node, the
+     *                                  weights of a channel of some of them are not in its node, or the rest transform
      *                                  of the node of a channel of an operation is not a list of operations, does not
      *                                  have that operation or the operation does not have the animated values.
      */
@@ -396,16 +397,22 @@ public final class Scene {
     }
 
     /**
-     * Checks that a channel of morph weights has one weight per morph target of its node.
+     * Checks that a channel of all the morph weights of a node has one weight per morph target of the node, and that
+     * the range of one of some of them fits in those targets.
      *
      * @param channel          channel of morph weights.
      * @param morphTargetCount number of morph targets of the animated node.
-     * @throws IllegalArgumentException if the numbers differ.
+     * @throws IllegalArgumentException if the numbers differ or the range does not fit.
      */
     private static void checkMorphWeightCount(final AnimationChannel channel, final int morphTargetCount) {
-        if (channel.getComponentCount() != morphTargetCount) {
+        final var target = channel.getTarget();
+        final var partial = target.getComponentCount() != 0;
+        final var count = channel.getComponentCount();
+        final var first = target.getFirstComponent();
+        if (partial ? count > morphTargetCount - first : count != morphTargetCount) {
             throw new IllegalArgumentException("the node " + channel.getTargetIndex() + " has " + morphTargetCount
-                    + " morph targets, but a channel animates " + channel.getComponentCount() + " morph weights");
+                    + " morph targets, but a channel animates " + count + " morph weights"
+                    + (partial ? " from " + first : ""));
         }
     }
 
@@ -576,7 +583,7 @@ public final class Scene {
          * @throws IllegalArgumentException if the animation is null, one of its channels animates a node, material or
          *                                  camera that has not been added, or a property of another type of camera,
          *                                  or a number of morph weights other than the number of morph targets of its
-         *                                  node, or an operation or values of it that the local transform of its node
+         *                                  node, or morph weights that are not in its node, or an operation or values of it that the local transform of its node
          *                                  does not have.
          */
         public int addAnimation(final Animation animation) {
@@ -689,7 +696,8 @@ public final class Scene {
          * @param node    index of the node.
          * @param weights weights, or null or empty if the node has no morph targets. It is copied.
          * @throws IllegalArgumentException if the node has not been added, a weight is not finite, or an animation
-         *                                  added already animates a different number of weights of the node.
+         *                                  added already animates all the weights of the node and their number is
+         *                                  different, or some weights that would not be in the node.
          */
         public void setNodeMorphWeights(final int node, final double[] weights) {
             final var nodeData = getNodeData(node);

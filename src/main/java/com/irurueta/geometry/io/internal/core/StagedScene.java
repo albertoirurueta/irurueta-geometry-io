@@ -26,7 +26,9 @@ import java.util.function.Function;
 /**
  * Scene staged by a reader of {@code AbstractStagedReader}: the meshes that have been staged in temporary files, and
  * the instances of them that the chunks come from, each one with the transform of its node. A mesh can have several
- * instances. Instances own the meshes: {@link #close()} deletes their temporary files.
+ * instances. Instances own the meshes: {@link #close()} deletes their temporary files. An instance can have a
+ * {@link StagedDeformation}, whose files, and any other file that no instance mesh owns, are given to the scene with
+ * {@link #own(ChunkStaging)} or {@link #own(StagedMesh)} so that they are deleted too.
  * <p>
  * A scene whose hierarchy is kept also has a {@link Scene}, and its instances refer to a node of it.
  */
@@ -48,23 +50,43 @@ public final class StagedScene implements AutoCloseable {
     private final List<Material> textureMaterials = new ArrayList<>();
 
     /**
+     * Stagings owned by the scene that are not part of the mesh of an instance.
+     */
+    private final List<ChunkStaging> ownedStagings = new ArrayList<>();
+
+    /**
+     * Meshes owned by the scene that need no instance.
+     */
+    private final List<StagedMesh<?>> ownedMeshes = new ArrayList<>();
+
+    /**
      * Hierarchy of the nodes that the instances refer to, or null if it is not kept.
      */
     private Scene scene;
 
     /**
-     * Deletes the temporary files of all the meshes. It can be called any number of times.
+     * Deletes the temporary files of all the meshes of instances and those that the scene owns, each one once. It can
+     * be called any number of times.
      */
     @Override
     public void close() {
-        final var closed = new IdentityHashMap<StagedMesh<?>, Boolean>();
+        final var closed = new IdentityHashMap<Object, Boolean>();
         for (final var instance : instances) {
             if (closed.put(instance.mesh(), Boolean.TRUE) == null) {
                 instance.mesh().close();
             }
         }
+        for (final var mesh : ownedMeshes) {
+            if (closed.put(mesh, Boolean.TRUE) == null) {
+                mesh.close();
+            }
+        }
+        for (final var staging : ownedStagings) {
+            if (closed.put(staging, Boolean.TRUE) == null) {
+                staging.close();
+            }
+        }
     }
-
 
     /**
      * Adds an instance of a mesh.
@@ -96,7 +118,43 @@ public final class StagedScene implements AutoCloseable {
      */
     public <K> void add(final StagedMesh<K> mesh, final double[] transform, final String name,
                         final Function<K, Material> materials, final int node) {
-        instances.add(new Instance<>(mesh, transform, name, materials, node));
+        add(mesh, transform, name, materials, node, null);
+    }
+
+    /**
+     * Adds an instance of a mesh that is deformed by a skin, morph targets or both. The files of the deformation are
+     * not owned by the scene unless they are given to it.
+     *
+     * @param mesh        staged mesh. It can be shared by several instances.
+     * @param transform   matrix in column-major order that is applied to the data of the mesh, or {@code null} if it is
+     *                    the identity.
+     * @param name        name of the chunks, or {@code null} to keep the name of the mesh.
+     * @param materials   gives the material of the key of each group of the mesh, or {@code null} if it has none.
+     * @param node        index of the node in the scene, or -1 if the instance does not belong to a node.
+     * @param deformation what deforms the instance, or {@code null} if nothing does.
+     * @param <K>         type of the keys of the groups.
+     */
+    public <K> void add(final StagedMesh<K> mesh, final double[] transform, final String name,
+                        final Function<K, Material> materials, final int node, final StagedDeformation deformation) {
+        instances.add(new Instance<>(mesh, transform, name, materials, node, deformation));
+    }
+
+    /**
+     * Makes the scene own a staging that is not part of the mesh of an instance, so that {@link #close()} deletes it.
+     *
+     * @param staging staging.
+     */
+    public void own(final ChunkStaging staging) {
+        ownedStagings.add(staging);
+    }
+
+    /**
+     * Makes the scene own a mesh that needs no instance, so that {@link #close()} deletes its files.
+     *
+     * @param mesh mesh.
+     */
+    public void own(final StagedMesh<?> mesh) {
+        ownedMeshes.add(mesh);
     }
 
     /**
@@ -155,9 +213,10 @@ public final class StagedScene implements AutoCloseable {
      * @param name      name of the chunks, or {@code null} to keep the one of the mesh.
      * @param materials gives the material of the key of each group, or {@code null}.
      * @param node      index of the node in the scene, or -1 if there is none.
+     * @param deformation what deforms the instance, or {@code null}.
      * @param <K>       type of the keys of the groups.
      */
     public record Instance<K>(StagedMesh<K> mesh, double[] transform, String name, Function<K, Material> materials,
-                              int node) {
+                              int node, StagedDeformation deformation) {
     }
 }

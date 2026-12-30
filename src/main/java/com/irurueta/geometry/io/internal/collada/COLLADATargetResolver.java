@@ -33,8 +33,12 @@ import java.util.regex.Pattern;
  * operations of nodes, and {@code R}, {@code G}, {@code B} and {@code A} of colors. {@code (i)(j)} is the element of a
  * matrix in column {@code i} and row {@code j}.
  * <p>
- * Targets that do not exist, or that the scene does not model (lights, shininess, controllers, textures,
- * {@code extra} elements and members that do not fit in the element), are not resolved.
+ * The weights of morph controllers have their own syntax, without {@code /}: the identifier of the source of the
+ * weights, or of its {@code float_array}, selects all of them, and {@code id(i)} the weight that the accessor of that
+ * source has at position {@code i} of the array.
+ * <p>
+ * Targets that do not exist, or that the scene does not model (lights, shininess, other values of controllers,
+ * textures, {@code extra} elements and members that do not fit in the element), are not resolved.
  */
 final class COLLADATargetResolver {
 
@@ -69,6 +73,11 @@ final class COLLADATargetResolver {
     private static final Pattern INDICES = Pattern.compile("([^()]*)\\((\\d{1,4})\\)(?:\\((\\d{1,4})\\))?");
 
     /**
+     * Identifier of a source of morph weights followed by one index, which fits in an {@code int}.
+     */
+    private static final Pattern WEIGHT_INDEX = Pattern.compile("(.+)\\((\\d{1,9})\\)");
+
+    /**
      * Shading properties of effects that can be animated.
      */
     private static final List<String> PROPERTIES = List.of(COLLADAModel.AMBIENT, COLLADAModel.DIFFUSE,
@@ -101,7 +110,7 @@ final class COLLADATargetResolver {
         final var text = target.trim();
         final var first = text.indexOf('/');
         if (first < 0) {
-            return Optional.empty();
+            return resolveMorph(text);
         }
         final var id = text.substring(0, first);
         final var selection = Selection.parse(text.substring(text.lastIndexOf('/') + 1));
@@ -119,6 +128,33 @@ final class COLLADATargetResolver {
         }
         final var camera = model.getCameras().get(id);
         return camera != null ? resolveCamera(id, camera, selection) : Optional.empty();
+    }
+
+    /**
+     * Resolves the target of the weights of a morph controller.
+     *
+     * @param text target without {@code /}.
+     * @return target, or empty.
+     */
+    private Optional<Target> resolveMorph(final String text) {
+        final var sources = model.getMorphWeightSources();
+        final var all = sources.get(text);
+        if (all != null) {
+            return Optional.of(new MorphTarget(all.controller(), 0, all.count()));
+        }
+        final var matcher = WEIGHT_INDEX.matcher(text);
+        if (!matcher.matches()) {
+            return Optional.empty();
+        }
+        final var source = sources.get(matcher.group(1));
+        if (source == null) {
+            return Optional.empty();
+        }
+        final var position = Integer.parseInt(matcher.group(2)) - source.offset();
+        if (position < 0 || position % source.stride() != 0 || position / source.stride() >= source.count()) {
+            return Optional.empty();
+        }
+        return Optional.of(new MorphTarget(source.controller(), position / source.stride(), 1));
     }
 
     /**
@@ -296,7 +332,7 @@ final class COLLADATargetResolver {
     /**
      * Element that a channel animates.
      */
-    sealed interface Target permits NodeTarget, EffectTarget, CameraTarget {
+    sealed interface Target permits NodeTarget, EffectTarget, CameraTarget, MorphTarget {
     }
 
     /**
@@ -338,6 +374,16 @@ final class COLLADATargetResolver {
      * @param element name of the element of the value, as in {@link Camera#values()}.
      */
     record CameraTarget(String camera, String element) implements Target {
+    }
+
+    /**
+     * Consecutive weights of a morph controller.
+     *
+     * @param controller identifier of the controller.
+     * @param first      first weight.
+     * @param count      number of weights.
+     */
+    record MorphTarget(String controller, int first, int count) implements Target {
     }
 
     /**

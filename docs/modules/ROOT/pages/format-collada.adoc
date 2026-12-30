@@ -1,6 +1,6 @@
 = COLLADA Format
-:description: How to read COLLADA (.dae) files in Java with COLLADAReader: geometries, scene graph flattening or hierarchy, node animations and clips, cameras, animated material colours, textures, units and up axis, what is skipped or rejected and the limits.
-:keywords: COLLADA format, COLLADAReader, .dae, scene graph, COLLADA animation, animation clips, lookat, COLLADA camera, AnimatableReader, getMetersPerUnit, getUpAxis, Java COLLADA reader, 3D mesh reading
+:description: How to read COLLADA (.dae) files in Java with COLLADAReader: geometries, scene graph flattening or hierarchy, node animations and clips, skin and morph controllers, cameras, animated material colours, textures, units and up axis, what is skipped or rejected and the limits.
+:keywords: COLLADA format, COLLADAReader, .dae, scene graph, COLLADA animation, animation clips, COLLADA skin, skeleton, joint weights, COLLADA morph, morph targets, morph weights, lookat, COLLADA camera, AnimatableReader, getMetersPerUnit, getUpAxis, Java COLLADA reader, 3D mesh reading
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -36,7 +36,8 @@ The value of the format is `GeometryFormat.COLLADA`.
   lost) and `COLOR`. Polygons are triangulated.
 * Scene graph, flattened: `library_visual_scenes` and `library_nodes` with `matrix`, `translate`, `rotate`, `scale`, `skew` and
   `lookat` composed in order (see <<_the_lookat_element>>), `instance_geometry`, `instance_controller` (the source geometry with its
-  `bind_shape_matrix`) and `instance_node` (a cycle is a `GeometryDataException`). Transforms are applied to the coordinates, so
+  `bind_shape_matrix`; with <<_animated_reading>>, also its <<_skins_and_morph_targets,skin or morph>>) and `instance_node` (a
+  cycle is a `GeometryDataException`). Transforms are applied to the coordinates, so
   chunks carry none, and an instanced mesh gives chunks for each instance. Only the scene of `<scene>` is returned; without one,
   every geometry once. With <<_animated_reading>>, the hierarchy is kept instead.
 * Materials: `profile_COMMON` with `phong`, `blinn`, `lambert` or `constant` (`ambient`, `diffuse`, `specular`, `emission`,
@@ -62,9 +63,10 @@ Coordinates are returned as stored, with no change of units or up axis: the docu
 
 == Animated reading
 
-`COLLADAReader` is an `AnimatableReader`. Enable it before `read()` to keep the node hierarchy and to read the animations,
-the clips and the cameras. It is disabled by default, and then chunks are the same as before (except for <<_the_lookat_element>>), and the
-animations, clips and cameras are skipped without being parsed.
+`COLLADAReader` is an `AnimatableReader`. Enable it before `read()` to keep the node hierarchy and to read the skins, the
+morph targets, the animations, the clips and the cameras. It is disabled by default, and then chunks are the same as before
+(except for <<_the_lookat_element>>): skin weights, morph targets, animations, clips and cameras are skipped without being
+parsed, and a skinned or morphed mesh is read in its bind shape.
 
 [source,java]
 ----
@@ -89,13 +91,15 @@ The renderer side (poses, sampler, playback, cameras, colours) is described in x
   scene. A node with several cameras gets an identity child for each one after the first;
 * `getScene()` is `null` until `read()` returns and after a failure, and it is kept after `close()`.
 
-`setInfluencesPerVertex` and `setMaxJointsInChunk` are kept and checked, but have no effect yet: skins and morph targets are not
-read (see <<_skins_and_morph_targets>>).
+`setInfluencesPerVertex` (4 by default) and `setMaxJointsInChunk` (unlimited by default) apply to the chunks of skinned
+meshes, and `setMaxVerticesInChunk` to every chunk, as in xref:format-gltf.adoc#_skins[glTF] (see
+<<_skins_and_morph_targets>>). They have no effect on a static reading.
 
 === Animation targets
 
 The `target` of a channel is `id/sid`, optionally with more scoped ids in between (only the last one is searched), followed by
-nothing (the whole value), `.X`, `.Y`, `.Z`, `.ANGLE`, `.R`, `.G`, `.B`, `.A`, `(i)` or `(i)(j)`.
+nothing (the whole value), `.X`, `.Y`, `.Z`, `.ANGLE`, `.R`, `.G`, `.B`, `.A`, `(i)` or `(i)(j)`. The weights of a morph are
+the exception: their target has no `/`, see the table.
 
 [cols="2,3,2", options="header"]
 |===
@@ -119,10 +123,17 @@ Angles are in degrees in the file and radians in the scene.
 | The value
 | `HORIZONTAL_FIELD_OF_VIEW`, `VERTICAL_FIELD_OF_VIEW`, `ASPECT_RATIO`, `NEAR`, `FAR`, `HALF_WIDTH`, `HALF_HEIGHT`. With only
 one of `xmag` and `ymag`, animating it animates both half extents
+
+| The source of the weights of a `morph`, or its `float_array`
+| `id` for all the weights, `id(i)` for the weight that the accessor reads at position `i` of the array (its `offset` and
+`stride` count)
+| A channel of `Property.MORPH_WEIGHTS` for each node that has the weights of the controller, with the target
+`AnimationTarget.ofMorphWeights(node, firstWeight, weightCount)`. Each weight can have its own keyframe times
 |===
 
-*Skipped*, without an error: targets that do not exist or that the scene does not model (lights, shininess, controllers, so skin
-and morph weights, textures and `extra`), nodes, materials and cameras that are not part of the scene, the alpha of colours,
+*Skipped*, without an error: targets that do not exist or that the scene does not model (lights, shininess, other values of
+controllers such as the joints, weights and matrices of a skin, an index of a morph weight that the accessor does not read,
+textures and `extra`), nodes, materials and cameras that are not part of the scene, the alpha of colours,
 values of `transparent` that do not give the opacity, a value of a camera that belongs to the other projection (`xmag` or `ymag`
 of a `perspective`, `xfov` or `yfov` of an `orthographic`), and a lone `.ANGLE` of a `rotate` whose axis is zero. A document without
 any usable channel gives no animations.
@@ -173,10 +184,125 @@ independent of the base colour of PBR materials, and the `Material` of the chunk
 
 === Skins and morph targets
 
-Skinning and morph controllers are not animated yet (issue https://github.com/albertoirurueta/irurueta-geometry-io/issues/97[#97]).
-A skinned or morphed mesh is read in its bind shape, placed by the node of the instance.
+With animated reading, a `skin` controller gives a `SceneSkin` of the scene with joint indices and weights in its chunks, and a
+`morph` controller gives `MorphTarget` in its chunks and weights in the node. A skin whose source is a morph gives chunks with
+both. The scene is played as described in xref:animations.adoc#_skinned_meshes[skinned meshes] and
+xref:animations.adoc#_morph_targets[morph targets]: `ChunkMorpher` and `ChunkSkinner` deform the chunks on the CPU, and a
+shader can do the same. The joints, weights and target positions follow the vertices when a mesh is divided into chunks.
 
-=== Memory
+[source,java]
+----
+final var reader = new COLLADAReader(new File("character.dae"));
+reader.setAnimationEnabled(true);
+reader.setInfluencesPerVertex(4);   // the default
+reader.setMaxJointsInChunk(64);     // optional: every skinned chunk then has a joint palette
+final var it = reader.read();
+final var scene = reader.getScene(); // scene.getSkins()
+----
+
+The values of the sources of a controller, such as inverse bind matrices and morph weights, are read with `float` precision.
+
+==== Skins
+
+* The joints are those of the `JOINT` input of `vertex_weights`. When it is not the source of `joints`, the inverse bind
+  matrices (`INV_BIND_MATRIX`) are matched to them by name. Without that input the matrices are identities.
+* The `bind_shape_matrix` is applied to the vertices of the chunks, so the inverse bind matrices are those of the file.
+* The chunks have `getInfluencesPerVertex()` joints and weights for each vertex: the largest positive weights are kept and
+  normalised to add up to 1.
+* With a limit of joints every skinned chunk has a palette, and primitives that need more joints are divided, see
+  xref:animations.adoc#_joint_palettes[joint palettes]. The limit is at least 3 times the number of influences.
+* The skin is named after the `name` of its controller, or else its `id`. With a single `skeleton` element, its skeleton root
+  is that node when it contains all the joints. Instances of a controller that have the same joints share the skin.
+* A skin with neither `joints` nor `vertex_weights` does not deform: its mesh stays rigid, as in a static reading.
+
+*Joint index `-1`* means the bind shape in the specification. It becomes one more joint of the skin, after the others: the node
+of the instance, with an identity inverse bind matrix. A vertex without any positive weight uses it too, so it follows the node
+of the instance. The joint is only added when some vertex needs it.
+
+==== How joints are found
+
+Joints are searched once the whole scene is known, so a joint can come after the mesh that uses it.
+
+. With a `Name_array`, a name is first the `sid` of a node in the subtrees of the `skeleton` roots of the instance (those of the
+  first `skeleton` that has it), or of any node of the scene when the instance has no `skeleton`.
+. If no such node has that `sid`, the name is the `id` of a node.
+. With an `IDREF_array`, only ids are searched.
+
+When a name refers to several nodes, such as the copies made by `instance_node`, the one that shares the deepest ancestor with the
+node of the instance is used, and the first one in a tie. A name that no node has is an error.
+
+==== Morph targets
+
+* The targets (`MORPH_TARGET`) are ids of geometries, in a `IDREF_array` or a `Name_array`, and have as many positions as the
+  base geometry. Only their positions are used, so a target can have other primitives, or none. The name of each
+  `MorphTarget` is that of its geometry.
+* With the method `NORMALIZED`, the default, the targets are positions: the result is
+  `(1 - sum(w)) * base + sum(w[i] * target[i])`. With `RELATIVE` they are deltas: `base + sum(w[i] * target[i])`. In both cases
+  the chunk has position deltas, so `base + sum(w[i] * delta[i])` applies to it.
+* The `bind_shape_matrix` also applies to the deltas, without its translation.
+* *Normals do not change.* The chunk keeps the normals of the base geometry and `MorphTarget.getNormalDeltas()` is `null`,
+  because COLLADA indexes normals apart from positions and those of a target cannot be matched in general.
+* The weights (`MORPH_WEIGHT`) are the rest weights of the node of the instance, and they are not clamped. A node with several
+  morphs gets an identity child for each one after the first, which has the weights of that morph.
+* Animations change them with channels of `Property.MORPH_WEIGHTS`, for all the weights or for some of them, see
+  <<_animation_targets>>.
+* A morph without targets does not deform.
+
+==== What is rejected in a controller
+
+In an animated reading, `read()` throws a `GeometryDataException` whose message names the controller when:
+
+* a joint is not in the scene, or a skin has no joint names;
+* a skin has only one of `joints` and `vertex_weights`;
+* counts do not match (joints and inverse bind matrices, `vertex_weights`, `vcount` and `v`, targets and weights, or the
+  positions of the geometry against those of the skin or of a target);
+* a source or input is missing, an index of a joint or weight is out of range, or an inverse bind matrix or morph weight is not
+  finite;
+* `v` comes without `vcount` before it;
+* the morph method is neither `NORMALIZED` nor `RELATIVE`, or a target geometry does not exist;
+* a chain of controllers is other than geometry, skin, morph and skin of a morph, and the inner controller deforms;
+* a skin has more than 65 536 joints (`SceneSkin.MAX_JOINTS`, counting the bind shape), a vertex has more than 65 536
+  influences, or a joint name is longer than 256 characters;
+* the joints of all the skins add up to more than 1 048 576. Every search of joints counts, not only each distinct skin:
+  instances of a controller search again when the result can depend on their node (a name of several nodes, or the bind shape).
+
+The contents of controllers are checked when the document is read, even if nothing instances them; joints and numbers of
+positions are checked for the instances of the scene. A static reading does not parse them.
+
+==== Memory and speed
+
+The joints and weights of the positions and the positions of the targets are kept in temporary files, so the heap does not grow
+with the mesh. The joints, inverse bind matrices and morph weights are held in memory. With a limit of joints, a cache of at
+most 2 097 152 influences (12 MB) is used too.
+
+Measured with `-Xmx200m` on generated files, comparing a static reading with an animated one. The skinned files have 4
+influences for each vertex and 64 joints, and the morphed file 3 targets:
+
+[cols="3,2,2,2,2", options="header"]
+|===
+| File | Face order | Static | Animated | Animated, joint limit 64
+
+| Skinned, 199 MB, 2.25M positions | In order | 0.88 s | 1.3 s | 1.4 s
+| Skinned, 199 MB, 2.25M positions | Random | 2.2 s | 5.7-5.9 s | 19-20 s
+| Skinned, 824 MB, 9M positions | In order | 3.1 s | 4.6 s | 5.4 s
+| Skinned, 824 MB, 9M positions | Random | 17.4 s | 47-48 s | 152-155 s
+| Morphed, 299 MB, 2.25M positions | In order | 1.2 s | 1.3-1.4 s | -
+| Morphed, 299 MB, 2.25M positions | Random | 2.5 s | 6.6-6.7 s | -
+|===
+
+The sum of the peaks of the heap pools of the animated readings was about 140 to 310 MB, and it did not grow with the mesh.
+
+[WARNING]
+====
+With a limit of joints, faces in random order and more than about 524 000 positions (with 4 influences), a read takes about 3
+times as long as the same read without a limit, because of the misses of the cache of influences. A small limit with faces in
+random order also gives many small chunks: 249 001 chunks for 498 000 triangles with a limit of 16.
+====
+
+A static reading is not slower than before: a generated 3.67 GB file (25 million vertices, 50 million triangles) took 13.7-14.0 s
+with `-Xmx200m` with faces in order (13.9-14.5 s before this feature) and 152-156 s with faces in random order (153-155 s before).
+
+=== Memory of keyframes
 
 Keyframes are held in the heap with the scene, so memory grows with their number; the copies of a node share them. A generated
 72 MB file with a node of 1 000 000 translation keyframes instanced 20 000 times and 1000 nodes with 1000 rotation keyframes each
@@ -186,8 +312,8 @@ reading of the same file took 0.9 s with `-Xmx200m`. Measured with JDK 21.
 
 == What is skipped
 
-Lights, physics, splines, skin weights and morph targets (a skinned or morphed mesh is read in its bind shape), `.zae` archives
-and textures other than the diffuse one. Without animated reading, animations, clips and cameras are skipped too, without being
+Lights, physics, splines, `.zae` archives and textures other than the diffuse one. Without animated reading, skin weights, morph
+targets (a skinned or morphed mesh is read in its bind shape), animations, clips and cameras are skipped too, without being
 parsed.
 
 == Limits
@@ -200,10 +326,11 @@ So that a small file cannot expand without end, a document is rejected with a `G
 
 * a node is more than 256 levels below its root node, counting nested nodes and nodes reached by `instance_node`;
 * flattening or building the scene visits more than 100 000 nodes and instances of geometries and controllers, all counted
-  together (with animated reading, the extra child nodes of the cameras count too).
+  together (with animated reading, the extra child nodes of the cameras and of the morphs count too).
 
 With animated reading it is also rejected when:
 
+* a controller exceeds the limits of <<_skins_and_morph_targets,skins and morph targets>>;
 * animations are nested more than 256 levels, or an interpolation name is longer than 256 characters;
 * there are more than 1 000 000 channels in all the animations;
 * the keyframes of all samplers, or those of the channels that do not share them (clips cut them), are too large for the
@@ -215,4 +342,5 @@ xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific a
 == Related classes
 
 * `COLLADAReader`, `COLLADAUpAxis`, `GeometryFormat.COLLADA`.
-* `AnimatableReader`, `Scene`, `AnimationSampler`, `ScenePose`, `AnimationTarget`, see xref:animations.adoc[].
+* `AnimatableReader`, `Scene`, `AnimationSampler`, `ScenePose`, `AnimationTarget`, `SceneSkin`, `ChunkSkinner`, `MorphTarget`,
+  `ChunkMorpher`, see xref:animations.adoc[].

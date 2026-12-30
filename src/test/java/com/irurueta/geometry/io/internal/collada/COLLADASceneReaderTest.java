@@ -15,9 +15,11 @@
  */
 package com.irurueta.geometry.io.internal.collada;
 
+import com.irurueta.geometry.io.AnimatableReader;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.SceneSkin;
 import com.irurueta.geometry.io.TestFiles;
 import com.irurueta.geometry.io.TransformOperation;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
@@ -46,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -232,6 +235,69 @@ class COLLADASceneReaderTest {
      */
     private static final String SQUARE = source("pos", SQUARE_POSITIONS, 4, 3, 0, "X Y Z")
             + "<vertices id=\"vtx\"><input semantic=\"POSITION\" source=\"#pos\"/></vertices>";
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * A stride too small for a matrix.
+     */
+    private static final int HALF_MATRIX = 8;
+
+    /**
+     * Number of positions of the square.
+     */
+    private static final long SQUARE_VERTICES = 4;
+
+    /**
+     * Joints of the skins of the tests.
+     */
+    private static final String SKIN_NAMES = "<source id=\"j\"><Name_array>a b</Name_array><technique_common>"
+            + "<accessor count=\"2\"/></technique_common></source>";
+
+    /**
+     * Weights of the skins of the tests.
+     */
+    private static final String SKIN_WEIGHTS = "<source id=\"w\"><float_array>0.5 1</float_array><technique_common>"
+            + "<accessor count=\"2\"/></technique_common></source>";
+
+    /**
+     * Joints element of the skins of the tests.
+     */
+    private static final String SKIN_JOINTS = "<joints><input semantic=\"JOINT\" source=\"#j\"/></joints>";
+
+    /**
+     * Inputs of the weights of the skins of the tests.
+     */
+    private static final String SKIN_INPUTS = "<input semantic=\"JOINT\" source=\"#j\" offset=\"0\"/>"
+            + "<input semantic=\"WEIGHT\" source=\"#w\" offset=\"1\"/>";
+
+    /**
+     * Influences of the positions of the square.
+     */
+    private static final String SKIN_V = "<vertex_weights count=\"4\">" + SKIN_INPUTS
+            + "<vcount>1 1 1 1</vcount><v>0 0 1 1 0 0 1 1</v></vertex_weights>";
+
+    /**
+     * Number of instances of a controller and a target.
+     */
+    private static final int TARGET_INSTANCES = 3;
+
+    /**
+     * Weight of the targets of the deformed documents.
+     */
+    private static final double MORPH_WEIGHT = 0.5;
+
+    /**
+     * Content of a morph with one target.
+     */
+    private static final String MORPH_SOURCES = "<source id=\"t\"><IDREF_array>h</IDREF_array><technique_common>"
+            + "<accessor count=\"1\"/></technique_common></source><source id=\"mw\">"
+            + "<float_array id=\"mw-array\">0.5</float_array><technique_common><accessor count=\"1\" "
+            + "stride=\"1\"/></technique_common></source><targets><input semantic=\"MORPH_TARGET\" "
+            + "source=\"#t\"/><input semantic=\"MORPH_WEIGHT\" source=\"#mw\"/></targets>";
 
     /**
      * Verifies that a triangle is read.
@@ -1158,6 +1224,481 @@ class COLLADASceneReaderTest {
                 }
             }
         }
+    }
+
+    /**
+     * An animated reading keeps the skin of a controller, the skeletons of its instance and the SIDs of the nodes.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void read_whenAnimatedSkin_keepsSkinSkeletonsAndSids() throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true, 1);
+        final var xml = skinDocument(skin(SKIN_V), "<node id=\"r\" sid=\"a\"/><node><instance_controller "
+                + "url=\"#c\"><skeleton> #r </skeleton></instance_controller></node><node id=\"b\"/>");
+        try (var ignored = reader.read(stream(xml))) {
+            final var model = reader.getModel();
+            final var skin = model.getControllers().get("c").skin();
+            assertEquals(List.of("a", "b"), skin.joints());
+            assertEquals(1, skin.influences().influencesPerVertex());
+            assertNull(model.getControllers().get("c").morph());
+            assertEquals("a", model.getNodes().get("r").sid());
+            final var roots = model.getVisualScenes().get("vs");
+            assertEquals(List.of("r"), roots.get(1).instances().get(0).skeletons());
+        }
+
+        final var influences = reader.getModel().getControllers().get("c").skin().influences();
+        assertNull(influences.joints().getPath());
+        assertNull(influences.weights().getPath());
+    }
+
+    /**
+     * An animated reading keeps the morph of a controller and where its weights are.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void read_whenAnimatedMorph_keepsMorphAndWeightSource() throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        final var xml = morphDocument(morph("", MORPH_SOURCES));
+        try (var ignored = reader.read(stream(xml))) {
+            final var model = reader.getModel();
+            assertEquals(List.of("h"), model.getControllers().get("c").morph().targets());
+            assertEquals("c", model.getMorphWeightSources().get("mw").controller());
+            assertEquals("c", model.getMorphWeightSources().get("mw-array").controller());
+        }
+    }
+
+    /**
+     * The positions of a geometry without primitives are kept in an animated reading, and deleted when unused.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void read_whenAnimatedGeometryWithoutPrimitives_keepsItsPositions() throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        final var xml = morphDocument(morph("", MORPH_SOURCES));
+        try (var ignored = reader.read(stream(xml))) {
+            final var geometry = reader.getModel().getGeometries().get("h");
+            assertTrue(geometry.meshes().isEmpty());
+            assertEquals(SQUARE_VERTICES, geometry.stagedPositions().count());
+        }
+
+        assertNull(reader.getModel().getGeometries().get("h").stagedPositions().staging().getPath());
+    }
+
+    /**
+     * A mesh that uses the positions of its {@code vertices} element holds them, without a second copy.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void read_whenAnimatedMeshUsesVertices_doesNotCopyPositions() throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        try (var ignored = reader.read(stream(squareDocument(triangles("0 1 2"))))) {
+            final var geometry = reader.getModel().getGeometries().get("g");
+            assertSame(geometry.meshes().get(0), geometry.positions());
+        }
+    }
+
+    /**
+     * A static reading does not keep positions apart.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void read_whenStaticGeometryWithoutPrimitives_doesNotKeepPositions() throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS);
+        try (var ignored = reader.read(stream(meshDocument(SQUARE)))) {
+            final var geometry = reader.getModel().getGeometries().get("g");
+            assertNull(geometry.positions());
+            assertNull(geometry.stagedPositions());
+        }
+    }
+
+    /**
+     * A geometry without {@code vertices} or whose positions source is missing has no positions.
+     *
+     * @param mesh content of the mesh.
+     * @throws Exception if the test fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"",
+            "<vertices id=\"v\"><input semantic=\"POSITION\" source=\"#nothing\"/></vertices>",
+            "<vertices id=\"v\"><input semantic=\"NORMAL\" source=\"#nothing\"/></vertices>"})
+    void read_whenAnimatedGeometryWithoutPositions_hasNone(final String mesh) throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        try (var ignored = reader.read(stream(meshDocument(mesh)))) {
+            assertNull(reader.getModel().getGeometries().get("g").positions());
+        }
+    }
+
+    /**
+     * A static reading ignores a wrong controller, which an animated reading rejects naming it.
+     *
+     * @param controller controller.
+     * @throws Exception if the test fails.
+     */
+    @ParameterizedTest
+    @MethodSource("wrongControllers")
+    void read_whenWrongController_failsOnlyWhenAnimated(final String controller) throws Exception {
+        final var xml = controllerDocument(controller);
+        try (var scene = readScene(xml)) {
+            assertNotNull(scene);
+        }
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        final var exception = assertThrows(GeometryDataException.class, () -> reader.read(stream(xml)));
+        assertTrue(exception.getMessage().startsWith("The controller c: "), exception.getMessage());
+    }
+
+    /**
+     * A skin with the maximum number of joints cannot use the bind shape.
+     *
+     * @param count value of {@code vcount}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "0"})
+    void read_whenBindShapeIsOneJointTooMany_throwsGeometryDataException(final String count) {
+        final var names = "a ".repeat(SceneSkin.MAX_JOINTS);
+        final var v = "1".equals(count) ? "-1 0" : "";
+        final var xml = controllerDocument(skinController(SKIN_WEIGHTS + nameSource("j", names, SceneSkin.MAX_JOINTS)
+                + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, count, v)));
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        final var exception = assertThrows(GeometryDataException.class, () -> reader.read(stream(xml)));
+        assertTrue(exception.getMessage().contains("joints"), exception.getMessage());
+    }
+
+    /**
+     * The files of a controller are deleted when the document fails later.
+     */
+    @Test
+    void read_whenFailureAfterController_deletesItsFiles() {
+        final var xml = document("<library_controllers>" + skinController(skin(SKIN_V))
+                + "</library_controllers><asset><unit meter=\"x\"/></asset>");
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        assertThrows(GeometryDataException.class, () -> reader.read(stream(xml)));
+        assertNull(reader.getModel().getControllers().get("c").skin().influences().joints().getPath());
+    }
+
+    /**
+     * A repeated identifier of a controller keeps the last one, and controllers without identifier are not kept.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void read_whenRepeatedController_keepsTheLast() throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        final var xml = controllerDocument(skinController(skin(SKIN_V))
+                + "<controller id=\"c\"><skin source=\"#g\"/></controller><controller><skin source=\"#g\">"
+                + "</skin></controller>");
+        try (var ignored = reader.read(stream(xml))) {
+            assertNull(reader.getModel().getControllers().get("c").skin());
+            assertEquals(1, reader.getModel().getControllers().size());
+        }
+    }
+
+    /**
+     * At least one influence is needed for each vertex.
+     */
+    @Test
+    void constructor_whenNoInfluences_throwsIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class, () -> new COLLADASceneReader(BUFFERED_INTS, true, 0));
+    }
+
+    /**
+     * The instances of a skin of a morph have the deformation, whose chunks have joints, weights and targets, and all
+     * the temporary files are deleted with the scene. A target that is used twice is a target twice.
+     *
+     * @param method method of the morph.
+     * @throws Exception if the test fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"NORMALIZED", "RELATIVE"})
+    void read_whenSkinOfMorph_stagesDeformationAndDeletesItsFiles(final String method) throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true, 1);
+        final var xml = deformedDocument(method, "h h", SKIN_V);
+        final var scene = reader.read(stream(xml));
+        final var instance = scene.getInstances().getFirst();
+        final var deformation = instance.deformation();
+        final var positions = deformation.targets().getFirst().positions().staging();
+        final var influences = deformation.influences();
+        try (scene) {
+            assertNotNull(influences.joints().getPath());
+            assertNotNull(positions.getPath());
+            assertEquals(2, deformation.targets().size());
+            assertEquals("H", deformation.targets().get(1).name());
+            assertEquals(MORPH_WEIGHT, deformation.targets().get(1).defaultWeight(), ABSOLUTE_ERROR);
+            assertEquals("RELATIVE".equals(method), deformation.targets().getFirst().relative());
+
+            final var chunk = deformedChunkOf(instance);
+            assertSame(scene.getScene().getSkins().getFirst(), chunk.getSkin());
+            assertEquals(chunk.getVerticesCoordinatesData().length / COORDS, chunk.getJointIndicesData().length);
+            assertEquals(2, chunk.getMorphTargets().size());
+        }
+        assertNull(influences.joints().getPath());
+        assertNull(influences.weights().getPath());
+        assertNull(positions.getPath());
+    }
+
+    /**
+     * Instances of the same controllers share the files and the targets, and their geometry is not deleted when it is
+     * also a target.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void read_whenTargetIsAlsoPlaced_sharesFilesAndDeletesThemOnce() throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        final var xml = morphDocument(morph("", MORPH_SOURCES.replace(">h<", ">g<")))
+                .replace("</node>", "</node><node><instance_controller url=\"#c\"/></node>"
+                        + "<node><instance_geometry url=\"#g\"/></node>");
+        final var scene = reader.read(stream(xml));
+        final var instances = scene.getInstances();
+        final var positions = instances.getFirst().deformation().targets().getFirst().positions().staging();
+        try (scene) {
+            assertEquals(TARGET_INSTANCES, instances.size());
+            assertSame(instances.get(0).deformation().targets(), instances.get(1).deformation().targets());
+            assertNull(instances.get(2).deformation());
+            assertNotNull(positions.getPath());
+        }
+        assertNull(positions.getPath());
+    }
+
+    /**
+     * The files of skins that are not instanced and of geometries that are neither placed nor targets are deleted
+     * after reading.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void read_whenControllerIsNotInstanced_deletesItsFiles() throws Exception {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        final var xml = skinDocument(skin(SKIN_V), "<node/>");
+
+        try (var scene = reader.read(stream(xml))) {
+            assertTrue(scene.getInstances().isEmpty());
+            final var influences = reader.getModel().getControllers().get("c").skin().influences();
+            assertNull(influences.joints().getPath());
+            assertNull(influences.weights().getPath());
+        }
+    }
+
+    /**
+     * A failure while the hierarchy is built or staged leaves no temporary file.
+     */
+    @Test
+    void read_whenDeformationFails_deletesAllFiles() {
+        final var reader = new COLLADASceneReader(BUFFERED_INTS, true);
+        // the second node instances a skin whose joint is missing, after a node whose morph is right
+        final var xml = deformedDocument("NORMALIZED", "h", SKIN_V).replace("sid=\"b\"", "sid=\"x\"");
+
+        assertThrows(GeometryDataException.class, () -> reader.read(stream(xml)));
+
+        final var model = reader.getModel();
+        final var influences = model.getControllers().get("c").skin().influences();
+        assertNull(influences.joints().getPath());
+        assertNull(influences.weights().getPath());
+        assertNull(model.getGeometries().get("h").stagedPositions().staging().getPath());
+        assertNull(model.getGeometries().get("g").stagedPositions().staging().getPath());
+    }
+
+    /**
+     * Gets controllers that cannot be read.
+     *
+     * @return content of the library of controllers.
+     */
+    private static Stream<String> wrongControllers() {
+        final var sources = SKIN_NAMES + SKIN_WEIGHTS;
+        final var matrices = "<joints><input semantic=\"JOINT\" source=\"#j\"/>"
+                + "<input semantic=\"INV_BIND_MATRIX\" source=\"#m\"/></joints>";
+        final var weights = vertexWeights(1, SKIN_INPUTS, "1", "0 0");
+        final var identity = "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 ";
+        final var two = (identity + identity).trim();
+        final var open = "<vertex_weights count=\"1\">" + SKIN_INPUTS;
+        final var close = "</vertex_weights>";
+        return Stream.concat(Stream.of(
+                sources + SKIN_JOINTS,
+                sources + weights,
+                sources + SKIN_JOINTS + vertexWeights(1, input("WEIGHT", "w", 0), "1", "0"),
+                sources + SKIN_JOINTS + vertexWeights(1, input("JOINT", "j", 0), "1", "0"),
+                SKIN_NAMES + SKIN_JOINTS + weights,
+                sources + SKIN_JOINTS + vertexWeights(1, input("JOINT", "j", 0) + input("WEIGHT", "j", 1), "1",
+                        "0 0"),
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "1", "2 0"),
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "1", "-2 0"),
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "1", "0 2"),
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "1", "0 -1"),
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "1", "0 0.5"),
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "2", "0 0"),
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "1", "0 0 1"),
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "1", "0 0 1 1"),
+                sources + SKIN_JOINTS + vertexWeights(2, SKIN_INPUTS, "1", "0 0"),
+                sources + SKIN_JOINTS + vertexWeights(2, SKIN_INPUTS, "1 1", "0 0"),
+                sources + SKIN_JOINTS + open + "<vcount>1</vcount>" + close,
+                sources + SKIN_JOINTS + open + "<v>0 0</v><vcount>1</vcount>" + close,
+                sources + SKIN_JOINTS + open + "<vcount>1</vcount><vcount>1</vcount>" + close,
+                sources + SKIN_JOINTS + open + "<vcount>0</vcount><v/><v/>" + close,
+                sources + SKIN_JOINTS + weights + weights,
+                sources + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "65537", "0 0"),
+                SKIN_WEIGHTS + nameSource("j", "", 0) + SKIN_JOINTS + vertexWeights(1, SKIN_INPUTS, "0", ""),
+                SKIN_WEIGHTS + nameSource("j", "a", SceneSkin.MAX_JOINTS + 1) + SKIN_JOINTS + weights,
+                sources + "<joints/>" + weights,
+                sources + "<joints><input semantic=\"JOINT\" source=\"#nothing\"/></joints>" + weights,
+                sources + source("m", identity.trim(), 1, MATRIX_VALUES, 0, "M") + matrices + weights,
+                sources + source("m", two, 2, HALF_MATRIX, 0, "M") + matrices + weights,
+                sources + source("m", two.replaceFirst("1", "1e39"), 2, MATRIX_VALUES, 0, "M") + matrices + weights,
+                sources + source("m", identity.trim(), SceneSkin.MAX_JOINTS + 1, MATRIX_VALUES, 0, "M")
+                        + matrices + weights,
+                sources + nameSource("k", "a z", 2) + source("m", two, 2, MATRIX_VALUES, 0, "M")
+                        + matrices.replace("#j", "#k") + weights
+        ).map(COLLADASceneReaderTest::skinController), Stream.of(
+                morph(" method=\"OTHER\"", MORPH_SOURCES),
+                morph("", MORPH_SOURCES.replace("semantic=\"MORPH_TARGET\"", "semantic=\"OTHER\"")),
+                morph("", MORPH_SOURCES.replace("semantic=\"MORPH_WEIGHT\"", "semantic=\"OTHER\"")),
+                morph("", MORPH_SOURCES.replace(">0.5<", ">0.5 1<").replace("count=\"1\" stride=\"1\"",
+                        "count=\"2\" stride=\"1\"")),
+                morph("", MORPH_SOURCES.replace(">0.5<", ">1e39<")),
+                morph("", MORPH_SOURCES.replace("source=\"#t\"", "source=\"#mw\""))));
+    }
+
+    /**
+     * Creates a skin controller with identifier c.
+     *
+     * @param content content of the skin.
+     * @return XML.
+     */
+    private static String skinController(final String content) {
+        return "<controller id=\"c\"><skin source=\"#g\">" + content + "</skin></controller>";
+    }
+
+    /**
+     * Creates the content of a skin with two joints.
+     *
+     * @param vertexWeights element of the weights.
+     * @return XML.
+     */
+    private static String skin(final String vertexWeights) {
+        return SKIN_NAMES + SKIN_WEIGHTS + SKIN_JOINTS + vertexWeights;
+    }
+
+    /**
+     * Creates a morph controller with identifier c.
+     *
+     * @param attributes other attributes of the morph.
+     * @param content    content of the morph.
+     * @return XML.
+     */
+    private static String morph(final String attributes, final String content) {
+        return "<controller id=\"c\"><morph source=\"#g\"" + attributes + ">" + content + "</morph></controller>";
+    }
+
+    /**
+     * Creates a source of names.
+     *
+     * @param id     identifier.
+     * @param values names.
+     * @param count  count of the accessor.
+     * @return XML.
+     */
+    private static String nameSource(final String id, final String values, final int count) {
+        return "<source id=\"" + id + "\"><Name_array>" + values + "</Name_array><technique_common><accessor count=\""
+                + count + "\"/></technique_common></source>";
+    }
+
+    /**
+     * Creates an input with offset.
+     *
+     * @param semantic semantic.
+     * @param source   identifier of the source.
+     * @param offset   offset.
+     * @return XML.
+     */
+    private static String input(final String semantic, final String source, final int offset) {
+        return "<input semantic=\"" + semantic + "\" source=\"#" + source + "\" offset=\"" + offset + "\"/>";
+    }
+
+    /**
+     * Creates a {@code vertex_weights} element.
+     *
+     * @param count  count.
+     * @param inputs inputs.
+     * @param vcount values of {@code vcount}.
+     * @param v      values of {@code v}.
+     * @return XML.
+     */
+    private static String vertexWeights(final int count, final String inputs, final String vcount, final String v) {
+        return "<vertex_weights count=\"" + count + "\">" + inputs + "<vcount>" + vcount + "</vcount><v>" + v
+                + "</v></vertex_weights>";
+    }
+
+    /**
+     * Creates a document with the geometry g and a library of controllers.
+     *
+     * @param controllers controllers.
+     * @return document.
+     */
+    private static String controllerDocument(final String controllers) {
+        return document(geometry("g", "Square", SQUARE + triangles("0 1 2")) + "<library_controllers>" + controllers
+                + "</library_controllers>");
+    }
+
+    /**
+     * Creates a document with a skin of g, whose controller is c, and a scene.
+     *
+     * @param content content of the skin.
+     * @param nodes   nodes of the scene.
+     * @return document.
+     */
+    private static String skinDocument(final String content, final String nodes) {
+        return document(geometry("g", "Square", SQUARE + triangles("0 1 2")) + "<library_controllers>"
+                + skinController(content) + "</library_controllers>" + scene(nodes));
+    }
+
+    /**
+     * Creates a document with a morph of g whose target is h, a geometry without primitives.
+     *
+     * @param controller controller.
+     * @return document.
+     */
+    private static String morphDocument(final String controller) {
+        return document("<library_geometries><geometry id=\"g\"><mesh>" + SQUARE + triangles("0 1 2")
+                + "</mesh></geometry><geometry id=\"h\"><mesh>" + SQUARE + "</mesh></geometry></library_geometries>"
+                + "<library_controllers>" + controller + "</library_controllers>"
+                + scene("<node><instance_controller url=\"#c\"/></node>"));
+    }
+
+    /**
+     * Builds the first chunk of a deformed instance, without its transform.
+     *
+     * @param instance instance.
+     * @param <K>      type of the keys of the groups.
+     * @return chunk.
+     * @throws Exception if it cannot be built.
+     */
+    private static <K> DataChunk deformedChunkOf(final StagedScene.Instance<K> instance) throws Exception {
+        return new IndexedChunkBuilder<>(instance.mesh(), instance.materials(), MAX_VERTICES, instance.deformation(),
+                AnimatableReader.UNLIMITED_JOINTS).next();
+    }
+
+    /**
+     * Creates a document whose controller c is a skin of a morph of g, instanced once, with the joints a and b.
+     *
+     * @param method        method of the morph.
+     * @param targets       identifiers of the targets, geometries without primitives.
+     * @param vertexWeights element of the weights.
+     * @return document.
+     */
+    private static String deformedDocument(final String method, final String targets, final String vertexWeights) {
+        final var count = targets.split(" ").length;
+        final var sources = MORPH_SOURCES.replace(">h<", ">" + targets + "<")
+                .replace(">0.5<", ">" + (MORPH_WEIGHT + " ").repeat(count) + "<")
+                .replace("count=\"1\"", "count=\"" + count + "\"");
+        return document("<library_geometries><geometry id=\"g\"><mesh>" + SQUARE + triangles("0 1 2")
+                + "</mesh></geometry><geometry id=\"h\" name=\"H\"><mesh>" + SQUARE + "</mesh></geometry>"
+                + "</library_geometries><library_controllers><controller id=\"c\"><skin source=\"#m\">"
+                + skin(vertexWeights) + "</skin></controller><controller id=\"m\"><morph source=\"#g\" method=\""
+                + method + "\">" + sources + "</morph></controller></library_controllers>"
+                + scene("<node sid=\"a\"/><node sid=\"b\"/><node><instance_controller url=\"#c\"/></node>"));
     }
 
     /**

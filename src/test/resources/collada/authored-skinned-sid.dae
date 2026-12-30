@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><unit name="meter" meter="1"/><up_axis>Y_UP</up_axis></asset>
+  <library_geometries>
+    <geometry id="strip" name="strip"><mesh>
+      <source id="strip-positions"><float_array id="strip-positions-array" count="18">0 0 0 1 0 0 0 1 0 1 1 0 0 2 0 1 2 0</float_array><technique_common><accessor source="#strip-positions-array" count="6" stride="3"><param type="float"/><param type="float"/><param type="float"/></accessor></technique_common></source>
+      <vertices id="strip-vertices"><input semantic="POSITION" source="#strip-positions"/></vertices>
+      <triangles count="4"><input semantic="VERTEX" source="#strip-vertices" offset="0"/><p>0 1 3 0 3 2 2 3 5 2 5 4</p></triangles>
+    </mesh></geometry>
+  </library_geometries>
+  <library_controllers>
+    <controller id="skin" name="skin"><skin source="#strip">
+      
+      <source id="skin-joints"><Name_array id="skin-joints-array" count="2">joint0 joint1</Name_array><technique_common><accessor source="#skin-joints-array" count="2" stride="1"><param type="name"/></accessor></technique_common></source>
+      <source id="skin-matrices"><float_array id="skin-matrices-array" count="32">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 -1 0 0 1 0 0 0 0 1</float_array><technique_common><accessor source="#skin-matrices-array" count="2" stride="16"><param type="float4x4"/></accessor></technique_common></source>
+      <source id="skin-weights"><float_array id="skin-weights-array" count="2">1 0.5</float_array><technique_common><accessor source="#skin-weights-array" count="2" stride="1"><param type="float"/></accessor></technique_common></source>
+      <joints><input semantic="JOINT" source="#skin-joints"/><input semantic="INV_BIND_MATRIX" source="#skin-matrices"/></joints>
+      <vertex_weights count="6"><input semantic="JOINT" source="#skin-joints" offset="0"/><input semantic="WEIGHT" source="#skin-weights" offset="1"/><vcount>1 1 2 2 1 1</vcount><v>0 0 0 0 0 1 1 1 1 1 0 1 1 0 1 0</v></vertex_weights>
+    </skin></controller>
+  </library_controllers>
+  <library_animations>
+    <animation id="turn">
+      <source id="turn-input"><float_array id="turn-input-array" count="3">0 1 2</float_array><technique_common><accessor source="#turn-input-array" count="3" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="turn-output"><float_array id="turn-output-array" count="3">0 90 -90</float_array><technique_common><accessor source="#turn-output-array" count="3" stride="1"><param type="float"/></accessor></technique_common></source>
+      <source id="turn-interpolation"><Name_array id="turn-interpolation-array" count="3">LINEAR LINEAR LINEAR</Name_array><technique_common><accessor source="#turn-interpolation-array" count="3" stride="1"><param type="name"/></accessor></technique_common></source>
+      <sampler id="turn-sampler"><input semantic="INPUT" source="#turn-input"/><input semantic="OUTPUT" source="#turn-output"/><input semantic="INTERPOLATION" source="#turn-interpolation"/></sampler>
+      <channel source="#turn-sampler" target="tip/r.ANGLE"/>
+    </animation>
+  </library_animations>
+  <library_visual_scenes>
+    <visual_scene id="scene">
+      <node id="root" sid="joint0" type="JOINT">
+        <node id="tip" sid="joint1" type="JOINT"><translate sid="t">0 1 0</translate><rotate sid="r">0 0 1 0</rotate></node>
+      </node>
+      <node id="body" name="body"><translate>5 0 0</translate><instance_controller url="#skin"><skeleton>#root</skeleton></instance_controller></node>
+    </visual_scene>
+  </library_visual_scenes>
+  <scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>

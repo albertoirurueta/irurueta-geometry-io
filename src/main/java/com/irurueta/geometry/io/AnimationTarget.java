@@ -28,6 +28,8 @@ import java.util.Objects;
  * ({@link #ofOperation(int, int, int, int)}), whose property is {@link AnimationChannel.Property#OPERATION}.</li>
  * <li>Some values of a property of a material
  * ({@link #ofColor(AnimationChannel.Property, int, int, int)}).</li>
+ * <li>Some consecutive morph weights of a node ({@link #ofMorphWeights(int, int, int)}). All of them are a whole
+ * property.</li>
  * </ul>
  * <p>
  * Instances are immutable, hence they can be shared by several threads.
@@ -65,7 +67,7 @@ public final class AnimationTarget {
     private final int firstComponent;
 
     /**
-     * Number of animated values, or 0 for morph weights.
+     * Number of animated values, or 0 for all the morph weights of a node.
      */
     private final int componentCount;
 
@@ -76,7 +78,7 @@ public final class AnimationTarget {
      * @param index          index of the node, material or camera.
      * @param operation      position of the operation, or {@link #NO_OPERATION}.
      * @param firstComponent first animated value.
-     * @param componentCount number of animated values, or 0 for morph weights.
+     * @param componentCount number of animated values, or 0 for all the morph weights of a node.
      */
     private AnimationTarget(final AnimationChannel.Property property, final int index, final int operation,
                             final int firstComponent, final int componentCount) {
@@ -149,6 +151,26 @@ public final class AnimationTarget {
     }
 
     /**
+     * Creates the target of some consecutive morph weights of a node. All of them, however many there are, are the
+     * target given by {@link #of(AnimationChannel.Property, int)} with
+     * {@link AnimationChannel.Property#MORPH_WEIGHTS}, which is not equal to any target created by this method.
+     *
+     * @param node        index of the node in the scene, not negative.
+     * @param firstWeight first animated weight, not negative.
+     * @param weightCount number of animated weights, at least one. The sum of both ranges must not exceed
+     *                    {@link Integer#MAX_VALUE}.
+     * @return the target.
+     * @throws IllegalArgumentException if the node or the first weight is negative, there are no weights, or the range
+     *                                  is too large.
+     */
+    public static AnimationTarget ofMorphWeights(final int node, final int firstWeight, final int weightCount) {
+        checkIndex(node);
+        checkRange(firstWeight, weightCount, Integer.MAX_VALUE);
+        return new AnimationTarget(AnimationChannel.Property.MORPH_WEIGHTS, node, NO_OPERATION, firstWeight,
+                weightCount);
+    }
+
+    /**
      * Gets the animated property.
      *
      * @return animated property.
@@ -177,9 +199,10 @@ public final class AnimationTarget {
     }
 
     /**
-     * Gets the first animated value of the property or the operation.
+     * Gets the first animated value of the property or the operation. For morph weights it is the first animated
+     * weight of the node.
      *
-     * @return position of the first animated value.
+     * @return position of the first animated value, 0 for all the morph weights of a node.
      */
     public int getFirstComponent() {
         return firstComponent;
@@ -188,7 +211,8 @@ public final class AnimationTarget {
     /**
      * Gets the number of animated values.
      *
-     * @return number of animated values, or 0 for morph weights, whose number depends on the channel.
+     * @return number of animated values, or 0 for all the morph weights of a node, whose number depends on the
+     * channel.
      */
     public int getComponentCount() {
         return componentCount;

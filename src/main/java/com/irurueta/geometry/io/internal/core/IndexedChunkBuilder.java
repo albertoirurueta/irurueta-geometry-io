@@ -15,9 +15,11 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
+import com.irurueta.geometry.io.AnimatableReader;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveGroup;
@@ -41,6 +43,11 @@ import java.util.function.Function;
  * ({@link StagedGather}), so memory depends on the size of a chunk and not on the size of the mesh, and no
  * quadratic time is needed whatever the order of the vertices. Points are not shared: each one is a vertex, and its
  * chunks have no indices.
+ * <p>
+ * A {@link StagedDeformation} adds joint influences and morph targets to the vertices. They depend only on the position
+ * of a vertex, whose index is already the first integer of its tuple, so they are not part of the tuple: they cannot
+ * split vertices, and they follow them when they are shared, repeated or divided between chunks. With a limit of
+ * joints, a chunk also ends when the joints of the next primitive do not fit in its {@link JointPalette}.
  *
  * @param <K> type of the key of the groups of the mesh.
  */
@@ -177,6 +184,31 @@ public final class IndexedChunkBuilder<K> {
     private int[] table;
 
     /**
+     * What deforms the mesh, or null.
+     */
+    private final StagedDeformation deformation;
+
+    /**
+     * Joints of the chunk, or null if the number of joints is not limited.
+     */
+    private final JointPalette palette;
+
+    /**
+     * Influences read while the chunk is collected, or null if the number of joints is not limited.
+     */
+    private final InfluenceCache influenceCache;
+
+    /**
+     * Joints of the new vertices of a primitive, or null if the number of joints is not limited.
+     */
+    private final short[] primitiveJoints;
+
+    /**
+     * Weights of the new vertices of a primitive, or null if the number of joints is not limited.
+     */
+    private final float[] primitiveWeights;
+
+    /**
      * Constructor.
      *
      * @param mesh        mesh to be read, whose arrays and primitives must stay available.
@@ -186,7 +218,38 @@ public final class IndexedChunkBuilder<K> {
      */
     public IndexedChunkBuilder(final StagedMesh<K> mesh, final Function<K, Material> materials, final int maxVertices)
             throws GeometryDataException {
+        this(mesh, materials, maxVertices, null, AnimatableReader.UNLIMITED_JOINTS);
+    }
+
+    /**
+     * Constructor of the builder of a mesh that can be deformed.
+     *
+     * @param mesh        mesh to be read, whose arrays and primitives must stay available.
+     * @param materials   gives the material of the key of a group, which can be {@code null}.
+     * @param maxVertices maximum number of vertices of a chunk.
+     * @param deformation what deforms the mesh, whose files must stay available, or {@code null}.
+     * @param maxJoints   maximum number of joints of a chunk of a skinned mesh, or
+     *                    {@link AnimatableReader#UNLIMITED_JOINTS}. With a limit, chunks have a joint palette.
+     * @throws GeometryDataException if the limit of vertices cannot hold a primitive of the mesh.
+     */
+    public IndexedChunkBuilder(final StagedMesh<K> mesh, final Function<K, Material> materials, final int maxVertices,
+                               final StagedDeformation deformation, final int maxJoints)
+            throws GeometryDataException {
         this.mesh = mesh;
+        this.deformation = deformation;
+        if (deformation != null && deformation.skin() != null && maxJoints != AnimatableReader.UNLIMITED_JOINTS) {
+            final var influences = deformation.influences();
+            palette = new JointPalette(maxJoints);
+            influenceCache = new InfluenceCache(influences, mesh.getPositions().count());
+            final var length = StagedMesh.PrimitiveType.TRIANGLE.getCorners() * influences.influencesPerVertex();
+            primitiveJoints = new short[length];
+            primitiveWeights = new float[length];
+        } else {
+            palette = null;
+            influenceCache = null;
+            primitiveJoints = null;
+            primitiveWeights = null;
+        }
         this.materials = materials;
         this.maxVertices = maxVertices;
         groups = mesh.getGroups();
@@ -244,10 +307,12 @@ public final class IndexedChunkBuilder<K> {
      * Builds the next chunk.
      *
      * @return chunk, with its type, name, material, positions, indices (but for points), normals, texture
-     * coordinates, colors, attributes and bounds.
+     * coordinates, colors, attributes and bounds, and those of the deformation: skin, joints, weights, joint palette
+     * and morph targets.
      * @throws NoSuchElementException if there are no more chunks.
      * @throws IOException            if an I/O error occurs.
-     * @throws GeometryDataException  if the staged data cannot be read.
+     * @throws GeometryDataException  if the staged data cannot be read, or the limit of joints cannot hold a
+     *                                primitive.
      */
     public DataChunk next() throws IOException, GeometryDataException {
         if (!hasNext()) {
@@ -261,11 +326,17 @@ public final class IndexedChunkBuilder<K> {
         vertexCount = 0;
         indexCount = 0;
         Arrays.fill(table, EMPTY);
+        if (palette != null) {
+            palette.clear();
+        }
         final var primitive = new int[corners * mesh.getCornerInts()];
         var added = 0;
         while (peek(primitive) && add(primitive, corners, points)) {
             bufferPosition++;
             added++;
+        }
+        if (added == 0) {
+            throw new GeometryDataException("The limit of joints cannot hold a primitive");
         }
         returnedPrimitives += added;
         final var chunk = buildChunk(group, points);
@@ -350,7 +421,26 @@ public final class IndexedChunkBuilder<K> {
         for (final var array : allArrays(mesh)) {
             array.staging().openFileAccess();
         }
+        if (deformation != null) {
+            openDeformation();
+        }
         opened = true;
+    }
+
+    /**
+     * Opens the file accesses to the stagings of the deformation.
+     *
+     * @throws IOException if a file cannot be opened.
+     */
+    private void openDeformation() throws IOException {
+        final var influences = deformation.influences();
+        if (influences != null) {
+            influences.joints().openFileAccess();
+            influences.weights().openFileAccess();
+        }
+        for (final var target : deformation.targets()) {
+            target.positions().staging().openFileAccess();
+        }
     }
 
     /**
@@ -416,9 +506,11 @@ public final class IndexedChunkBuilder<K> {
      * @param corners   number of corners.
      * @param points    true if corners are never shared.
      * @return false if the chunk is full.
-     * @throws GeometryDataException if the chunk cannot grow.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk cannot grow or the influences cannot be read.
      */
-    private boolean add(final int[] primitive, final int corners, final boolean points) throws GeometryDataException {
+    private boolean add(final int[] primitive, final int corners, final boolean points)
+            throws IOException, GeometryDataException {
         final var cornerInts = mesh.getCornerInts();
         var needed = 0;
         if (points) {
@@ -433,6 +525,10 @@ public final class IndexedChunkBuilder<K> {
         if (vertexCount + needed > maxVertices || indexCount + corners > ChunkArrays.MAX_ARRAY_LENGTH) {
             return false;
         }
+        // joints are checked last: a palette only undoes an addition that does not fit
+        if (palette != null && !addJoints(primitive, corners, points)) {
+            return false;
+        }
         ensureCapacity(corners);
         for (var c = 0; c < corners; c++) {
             final var vertex = points ? addVertex(primitive, c * cornerInts) : vertexOf(primitive, c * cornerInts);
@@ -441,6 +537,31 @@ public final class IndexedChunkBuilder<K> {
             }
         }
         return true;
+    }
+
+    /**
+     * Adds to the palette the joints of the vertices that a primitive adds to the chunk.
+     *
+     * @param primitive integers of the corners.
+     * @param corners   number of corners.
+     * @param points    true if corners are never shared.
+     * @return false if they do not fit, in which case the palette does not change.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the influences cannot be read.
+     */
+    private boolean addJoints(final int[] primitive, final int corners, final boolean points)
+            throws IOException, GeometryDataException {
+        final var cornerInts = mesh.getCornerInts();
+        final var influences = deformation.influences().influencesPerVertex();
+        var count = 0;
+        for (var c = 0; c < corners; c++) {
+            if (points || find(primitive, c * cornerInts) < 0 && !repeated(primitive, c)) {
+                influenceCache.copy(primitive[c * cornerInts + StagedMesh.BY_VERTEX], primitiveJoints,
+                        primitiveWeights, count);
+                count += influences;
+            }
+        }
+        return palette.add(primitiveJoints, primitiveWeights, 0, count);
     }
 
     /**
@@ -666,7 +787,69 @@ public final class IndexedChunkBuilder<K> {
             chunk.addVertexAttribute(new VertexAttribute(attribute.name(), attribute.components(),
                     readFloats(attribute, attribute.components())));
         }
+        if (deformation != null) {
+            readDeformation(chunk);
+        }
         return chunk;
+    }
+
+    /**
+     * Sets the joint influences and the morph targets of the vertices of a chunk.
+     *
+     * @param chunk chunk that already has its positions.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void readDeformation(final DataChunk chunk) throws IOException, GeometryDataException {
+        final var elements = elementsOf(mesh.getPositions());
+        if (deformation.skin() != null) {
+            readInfluences(chunk, elements);
+        }
+        final var targets = deformation.targets();
+        if (targets.isEmpty()) {
+            return;
+        }
+        final var base = chunk.getVerticesCoordinatesData();
+        final var result = new ArrayList<MorphTarget>(targets.size());
+        for (final var target : targets) {
+            final var deltas = readFloats(target.positions(), elements, XYZ_COMPONENTS);
+            if (!target.relative()) {
+                for (var i = 0; i < deltas.length; i++) {
+                    deltas[i] -= base[i];
+                }
+            }
+            result.add(new MorphTarget(target.name(), target.defaultWeight(), deltas, null));
+        }
+        chunk.setMorphTargets(result);
+    }
+
+    /**
+     * Sets the skin, joints, weights and, with a limit of joints, the joint palette of a chunk.
+     *
+     * @param chunk    chunk.
+     * @param elements position of each vertex.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void readInfluences(final DataChunk chunk, final int[] elements)
+            throws IOException, GeometryDataException {
+        final var influences = deformation.influences();
+        final var perVertex = influences.influencesPerVertex();
+        final var joints = new short[vertexCount * perVertex];
+        final var jointStaging = influences.joints();
+        StagedGather.gather(0L, elements, vertexCount, perVertex * Short.BYTES, perVertex,
+                (offset, count) -> StagedGather.readShorts(jointStaging, offset, count), joints);
+        final var weights = new float[vertexCount * perVertex];
+        StagedGather.gather(0L, elements, vertexCount, perVertex * Float.BYTES, perVertex,
+                influences.weights()::readFloats, weights);
+        if (palette != null) {
+            palette.remap(joints, weights);
+            chunk.setJointPalette(palette.toArray());
+        }
+        chunk.setSkin(deformation.skin());
+        chunk.setInfluencesPerVertex(perVertex);
+        chunk.setJointIndicesData(joints);
+        chunk.setJointWeightsData(weights);
     }
 
     /**
@@ -680,8 +863,23 @@ public final class IndexedChunkBuilder<K> {
      */
     private float[] readFloats(final StagedArray array, final int components)
             throws IOException, GeometryDataException {
+        return readFloats(array, elementsOf(array), components);
+    }
+
+    /**
+     * Reads the floats of some elements of an array, one element for each vertex of the chunk.
+     *
+     * @param array      array.
+     * @param elements   element of each vertex.
+     * @param components number of floats of each element.
+     * @return values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private float[] readFloats(final StagedArray array, final int[] elements, final int components)
+            throws IOException, GeometryDataException {
         final var result = new float[vertexCount * components];
-        StagedGather.gather(array.offset(), elementsOf(array), vertexCount, components * Float.BYTES, components,
+        StagedGather.gather(array.offset(), elements, vertexCount, components * Float.BYTES, components,
                 array.staging()::readFloats, result);
         return result;
     }

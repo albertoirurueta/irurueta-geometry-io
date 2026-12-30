@@ -16,7 +16,9 @@
 package com.irurueta.geometry.io.internal.collada;
 
 import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.core.StagedDeformation.Influences;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedMesh.StagedArray;
 import com.irurueta.geometry.io.internal.core.StagedScene;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -107,6 +109,12 @@ final class COLLADAModel {
      * Cameras by identifier, only filled when animated reading is enabled.
      */
     private final Map<String, Camera> cameras = new HashMap<>();
+
+    /**
+     * Weights of the morph controllers, by the identifier of their source and that of its {@code float_array}, only
+     * filled when animated reading is enabled.
+     */
+    private final Map<String, MorphWeightSource> morphWeightSources = new HashMap<>();
 
     /**
      * Size of a unit in meters.
@@ -221,6 +229,16 @@ final class COLLADAModel {
     }
 
     /**
+     * Gets the sources of the weights of the morph controllers.
+     *
+     * @return where the weights are, by the identifier of the source and by that of its {@code float_array}
+     * (modifiable).
+     */
+    Map<String, MorphWeightSource> getMorphWeightSources() {
+        return morphWeightSources;
+    }
+
+    /**
      * Gets the geometries.
      *
      * @return geometries by identifier, in document order (modifiable).
@@ -257,14 +275,17 @@ final class COLLADAModel {
     }
 
     /**
-     * Closes the staged meshes of all the geometries. It can be called any number of times.
+     * Closes the staged meshes and positions of all the geometries. It can be called any number of times.
      */
     void closeGeometries() {
-        for (final var geometry : geometries.values()) {
-            for (final var mesh : geometry.meshes()) {
-                mesh.close();
-            }
-        }
+        geometries.values().forEach(Geometry::close);
+    }
+
+    /**
+     * Deletes the staged influences of all the controllers. It can be called any number of times.
+     */
+    void closeControllers() {
+        controllers.values().forEach(Controller::close);
     }
 
     /**
@@ -349,22 +370,149 @@ final class COLLADAModel {
     }
 
     /**
-     * Controller (skin or morph).
+     * Controller (skin or morph). Closing it deletes the staged influences of its skin.
      *
      * @param source    identifier of the source geometry or controller.
      * @param bindShape bind shape matrix in column-major order, or null if it is the identity.
+     * @param skin      joints and weights of a skin, or null if it is not one, it has neither {@code joints} nor
+     *                  {@code vertex_weights}, or animated reading is not enabled.
+     * @param morph     targets of a morph, or null if it is not one, it has no targets, or animated reading is not
+     *                  enabled.
+     * @param name      name, or null.
      */
-    record Controller(String source, double[] bindShape) {
+    record Controller(String source, double[] bindShape, Skin skin, Morph morph, String name)
+            implements AutoCloseable {
+
+        /**
+         * Creates a controller without name.
+         *
+         * @param source    identifier of the source geometry or controller.
+         * @param bindShape bind shape matrix, or null.
+         * @param skin      joints and weights of a skin, or null.
+         * @param morph     targets of a morph, or null.
+         */
+        Controller(final String source, final double[] bindShape, final Skin skin, final Morph morph) {
+            this(source, bindShape, skin, morph, null);
+        }
+
+        /**
+         * Creates a controller that does not deform.
+         *
+         * @param source    identifier of the source geometry or controller.
+         * @param bindShape bind shape matrix, or null.
+         */
+        Controller(final String source, final double[] bindShape) {
+            this(source, bindShape, null, null);
+        }
+
+        @Override
+        public void close() {
+            if (skin != null) {
+                skin.close();
+            }
+        }
+    }
+
+    /**
+     * Skin of a controller. Its influences are in temporary files, indexed by position, which it owns until they are
+     * given to a {@link StagedScene}: closing it deletes them.
+     *
+     * @param joints              names of the joints of the {@code JOINT} input of {@code vertex_weights}.
+     * @param byId                true if the names are identifiers of nodes ({@code IDREF_array}), false if they are
+     *                            scoped identifiers ({@code Name_array}).
+     * @param inverseBindMatrices 16 values for each joint, by columns, in the order of the joints; null for
+     *                            identities.
+     * @param influences          joints and weights of each position. The joint index {@code joints.size()} is the
+     *                            bind shape.
+     * @param positionCount       number of positions that have influences.
+     * @param usesBindShape       true if some position has a weight over 0 for the bind shape, which then needs one
+     *                            more joint.
+     */
+    record Skin(List<String> joints, boolean byId, double[] inverseBindMatrices, Influences influences,
+                long positionCount, boolean usesBindShape) implements AutoCloseable {
+
+        /**
+         * Copies the names of the joints.
+         */
+        Skin {
+            joints = List.copyOf(joints);
+        }
+
+        @Override
+        public void close() {
+            influences.joints().close();
+            influences.weights().close();
+        }
+    }
+
+    /**
+     * Morph of a controller.
+     *
+     * @param relative true if the method is {@code RELATIVE}, false if it is {@code NORMALIZED}.
+     * @param targets  identifiers of the target geometries.
+     * @param weights  weight of each target.
+     */
+    record Morph(boolean relative, List<String> targets, double[] weights) {
+
+        /**
+         * Copies the identifiers of the targets.
+         */
+        Morph {
+            targets = List.copyOf(targets);
+        }
+    }
+
+    /**
+     * Source of the weights of a morph controller: the weight {@code i} is the value {@code offset + i * stride} of
+     * its {@code float_array}.
+     *
+     * @param controller identifier of the controller.
+     * @param offset     offset of the accessor.
+     * @param stride     stride of the accessor.
+     * @param count      number of weights.
+     */
+    record MorphWeightSource(String controller, int offset, int stride, int count) {
     }
 
     /**
      * Geometry whose mesh is staged.
      *
-     * @param name   name, or null.
-     * @param meshes staged meshes, whose keys are the symbols of the materials. There are several if the primitives
-     *               have different inputs. They are closed by {@link StagedScene} once they are part of it.
+     * @param name      name, or null.
+     * @param meshes    staged meshes, whose keys are the symbols of the materials. There are several if the primitives
+     *                  have different inputs. They are closed by {@link StagedScene} once they are part of it.
+     * @param positions mesh that holds the positions of the {@code vertices} element: one of {@code meshes}, or one
+     *                  without primitives. It is null without {@code vertices} positions, and when animated reading is
+     *                  not enabled.
      */
-    record Geometry(String name, List<StagedMesh<String>> meshes) {
+    record Geometry(String name, List<StagedMesh<String>> meshes, StagedMesh<String> positions)
+            implements AutoCloseable {
+
+        /**
+         * Creates a geometry without its positions apart.
+         *
+         * @param name   name, or null.
+         * @param meshes staged meshes.
+         */
+        Geometry(final String name, final List<StagedMesh<String>> meshes) {
+            this(name, meshes, null);
+        }
+
+        @Override
+        public void close() {
+            meshes.forEach(StagedMesh::close);
+            if (positions != null) {
+                positions.close();
+            }
+        }
+
+        /**
+         * Gets the positions of the {@code vertices} element.
+         *
+         * @return staged positions, or null.
+         */
+        StagedArray stagedPositions() {
+            return positions != null ? positions.getPositions() : null;
+        }
     }
 
     /**
@@ -373,8 +521,28 @@ final class COLLADAModel {
      * @param kind     kind.
      * @param target   identifier of the instanced element.
      * @param bindings identifiers of the materials by symbol, from {@code bind_material}.
+     * @param skeletons identifiers of the nodes of the {@code skeleton} elements of a controller. It is empty unless
+     *                  animated reading is enabled.
      */
-    record NodeInstance(InstanceKind kind, String target, Map<String, String> bindings) {
+    record NodeInstance(InstanceKind kind, String target, Map<String, String> bindings, List<String> skeletons) {
+
+        /**
+         * Copies the identifiers of the skeletons.
+         */
+        NodeInstance {
+            skeletons = List.copyOf(skeletons);
+        }
+
+        /**
+         * Creates an instance without skeletons.
+         *
+         * @param kind     kind.
+         * @param target   identifier of the instanced element.
+         * @param bindings identifiers of the materials by symbol.
+         */
+        NodeInstance(final InstanceKind kind, final String target, final Map<String, String> bindings) {
+            this(kind, target, bindings, List.of());
+        }
     }
 
     /**
@@ -391,10 +559,11 @@ final class COLLADAModel {
      * @param instances     instances of geometries, controllers and nodes.
      * @param cameras       identifiers of the instanced cameras. It is empty unless animated reading is enabled.
      * @param children      child nodes.
+     * @param sid           scoped identifier, or null.
      */
     record Node(String id, String name, double[] matrix, List<TransformOperation> operations,
                 Map<Integer, double[]> nullRotations, List<NodeInstance> instances, List<String> cameras,
-                List<Node> children) {
+                List<Node> children, String sid) {
 
         /**
          * Copies the collections of what is only kept for an animated reading.
@@ -403,6 +572,26 @@ final class COLLADAModel {
             operations = List.copyOf(operations);
             nullRotations = Map.copyOf(nullRotations);
             cameras = List.copyOf(cameras);
+        }
+
+        /**
+         * Creates a node without scoped identifier.
+         *
+         * @param id            identifier, or null.
+         * @param name          name, or null.
+         * @param matrix        local matrix.
+         * @param operations    transformations in order.
+         * @param nullRotations values of the rotations without axis.
+         * @param instances     instances.
+         * @param cameras       identifiers of the cameras.
+         * @param children      child nodes.
+         */
+        // it keeps the components of the node that had no scoped identifier, one more than the rule allows
+        @SuppressWarnings("checkstyle:ParameterNumber")
+        Node(final String id, final String name, final double[] matrix, final List<TransformOperation> operations,
+             final Map<Integer, double[]> nullRotations, final List<NodeInstance> instances,
+             final List<String> cameras, final List<Node> children) {
+            this(id, name, matrix, operations, nullRotations, instances, cameras, children, null);
         }
     }
 

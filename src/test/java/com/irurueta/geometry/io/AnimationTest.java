@@ -80,6 +80,11 @@ class AnimationTest {
     private static final double[] VISIBLE = {1.0};
 
     /**
+     * A number of weights, more than the bits of an integer.
+     */
+    private static final int MANY_WEIGHTS = 40;
+
+    /**
      * The name and channels are kept and the duration is the latest time.
      */
     @Test
@@ -288,6 +293,70 @@ class AnimationTest {
         final var channel = channel(NODE, Property.SCALE, LAST_TIME);
         final var channels = IntStream.range(0, MANY_CHANNELS)
                 .mapToObj(node -> channel.withTarget(AnimationTarget.of(Property.SCALE, node)))
+                .toList();
+
+        final var animation = new Animation(NAME, channels);
+
+        assertEquals(MANY_CHANNELS, animation.getChannels().size());
+    }
+
+    /**
+     * Channels of ranges of weights that do not overlap, in any order and also of other nodes, are accepted.
+     */
+    @Test
+    void constructor_whenRangesOfWeightsAreDisjoint_acceptsThem() {
+        final var channels = List.of(
+                partial(AnimationTarget.ofMorphWeights(NODE, MANY_WEIGHTS, MANY_WEIGHTS)),
+                partial(AnimationTarget.ofMorphWeights(NODE, 0, 1)),
+                partial(AnimationTarget.ofMorphWeights(NODE, 1, MANY_WEIGHTS - 1)),
+                partial(AnimationTarget.ofMorphWeights(NODE, 2 * MANY_WEIGHTS, 1)),
+                partial(AnimationTarget.ofMorphWeights(OTHER_NODE, 0, MANY_WEIGHTS)));
+
+        final var animation = new Animation(NAME, channels);
+
+        assertEquals(channels, animation.getChannels());
+    }
+
+    /**
+     * Channels of ranges of weights that share a weight are rejected, whatever their order.
+     *
+     * @param first first weight of the second range, which overlaps the first one.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, MANY_WEIGHTS - 1, MANY_WEIGHTS, 2 * MANY_WEIGHTS - 1})
+    void constructor_whenRangesOfWeightsOverlap_throwsIllegalArgumentException(final int first) {
+        final var one = partial(AnimationTarget.ofMorphWeights(NODE, MANY_WEIGHTS - 1, MANY_WEIGHTS + 1));
+        final var other = partial(AnimationTarget.ofMorphWeights(NODE, first, MANY_WEIGHTS));
+        final var channels = List.of(one, other);
+        final var reversed = List.of(other, one);
+
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, channels));
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, reversed));
+    }
+
+    /**
+     * A channel of all the weights of a node overlaps a channel of any of them, whatever their order.
+     */
+    @Test
+    void constructor_whenWholeAndPartialWeightsAreAnimated_throwsIllegalArgumentException() {
+        final var whole = AnimationChannel.step(NODE, Property.MORPH_WEIGHTS, new double[]{LAST_TIME}, VALUE);
+        final var partial = partial(AnimationTarget.ofMorphWeights(NODE, MANY_WEIGHTS, 1));
+        final var channels = List.of(whole, partial);
+        final var reversed = List.of(partial, whole);
+
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, channels));
+        assertThrows(IllegalArgumentException.class, () -> new Animation(NAME, reversed));
+    }
+
+    /**
+     * Many channels of one weight each of a node are checked in a time that is not quadratic.
+     */
+    @Test
+    @Timeout(MANY_CHANNELS_TIMEOUT_SECONDS)
+    void constructor_whenThereAreManyChannelsOfWeights_checksThemQuickly() {
+        final var channel = partial(AnimationTarget.ofMorphWeights(NODE, 0, 1));
+        final var channels = IntStream.range(0, MANY_CHANNELS)
+                .mapToObj(weight -> channel.withTarget(AnimationTarget.ofMorphWeights(NODE, weight, 1)))
                 .toList();
 
         final var animation = new Animation(NAME, channels);

@@ -220,6 +220,11 @@ class AnimationChannelTest {
     private static final int ODD_LENGTH = 3;
 
     /**
+     * Number of weights animated by a channel of some of them.
+     */
+    private static final int PARTIAL_WEIGHTS = 2;
+
+    /**
      * The getters return the definition of a linear channel, without tangents or control points.
      */
     @Test
@@ -890,6 +895,59 @@ class AnimationChannelTest {
                         AnimationTarget.of(Property.NEAR, NODE))),
                 () -> assertThrows(IllegalArgumentException.class, () -> near.withTarget(
                         AnimationTarget.of(Property.VISIBILITY, NODE))));
+    }
+
+    /**
+     * A channel of some morph weights has as many values per keyframe as its target.
+     */
+    @Test
+    void linear_whenTargetIsOfSomeWeights_takesTheNumberOfValuesOfTheTarget() {
+        final var target = AnimationTarget.ofMorphWeights(NODE, 1, PARTIAL_WEIGHTS);
+        final var values = new double[]{START_VALUE, START_VALUE, END_VALUE, END_VALUE};
+
+        final var channel = AnimationChannel.linear(target, TIMES, values);
+
+        assertEquals(PARTIAL_WEIGHTS, channel.getComponentCount());
+        assertValue(filled(PARTIAL_WEIGHTS, HALF_VALUE), channel, MIDDLE_TIME);
+    }
+
+    /**
+     * A channel of some morph weights with another number of values is rejected.
+     */
+    @Test
+    void linear_whenValuesDoNotMatchTheWeightsOfTheTarget_throwsIllegalArgumentException() {
+        final var target = AnimationTarget.ofMorphWeights(NODE, 0, PARTIAL_WEIGHTS);
+
+        assertThrows(IllegalArgumentException.class, () -> AnimationChannel.linear(target, TIMES, VALUES));
+    }
+
+    /**
+     * The target of a channel of weights can be replaced by one of as many weights, partial or whole.
+     */
+    @Test
+    void withTarget_whenWeightsMatch_changesTheTarget() {
+        final var partial = AnimationChannel.step(AnimationTarget.ofMorphWeights(NODE, 0, PARTIAL_WEIGHTS), TIMES,
+                new double[TIMES.length * PARTIAL_WEIGHTS]);
+        final var moved = AnimationTarget.ofMorphWeights(OTHER_NODE, PARTIAL_WEIGHTS, PARTIAL_WEIGHTS);
+
+        final var copy = partial.withTarget(moved);
+        final var whole = partial.withTarget(AnimationTarget.of(Property.MORPH_WEIGHTS, OTHER_NODE));
+
+        assertAll(
+                () -> assertSame(moved, copy.getTarget()),
+                () -> assertEquals(PARTIAL_WEIGHTS, copy.getComponentCount()),
+                () -> assertEquals(PARTIAL_WEIGHTS, whole.getComponentCount()));
+    }
+
+    /**
+     * A target of another number of weights than the values of the channel is rejected.
+     */
+    @Test
+    void withTarget_whenWeightsDoNotMatch_throwsIllegalArgumentException() {
+        final var channel = AnimationChannel.step(NODE, Property.MORPH_WEIGHTS, new double[]{0.0}, FIRST);
+        final var target = AnimationTarget.ofMorphWeights(NODE, 0, PARTIAL_WEIGHTS);
+
+        assertThrows(IllegalArgumentException.class, () -> channel.withTarget(target));
     }
 
     /**

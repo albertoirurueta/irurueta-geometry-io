@@ -2270,6 +2270,46 @@ class ScenePoseTest {
     }
 
     /**
+     * Setting a range of the weights of a node keeps the others and those of other nodes.
+     */
+    @Test
+    void setMorphWeightRange_whenRangeIsInTheNode_changesOnlyThoseWeights() {
+        final var pose = new ScenePose(morphScene());
+
+        pose.setMorphWeightRange(THREE_TARGETS, 1, 1, new double[]{9.0, 4.0}, 1);
+
+        assertAll(
+                () -> assertArrayEquals(new float[]{-1.0f, 4.0f, 2.0f}, morphWeights(pose, THREE_TARGETS)),
+                () -> assertArrayEquals(new float[]{0.25f, 0.5f}, morphWeights(pose, TWO_TARGETS)));
+    }
+
+    /**
+     * A range that is not in the node, or wrong values, are rejected and nothing changes.
+     */
+    @Test
+    void setMorphWeightRange_whenArgumentsAreInvalid_leavesPoseUnchanged() {
+        final var pose = new ScenePose(morphScene());
+        final var values = new double[]{1.0, 2.0};
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeightRange(-1, 0, 1, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeightRange(TWO_TARGETS, -1, 1, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeightRange(TWO_TARGETS, 0, -1, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeightRange(TWO_TARGETS, 1, 2, values, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeightRange(TWO_TARGETS, 0, 2, values, 1)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeightRange(TWO_TARGETS, 0, 2, null, 0)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> pose.setMorphWeightRange(TWO_TARGETS, 0, 2, new double[]{1.0, Double.NaN}, 0)));
+        assertArrayEquals(new float[]{0.25f, 0.5f}, morphWeights(pose, TWO_TARGETS));
+    }
+
+    /**
      * Blends two poses with factors that include both ends and reads the global matrices.
      *
      * @param pose       pose where the result is stored.
