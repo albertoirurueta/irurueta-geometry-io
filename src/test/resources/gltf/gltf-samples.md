@@ -80,3 +80,4 @@ They are not part of the Khronos sample models. They were written for these test
 | `authored-skipped-features.gltf` | A triangle with an animation that is read and one of each feature that is skipped |
 | `authored-required-extension.gltf` | The same triangle, with `EXT_mesh_gpu_instancing` as a required extension |
 | `authored-unknown-interpolation.gltf` | The same triangle, with the unknown interpolation `CATMULLROMSPLINE` |
+| `authored-static-scene.gltf` | The scene of `usd/authored-static-scene.usda`, with Y up and meters, to compare both readers. Its data is in the file |

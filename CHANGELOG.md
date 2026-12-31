@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `USDZReader` reads static USDA files of other tools, not only the subset of `USDZWriter`: faces of any size
+  (triangulated), every primvar interpolation, indexed primvars, `leftHanded` meshes, the translate, scale, rotate, orient
+  and transform operations of `xformOpOrder` (with `!invert!` and `!resetXformStack!`) and material `GeomSubset` children.
+  Memory stays bounded and files of `USDZWriter` give the same chunks as before. Subdivision surfaces are read as their
+  control mesh, material bindings are not inherited from ancestors and `holeIndices` are ignored. USDC, composition arcs,
+  time samples and animation are still rejected. No public API change and no new dependency.
 - COLLADA animation: `COLLADAReader` is an `AnimatableReader`. With animated reading enabled it gives the node hierarchy
   with each local transform as its list of operations, node animations and animation clips, cameras and animated material
   colours and opacity; an unsupported interpolation or an animation that cannot be represented then fails to read. Skin and

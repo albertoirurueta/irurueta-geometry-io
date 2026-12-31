@@ -123,6 +123,21 @@ class USDASceneReaderTest {
     private static final int TRIANGLE = 3;
 
     /**
+     * Points of a square.
+     */
+    private static final String SQUARE = "point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)]\n";
+
+    /**
+     * Number of faces of the mesh of polygons.
+     */
+    private static final int POLYGON_FACES = 3;
+
+    /**
+     * Number of corners of the mesh of polygons.
+     */
+    private static final int POLYGON_CORNERS = 9;
+
+    /**
      * Number of floats of a position.
      */
     private static final int XYZ = 3;
@@ -1010,59 +1025,58 @@ class USDASceneReaderTest {
     }
 
     /**
-     * Primvars that are not per vertex or constant fail, with the name of the array, the prim and the line.
+     * A {@code faceVarying} or {@code uniform} array of a wrong length, and an unknown interpolation, fail, with the
+     * name of the array, the prim and the line.
      */
     @Test
     void read_whenFaceVaryingOrUniformPrimvar_throwsGeometryDataException() {
         final var faceVarying = failure(meshWith("""
-                        texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (interpolation = "faceVarying")
+                        texCoord2f[] primvars:st = [(0, 0), (1, 0)] (interpolation = "faceVarying")
                 """));
         final var uniform = failure(meshWith("""
-                        float[] primvars:foo = [1] (interpolation = "uniform")
+                        float[] primvars:foo = [1, 2] (interpolation = "uniform")
                 """));
-        final var normals = failure(meshWith("""
-                        normal3f[] normals = [(0, 0, 1)] (interpolation = "faceVarying")
+        final var unknown = failure(meshWith("""
+                        normal3f[] normals = [(0, 0, 1)] (interpolation = "faceCentered")
                 """));
 
-        assertTrue(faceVarying.contains("faceVarying"));
-        assertTrue(faceVarying.contains("primvars:st"));
+        assertTrue(faceVarying.contains("primvars:st' has 2 elements and must have 3"));
         assertTrue(faceVarying.contains("/Root/m"));
         assertTrue(faceVarying.contains("Line "));
-        assertTrue(uniform.contains("uniform"));
-        assertTrue(normals.contains("normals"));
+        assertTrue(uniform.contains("primvars:foo' has 2 elements and must have 1"));
+        assertTrue(unknown.contains("normals' has the unknown interpolation faceCentered"));
     }
 
     /**
-     * Indexed primvars fail.
+     * Indices of a primvar that are out of range, of a wrong length or not of integers fail.
      */
     @Test
     void read_whenIndexedPrimvar_throwsGeometryDataException() {
-        final var message = failure(meshWith("""
-                        texCoord2f[] primvars:st = [(0, 0), (1, 0)]
-                        int[] primvars:st:indices = [0, 1, 0]
-                """));
+        final var values = "texCoord2f[] primvars:st = [(0, 0), (1, 0)] (interpolation = \"vertex\")\n";
+        final var over = failure(meshWith(values + "int[] primvars:st:indices = [0, 1, 2]\n"));
+        final var negative = failure(meshWith(values + "int[] primvars:st:indices = [0, -1, 0]\n"));
+        final var shorter = failure(meshWith(values + "int[] primvars:st:indices = [0, 1]\n"));
+        final var type = failure(meshWith(values + "float[] primvars:st:indices = [0, 1, 0]\n"));
 
-        assertTrue(message.contains("Indexed primvars"));
-        assertTrue(message.contains("primvars:st:indices"));
+        assertTrue(over.contains("primvars:st:indices' has the index 2 and there are 2 elements"));
+        assertTrue(negative.contains("primvars:st:indices' has an invalid index: -1"));
+        assertTrue(shorter.contains("primvars:st:indices' has 2 elements and must have 3"));
+        assertTrue(type.contains("int[]"));
     }
 
     /**
-     * Faces that are not triangles fail, whatever the position of the count.
+     * A negative count of a face, and counts that do not add up to the indices, fail.
      */
     @Test
     void read_whenFaceIsNotTriangle_throwsGeometryDataException() {
-        final var message = failure(START + """
-                    def Mesh "quad"
-                    {
-                        int[] faceVertexCounts = [3, 4]
-                        int[] faceVertexIndices = [0, 1, 2, 0, 1, 2, 3]
-                        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)]
-                    }
-                """ + END);
+        final var points = "point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)]\n";
+        final var negative = failure(prim("Mesh", points + "int[] faceVertexCounts = [3, -1]"));
+        final var mismatch = failure(prim("Mesh", points + "int[] faceVertexCounts = [3, 4]\n"
+                + "int[] faceVertexIndices = [0, 1, 2, 0, 1, 2]"));
 
-        assertTrue(message.contains("/Root/quad"));
-        assertTrue(message.contains("faceVertexCounts"));
-        assertTrue(message.contains("triangles"));
+        assertTrue(negative.contains("/Root/p"));
+        assertTrue(negative.contains("faceVertexCounts' has the invalid count -1 at the position 1"));
+        assertTrue(mismatch.contains("faceVertexIndices has 6 values but the faces need 7"));
     }
 
     /**
@@ -1153,24 +1167,27 @@ class USDASceneReaderTest {
     }
 
     /**
-     * Transform operations other than {@code xformOp:transform} fail, in any prim.
+     * A transform operation of the order that is missing, unknown or has no inverse fails, naming it and the prim.
      */
     @Test
     void read_whenOtherTransformOperation_throwsGeometryDataException() {
-        final var translate = failure(START + """
-                    double3 xformOp:translate = (1, 2, 3)
+        final var missing = failure(START + """
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
                 """ + END);
-        final var order = failure(START + """
-                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:transform"]
+        final var unknown = failure(START + """
+                    double3 xformOp:shear = (1, 2, 3)
+                    uniform token[] xformOpOrder = ["xformOp:shear"]
                 """ + END);
-        final var inverted = failure(meshWith("""
-                        uniform token[] xformOpOrder = ["!invert!xformOp:transform"]
+        final var singular = failure(meshWith("""
+                        float3 xformOp:scale = (1, 0, 1)
+                        uniform token[] xformOpOrder = ["!invert!xformOp:scale"]
                 """));
 
-        assertTrue(translate.contains("xformOp:translate"));
-        assertTrue(translate.contains("/Root"));
-        assertTrue(order.contains("xformOp:translate"));
-        assertTrue(inverted.contains("invert"));
+        assertTrue(missing.contains("Missing transform operation 'xformOp:translate'"));
+        assertTrue(missing.contains("/Root"));
+        assertTrue(unknown.contains("Unsupported transform operation 'xformOp:shear'"));
+        assertTrue(singular.contains("Cannot invert the transform operation 'xformOp:scale'"));
+        assertTrue(singular.contains("/Root/m"));
     }
 
     /**
@@ -1250,6 +1267,321 @@ class USDASceneReaderTest {
         model.close();
 
         assertFalse(Files.exists(path));
+    }
+
+    /**
+     * A prim of triangles with per vertex and constant arrays has no general topology.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenTrianglesWithDirectArrays_hasNoTopology() throws Exception {
+        model = read(meshWith("""
+                        uniform token orientation = "rightHanded"
+                        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1)] (interpolation = "varying")
+                        color3f[] primvars:displayColor = [(1, 0, 0)]
+                """));
+
+        final var primitive = model.getPrimitives().getFirst();
+        assertNull(primitive.topology());
+        assertEquals(USDAModel.Interpolation.VERTEX, primitive.normals().interpolation());
+        assertTrue(primitive.colors().constant());
+    }
+
+    /**
+     * Faces of any size are counted, those with fewer than 3 corners included.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenPolygons_describesTopology() throws Exception {
+        model = read(prim("Mesh", SQUARE + "int[] faceVertexCounts = [4, 2, 3]\n"
+                + "int[] faceVertexIndices = [0, 1, 3, 2, 0, 1, 1, 3, 2]"));
+
+        final var topology = model.getPrimitives().getFirst().topology();
+        assertEquals(POLYGON_FACES, topology.faces());
+        assertEquals(POLYGON_CORNERS, topology.corners());
+        assertEquals(TRIANGLE, topology.triangles());
+        assertFalse(topology.leftHanded());
+        assertTrue(topology.subsets().isEmpty());
+        assertArrayEquals(new int[]{4, 2, 3}, ints(topology.countsOffset(), TRIANGLE));
+    }
+
+    /**
+     * A left-handed mesh of triangles needs the general topology.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenLeftHanded_describesTopology() throws Exception {
+        model = read(meshWith("""
+                        uniform token orientation = "leftHanded"
+                """));
+
+        final var topology = model.getPrimitives().getFirst().topology();
+        assertTrue(topology.leftHanded());
+        assertEquals(1, topology.triangles());
+    }
+
+    /**
+     * {@code faceVarying} and {@code uniform} arrays keep their interpolation and need the general topology.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenFaceVaryingAndUniform_keepsInterpolation() throws Exception {
+        model = read(meshWith("""
+                        texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (interpolation = "faceVarying")
+                        float[] primvars:foo = [7] (interpolation = "uniform")
+                """));
+
+        final var primitive = model.getPrimitives().getFirst();
+        assertEquals(USDAModel.Interpolation.FACE_VARYING, primitive.textureCoordinates().interpolation());
+        assertNull(primitive.textureCoordinates().indices());
+        assertEquals(USDAModel.Interpolation.UNIFORM, primitive.attributes().getFirst().array().interpolation());
+        assertNotNull(primitive.topology());
+    }
+
+    /**
+     * Indices of a primvar are staged, whether they come before or after its values.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenIndexedBeforeAndAfterValues_stagesIndices() throws Exception {
+        model = read(meshWith("""
+                        int[] primvars:st:indices = [1, 0, 1]
+                        texCoord2f[] primvars:st = [(0, 0), (1, 0)] (interpolation = "faceVarying")
+                        float[] primvars:foo = [5, 6] (interpolation = "vertex")
+                        int[] primvars:foo:indices = [0, 1, 0]
+                """));
+
+        final var primitive = model.getPrimitives().getFirst();
+        assertArrayEquals(new int[]{1, 0, 1}, ints(primitive.textureCoordinates().indices()));
+        assertArrayEquals(new int[]{0, 1, 0}, ints(primitive.attributes().getFirst().array().indices()));
+        assertNotNull(primitive.topology());
+    }
+
+    /**
+     * An indexed constant array is the element that its index gives, and needs no general topology.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenIndexedConstant_resolvesElement() throws Exception {
+        model = read(meshWith("""
+                        color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0)]
+                        int[] primvars:displayColor:indices = [1]
+                """));
+
+        final var primitive = model.getPrimitives().getFirst();
+        assertTrue(primitive.colors().constant());
+        assertNull(primitive.colors().indices());
+        assertArrayEquals(new float[]{0, 1, 0}, floats(primitive.colors()));
+        assertNull(primitive.topology());
+    }
+
+    /**
+     * Extra primvars with an {@code elementSize} other than 1, or constant with several elements, are ignored.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenExtraPrimvarDoesNotFitVertex_ignoresIt() throws Exception {
+        model = read(meshWith("""
+                        float[] primvars:weights = [1, 0, 1, 0, 1, 0] (
+                            elementSize = 2
+                            interpolation = "vertex"
+                        )
+                        float[] primvars:pair = [1, 2]
+                        float[] primvars:kept = [1] (elementSize = 1)
+                """));
+
+        final var attributes = model.getPrimitives().getFirst().attributes();
+        assertEquals(1, attributes.size());
+        assertEquals("kept", attributes.getFirst().name());
+    }
+
+    /**
+     * {@code normal3f[] primvars:normals} wins over {@code normals}, and another type is an extra attribute.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenPrimvarNormals_winOverNormals() throws Exception {
+        model = read(meshWith("""
+                        normal3f[] primvars:normals = [(1, 0, 0)]
+                        normal3f[] normals = [(0, 0, 1), (0, 0, 1)]
+                """));
+        final var primitive = model.getPrimitives().getFirst();
+        assertArrayEquals(new float[]{1, 0, 0}, floats(primitive.normals()));
+        assertTrue(primitive.attributes().isEmpty());
+        model.close();
+
+        model = read(meshWith("""
+                        float3[] primvars:normals = [(1, 0, 0)]
+                """));
+        assertNull(model.getPrimitives().getFirst().normals());
+        assertEquals("normals", model.getPrimitives().getFirst().attributes().getFirst().name());
+    }
+
+    /**
+     * Material subsets of faces are kept with their materials, and other subsets are ignored.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenGeomSubsets_keepsMaterialSubsets() throws Exception {
+        model = read(START + """
+                    def Mesh "m"
+                    {
+                        int[] faceVertexCounts = [3, 3]
+                        int[] faceVertexIndices = [0, 1, 2, 2, 1, 0]
+                        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                        def GeomSubset "a"
+                        {
+                            uniform token elementType = "face"
+                            uniform token familyName = "materialBind"
+                            int[] indices = [1, 0]
+                            rel material:binding = </Root/Material>
+                        }
+                        def GeomSubset "b"
+                        {
+                            uniform token familyName = "materialBind"
+                            int[] indices = [0, 1]
+                            rel material:binding = </Root/Material>
+                        }
+                        def GeomSubset "points"
+                        {
+                            uniform token elementType = "point"
+                            uniform token familyName = "materialBind"
+                            int[] indices = [9]
+                            rel material:binding = </Root/Material>
+                        }
+                        def GeomSubset "other"
+                        {
+                            int[] indices = [9]
+                            rel material:binding = </Root/Material>
+                        }
+                        def GeomSubset "unbound"
+                        {
+                            uniform token familyName = "materialBind"
+                            int[] indices = [9]
+                        }
+                    }
+                """ + material("", "") + END);
+
+        final var primitive = model.getPrimitives().getFirst();
+        assertNull(primitive.materialPath());
+        final var subsets = primitive.topology().subsets();
+        assertEquals(2, subsets.size());
+        assertEquals(2, subsets.getFirst().count());
+        assertFalse(subsets.getFirst().ascending());
+        assertTrue(subsets.getLast().ascending());
+        assertEquals(MATERIAL_PATH, subsets.getFirst().materialPath());
+        assertArrayEquals(new int[]{1, 0}, ints(subsets.getFirst().offset(), 2));
+        assertNotNull(model.getMaterials().get(MATERIAL_PATH));
+    }
+
+    /**
+     * A face index of a subset that is out of range, and a material of a subset that does not exist, fail.
+     */
+    @Test
+    void read_whenSubsetIsInvalid_throwsGeometryDataException() {
+        final var subset = """
+                        def GeomSubset "a"
+                        {
+                            uniform token familyName = "materialBind"
+                            int[] indices = [%s]
+                            rel material:binding = </Root/Material>
+                        }
+                """;
+        final var range = failure(meshWith(subset.formatted("0, 1")));
+        final var material = failure(meshWith(subset.formatted("0")));
+
+        assertTrue(range.contains("/Root/m/a has the face 1 and there are 1 faces"));
+        assertTrue(material.contains("/Root/m/a"));
+        assertTrue(material.contains("is not a Material prim"));
+    }
+
+    /**
+     * Uniform arrays of points are constant, and face varying ones are per point, so they stay direct.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenPointsWithUniformAndFaceVarying_normalizesInterpolation() throws Exception {
+        model = read(prim("Points", SQUARE
+                + "float[] primvars:a = [1] (interpolation = \"uniform\")\n"
+                + "float[] primvars:b = [1, 2, 3, 4] (interpolation = \"faceVarying\")"));
+
+        final var primitive = model.getPrimitives().getFirst();
+        assertTrue(primitive.attributes().getFirst().array().constant());
+        assertEquals(USDAModel.Interpolation.VERTEX, primitive.attributes().getLast().array().interpolation());
+        assertNull(primitive.topology());
+    }
+
+    /**
+     * A curve with a uniform array, one element for each segment, needs the general topology.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenCurveWithUniformArray_describesTopology() throws Exception {
+        model = read(prim("BasisCurves", SQUARE + "int[] curveVertexCounts = [2, 2]\n"
+                + "uniform token type = \"linear\"\n"
+                + "float[] primvars:a = [1, 2] (interpolation = \"uniform\")"));
+
+        final var topology = model.getPrimitives().getFirst().topology();
+        assertEquals(2, topology.faces());
+        assertEquals(MATRIX, topology.corners());
+        assertEquals(-1, topology.countsOffset());
+    }
+
+    /**
+     * Transform operations are composed in their order, and a reset ignores the ancestors.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenTransformOperationsAndReset_composesThem() throws Exception {
+        model = read(START + """
+                    double3 xformOp:translate = (10, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                    def Xform "a"
+                    {
+                        float3 xformOp:scale = (2, 2, 2)
+                        double3 xformOp:translate = (0, 5, 0)
+                        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+                """ + MESH + """
+                    }
+                    def Xform "b"
+                    {
+                        double3 xformOp:translate = (0, 5, 0)
+                        uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate"]
+                """ + MESH + """
+                    }
+                """ + END);
+
+        final var composed = apply(model.getPrimitives().getFirst().transform(), 1, 0, 0);
+        assertEquals(COMPOSED_X, composed[0], TOLERANCE);
+        assertEquals(TRANSLATION, composed[1], TOLERANCE);
+        final var reset = apply(model.getPrimitives().getLast().transform(), 1, 0, 0);
+        assertEquals(1.0, reset[0], TOLERANCE);
+        assertEquals(TRANSLATION, reset[1], TOLERANCE);
+    }
+
+    /**
+     * Long arrays that are not numeric and are not needed are skipped.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenLongNonNumericArray_skipsIt() throws Exception {
+        final var flags = "true, ".repeat(USDAParser.MAX_IN_MEMORY_ELEMENTS + 1);
+        model = read(meshWith("bool[] primvars:sharp_face = [" + flags + "true]\n"));
+
+        assertEquals(1, model.getPrimitives().size());
     }
 
     /**
@@ -1434,6 +1766,19 @@ class USDASceneReaderTest {
     private float[] floats(final USDAModel.StagedArray array) throws Exception {
         model.getStaging().openFileAccess();
         return model.getStaging().readFloats(array.offset(), (int) array.count());
+    }
+
+    /**
+     * Reads integers of the staging.
+     *
+     * @param offset position of the first one.
+     * @param count  number of integers.
+     * @return the values.
+     * @throws Exception if the staging cannot be read.
+     */
+    private int[] ints(final long offset, final int count) throws Exception {
+        model.getStaging().openFileAccess();
+        return model.getStaging().readInts(offset, Integer.BYTES, count);
     }
 
     /**

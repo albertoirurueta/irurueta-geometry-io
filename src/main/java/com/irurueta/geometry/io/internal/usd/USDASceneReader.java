@@ -35,34 +35,45 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * Reads the structure of a USDA layer written by {@link USDALayerWriter} (and the usual layers around that subset) into
  * a {@link USDAModel}, without building chunks: that is done later from the model.
  * <p>
  * It is a handler of {@link USDAParser}. The numeric arrays of {@code Mesh}, {@code Points} and linear
- * {@code BasisCurves} prims ({@code points}, {@code normals}, {@code primvars:st}, {@code primvars:st1},
- * {@code primvars:displayColor}, {@code primvars:displayOpacity}, any other float primvar and
- * {@code faceVertexIndices}) are staged, value by value, in one {@link ChunkStaging}; {@code faceVertexCounts} and
- * {@code curveVertexCounts} are checked while they are read and never kept. The heap only holds the structure: one
- * small record for each prim.
+ * {@code BasisCurves} prims ({@code points}, {@code normals}, {@code primvars:normals}, {@code primvars:st},
+ * {@code primvars:st1}, {@code primvars:displayColor}, {@code primvars:displayOpacity}, any other float primvar, the
+ * indices of the primvars, {@code faceVertexCounts}, {@code faceVertexIndices} and the face indices of the
+ * {@code GeomSubset} prims) are staged, value by value, in one {@link ChunkStaging}; {@code curveVertexCounts} are
+ * checked while they are read and never kept. The heap only holds the structure: one small record for each prim.
  * <p>
- * {@code Xform}, {@code Scope} and typeless prims are traversed, and the {@code xformOp:transform} of each of them is
- * composed with the one of its ancestors (matrices with row vectors in the file, as {@code USDChunkWriter} writes them)
- * with {@link GLTFScene#multiply(double[], double[])}. Prims of any other type, with their descendants, and
- * {@code over} and {@code class} prims are skipped. A {@code Material} prim and the {@code Shader} prims in it are read
- * as a network, and {@link USDAMaterialBuilder} turns the networks that geometry prims are bound to into
- * {@link Material}s, one for each network, shared by its prims.
+ * Faces of any size are read, faces with fewer than 3 corners having no triangles, with every interpolation
+ * ({@code vertex}, {@code varying}, {@code faceVarying}, {@code uniform} and {@code constant}), indexed primvars,
+ * {@code leftHanded} meshes and the {@code GeomSubset} children of a mesh that bind a material to some of its faces
+ * ({@code elementType = "face"} and {@code familyName = "materialBind"}; other subsets are ignored). A prim that needs
+ * more than what a chunk can be built from has a {@linkplain USDAModel.Primitive#topology() topology}. Primvars other
+ * than the standard ones are ignored if their {@code elementSize} is not 1 or if they are constant and have several
+ * elements. {@code normal3f[] primvars:normals} wins over {@code normals}. Arrays that are not numeric are skipped,
+ * except {@code xformOpOrder}. Subdivision surfaces are read as their control mesh: {@code subdivisionScheme} is not
+ * used. {@code holeIndices} are not used either, and a material bound to an ancestor of a prim is not inherited.
+ * <p>
+ * {@code Xform}, {@code Scope} and typeless prims are traversed, and the transform of each of them, given by
+ * {@link USDATransform}, is composed with the one of its ancestors with
+ * {@link GLTFScene#multiply(double[], double[])}, unless it resets the stack. Prims of any other type, with their
+ * descendants, and {@code over} and {@code class} prims are skipped. A {@code Material} prim and the {@code Shader}
+ * prims in it are read as a network, and {@link USDAMaterialBuilder} turns the networks that geometry prims and their
+ * subsets are bound to into {@link Material}s, one for each network, shared by its prims.
  * <p>
  * The reader fails with a {@link GeometryDataException} that tells the path of the prim and the line, and that names
- * what is not supported, on: USDC layers, {@code faceVarying} and {@code uniform} primvars, indexed primvars, faces
- * that are not triangles, curves that are not linear or whose segments have more than two points, transform operations
- * other than {@code xformOp:transform}, and (through {@link USDAParser}) references, payloads, variants, time samples
- * and the other composition arcs. {@code interpolation = "constant"} is accepted: the array has one element and is
- * flagged {@linkplain USDAModel.StagedArray#constant() constant}, to be expanded when the chunk is built. The units and
- * the up axis that the layer does not declare are the fallbacks of USD ({@value #FALLBACK_METERS_PER_UNIT} and
- * {@code Y}).
+ * what is wrong or not supported, on: USDC layers, arrays whose length does not match their interpolation, unknown
+ * interpolations, indices out of range, curves that are not linear or whose segments have more than two points,
+ * transform operations that are missing, not supported or have no inverse, and (through {@link USDAParser}) references,
+ * payloads, variants, time samples and the other composition arcs. The units and the up axis that the layer does not
+ * declare are the fallbacks of USD ({@value #FALLBACK_METERS_PER_UNIT} and {@code Y}).
  * <p>
  * Instances read one layer: {@link #read(InputStream)} is called once.
  */
@@ -107,11 +118,6 @@ public final class USDASceneReader implements USDAParser.Handler {
      * Components of the largest tuple of an extra attribute.
      */
     private static final int XYZW = 4;
-
-    /**
-     * Number of values of a matrix.
-     */
-    private static final int MATRIX_VALUES = 16;
 
     /**
      * Type of a vector.
@@ -159,11 +165,6 @@ public final class USDASceneReader implements USDAParser.Handler {
     private static final String PATH_SEPARATOR = "/";
 
     /**
-     * Fallback of the interpolation of a primvar.
-     */
-    private static final String VARYING = "varying";
-
-    /**
      * Prefix of the description of an array in messages.
      */
     private static final String ARRAY_PREFIX = "Array '";
@@ -192,6 +193,21 @@ public final class USDASceneReader implements USDAParser.Handler {
      * Closing parenthesis.
      */
     private static final String CLOSE = ")";
+
+    /**
+     * Text between the number of elements of an array and the expected one.
+     */
+    private static final String MUST_HAVE = " elements and must have ";
+
+    /**
+     * Text before the number of what exists, when an index is out of range.
+     */
+    private static final String AND_THERE_ARE = " and there are ";
+
+    /**
+     * Text before the position of a count that is wrong.
+     */
+    private static final String AT_THE_POSITION = " at the position ";
 
     /**
      * Components of each type of array of floats.
@@ -273,6 +289,11 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     @Override
+    public boolean isArraySkipped(final String type, final String name) {
+        return !USDFormat.ATTR_XFORM_OP_ORDER.equals(name);
+    }
+
+    @Override
     public void beginPrim(final String specifier, final String typeName, final String name,
                           final Map<String, Object> metadata) throws GeometryDataException {
         final var parent = stack.peek();
@@ -281,7 +302,8 @@ public final class USDASceneReader implements USDAParser.Handler {
             skipped++;
             return;
         }
-        final var node = new Node(parent, (parent != null ? parent.path : "") + PATH_SEPARATOR + name, kind);
+        final var node = new Node(parent, (parent != null ? parent.path : "") + PATH_SEPARATOR + name, kind,
+                new USDATransform(this::error));
         switch (kind) {
             case GEOMETRY -> {
                 final var type = switch (typeName) {
@@ -293,6 +315,7 @@ public final class USDASceneReader implements USDAParser.Handler {
                 node.geometry = new Geometry(type, node, display instanceof String text && !text.isEmpty() ? text
                         : name);
             }
+            case SUBSET -> node.subset = new Subset(node.path);
             case MATERIAL -> node.shaders = new LinkedHashMap<>();
             default -> {
                 // containers and shaders have no more to prepare
@@ -316,16 +339,26 @@ public final class USDASceneReader implements USDAParser.Handler {
             }
             return;
         }
-        if (name.startsWith(XFORM_OP_PREFIX) || USDFormat.ATTR_XFORM_OP_ORDER.equals(name)) {
-            readTransformAttribute(node, name, value);
+        if (node.kind == Kind.SUBSET) {
+            if (USDFormat.ATTR_ELEMENT_TYPE.equals(name)) {
+                node.subset.faces = value == null || USDFormat.ELEMENT_TYPE_FACE.equals(value);
+            } else if (USDFormat.ATTR_FAMILY_NAME.equals(name)) {
+                node.subset.materialBind = USDFormat.FAMILY_MATERIAL_BIND.equals(value);
+            }
+            return;
+        }
+        if (USDFormat.ATTR_XFORM_OP_ORDER.equals(name)) {
+            node.transform.setOrder(value);
+        } else if (name.startsWith(XFORM_OP_PREFIX)) {
+            node.transform.put(name, value);
         } else if (node.kind == Kind.GEOMETRY) {
             final var geometry = node.geometry;
             if (USDFormat.ATTR_DOUBLE_SIDED.equals(name)) {
                 geometry.doubleSided = isTrue(value);
             } else if (USDFormat.ATTR_CURVE_TYPE.equals(name) && geometry.type == PrimitiveType.LINES) {
                 geometry.curveType = value instanceof String text ? text : null;
-            } else {
-                checkNotIndexed(name);
+            } else if (USDFormat.ATTR_ORIENTATION.equals(name) && geometry.type == PrimitiveType.TRIANGLES) {
+                geometry.leftHanded = USDFormat.ORIENTATION_LEFT_HANDED.equals(value);
             }
         }
     }
@@ -334,29 +367,42 @@ public final class USDASceneReader implements USDAParser.Handler {
     public USDAParser.ArraySink arrayAttribute(final String type, final String name, final boolean uniform)
             throws GeometryDataException {
         final var node = stack.peek();
-        if (skipped > 0 || node == null || node.kind != Kind.GEOMETRY) {
+        if (skipped > 0 || node == null) {
+            return null;
+        }
+        if (node.kind == Kind.SUBSET) {
+            return USDFormat.ATTR_INDICES.equals(name)
+                    ? integers(type, name, array -> node.subset.indices = array) : null;
+        }
+        if (node.kind != Kind.GEOMETRY) {
             return null;
         }
         final var geometry = node.geometry;
-        checkNotIndexed(name);
+        if (name.startsWith(USDFormat.PRIMVAR_PREFIX) && name.endsWith(INDICES_SUFFIX)) {
+            final var primvar = name.substring(0, name.length() - INDICES_SUFFIX.length());
+            return integers(type, name, array -> geometry.primvarIndices.put(primvar, array));
+        }
+        if (USDFormat.PRIMVAR_NORMALS.equals(name) && USDFormat.TYPE_NORMAL3F_ARRAY.equals(type)) {
+            return floats(type, name, XYZ, USDAModel.Interpolation.CONSTANT, array -> geometry.primvarNormals = array);
+        }
         return switch (name) {
             case USDFormat.ATTR_POINTS -> floats(type, name, XYZ, null, array -> geometry.points = array);
-            case USDFormat.ATTR_NORMALS -> floats(type, name, XYZ, USDFormat.INTERPOLATION_VERTEX,
+            case USDFormat.ATTR_NORMALS -> floats(type, name, XYZ, USDAModel.Interpolation.VERTEX,
                     array -> geometry.normals = array);
-            case USDFormat.PRIMVAR_ST -> floats(type, name, UV, USDFormat.INTERPOLATION_CONSTANT,
+            case USDFormat.PRIMVAR_ST -> floats(type, name, UV, USDAModel.Interpolation.CONSTANT,
                     array -> geometry.textureCoordinates = array);
-            case USDFormat.PRIMVAR_ST1 -> floats(type, name, UV, USDFormat.INTERPOLATION_CONSTANT,
+            case USDFormat.PRIMVAR_ST1 -> floats(type, name, UV, USDAModel.Interpolation.CONSTANT,
                     array -> geometry.secondTextureCoordinates = array);
-            case USDFormat.PRIMVAR_DISPLAY_COLOR -> floats(type, name, XYZ, USDFormat.INTERPOLATION_CONSTANT,
+            case USDFormat.PRIMVAR_DISPLAY_COLOR -> floats(type, name, XYZ, USDAModel.Interpolation.CONSTANT,
                     array -> geometry.colors = array);
-            case USDFormat.PRIMVAR_DISPLAY_OPACITY -> floats(type, name, SCALAR, USDFormat.INTERPOLATION_CONSTANT,
+            case USDFormat.PRIMVAR_DISPLAY_OPACITY -> floats(type, name, SCALAR, USDAModel.Interpolation.CONSTANT,
                     array -> geometry.opacities = array);
             case USDFormat.ATTR_FACE_VERTEX_INDICES -> geometry.type == PrimitiveType.TRIANGLES
-                    ? indices(type, geometry) : null;
+                    ? integers(type, name, array -> geometry.indices = array) : null;
             case USDFormat.ATTR_FACE_VERTEX_COUNTS -> geometry.type == PrimitiveType.TRIANGLES
-                    ? counts(type, name, TRIANGLE_SIZE, geometry) : null;
+                    ? faceCounts(type, geometry) : null;
             case USDFormat.ATTR_CURVE_VERTEX_COUNTS -> geometry.type == PrimitiveType.LINES
-                    ? counts(type, name, SEGMENT_SIZE, geometry) : null;
+                    ? curveCounts(type, geometry) : null;
             default -> otherArray(type, name, geometry);
         };
     }
@@ -377,10 +423,15 @@ public final class USDASceneReader implements USDAParser.Handler {
     @Override
     public void relationship(final String name, final List<String> targets) {
         final var node = stack.peek();
-        if (skipped == 0 && node != null && node.kind == Kind.GEOMETRY
-                && USDFormat.REL_MATERIAL_BINDING.equals(name) && !targets.isEmpty()) {
+        if (skipped > 0 || node == null || !USDFormat.REL_MATERIAL_BINDING.equals(name) || targets.isEmpty()) {
+            return;
+        }
+        if (node.kind == Kind.GEOMETRY) {
             node.geometry.materialPath = targets.getFirst();
             node.geometry.materialLine = parser.getLine();
+        } else if (node.kind == Kind.SUBSET) {
+            node.subset.materialPath = targets.getFirst();
+            node.subset.materialLine = parser.getLine();
         }
     }
 
@@ -390,9 +441,17 @@ public final class USDASceneReader implements USDAParser.Handler {
             skipped--;
             return;
         }
+        // the transform is composed while the prim is open, so that errors tell its path
+        final var open = stack.peek();
+        open.local = open.transform.matrix();
         final var node = stack.pop();
         switch (node.kind) {
             case GEOMETRY -> endGeometry(node.geometry);
+            case SUBSET -> {
+                if (node.subset.isMaterialSubset()) {
+                    node.parent.geometry.subsets.add(node.subset);
+                }
+            }
             case MATERIAL -> networks.add(new USDAModel.Network(node.path, node.surface, node.shaders));
             case SHADER -> stack.peek().shaders.put(node.path, new USDAModel.Shader(node.path, node.shaderId,
                     node.inputs, node.connections));
@@ -489,18 +548,6 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
-     * Checks that an attribute is not the indices of a primvar.
-     *
-     * @param name name of the attribute.
-     * @throws GeometryDataException if it is.
-     */
-    private void checkNotIndexed(final String name) throws GeometryDataException {
-        if (name.startsWith(USDFormat.PRIMVAR_PREFIX) && name.endsWith(INDICES_SUFFIX)) {
-            throw error("Indexed primvars are not supported: " + name);
-        }
-    }
-
-    /**
      * Rejects layers in the binary (crate) encoding.
      *
      * @param input stream where the first bytes can be pushed back.
@@ -528,8 +575,12 @@ public final class USDASceneReader implements USDAParser.Handler {
         if (parent != null && parent.kind == Kind.MATERIAL) {
             return USDFormat.TYPE_SHADER.equals(typeName) ? Kind.SHADER : null;
         }
-        if (parent != null && parent.kind == Kind.SHADER) {
+        if (parent != null && (parent.kind == Kind.SHADER || parent.kind == Kind.SUBSET)) {
             return null;
+        }
+        if (parent != null && parent.kind == Kind.GEOMETRY && parent.geometry.type == PrimitiveType.TRIANGLES
+                && USDFormat.TYPE_GEOM_SUBSET.equals(typeName)) {
+            return Kind.SUBSET;
         }
         if (typeName == null) {
             return Kind.CONTAINER;
@@ -540,101 +591,6 @@ public final class USDASceneReader implements USDAParser.Handler {
             case USDFormat.TYPE_MATERIAL -> Kind.MATERIAL;
             default -> null;
         };
-    }
-
-    /**
-     * Reads {@code xformOp:transform} and {@code xformOpOrder} of a prim.
-     *
-     * @param node  open prim.
-     * @param name  name of the attribute, which starts with {@code xformOp}.
-     * @param value value, or null.
-     * @throws GeometryDataException if it is any other transform operation or the matrix is not valid.
-     */
-    private void readTransformAttribute(final Node node, final String name, final Object value)
-            throws GeometryDataException {
-        if (USDFormat.ATTR_XFORM_OP_TRANSFORM.equals(name)) {
-            if (value != null) {
-                node.local = matrixOf(value);
-            }
-        } else if (USDFormat.ATTR_XFORM_OP_ORDER.equals(name)) {
-            if (value instanceof List<?> order) {
-                for (final var operation : order) {
-                    checkOperation(operation);
-                }
-                node.transformApplies = order.size() == 1;
-            }
-        } else {
-            throw unsupportedOperation(name);
-        }
-    }
-
-    /**
-     * Checks an element of {@code xformOpOrder}.
-     *
-     * @param operation element.
-     * @throws GeometryDataException if it is not {@code xformOp:transform}.
-     */
-    private void checkOperation(final Object operation) throws GeometryDataException {
-        if (!USDFormat.ATTR_XFORM_OP_TRANSFORM.equals(operation)) {
-            throw unsupportedOperation(String.valueOf(operation));
-        }
-    }
-
-    /**
-     * Creates the exception of a transform operation that is not supported.
-     *
-     * @param operation operation.
-     * @return the exception to throw.
-     */
-    private GeometryDataException unsupportedOperation(final String operation) {
-        return error("Unsupported transform operation '" + operation + "': only " + USDFormat.ATTR_XFORM_OP_TRANSFORM
-                + " is supported");
-    }
-
-    /**
-     * Converts the value of a {@code matrix4d} to 16 numbers.
-     *
-     * @param value rows of the matrix, as given by the parser.
-     * @return the numbers in the order of the file (row by row), which for row vectors is the column-major order of
-     * the matrix with column vectors.
-     * @throws GeometryDataException if it does not have 16 finite numbers.
-     */
-    private double[] matrixOf(final Object value) throws GeometryDataException {
-        final var numbers = new ArrayList<Double>(MATRIX_VALUES);
-        flatten(value, numbers);
-        if (numbers.size() != MATRIX_VALUES) {
-            throw error(USDFormat.ATTR_XFORM_OP_TRANSFORM + " must have 16 numbers");
-        }
-        final var result = new double[MATRIX_VALUES];
-        for (var i = 0; i < MATRIX_VALUES; i++) {
-            result[i] = numbers.get(i);
-            if (!Double.isFinite(result[i])) {
-                throw error(USDFormat.ATTR_XFORM_OP_TRANSFORM + " has a value that is not finite");
-            }
-        }
-        return result;
-    }
-
-    /**
-     * Adds the numbers of nested lists, up to a limit that stops large values.
-     *
-     * @param value   number or list.
-     * @param numbers list where the numbers are added.
-     * @throws GeometryDataException if there is something that is not a number.
-     */
-    private void flatten(final Object value, final List<Double> numbers) throws GeometryDataException {
-        if (value instanceof Number number) {
-            if (numbers.size() > MATRIX_VALUES) {
-                return;
-            }
-            numbers.add(number.doubleValue());
-        } else if (value instanceof List<?> list) {
-            for (final var element : list) {
-                flatten(element, numbers);
-            }
-        } else {
-            throw error(USDFormat.ATTR_XFORM_OP_TRANSFORM + " must be a matrix of numbers");
-        }
     }
 
     /**
@@ -653,23 +609,23 @@ public final class USDASceneReader implements USDAParser.Handler {
     /**
      * Creates the sink of an array of floats that is staged.
      *
-     * @param type                  type of the attribute.
-     * @param name                  name of the attribute.
-     * @param components            components that the attribute must have.
-     * @param defaultInterpolation  interpolation when the array has none, or null if it has no interpolation.
-     * @param target                receives the position of the staged array.
+     * @param type                 type of the attribute.
+     * @param name                 name of the attribute.
+     * @param components           components that the attribute must have.
+     * @param defaultInterpolation interpolation when the array has none, or null if it has no interpolation.
+     * @param target               receives the position of the staged array.
      * @return the sink.
      * @throws GeometryDataException if the type is not supported for the attribute.
      */
     private USDAParser.ArraySink floats(final String type, final String name, final int components,
-                                        final String defaultInterpolation, final Consumer<USDAModel.StagedArray> target)
-            throws GeometryDataException {
+                                        final USDAModel.Interpolation defaultInterpolation,
+                                        final Consumer<USDAModel.StagedArray> target) throws GeometryDataException {
         final var actual = FLOAT_TYPES.get(type);
         if (actual == null || actual != components) {
             throw error(ARRAY_PREFIX + name + "' has the type " + type + " and must have " + components
                     + " components of floats");
         }
-        return new FloatSink(name, components, defaultInterpolation, target);
+        return new FloatSink(name, components, defaultInterpolation, false, target);
     }
 
     /**
@@ -687,42 +643,76 @@ public final class USDASceneReader implements USDAParser.Handler {
             return null;
         }
         final var primvar = name.substring(USDFormat.PRIMVAR_PREFIX.length());
-        return new FloatSink(name, components, USDFormat.INTERPOLATION_CONSTANT,
+        return new FloatSink(name, components, USDAModel.Interpolation.CONSTANT, true,
                 array -> geometry.attributes.add(new USDAModel.NamedArray(primvar, array)));
     }
 
     /**
-     * Creates the sink of the indices of the faces.
+     * Creates the sink of an array of indices, which is staged.
      *
-     * @param type     type of the attribute.
-     * @param geometry prim.
+     * @param type   type of the attribute.
+     * @param name   name of the attribute.
+     * @param target receives the position and the range of the staged array.
      * @return the sink.
      * @throws GeometryDataException if the type is not {@code int[]}.
      */
-    private USDAParser.ArraySink indices(final String type, final Geometry geometry) throws GeometryDataException {
-        if (!USDFormat.TYPE_INT_ARRAY.equals(type)) {
-            throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + MUST_BE_OF_TYPE
-                    + USDFormat.TYPE_INT_ARRAY);
-        }
-        return new IndexSink(geometry);
+    private USDAParser.ArraySink integers(final String type, final String name, final Consumer<Integers> target)
+            throws GeometryDataException {
+        checkIntArray(type, name);
+        return new IntegerSink(name, target);
     }
 
     /**
-     * Creates the sink of the counts of the vertices of faces or curves.
+     * Creates the sink of the counts of the vertices of the faces.
      *
      * @param type     type of the attribute.
-     * @param name     name of the attribute.
-     * @param expected the only count that is accepted.
      * @param geometry prim.
      * @return the sink.
      * @throws GeometryDataException if the type is not {@code int[]}.
      */
-    private USDAParser.ArraySink counts(final String type, final String name, final int expected,
-                                        final Geometry geometry) throws GeometryDataException {
+    private USDAParser.ArraySink faceCounts(final String type, final Geometry geometry) throws GeometryDataException {
+        checkIntArray(type, USDFormat.ATTR_FACE_VERTEX_COUNTS);
+        return new FaceCountSink(geometry);
+    }
+
+    /**
+     * Creates the sink of the counts of the points of curves.
+     *
+     * @param type     type of the attribute.
+     * @param geometry prim.
+     * @return the sink.
+     * @throws GeometryDataException if the type is not {@code int[]}.
+     */
+    private USDAParser.ArraySink curveCounts(final String type, final Geometry geometry)
+            throws GeometryDataException {
+        checkIntArray(type, USDFormat.ATTR_CURVE_VERTEX_COUNTS);
+        return new CurveCountSink(geometry);
+    }
+
+    /**
+     * Checks that an array is of integers.
+     *
+     * @param type type of the attribute.
+     * @param name name of the attribute.
+     * @throws GeometryDataException if the type is not {@code int[]}.
+     */
+    private void checkIntArray(final String type, final String name) throws GeometryDataException {
         if (!USDFormat.TYPE_INT_ARRAY.equals(type)) {
             throw error(ARRAY_PREFIX + name + MUST_BE_OF_TYPE + USDFormat.TYPE_INT_ARRAY);
         }
-        return new CountSink(name, expected, geometry);
+    }
+
+    /**
+     * Stages an integer.
+     *
+     * @param value value.
+     */
+    private void stage(final int value) {
+        try {
+            staging.putInt(value);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /**
@@ -748,15 +738,26 @@ public final class USDASceneReader implements USDAParser.Handler {
                 // points need nothing else
             }
         }
-        final var vertices = points.elements();
-        checkElements(geometry, USDFormat.ATTR_NORMALS, geometry.normals, vertices);
-        checkElements(geometry, USDFormat.PRIMVAR_ST, geometry.textureCoordinates, vertices);
-        checkElements(geometry, USDFormat.PRIMVAR_ST1, geometry.secondTextureCoordinates, vertices);
-        checkElements(geometry, USDFormat.PRIMVAR_DISPLAY_COLOR, geometry.colors, vertices);
-        checkElements(geometry, USDFormat.PRIMVAR_DISPLAY_OPACITY, geometry.opacities, vertices);
-        for (final var attribute : geometry.attributes) {
-            checkElements(geometry, USDFormat.PRIMVAR_PREFIX + attribute.name(), attribute.array(), vertices);
+        if (geometry.primvarNormals != null) {
+            geometry.normals = resolve(geometry, USDFormat.PRIMVAR_NORMALS, geometry.primvarNormals, false);
+        } else {
+            geometry.normals = resolve(geometry, USDFormat.ATTR_NORMALS, geometry.normals, false);
         }
+        geometry.textureCoordinates = resolve(geometry, USDFormat.PRIMVAR_ST, geometry.textureCoordinates, false);
+        geometry.secondTextureCoordinates = resolve(geometry, USDFormat.PRIMVAR_ST1,
+                geometry.secondTextureCoordinates, false);
+        geometry.colors = resolve(geometry, USDFormat.PRIMVAR_DISPLAY_COLOR, geometry.colors, false);
+        geometry.opacities = resolve(geometry, USDFormat.PRIMVAR_DISPLAY_OPACITY, geometry.opacities, false);
+        final var attributes = new ArrayList<USDAModel.NamedArray>(geometry.attributes.size());
+        for (final var attribute : geometry.attributes) {
+            final var array = resolve(geometry, USDFormat.PRIMVAR_PREFIX + attribute.name(), attribute.array(), true);
+            if (array != null) {
+                attributes.add(new USDAModel.NamedArray(attribute.name(), array));
+            }
+        }
+        geometry.attributes.clear();
+        geometry.attributes.addAll(attributes);
+        checkSubsets(geometry);
         geometries.add(geometry);
     }
 
@@ -774,12 +775,12 @@ public final class USDASceneReader implements USDAParser.Handler {
         if (geometry.indices == null) {
             throw error(geometry, MISSING + USDFormat.ATTR_FACE_VERTEX_INDICES);
         }
-        if (geometry.indices.count() != geometry.counted * TRIANGLE_SIZE) {
-            throw error(geometry, USDFormat.ATTR_FACE_VERTEX_INDICES + " has " + geometry.indices.count()
-                    + " values but the faces need " + geometry.counted * TRIANGLE_SIZE);
+        if (geometry.indices.count != geometry.corners) {
+            throw error(geometry, USDFormat.ATTR_FACE_VERTEX_INDICES + " has " + geometry.indices.count
+                    + " values but the faces need " + geometry.corners);
         }
-        if (geometry.maxIndex >= points.elements()) {
-            throw error(geometry, USDFormat.ATTR_FACE_VERTEX_INDICES + " refers to the vertex " + geometry.maxIndex
+        if (geometry.indices.max >= points.elements()) {
+            throw error(geometry, USDFormat.ATTR_FACE_VERTEX_INDICES + " refers to the vertex " + geometry.indices.max
                     + " but there are " + points.elements() + " points");
         }
     }
@@ -806,24 +807,87 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
-     * Checks that an array has one element for each vertex, or one for the whole prim if it is constant.
+     * Checks that an array has one element, or one index, for what its interpolation says, and that its indices are in
+     * range.
      *
-     * @param geometry prim.
+     * @param geometry prim, whose topology has been checked.
      * @param name     name of the attribute.
      * @param array    staged array, or null.
-     * @param vertices number of vertices.
-     * @throws GeometryDataException if the number of elements is not the expected one.
+     * @param optional true if a constant array with several elements is ignored instead of failing.
+     * @return the array as it is kept in the model, or null if there is none or it is ignored.
+     * @throws GeometryDataException if the number of elements or an index is not the expected one.
      */
-    private void checkElements(final Geometry geometry, final String name, final USDAModel.StagedArray array,
-                               final long vertices) throws GeometryDataException {
+    private USDAModel.StagedArray resolve(final Geometry geometry, final String name,
+                                          final USDAModel.StagedArray array, final boolean optional)
+            throws GeometryDataException {
         if (array == null) {
-            return;
+            return null;
         }
-        final var expected = array.constant() ? CONSTANT_ELEMENTS : vertices;
-        if (array.elements() != expected) {
-            throw error(geometry, ARRAY_PREFIX + name + HAS + array.elements() + " elements and must have "
-                    + expected);
+        final var interpolation = interpolationOf(geometry.type, array.interpolation());
+        final var indices = geometry.primvarIndices.get(name);
+        final var entries = indices != null ? indices.count : array.elements();
+        final var expected = switch (interpolation) {
+            case CONSTANT -> CONSTANT_ELEMENTS;
+            case VERTEX -> geometry.points.elements();
+            case UNIFORM -> geometry.counted;
+            case FACE_VARYING -> geometry.corners;
+        };
+        if (optional && interpolation == USDAModel.Interpolation.CONSTANT && entries != CONSTANT_ELEMENTS) {
+            return null;
         }
+        if (entries != expected) {
+            throw error(geometry, ARRAY_PREFIX + name + (indices != null ? INDICES_SUFFIX : "") + HAS + entries
+                    + MUST_HAVE + expected);
+        }
+        if (indices != null && indices.max >= array.elements()) {
+            throw error(geometry, ARRAY_PREFIX + name + INDICES_SUFFIX + "' has the index " + indices.max
+                    + AND_THERE_ARE + array.elements() + " elements");
+        }
+        if (interpolation == USDAModel.Interpolation.CONSTANT) {
+            // an indexed constant array is the element that its only index gives
+            final var offset = indices != null
+                    ? array.offset() + indices.max * array.components() * Float.BYTES : array.offset();
+            final var count = indices != null ? array.components() : array.count();
+            return new USDAModel.StagedArray(offset, count, array.components(), true);
+        }
+        return new USDAModel.StagedArray(array.offset(), array.count(), array.components(), interpolation,
+                indices != null ? indices.array() : null);
+    }
+
+    /**
+     * Checks that the faces of the material subsets of a mesh exist.
+     *
+     * @param geometry prim.
+     * @throws GeometryDataException if a face index is out of range.
+     */
+    private void checkSubsets(final Geometry geometry) throws GeometryDataException {
+        for (final var subset : geometry.subsets) {
+            final var indices = subset.indices;
+            if (indices.max >= geometry.counted) {
+                throw error(geometry, ARRAY_PREFIX + USDFormat.ATTR_INDICES + "' of the subset " + subset.path
+                        + " has the face " + indices.max + AND_THERE_ARE
+                        + geometry.counted + " faces");
+            }
+        }
+    }
+
+    /**
+     * Gets the interpolation of an array for the type of its prim: corners of curves and points are their points, and
+     * points have no faces, so a uniform array of them is constant.
+     *
+     * @param type          type of the primitives.
+     * @param interpolation interpolation of the file.
+     * @return interpolation that means the same.
+     */
+    private static USDAModel.Interpolation interpolationOf(final PrimitiveType type,
+                                                           final USDAModel.Interpolation interpolation) {
+        if (type != PrimitiveType.TRIANGLES && interpolation == USDAModel.Interpolation.FACE_VARYING) {
+            return USDAModel.Interpolation.VERTEX;
+        }
+        if (type == PrimitiveType.POINTS && interpolation == USDAModel.Interpolation.UNIFORM) {
+            return USDAModel.Interpolation.CONSTANT;
+        }
+        return interpolation;
     }
 
     /**
@@ -843,58 +907,133 @@ public final class USDASceneReader implements USDAParser.Handler {
         final var vertexColorsOnly = new HashSet<String>();
         final var primitives = new ArrayList<USDAModel.Primitive>(geometries.size());
         for (final var geometry : geometries) {
-            final var bound = geometry.materialPath;
-            if (bound != null && !materials.containsKey(bound) && !vertexColorsOnly.contains(bound)) {
-                final var network = byPath.get(bound);
-                if (network == null) {
-                    throw new GeometryDataException(LINE_PREFIX + geometry.materialLine + PRIM_INFIX
-                            + geometry.node.path
-                            + MESSAGE_SEPARATOR + "the material " + bound + " is not a Material prim of the layer");
-                }
-                final var material = builder.build(network);
-                if (material == null) {
-                    vertexColorsOnly.add(bound);
-                } else {
-                    materials.put(bound, material);
-                }
+            final var bindings = new ArrayList<Binding>(geometry.subsets.size() + 1);
+            if (geometry.materialPath != null) {
+                bindings.add(new Binding(geometry.materialPath, geometry.node.path, geometry.materialLine));
             }
-            if (bound != null && geometry.doubleSided && materials.containsKey(bound)) {
-                materials.get(bound).setDoubleSided(true);
+            for (final var subset : geometry.subsets) {
+                bindings.add(new Binding(subset.materialPath, subset.path, subset.materialLine));
+            }
+            buildMaterials(bindings, byPath, builder, materials, vertexColorsOnly);
+            if (geometry.doubleSided) {
+                bindings.stream().map(binding -> materials.get(binding.material())).filter(Objects::nonNull)
+                        .forEach(material -> material.setDoubleSided(true));
             }
         }
         for (final var geometry : geometries) {
-            primitives.add(primitiveOf(geometry, materials.containsKey(geometry.materialPath)));
+            primitives.add(primitiveOf(geometry, materials.keySet()));
         }
         return new USDAModel(metersPerUnit, upAxis, primitives, networks, materials, builder.getImages(), staging);
     }
 
     /**
-     * Converts a prim that was read into its record.
+     * Builds the materials of some bindings that have not been built yet.
      *
-     * @param geometry prim.
-     * @param material true if it is bound to a material that is in the model.
-     * @return the record.
+     * @param bindings         bindings of a prim and its subsets.
+     * @param networks         shader networks by the path of their material.
+     * @param builder          builder of materials.
+     * @param materials        materials built, by path.
+     * @param vertexColorsOnly paths of the materials that only show the vertex colours.
+     * @throws GeometryDataException if a material does not exist, or a texture is not supported.
      */
-    private static USDAModel.Primitive primitiveOf(final Geometry geometry, final boolean material) {
-        return new USDAModel.Primitive(geometry.type, geometry.node.path, geometry.name, globalOf(geometry.node),
-                geometry.points, geometry.normals, geometry.textureCoordinates, geometry.secondTextureCoordinates,
-                geometry.colors, geometry.opacities, geometry.indices, geometry.attributes,
-                material ? geometry.materialPath : null, geometry.doubleSided);
+    private static void buildMaterials(final List<Binding> bindings, final Map<String, USDAModel.Network> networks,
+                                       final USDAMaterialBuilder builder, final Map<String, Material> materials,
+                                       final Set<String> vertexColorsOnly) throws GeometryDataException {
+        for (final var binding : bindings) {
+            final var bound = binding.material();
+            if (materials.containsKey(bound) || vertexColorsOnly.contains(bound)) {
+                continue;
+            }
+            final var network = networks.get(bound);
+            if (network == null) {
+                throw new GeometryDataException(LINE_PREFIX + binding.line() + PRIM_INFIX + binding.prim()
+                        + MESSAGE_SEPARATOR + "the material " + bound + " is not a Material prim of the layer");
+            }
+            final var material = builder.build(network);
+            if (material == null) {
+                vertexColorsOnly.add(bound);
+            } else {
+                materials.put(bound, material);
+            }
+        }
     }
 
     /**
-     * Composes the transforms of a prim and its ancestors.
+     * Converts a prim that was read into its record.
+     *
+     * @param geometry  prim.
+     * @param materials paths of the materials that are in the model.
+     * @return the record.
+     */
+    private static USDAModel.Primitive primitiveOf(final Geometry geometry, final Set<String> materials) {
+        final var indices = geometry.indices != null ? geometry.indices.array() : null;
+        return new USDAModel.Primitive(geometry.type, geometry.node.path, geometry.name, globalOf(geometry.node),
+                geometry.points, geometry.normals, geometry.textureCoordinates, geometry.secondTextureCoordinates,
+                geometry.colors, geometry.opacities, indices, geometry.attributes,
+                materialOf(geometry.materialPath, materials), geometry.doubleSided, topologyOf(geometry, materials));
+    }
+
+    /**
+     * Gets the path of a material if it is in the model.
+     *
+     * @param path      path that is bound, or null.
+     * @param materials paths of the materials that are in the model.
+     * @return the path, or null.
+     */
+    private static String materialOf(final String path, final Set<String> materials) {
+        return path != null && materials.contains(path) ? path : null;
+    }
+
+    /**
+     * Describes the topology of a prim that cannot be turned into chunks directly.
+     *
+     * @param geometry  prim.
+     * @param materials paths of the materials that are in the model.
+     * @return the topology, or null if the arrays can be turned into chunks directly.
+     */
+    private static USDAModel.Topology topologyOf(final Geometry geometry, final Set<String> materials) {
+        final var arrays = Stream.concat(
+                Stream.of(geometry.normals, geometry.textureCoordinates, geometry.secondTextureCoordinates,
+                        geometry.colors, geometry.opacities),
+                geometry.attributes.stream().map(USDAModel.NamedArray::array));
+        final var direct = !geometry.polygons && !geometry.leftHanded && geometry.subsets.isEmpty()
+                && arrays.filter(Objects::nonNull).allMatch(USDASceneReader::isDirect);
+        if (direct) {
+            return null;
+        }
+        final var mesh = geometry.type == PrimitiveType.TRIANGLES;
+        final var subsets = geometry.subsets.stream()
+                .map(subset -> new USDAModel.MaterialSubset(subset.indices.offset, subset.indices.count,
+                        subset.indices.ascending, materialOf(subset.materialPath, materials)))
+                .toList();
+        return new USDAModel.Topology(mesh ? geometry.countsOffset : -1, Math.max(geometry.counted, 0),
+                mesh ? geometry.corners : geometry.points.elements(), geometry.triangles, geometry.leftHanded,
+                subsets);
+    }
+
+    /**
+     * Tells whether an array can be copied into a chunk.
+     *
+     * @param array staged array.
+     * @return true if it is not indexed and has one element for each point or one for the prim.
+     */
+    private static boolean isDirect(final USDAModel.StagedArray array) {
+        return array.indices() == null && (array.interpolation() == USDAModel.Interpolation.VERTEX
+                || array.interpolation() == USDAModel.Interpolation.CONSTANT);
+    }
+
+    /**
+     * Composes the transforms of a prim and its ancestors, up to the first one that resets the stack.
      *
      * @param node prim.
      * @return 4x4 matrix with column vectors, in column-major order, or null if no prim of the chain has a transform.
      */
     private static double[] globalOf(final Node node) {
-        final var parent = node.parent != null ? globalOf(node.parent) : null;
-        final var local = node.transformApplies ? node.local : null;
+        final var parent = node.parent != null && !node.transform.resetsStack() ? globalOf(node.parent) : null;
         if (parent == null) {
-            return local;
+            return node.local;
         }
-        return local == null ? parent : GLTFScene.multiply(parent, local);
+        return node.local == null ? parent : GLTFScene.multiply(parent, node.local);
     }
 
     /**
@@ -931,7 +1070,12 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * {@code Shader} inside a material.
          */
-        SHADER
+        SHADER,
+
+        /**
+         * {@code GeomSubset} inside a mesh.
+         */
+        SUBSET
     }
 
     /**
@@ -955,19 +1099,24 @@ public final class USDASceneReader implements USDAParser.Handler {
         private final Kind kind;
 
         /**
-         * Values of {@code xformOp:transform} in the order of the file, or null.
+         * Transform operations of the prim.
          */
-        private double[] local;
+        private final USDATransform transform;
 
         /**
-         * True if {@code xformOpOrder} applies {@code xformOp:transform}.
+         * Local matrix, or null. It is set when the prim ends.
          */
-        private boolean transformApplies;
+        private double[] local;
 
         /**
          * Geometry, for a geometry prim.
          */
         private Geometry geometry;
+
+        /**
+         * Subset, for a subset.
+         */
+        private Subset subset;
 
         /**
          * Path of the shader of {@code outputs:surface}, for a material.
@@ -997,14 +1146,16 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Constructor.
          *
-         * @param parent parent, or null.
-         * @param path   path of the prim.
-         * @param kind   kind of prim.
+         * @param parent    parent, or null.
+         * @param path      path of the prim.
+         * @param kind      kind of prim.
+         * @param transform transform operations of the prim.
          */
-        Node(final Node parent, final String path, final Kind kind) {
+        Node(final Node parent, final String path, final Kind kind, final USDATransform transform) {
             this.parent = parent;
             this.path = path;
             this.kind = kind;
+            this.transform = transform;
         }
     }
 
@@ -1059,9 +1210,24 @@ public final class USDASceneReader implements USDAParser.Handler {
         private USDAModel.StagedArray opacities;
 
         /**
+         * {@code primvars:normals}.
+         */
+        private USDAModel.StagedArray primvarNormals;
+
+        /**
          * Indices of the faces.
          */
-        private USDAModel.StagedArray indices;
+        private Integers indices;
+
+        /**
+         * Indices of the indexed primvars, by the name of the primvar.
+         */
+        private final Map<String, Integers> primvarIndices = new HashMap<>();
+
+        /**
+         * Material subsets.
+         */
+        private final List<Subset> subsets = new ArrayList<>();
 
         /**
          * Other primvars.
@@ -1094,9 +1260,29 @@ public final class USDASceneReader implements USDAParser.Handler {
         private long counted = -1;
 
         /**
-         * Largest index of the faces, or -1.
+         * Position of the counts of the faces.
          */
-        private long maxIndex = -1;
+        private long countsOffset;
+
+        /**
+         * Number of corners of the faces.
+         */
+        private long corners;
+
+        /**
+         * Number of triangles of the faces.
+         */
+        private long triangles;
+
+        /**
+         * True if a face is not a triangle.
+         */
+        private boolean polygons;
+
+        /**
+         * True if the faces are left-handed.
+         */
+        private boolean leftHanded;
 
         /**
          * Constructor.
@@ -1109,6 +1295,90 @@ public final class USDASceneReader implements USDAParser.Handler {
             this.type = type;
             this.node = node;
             this.name = name;
+        }
+    }
+
+    /**
+     * Staged array of indices, with its largest value.
+     *
+     * @param offset    position in bytes of the first value.
+     * @param count     number of values.
+     * @param max       largest value, or -1 if there is none.
+     * @param ascending true if the values never decrease.
+     */
+    private record Integers(long offset, long count, long max, boolean ascending) {
+
+        /**
+         * Gets the position of the array for the model.
+         *
+         * @return the staged array.
+         */
+        USDAModel.StagedArray array() {
+            return new USDAModel.StagedArray(offset, count, SCALAR, false);
+        }
+    }
+
+    /**
+     * Material that a prim or a subset is bound to.
+     *
+     * @param material path of the material.
+     * @param prim     path of the prim or subset.
+     * @param line     line of the binding.
+     */
+    private record Binding(String material, String prim, long line) {
+    }
+
+    /**
+     * Subset of the faces of a mesh while it is read.
+     */
+    private static final class Subset {
+
+        /**
+         * Path of the prim.
+         */
+        private final String path;
+
+        /**
+         * True if its elements are faces.
+         */
+        private boolean faces = true;
+
+        /**
+         * True if it is of the family that binds materials.
+         */
+        private boolean materialBind;
+
+        /**
+         * Face indices, or null.
+         */
+        private Integers indices;
+
+        /**
+         * Path of the material, or null.
+         */
+        private String materialPath;
+
+        /**
+         * Line where the material binding was read.
+         */
+        private long materialLine;
+
+        /**
+         * Constructor.
+         *
+         * @param path path of the prim.
+         */
+        Subset(final String path) {
+            this.path = path;
+        }
+
+        /**
+         * Tells whether the subset binds a material to some faces.
+         *
+         * @return true if it does.
+         */
+        boolean isMaterialSubset() {
+            return faces && materialBind && materialPath != null && indices != null && indices.count() > 0;
         }
     }
 
@@ -1130,7 +1400,12 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Interpolation when the attribute has none, or null if it has no interpolation.
          */
-        private final String defaultInterpolation;
+        private final USDAModel.Interpolation defaultInterpolation;
+
+        /**
+         * True if the array is ignored when its {@code elementSize} is not 1.
+         */
+        private final boolean optional;
 
         /**
          * Receives the position of the array.
@@ -1153,13 +1428,15 @@ public final class USDASceneReader implements USDAParser.Handler {
          * @param name                 name of the attribute.
          * @param components           components of each element.
          * @param defaultInterpolation interpolation when it is not declared, or null if it has none.
+         * @param optional             true if it is ignored when its {@code elementSize} is not 1.
          * @param target               receives the position of the array.
          */
-        FloatSink(final String name, final int components, final String defaultInterpolation,
-                  final Consumer<USDAModel.StagedArray> target) {
+        FloatSink(final String name, final int components, final USDAModel.Interpolation defaultInterpolation,
+                  final boolean optional, final Consumer<USDAModel.StagedArray> target) {
             this.name = name;
             this.components = components;
             this.defaultInterpolation = defaultInterpolation;
+            this.optional = optional;
             this.target = target;
         }
 
@@ -1179,17 +1456,34 @@ public final class USDASceneReader implements USDAParser.Handler {
                 throw error(ARRAY_PREFIX + name + HAS + count + " values, which are not whole elements of "
                         + components);
             }
-            var constant = false;
-            if (defaultInterpolation != null) {
-                final var interpolation = metadata.getOrDefault(USDFormat.META_INTERPOLATION, defaultInterpolation);
-                if (USDFormat.INTERPOLATION_CONSTANT.equals(interpolation)) {
-                    constant = true;
-                } else if (!USDFormat.INTERPOLATION_VERTEX.equals(interpolation) && !VARYING.equals(interpolation)) {
-                    throw error(ARRAY_PREFIX + name + "' has the interpolation " + interpolation
-                            + ", and only vertex and constant are supported");
-                }
+            if (optional && metadata.get(USDFormat.META_ELEMENT_SIZE) instanceof Number size
+                    && size.longValue() != CONSTANT_ELEMENTS) {
+                return;
             }
-            target.accept(new USDAModel.StagedArray(offset, count, components, constant));
+            final var interpolation = defaultInterpolation != null
+                    ? interpolationOf(metadata.get(USDFormat.META_INTERPOLATION)) : USDAModel.Interpolation.VERTEX;
+            target.accept(new USDAModel.StagedArray(offset, count, components, interpolation, null));
+        }
+
+        /**
+         * Gets the interpolation that the metadata of the array declare.
+         *
+         * @param declared value of the metadata, or null.
+         * @return the interpolation.
+         * @throws GeometryDataException if it is unknown.
+         */
+        private USDAModel.Interpolation interpolationOf(final Object declared) throws GeometryDataException {
+            if (declared == null) {
+                return defaultInterpolation;
+            }
+            return switch (String.valueOf(declared)) {
+                case USDFormat.INTERPOLATION_VERTEX, USDFormat.INTERPOLATION_VARYING ->
+                        USDAModel.Interpolation.VERTEX;
+                case USDFormat.INTERPOLATION_FACE_VARYING -> USDAModel.Interpolation.FACE_VARYING;
+                case USDFormat.INTERPOLATION_UNIFORM -> USDAModel.Interpolation.UNIFORM;
+                case USDFormat.INTERPOLATION_CONSTANT -> USDAModel.Interpolation.CONSTANT;
+                default -> throw error(ARRAY_PREFIX + name + "' has the unknown interpolation " + declared);
+            };
         }
 
         /**
@@ -1213,14 +1507,19 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
-     * Sink that stages the indices of the faces.
+     * Sink that stages an array of indices, which cannot be negative, and keeps its largest value.
      */
-    private final class IndexSink implements USDAParser.ArraySink {
+    private final class IntegerSink implements USDAParser.ArraySink {
 
         /**
-         * Prim that is read.
+         * Name of the attribute.
          */
-        private final Geometry geometry;
+        private final String name;
+
+        /**
+         * Receives the position of the array.
+         */
+        private final Consumer<Integers> target;
 
         /**
          * Position of the first value.
@@ -1238,54 +1537,125 @@ public final class USDASceneReader implements USDAParser.Handler {
         private long max = -1;
 
         /**
+         * Last value received.
+         */
+        private long last;
+
+        /**
+         * True while the values do not decrease.
+         */
+        private boolean ascending = true;
+
+        /**
+         * Constructor.
+         *
+         * @param name   name of the attribute.
+         * @param target receives the position of the array.
+         */
+        IntegerSink(final String name, final Consumer<Integers> target) {
+            this.name = name;
+            this.target = target;
+        }
+
+        @Override
+        public void integer(final long value) throws GeometryDataException {
+            if (value < 0 || value > Integer.MAX_VALUE) {
+                throw error(ARRAY_PREFIX + name + "' has an invalid index: " + value);
+            }
+            stage((int) value);
+            max = Math.max(max, value);
+            ascending = ascending && value >= last;
+            last = value;
+            count++;
+        }
+
+        @Override
+        public void number(final double value) throws GeometryDataException {
+            throw error(ARRAY_PREFIX + name + NOT_INTEGER + value);
+        }
+
+        @Override
+        public void end(final Map<String, Object> metadata) {
+            target.accept(new Integers(offset, count, max, ascending));
+        }
+    }
+
+    /**
+     * Sink that stages the counts of vertices of faces, and counts their corners and triangles.
+     */
+    private final class FaceCountSink implements USDAParser.ArraySink {
+
+        /**
+         * Prim that is read.
+         */
+        private final Geometry geometry;
+
+        /**
+         * Position of the first value.
+         */
+        private final long offset = staging.position();
+
+        /**
+         * Number of counts received.
+         */
+        private long count;
+
+        /**
+         * Number of corners of the faces received.
+         */
+        private long corners;
+
+        /**
+         * Number of triangles of the faces received.
+         */
+        private long triangles;
+
+        /**
+         * True if a face is not a triangle.
+         */
+        private boolean polygons;
+
+        /**
          * Constructor.
          *
          * @param geometry prim that is read.
          */
-        IndexSink(final Geometry geometry) {
+        FaceCountSink(final Geometry geometry) {
             this.geometry = geometry;
         }
 
         @Override
         public void integer(final long value) throws GeometryDataException {
             if (value < 0 || value > Integer.MAX_VALUE) {
-                throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + "' has an invalid index: " + value);
+                throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_COUNTS + "' has the invalid count " + value
+                        + AT_THE_POSITION + count);
             }
-            try {
-                staging.putInt((int) value);
-            } catch (final IOException e) {
-                throw new UncheckedIOException(e);
-            }
-            max = Math.max(max, value);
+            stage((int) value);
+            corners += value;
+            triangles += Math.max(value - (TRIANGLE_SIZE - 1), 0);
+            polygons = polygons || value != TRIANGLE_SIZE;
             count++;
         }
 
         @Override
         public void number(final double value) throws GeometryDataException {
-            throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + NOT_INTEGER + value);
+            throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_COUNTS + NOT_INTEGER + value);
         }
 
         @Override
         public void end(final Map<String, Object> metadata) {
-            geometry.indices = new USDAModel.StagedArray(offset, count, SCALAR, false);
-            geometry.maxIndex = max;
+            geometry.countsOffset = offset;
+            geometry.counted = count;
+            geometry.corners = corners;
+            geometry.triangles = triangles;
+            geometry.polygons = polygons;
         }
     }
 
     /**
-     * Sink that checks the counts of vertices of faces or curves, without keeping them.
+     * Sink that checks the counts of points of curves, without keeping them.
      */
-    private final class CountSink implements USDAParser.ArraySink {
-
-        /**
-         * Name of the attribute.
-         */
-        private final String name;
-
-        /**
-         * The only count that is accepted.
-         */
-        private final int expected;
+    private final class CurveCountSink implements USDAParser.ArraySink {
 
         /**
          * Prim that is read.
@@ -1300,29 +1670,25 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Constructor.
          *
-         * @param name     name of the attribute.
-         * @param expected the only count that is accepted.
          * @param geometry prim that is read.
          */
-        CountSink(final String name, final int expected, final Geometry geometry) {
-            this.name = name;
-            this.expected = expected;
+        CurveCountSink(final Geometry geometry) {
             this.geometry = geometry;
         }
 
         @Override
         public void integer(final long value) throws GeometryDataException {
-            if (value != expected) {
-                throw error(ARRAY_PREFIX + name + "' has the count " + value + " at the position " + count
-                        + " and only " + expected + " is supported (" + (expected == TRIANGLE_SIZE ? "triangles"
-                        : "linear curves of segments") + CLOSE);
+            if (value != SEGMENT_SIZE) {
+                throw error(ARRAY_PREFIX + USDFormat.ATTR_CURVE_VERTEX_COUNTS + "' has the count " + value
+                        + AT_THE_POSITION + count + " and only " + SEGMENT_SIZE
+                        + " is supported (linear curves of segments)");
             }
             count++;
         }
 
         @Override
         public void number(final double value) throws GeometryDataException {
-            throw error(ARRAY_PREFIX + name + NOT_INTEGER + value);
+            throw error(ARRAY_PREFIX + USDFormat.ATTR_CURVE_VERTEX_COUNTS + NOT_INTEGER + value);
         }
 
         @Override

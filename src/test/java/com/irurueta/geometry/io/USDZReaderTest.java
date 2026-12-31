@@ -28,6 +28,9 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.IntFunction;
+import java.util.function.IntUnaryOperator;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -129,6 +132,100 @@ class USDZReaderTest {
                 point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
             }
             """;
+
+    /**
+     * A mesh with a quad.
+     */
+    private static final String HAND_QUAD = """
+            def Mesh "q"
+            {
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+                point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+            }
+            """;
+
+    /**
+     * Positions of the points of two quads that share an edge.
+     */
+    private static final float[][] TWO_QUADS_POINTS = {
+            {0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {2, 0, 0}, {2, 1, 0}
+    };
+
+    /**
+     * Point of each corner of two quads that share an edge.
+     */
+    private static final int[] TWO_QUADS_CORNERS = {0, 1, 2, 3, 1, 4, 5, 2};
+
+    /**
+     * Corner of each corner of the triangles of two quads.
+     */
+    private static final int[] TWO_QUADS_TRIANGLES = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+
+    /**
+     * Number of corners of a quad.
+     */
+    private static final int QUAD_CORNERS = 4;
+
+    /**
+     * Value of the second coordinate of the texture coordinates of the tests.
+     */
+    private static final float V = 0.5f;
+
+    /**
+     * Value of the second coordinate of the second texture coordinates of the tests.
+     */
+    private static final float SECOND_V = 1.5f;
+
+    /**
+     * Value of the green component of the colors of the tests.
+     */
+    private static final float GREEN = 0.25f;
+
+    /**
+     * Divisor that gives the opacity of an element.
+     */
+    private static final float OPACITY_DIVISOR = 10.0f;
+
+    /**
+     * Value of the extra attribute of the first element.
+     */
+    private static final float EXTRA_BASE = 100.0f;
+
+    /**
+     * Number of quads of the strip that is returned in several chunks.
+     */
+    private static final int STRIP_QUADS = 4;
+
+    /**
+     * Number of extra indexed primvars with which a corner needs too many indices.
+     */
+    private static final int TOO_MANY_PRIMVARS = 32;
+
+    /**
+     * Scene written by hand in the form that another tool exports, with Z up and centimeters.
+     */
+    private static final String OTHER_TOOL_SCENE = "usd/authored-static-scene.usda";
+
+    /**
+     * The same scene written as glTF, which has Y up and meters.
+     */
+    private static final String OTHER_TOOL_GLTF = "gltf/authored-static-scene.gltf";
+
+    /**
+     * Unit declared by the scene of another tool.
+     */
+    private static final double OTHER_TOOL_METERS_PER_UNIT = 0.01;
+
+    /**
+     * Triangles of the scene of another tool: two for each of the six faces of a box and of a floor.
+     */
+    private static final int OTHER_TOOL_TRIANGLES = 14;
+
+    /**
+     * Tolerance to compare positions of the scene of another tool, in meters.
+     */
+    private static final double POSITION_TOLERANCE = 1e-5;
 
     /**
      * Folder for the files that tests create.
@@ -765,6 +862,630 @@ class USDZReaderTest {
     }
 
     /**
+     * Checks that a quad and a pentagon are triangulated.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenQuadAndPentagon_returnsTriangles() throws Exception {
+        final var file = layer("polygons.usda", START + """
+                def Mesh "m"
+                {
+                    int[] faceVertexCounts = [4, 5]
+                    int[] faceVertexIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (3, 0, 0), (3.5, 1, 0),
+                        (2.5, 2, 0), (1.5, 1, 0)]
+                }
+                """);
+
+        try (var reader = new USDZReader(file)) {
+            final var chunks = readAll(reader);
+
+            assertEquals(1, chunks.size());
+            assertEquals("m", chunks.getFirst().getName());
+            assertEquals(PrimitiveType.TRIANGLES, chunks.getFirst().getPrimitiveType());
+            assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 4, 7, 8},
+                    chunks.getFirst().getIndicesData());
+            assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 2, 0, 0, 3, 0, 0, 3.5f, 1, 0,
+                    2.5f, 2, 0, 1.5f, 1, 0}, chunks.getFirst().getVerticesCoordinatesData(), DELTA);
+            assertFalse(reader.hasTemporaryFiles());
+        }
+    }
+
+    /**
+     * Checks the data of arrays with one element for each point.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenVertexInterpolation_returnsElementOfEachPoint() throws Exception {
+        assertInterpolation("vertex", TWO_QUADS_POINTS.length, TWO_QUADS_POINTS.length, c -> TWO_QUADS_CORNERS[c]);
+    }
+
+    /**
+     * Checks that varying arrays are read as vertex ones.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenVaryingInterpolation_returnsElementOfEachPoint() throws Exception {
+        assertInterpolation("varying", TWO_QUADS_POINTS.length, TWO_QUADS_POINTS.length, c -> TWO_QUADS_CORNERS[c]);
+    }
+
+    /**
+     * Checks the data of arrays with one element for each corner, whose corners are not shared.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenFaceVaryingInterpolation_returnsElementOfEachCorner() throws Exception {
+        assertInterpolation("faceVarying", TWO_QUADS_CORNERS.length, TWO_QUADS_CORNERS.length, c -> c);
+    }
+
+    /**
+     * Checks the data of arrays with one element for each face, whose shared points become two vertices.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenUniformInterpolation_returnsElementOfEachFace() throws Exception {
+        assertInterpolation("uniform", 2, TWO_QUADS_CORNERS.length, c -> c / QUAD_CORNERS);
+    }
+
+    /**
+     * Checks the data of arrays with one element for the whole mesh.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenConstantInterpolation_returnsSameElementEverywhere() throws Exception {
+        assertInterpolation("constant", 1, TWO_QUADS_POINTS.length, c -> 0);
+    }
+
+    /**
+     * Checks that the faces of each subset have its material.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenTwoSubsets_returnsChunkForEachMaterial() throws Exception {
+        final var file = layer("subsets.usda", START + """
+                def Mesh "m"
+                {
+                    int[] faceVertexCounts = [4, 4]
+                    int[] faceVertexIndices = [0, 1, 2, 3, 1, 4, 5, 2]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)]
+                    def GeomSubset "first"
+                    {
+                        uniform token elementType = "face"
+                        uniform token familyName = "materialBind"
+                        int[] indices = [0]
+                        rel material:binding = </red>
+                    }
+                    def GeomSubset "second"
+                    {
+                        uniform token elementType = "face"
+                        uniform token familyName = "materialBind"
+                        int[] indices = [1]
+                        rel material:binding = </blue>
+                    }
+                }
+                """ + material("red", "(1, 0, 0)") + material("blue", "(0, 0, 1)"));
+
+        try (var reader = new USDZReader(file)) {
+            final var chunks = readAll(reader);
+
+            assertEquals(2, chunks.size());
+            assertEquals(1.0f, chunks.get(0).getMaterial().getBaseColorRed(), DELTA);
+            assertEquals(1.0f, chunks.get(1).getMaterial().getBaseColorBlue(), DELTA);
+            assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0},
+                    chunks.get(0).getVerticesCoordinatesData(), DELTA);
+            assertArrayEquals(new float[]{1, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0},
+                    chunks.get(1).getVerticesCoordinatesData(), DELTA);
+            assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, chunks.get(1).getIndicesData());
+            assertEquals("m", chunks.get(1).getName());
+        }
+    }
+
+    /**
+     * Checks that a left-handed face is returned right-handed.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenLeftHanded_returnsReversedFaces() throws Exception {
+        final var file = layer("left.usda", START + leftHandedQuad(""));
+
+        try (var reader = new USDZReader(file)) {
+            final var chunk = readAll(reader).getFirst();
+
+            assertArrayEquals(new float[]{0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0}, chunk.getVerticesCoordinatesData(),
+                    DELTA);
+            assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, chunk.getIndicesData());
+            assertFrontTowardsNegativeZ(chunk);
+        }
+    }
+
+    /**
+     * Checks that a left-handed face that is also mirrored keeps the side that it had.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenLeftHandedAndMirrored_keepsFrontSide() throws Exception {
+        final var file = layer("mirrored.usda", START + leftHandedQuad("""
+                float3 xformOp:scale = (-1, 1, 1)
+                uniform token[] xformOpOrder = ["xformOp:scale"]
+                """));
+
+        try (var reader = new USDZReader(file)) {
+            final var chunk = readAll(reader).getFirst();
+
+            assertArrayEquals(new float[]{0, 0, 0, 0, 1, 0, -1, 1, 0, -1, 0, 0},
+                    chunk.getVerticesCoordinatesData(), DELTA);
+            assertFrontTowardsNegativeZ(chunk);
+        }
+    }
+
+    /**
+     * Checks that the transforms of the ancestors are composed until a prim resets the stack.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenTransformChainWithReset_appliesIt() throws Exception {
+        final var file = layer("chain.usda", START + """
+                def Xform "a"
+                {
+                    double3 xformOp:translate = (10, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                    def Xform "b"
+                    {
+                        float3 xformOp:scale = (2, 2, 2)
+                        uniform token[] xformOpOrder = ["xformOp:scale"]
+                        def Mesh "m"
+                        {
+                            double3 xformOp:translate = (0, 1, 0)
+                            uniform token[] xformOpOrder = ["xformOp:translate"]
+                            int[] faceVertexCounts = [4]
+                            int[] faceVertexIndices = [0, 1, 2, 3]
+                            point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+                        }
+                        def Mesh "r"
+                        {
+                            double3 xformOp:translate = (0, 0, 5)
+                            uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate"]
+                            int[] faceVertexCounts = [4]
+                            int[] faceVertexIndices = [0, 1, 2, 3]
+                            point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+                        }
+                    }
+                }
+                """);
+
+        try (var reader = new USDZReader(file)) {
+            final var chunks = readAll(reader);
+
+            assertEquals(2, chunks.size());
+            assertArrayEquals(new float[]{10, 2, 0, 12, 2, 0, 12, 4, 0, 10, 4, 0},
+                    chunks.get(0).getVerticesCoordinatesData(), DELTA);
+            assertArrayEquals(new float[]{0, 0, 5, 1, 0, 5, 1, 1, 5, 0, 1, 5},
+                    chunks.get(1).getVerticesCoordinatesData(), DELTA);
+            assertFalse(chunks.get(0).isTransformAvailable());
+        }
+    }
+
+    /**
+     * Checks that a subdivision surface is read as its control mesh.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenSubdivisionSurface_returnsControlMesh() throws Exception {
+        final var file = layer("subdivision.usda", START + """
+                def Mesh "m"
+                {
+                    uniform token subdivisionScheme = "catmullClark"
+                    int[] faceVertexCounts = [4]
+                    int[] faceVertexIndices = [0, 1, 2, 3]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+                }
+                """);
+
+        try (var reader = new USDZReader(file)) {
+            final var chunks = readAll(reader);
+
+            assertEquals(1, chunks.size());
+            assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0},
+                    chunks.getFirst().getVerticesCoordinatesData(), DELTA);
+        }
+    }
+
+    /**
+     * Checks that a general prim over the limit of vertices is returned in pieces.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenPolygonsOverLimit_returnsPieces() throws Exception {
+        try (var reader = new USDZReader(layer("strip.usda", START + strip("s")))) {
+            reader.setMaxVerticesInChunk(QUAD_CORNERS);
+            final var chunks = readAll(reader);
+
+            var triangles = 0;
+            for (final var chunk : chunks) {
+                assertTrue(chunk.getVerticesCoordinatesData().length / TRIANGLE_VERTICES <= QUAD_CORNERS);
+                triangles += chunk.getIndicesData().length / TRIANGLE_VERTICES;
+            }
+            assertTrue(chunks.size() > 1);
+            assertEquals(2 * STRIP_QUADS, triangles);
+            assertFalse(reader.hasTemporaryFiles());
+        }
+    }
+
+    /**
+     * Checks that only the temporary files of one prim exist at a time.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenSeveralGeneralPrims_keepsFilesOfOnePrim() throws Exception {
+        final var before = temporaryFiles().size();
+        try (var reader = new USDZReader(layer("two.usda", START + strip("a") + strip("b")))) {
+            reader.setMaxVerticesInChunk(2 * QUAD_CORNERS + 1);
+            final var iterator = reader.read();
+            final var layerFiles = temporaryFiles().size();
+            final var counts = new ArrayList<Integer>();
+            while (iterator.hasNext()) {
+                iterator.next();
+                counts.add(temporaryFiles().size());
+            }
+
+            assertEquals(QUAD_CORNERS, counts.size());
+            assertTrue(counts.get(0) > layerFiles);
+            assertEquals(layerFiles, counts.get(1));
+            assertEquals(counts.get(0), counts.get(2));
+            assertEquals(before, counts.getLast());
+        }
+    }
+
+    /**
+     * Checks that a mesh without faces of 3 or more corners is skipped.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenMeshWithoutTriangles_skipsIt() throws Exception {
+        final var degenerate = """
+                def Mesh "d"
+                {
+                    int[] faceVertexCounts = [2]
+                    int[] faceVertexIndices = [0, 1]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0)]
+                }
+                """;
+        final var before = temporaryFiles();
+
+        try (var alone = new USDZReader(layer("alone.usda", START + degenerate));
+             var followed = new USDZReader(layer("followed.usda", START + degenerate + HAND_QUAD))) {
+            assertFalse(alone.read().hasNext());
+            assertFalse(alone.hasTemporaryFiles());
+            final var chunks = readAll(followed);
+
+            assertEquals(1, chunks.size());
+            assertEquals("q", chunks.getFirst().getName());
+        }
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that prims that need polygons and prims that do not can be mixed, and that a layer can be read twice.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenPrimsOfBothKindsReadTwice_returnsSameChunks() throws Exception {
+        final var before = temporaryFiles();
+        final var file = layer("mixed.usda", START + HAND_TRIANGLE + HAND_QUAD
+                + HAND_TRIANGLE.replace("\"m\"", "\"n\"") + HAND_QUAD.replace("\"q\"", "\"r\""));
+
+        try (var reader = new USDZReader(file)) {
+            for (var read = 0; read < 2; read++) {
+                final var chunks = readAll(reader);
+
+                assertEquals(List.of("m", "q", "n", "r"), chunks.stream().map(DataChunk::getName).toList());
+                for (var i = 0; i < chunks.size(); i++) {
+                    final var quad = i % 2 == 1;
+                    assertArrayEquals(quad ? new int[]{0, 1, 2, 0, 2, 3} : new int[]{0, 1, 2},
+                            chunks.get(i).getIndicesData());
+                    assertArrayEquals(quad ? new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0}
+                            : new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0}, chunks.get(i).getVerticesCoordinatesData(),
+                            DELTA);
+                }
+                assertFalse(reader.hasTemporaryFiles());
+            }
+        }
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that lines that need a general topology are returned with indices.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenLinesWithColorOfEachSegment_returnsIndexedLines() throws Exception {
+        final var file = layer("lines.usda", START + """
+                def BasisCurves "l"
+                {
+                    uniform token type = "linear"
+                    int[] curveVertexCounts = [2, 2]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 0, 0), (1, 1, 0)]
+                    color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0)] (interpolation = "uniform")
+                }
+                """);
+
+        try (var reader = new USDZReader(file)) {
+            final var chunks = readAll(reader);
+
+            assertEquals(1, chunks.size());
+            assertEquals(PrimitiveType.LINES, chunks.getFirst().getPrimitiveType());
+            assertArrayEquals(new int[]{0, 1, 2, 3}, chunks.getFirst().getIndicesData());
+            assertArrayEquals(new float[]{1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0},
+                    chunks.getFirst().getFloatColorData(), DELTA);
+        }
+    }
+
+    /**
+     * Checks that progress does not go back with prims of both kinds.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenGeneralPrims_progressNeverGoesBack() throws Exception {
+        final var progress = new ArrayList<Float>();
+        final var listener = mock(GeometryReaderListener.class);
+        doAnswer(invocation -> {
+            progress.add(invocation.getArgument(1));
+            return null;
+        }).when(listener).onReadProgressChange(any(), any(Float.class));
+        try (var reader = new USDZReader(layer("p.usda", START + strip("a") + HAND_TRIANGLE + strip("b")),
+                listener)) {
+            reader.setMaxVerticesInChunk(QUAD_CORNERS);
+            readAll(reader);
+        }
+
+        assertTrue(progress.size() > STRIP_QUADS);
+        for (var i = 1; i < progress.size(); i++) {
+            assertTrue(progress.get(i) >= progress.get(i - 1));
+        }
+        assertEquals(1.0f, progress.getLast(), 0.0f);
+    }
+
+    /**
+     * Checks that abandoning or closing while a general prim is being returned deletes its files.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void abandonReading_whenGeneralPrimInProgress_releasesTemporaryFiles() throws Exception {
+        final var file = layer("strip.usda", START + strip("s"));
+        final var before = temporaryFiles();
+        final var reader = new USDZReader(file);
+        reader.setMaxVerticesInChunk(QUAD_CORNERS);
+        reader.read().next();
+        assertTrue(reader.hasTemporaryFiles());
+
+        reader.abandonReading();
+
+        assertFalse(reader.hasTemporaryFiles());
+        assertEquals(before, temporaryFiles());
+        reader.read().next();
+        assertTrue(reader.hasTemporaryFiles());
+
+        reader.close();
+
+        assertFalse(reader.hasTemporaryFiles());
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that a limit of vertices that cannot hold a triangle of a general prim releases everything.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenLimitCannotHoldTriangleOfPolygon_throwsAndReleasesFiles() throws Exception {
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(layer("q.usda", START + HAND_QUAD))) {
+            reader.setMaxVerticesInChunk(1);
+            final var iterator = reader.read();
+
+            assertThrows(GeometryDataException.class, iterator::next);
+
+            assertFalse(reader.isLocked());
+            assertFalse(reader.hasTemporaryFiles());
+            assertFalse(iterator.hasNext());
+        }
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that a prim that cannot be staged fails when it is reached, naming it, and releases everything.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenPrimCannotBeStaged_throwsAndReleasesFiles() throws Exception {
+        final var primvars = new StringBuilder();
+        for (var i = 0; i < TOO_MANY_PRIMVARS; i++) {
+            primvars.append("float[] primvars:a").append(i).append(" = [1] (interpolation = \"faceVarying\")\n")
+                    .append("int[] primvars:a").append(i).append(":indices = [0, 0, 0]\n");
+        }
+        final var file = layer("many.usda", START + HAND_QUAD + """
+                def Mesh "bad"
+                {
+                    int[] faceVertexCounts = [3]
+                    int[] faceVertexIndices = [0, 1, 2]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                """ + primvars + "}\n");
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(file)) {
+            final var iterator = reader.read();
+            iterator.next();
+
+            final var e = assertThrows(GeometryDataException.class, iterator::next);
+
+            assertTrue(e.getMessage().startsWith("Prim /bad: "));
+            assertFalse(reader.isLocked());
+            assertFalse(reader.hasTemporaryFiles());
+            assertFalse(iterator.hasNext());
+        }
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that a layer of {@link USDZWriter} with every kind of data, an extra attribute named {@code normals}
+     * included, has no prim that needs polygons, and is read back equal.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void next_whenWrittenByUSDZWriterWithEveryKindOfData_usesDirectPath() throws Exception {
+        final var mesh = triangle(0.0f);
+        mesh.setName("mesh");
+        mesh.setNormalsData(new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1});
+        mesh.setTextureCoordinatesData(new float[]{0, 0, 1, 0, 0, 1});
+        mesh.setSecondTextureCoordinatesData(new float[]{0.5f, 0.5f, 1, 1, 0, 1});
+        mesh.setColorComponents(RGBA_COMPONENTS);
+        mesh.setFloatColorData(new float[]{1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0.5f});
+        mesh.addVertexAttribute(new VertexAttribute("normals", TRIANGLE_VERTICES,
+                new float[]{1, 2, 3, 4, 5, 6, 7, 8, 9}));
+        final var material = new Material();
+        material.setBaseColor(1.0f, 1.0f, 1.0f, 1.0f);
+        mesh.setMaterial(material);
+        final var points = new DataChunk();
+        points.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 1, 1});
+        points.setPrimitiveType(PrimitiveType.POINTS);
+        final var lines = new DataChunk();
+        lines.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0});
+        lines.setPrimitiveType(PrimitiveType.LINES);
+        final var file = write(sourceOf(mesh, points, lines), "every.usda", USDLayerEncoding.USDA, false);
+
+        try (var input = Files.newInputStream(file.toPath()); var model = new USDASceneReader().read(input)) {
+            assertEquals(TRIANGLE_VERTICES, model.getPrimitives().size());
+            for (final var primitive : model.getPrimitives()) {
+                assertNull(primitive.topology());
+            }
+        }
+        try (var reader = new USDZReader(file)) {
+            final var chunks = readAll(reader);
+
+            assertEquals(TRIANGLE_VERTICES, chunks.size());
+            final var chunk = chunks.getFirst();
+            assertArrayEquals(mesh.getVerticesCoordinatesData(), chunk.getVerticesCoordinatesData(), DELTA);
+            assertArrayEquals(mesh.getIndicesData(), chunk.getIndicesData());
+            assertArrayEquals(mesh.getNormalsData(), chunk.getNormalsData(), DELTA);
+            assertArrayEquals(mesh.getTextureCoordinatesData(), chunk.getTextureCoordinatesData(), DELTA);
+            assertArrayEquals(mesh.getSecondTextureCoordinatesData(), chunk.getSecondTextureCoordinatesData(), DELTA);
+            assertArrayEquals(mesh.getFloatColorData(), chunk.getFloatColorData(), DELTA);
+            assertEquals("normals", chunk.getVertexAttributes().getFirst().getName());
+            assertArrayEquals(mesh.getVertexAttributes().getFirst().getValues(),
+                    chunk.getVertexAttributes().getFirst().getValues(), DELTA);
+            assertNotNull(chunk.getMaterial());
+            assertFalse(chunks.get(2).isIndicesDataAvailable());
+        }
+    }
+
+    /**
+     * A scene in the form that another tool exports gives the same triangles, with the same winding, as its glTF form
+     * once its unit is converted to meters and its Z axis is turned into the Y axis of glTF.
+     *
+     * @throws Exception if reading fails.
+     */
+    @Test
+    void read_whenSceneOfAnotherToolHasGltfForm_givesSameTrianglesAfterUnitAndUpAxis() throws Exception {
+        final List<double[][]> actual;
+        try (var reader = new USDZReader(TestFiles.get(OTHER_TOOL_SCENE))) {
+            final var chunks = readAll(reader);
+            assertEquals(OTHER_TOOL_METERS_PER_UNIT, reader.getMetersPerUnit());
+            assertEquals(USDUpAxis.Z, reader.getUpAxis());
+            actual = trianglesOf(chunks, reader.getMetersPerUnit(), reader.getUpAxis());
+        }
+        final List<double[][]> expected;
+        try (var reader = new GLTFReader(TestFiles.get(OTHER_TOOL_GLTF))) {
+            // glTF already has meters and Y up
+            expected = new ArrayList<>(trianglesOf(readAll(reader), 1.0, USDUpAxis.Y));
+        }
+
+        assertEquals(OTHER_TOOL_TRIANGLES, expected.size());
+        assertEquals(OTHER_TOOL_TRIANGLES, actual.size());
+        for (final var triangle : actual) {
+            final var match = expected.stream().filter(other -> sameTriangle(triangle, other)).findFirst();
+            assertTrue(match.isPresent(), () -> Arrays.deepToString(triangle));
+            expected.remove(match.get());
+        }
+    }
+
+    /**
+     * Gets the positions of the triangles of some chunks, in meters and with Y up. The transform of each chunk is
+     * applied first.
+     *
+     * @param chunks        chunks of triangles.
+     * @param metersPerUnit meters for each unit of the chunks.
+     * @param upAxis        up axis of the chunks.
+     * @return the three positions of each triangle.
+     */
+    private static List<double[][]> trianglesOf(final List<DataChunk> chunks, final double metersPerUnit,
+                                                final USDUpAxis upAxis) {
+        final var result = new ArrayList<double[][]>();
+        for (final var chunk : chunks) {
+            chunk.applyTransform();
+            final var coords = chunk.getVerticesCoordinatesData();
+            final var indices = chunk.getIndicesData();
+            final var corners = indices != null ? indices.length : coords.length / TRIANGLE_VERTICES;
+            for (var first = 0; first < corners; first += TRIANGLE_VERTICES) {
+                final var triangle = new double[TRIANGLE_VERTICES][];
+                for (var corner = 0; corner < TRIANGLE_VERTICES; corner++) {
+                    final var vertex = indices != null ? indices[first + corner] : first + corner;
+                    final var x = coords[TRIANGLE_VERTICES * vertex] * metersPerUnit;
+                    final var y = coords[TRIANGLE_VERTICES * vertex + 1] * metersPerUnit;
+                    final var z = coords[TRIANGLE_VERTICES * vertex + 2] * metersPerUnit;
+                    triangle[corner] = upAxis == USDUpAxis.Z ? new double[]{x, z, -y} : new double[]{x, y, z};
+                }
+                result.add(triangle);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Tells whether two triangles have the same positions and winding, whatever their first corner.
+     *
+     * @param first  positions of a triangle.
+     * @param second positions of another one.
+     * @return true if they are the same within the tolerance.
+     */
+    private static boolean sameTriangle(final double[][] first, final double[][] second) {
+        return IntStream.range(0, TRIANGLE_VERTICES).anyMatch(shift -> IntStream.range(0, TRIANGLE_VERTICES)
+                .allMatch(corner -> samePosition(first[corner], second[(corner + shift) % TRIANGLE_VERTICES])));
+    }
+
+    /**
+     * Tells whether two positions are the same.
+     *
+     * @param first  a position.
+     * @param second another one.
+     * @return true if every coordinate is within the tolerance.
+     */
+    private static boolean samePosition(final double[] first, final double[] second) {
+        return IntStream.range(0, first.length)
+                .allMatch(i -> Math.abs(first[i] - second[i]) <= POSITION_TOLERANCE);
+    }
+
+    /**
      * Gets the temporary files of the staged data that exist.
      *
      * @return names of the files.
@@ -856,6 +1577,183 @@ class USDZReaderTest {
      */
     private File trianglesFile() throws Exception {
         return write(trianglesSource(), "triangles.usda", USDLayerEncoding.USDA, false);
+    }
+
+    /**
+     * Writes a material with a base color.
+     *
+     * @param name  name of the prim.
+     * @param color base color.
+     * @return text of the prim.
+     */
+    private static String material(final String name, final String color) {
+        return """
+                def Material "%1$s"
+                {
+                    token outputs:surface.connect = </%1$s/s.outputs:surface>
+                    def Shader "s"
+                    {
+                        uniform token info:id = "UsdPreviewSurface"
+                        color3f inputs:diffuseColor = %2$s
+                        token outputs:surface
+                    }
+                }
+                """.formatted(name, color);
+    }
+
+    /**
+     * Writes a left-handed quad.
+     *
+     * @param transform lines of the transform.
+     * @return text of the prim.
+     */
+    private static String leftHandedQuad(final String transform) {
+        return """
+                def Mesh "m"
+                {
+                    uniform token orientation = "leftHanded"
+                    int[] faceVertexCounts = [4]
+                    int[] faceVertexIndices = [0, 1, 2, 3]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+                """ + transform + "}\n";
+    }
+
+    /**
+     * Writes a mesh with a strip of quads.
+     *
+     * @param name name of the prim.
+     * @return text of the prim.
+     */
+    private static String strip(final String name) {
+        final var points = new StringBuilder();
+        for (var i = 0; i <= STRIP_QUADS; i++) {
+            points.append(i > 0 ? ", " : "").append('(').append(i).append(", 0, 0), (").append(i).append(", 1, 0)");
+        }
+        final var counts = new ArrayList<Integer>();
+        final var indices = new ArrayList<Integer>();
+        for (var i = 0; i < STRIP_QUADS; i++) {
+            counts.add(QUAD_CORNERS);
+            indices.addAll(List.of(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1));
+        }
+        return "def Mesh \"" + name + "\"\n{\nint[] faceVertexCounts = " + counts
+                + "\nint[] faceVertexIndices = " + indices + "\npoint3f[] points = [" + points + "]\n}\n";
+    }
+
+    /**
+     * Checks that all the triangles of a chunk in the XY plane turn clockwise seen from positive Z.
+     *
+     * @param chunk chunk.
+     */
+    private static void assertFrontTowardsNegativeZ(final DataChunk chunk) {
+        final var data = chunk.getVerticesCoordinatesData();
+        final var indices = chunk.getIndicesData();
+        for (var t = 0; t < indices.length; t += TRIANGLE_VERTICES) {
+            final var a = indices[t] * TRIANGLE_VERTICES;
+            final var b = indices[t + 1] * TRIANGLE_VERTICES;
+            final var c = indices[t + 2] * TRIANGLE_VERTICES;
+            final var z = (data[b] - data[a]) * (data[c + 1] - data[a + 1])
+                    - (data[b + 1] - data[a + 1]) * (data[c] - data[a]);
+            assertTrue(z < 0.0f);
+        }
+    }
+
+    /**
+     * Writes a primvar, indexed or not, whose element {@code e} has the value of {@code e}. The values of an indexed
+     * one are stored in reverse order.
+     *
+     * @param declaration   type and name of the primvar.
+     * @param interpolation interpolation.
+     * @param elements      number of elements.
+     * @param indexed       true to write indices.
+     * @param value         text of the value of an element.
+     * @return text of the attributes.
+     */
+    private static String primvar(final String declaration, final String interpolation, final int elements,
+                                  final boolean indexed, final IntFunction<String> value) {
+        final var values = new ArrayList<String>();
+        final var indices = new ArrayList<Integer>();
+        for (var e = 0; e < elements; e++) {
+            values.add(value.apply(indexed ? elements - 1 - e : e));
+            indices.add(elements - 1 - e);
+        }
+        final var name = declaration.substring(declaration.indexOf(' ') + 1);
+        return declaration + " = [" + String.join(", ", values) + "] (interpolation = \"" + interpolation + "\")\n"
+                + (indexed ? "int[] " + name + ":indices = " + indices + "\n" : "");
+    }
+
+    /**
+     * Reads two quads whose arrays have an interpolation, with and without indices, and checks the data of every
+     * corner of the triangles.
+     *
+     * @param interpolation interpolation.
+     * @param elements      number of elements of each array.
+     * @param vertices      expected number of vertices.
+     * @param elementOf     element of a corner of the faces.
+     * @throws Exception if reading fails.
+     */
+    private void assertInterpolation(final String interpolation, final int elements, final int vertices,
+                                     final IntUnaryOperator elementOf) throws Exception {
+        for (final var indexed : List.of(false, true)) {
+            final var text = """
+                    def Mesh "m"
+                    {
+                        int[] faceVertexCounts = [4, 4]
+                        int[] faceVertexIndices = [0, 1, 2, 3, 1, 4, 5, 2]
+                        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)]
+                    """
+                    + primvar("normal3f[] primvars:normals", interpolation, elements, indexed,
+                    e -> "(" + e + ", 0, 1)")
+                    + primvar("texCoord2f[] primvars:st", interpolation, elements, indexed,
+                    e -> "(" + e + ", " + V + ")")
+                    + primvar("texCoord2f[] primvars:st1", interpolation, elements, indexed,
+                    e -> "(" + e + ", " + SECOND_V + ")")
+                    + primvar("color3f[] primvars:displayColor", interpolation, elements, indexed,
+                    e -> "(" + e + ", " + GREEN + ", 0)")
+                    + primvar("float[] primvars:displayOpacity", interpolation, elements, indexed,
+                    e -> Float.toString(e / OPACITY_DIVISOR))
+                    + primvar("float[] primvars:weight", interpolation, elements, indexed,
+                    e -> Float.toString(e + EXTRA_BASE))
+                    + "}\n";
+            try (var reader = new USDZReader(layer(interpolation + indexed + ".usda", START + text))) {
+                final var chunks = readAll(reader);
+
+                assertEquals(1, chunks.size());
+                final var chunk = chunks.getFirst();
+                assertEquals(vertices, chunk.getVerticesCoordinatesData().length / TRIANGLE_VERTICES);
+                assertEquals(RGBA_COMPONENTS, chunk.getColorComponents());
+                final var indices = chunk.getIndicesData();
+                assertEquals(TWO_QUADS_TRIANGLES.length, indices.length);
+                for (var i = 0; i < indices.length; i++) {
+                    final var corner = TWO_QUADS_TRIANGLES[i];
+                    final var e = elementOf.applyAsInt(corner);
+                    final var v = indices[i];
+                    assertArrayEquals(TWO_QUADS_POINTS[TWO_QUADS_CORNERS[corner]],
+                            tuple(chunk.getVerticesCoordinatesData(), v, TRIANGLE_VERTICES), DELTA);
+                    assertArrayEquals(new float[]{e, 0, 1}, tuple(chunk.getNormalsData(), v, TRIANGLE_VERTICES),
+                            DELTA);
+                    assertArrayEquals(new float[]{e, V}, tuple(chunk.getTextureCoordinatesData(), v, 2), DELTA);
+                    assertArrayEquals(new float[]{e, SECOND_V},
+                            tuple(chunk.getSecondTextureCoordinatesData(), v, 2), DELTA);
+                    assertArrayEquals(new float[]{e, GREEN, 0, e / OPACITY_DIVISOR},
+                            tuple(chunk.getFloatColorData(), v, RGBA_COMPONENTS), DELTA);
+                    final var weight = chunk.getVertexAttributes().getFirst();
+                    assertEquals("weight", weight.getName());
+                    assertEquals(e + EXTRA_BASE, weight.getValues()[v], DELTA);
+                }
+            }
+        }
+    }
+
+    /**
+     * Gets a tuple of an array.
+     *
+     * @param data       array.
+     * @param index      number of the tuple.
+     * @param components values of each tuple.
+     * @return the tuple.
+     */
+    private static float[] tuple(final float[] data, final int index, final int components) {
+        return Arrays.copyOfRange(data, index * components, (index + 1) * components);
     }
 
     /**

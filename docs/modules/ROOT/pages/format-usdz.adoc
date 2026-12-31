@@ -1,13 +1,13 @@
 = USD, USDA, USDC and USDZ Format
-:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads the USDA subset that the writer produces, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
-:keywords: USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender
+:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads static USDA files of the writer and of other tools, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
+:keywords: USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender, GeomSubset, xformOpOrder, indexed primvars, faceVarying, leftHanded
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 USDZ is the format that the Apple AR stack takes directly (AR Quick Look, RealityKit, Reality Composer and Preview). It is an
 uncompressed ZIP package whose first file is a USD layer. `USDZWriter` re-encodes a mesh as a USD layer, in the text encoding
-(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZReader` reads back the USDA subset
-that the writer produces. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
+(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZReader` reads static USDA layers,
+those of the writer and those of other tools. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
 encoding was written from the OpenUSD sources and checked with the tools listed in <<_checks_with_external_tools>>.
 
 Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
@@ -186,7 +186,8 @@ See xref:conversion.adoc[] for the lost features of every conversion, and `setSt
 
 == Reading a USD file
 
-`USDZReader` reads the subset that `USDZWriter` produces, as a plain `.usda` file or as the root layer of a `.usdz` package.
+`USDZReader` reads a static USDA layer, written by `USDZWriter` or by another tool, as a plain `.usda` file or as the root
+layer of a `.usdz` package.
 
 [source,java]
 ----
@@ -211,26 +212,87 @@ and `onTextureDataAvailable`, once for each image. Images are found in the packa
 folder. `getMetersPerUnit()` and `getUpAxis()` give the declaration of the layer (`null` before reading). Coordinates are
 returned as stored, whatever the unit.
 
-`read()` parses the layer and stages the data that grows with the geometry in a temporary file (it can be written in any
+`read()` parses the layer and stages the data that grows with the geometry in temporary files (it can be written in any
 order and faces can refer to any vertex, with no quadratic time), and each `next()` returns a chunk of a prim, in the order of
-the layer, with the transforms of its ancestors applied, so chunks have no transform. Chunks have at most
-`maxVerticesInChunk` vertices. Colours are linear float colours, with 4 components when the prim has `displayOpacity`.
-The temporary files and the ZIP are released at the end, after a failure, in `close()` and in `abandonReading()`, and `read()`
-works again afterwards.
+the layer, with the transforms of its ancestors applied, so chunks have no transform. A prim with material subsets gives one
+or more chunks for each material. Chunks have at most `maxVerticesInChunk` vertices. Colours are linear float colours, with
+4 components when the prim has `displayOpacity`. The temporary files and the ZIP are released at the end, after a failure,
+in `close()` and in `abandonReading()`, and `read()` works again afterwards.
+
+=== Geometry
+
+* `Mesh`, `Points` and linear `BasisCurves` prims (of segments) are read, inside `Xform`, `Scope` and typeless prims.
+  Prims of other types, with their descendants, and `over` and `class` prims are skipped.
+* Faces can have any number of corners, and are triangulated. Faces with fewer than 3 corners are skipped.
+* `orientation = "leftHanded"` meshes are returned right-handed: the order of the corners is reversed, and normals are not
+  changed. A mirroring transform also flips the winding, as for any other source.
+* Subdivision surfaces are *not* subdivided: a mesh is read as its control mesh, whatever `subdivisionScheme` says.
+
+=== Primvars
+
+`normals`, `primvars:st`, `primvars:st1`, `primvars:displayColor`, `primvars:displayOpacity` and other float primvars (read as
+extra vertex attributes) are read with any interpolation: `vertex`, `varying`, `faceVarying`, `uniform` and `constant`, with
+or without `:indices`.
+
+* `normal3f[] primvars:normals` wins over `normals`, as in USD. A `primvars:normals` of another type is an extra attribute.
+* Primvars other than the standard ones are ignored, without an error, when their `elementSize` is not 1 or when they are
+  `constant` and have several elements (the joint weights of a skinned file, for example).
+* A standard array whose length does not fit its interpolation, an index out of range and an unknown interpolation are a
+  `GeometryDataException`.
+* For `Points`, `uniform` is one element for the prim; for points and curves, `faceVarying` is one element for each point,
+  and for curves `uniform` is one for each segment.
+
+=== Vertices
+
+A prim whose faces are all triangles, right-handed and without material subsets, and whose arrays are not indexed and have one
+element for each point or for the whole prim (as `USDZWriter` writes them), keeps the vertices of the file. In any other
+prim, a vertex of a chunk is a distinct combination of the indices of a corner:
+
+* corners share a vertex only when *all* their indices are equal (point, normal, texture coordinates and so on);
+* values are not compared, so the corners of a `faceVarying` array without indices are never shared, even if their values
+  are equal. Such a chunk has one vertex for each corner of its faces;
+* a `uniform` array without indices similarly keeps the corners of different faces apart;
+* the lines of such a prim are returned with indices.
+
+=== Transforms
+
+The operations of `xformOpOrder` are composed, and then those of the ancestors:
+
+* `translate`, `scale`, `rotateX`, `rotateY`, `rotateZ`, the six rotations of three axes (`rotateXYZ` to `rotateZYX`), with
+  angles in degrees, `orient` (a quaternion with the real part first) and `transform`, with any suffix
+  (`xformOp:translate:pivot`);
+* `!invert!` inverts an operation, and `!resetXformStack!` ignores the transforms of the ancestors (and what comes before it
+  in the order);
+* operations that are not in the order are ignored, as USD does;
+* an operation of the order that is missing or of another type, or an inverted one without inverse, is a
+  `GeometryDataException` that names it, as are a wrong number of values, a value that is not finite and a zero quaternion.
+
+=== Materials and `GeomSubset`
+
+Prims bound to a `UsdPreviewSurface` material get it. The `GeomSubset` children of a mesh that bind a material to some of
+its faces (`elementType = "face"`, the default, and `familyName = "materialBind"`) give those faces their material. A face
+in several subsets gets the one of the *first* in the order of the layer, and a face in none gets the material of the mesh.
+Other subsets are ignored.
 
 === Limits of the reader
 
-The reader is not a general USD reader. It accepts `Mesh`, `Points` and linear `BasisCurves` prims, inside `Xform` and `Scope`
-prims, with `UsdPreviewSurface` materials. It fails with a `GeometryDataException` that names what is not supported, on:
+The reader is not a general USD reader. It reads static scenes, and fails with a `GeometryDataException` that names what is
+not supported, on:
 
 * USDC layers (a file with the crate magic is detected, `isValidFile()` is false and `read()` says that USDC cannot be read);
-* `faceVarying` and `uniform` primvars, and indexed primvars;
-* faces that are not triangles;
-* references, payloads, variants, time samples, animation and skinning;
-* curves that are not linear, and transform operations other than `xformOp:transform`;
-* prims of other types, which are skipped.
+* references, payloads, variants and the other composition arcs, time samples, animation and skinning;
+* curves that are not linear, or whose segments have more than two points;
+* textures that read a primvar other than `st` and `st1`;
+* a mesh that needs more than 32 indices for each corner (many indexed `faceVarying` or `uniform` primvars).
 
-Reading these, and USDC, is a follow-up. Names of materials are not read, because `Material` has no name.
+Silently ignored, or read differently from a full USD runtime:
+
+* a material binding inherited from an ancestor is not applied: only bindings of the geometry prim and of its subsets are;
+* `holeIndices`, so the holes are returned as faces;
+* subdivision, so subdivision surfaces come out as their control mesh;
+* names of materials, because `Material` has no name.
+
+Reading USDC, composition and animation are follow-ups.
 
 == Sizes and limits
 
@@ -238,6 +300,9 @@ Reading these, and USDC, is a follow-up. Names of materials are not read, becaus
   mesh. Measured with `-Xmx200m` on a mesh of 64 million vertices and 128 million triangles (2.43 GB as PLY), the peak
   memory footprint was 235 to 279 MB for every writer and order, also with the faces in random order. See
   xref:reference.adoc#_usd_memory_and_speed[USD: memory and speed].
+* *Files of other tools.* Polygons, indexed primvars and material subsets are read with `-Xmx200m` too. With faces in
+  random order, time grows somewhat faster than linearly (see
+  xref:reference.adoc#_usd_memory_and_speed[USD: memory and speed]).
 * *Package limit.* 4 GiB and 65535 files (see above). The mesh of 2.43 GB gives a 1.42 GB package.
 * *Compressed indices.* `faceVertexCounts` and `curveVertexCounts` are always written compressed (they are constant) and, in a
   USDC layer written by `USDZWriter`, `faceVertexIndices` is compressed (integer coding and LZ4 blocks of literals, written
@@ -251,7 +316,7 @@ Reading these, and USDC, is a follow-up. Names of materials are not read, becaus
 
 * *Writing*: animation, skinning, cameras, lights, subdivision surfaces, `GeomSubset`, variants, composition arcs (references,
   payloads), a real LZ4 compressor (the blocks are literals), ZIP64 packages, and names of materials.
-* *Reading*: see <<_limits_of_the_reader>>.
+* *Reading*: USDC, composition, time samples and animation; see <<_limits_of_the_reader>>.
 
 == Checks with external tools
 

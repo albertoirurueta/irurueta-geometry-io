@@ -435,6 +435,66 @@ class USDAParserTest {
     }
 
     /**
+     * Checks that arrays that are not numeric over the limit are skipped, and that what follows them is read.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    @Test
+    void parse_whenSkippedArraysOverLimit_readsWhatFollows() throws IOException, GeometryDataException {
+        final var count = USDAParser.MAX_IN_MEMORY_ELEMENTS + 1;
+        final var text = HEADER + "def Mesh \"m\"\n{\n"
+                + "    bool[] flags = [" + "1,".repeat(count) + "] (interpolation = \"uniform\")\n"
+                + "    string[] names = [" + "\"a\", ".repeat(count) + "(\"b\", [None, {int n = 2}])]\n"
+                + "    token after = \"read\"\n}\n";
+        final var handler = mock(USDAParser.Handler.class);
+        when(handler.isArraySkipped("bool[]", "flags")).thenReturn(true);
+        when(handler.isArraySkipped("string[]", "names")).thenReturn(true);
+
+        parse(text, handler);
+
+        verify(handler, never()).attribute(eq("bool[]"), anyString(), anyBoolean(), any(), any());
+        verify(handler, never()).attribute(eq("string[]"), anyString(), anyBoolean(), any(), any());
+        verify(handler).attribute("token", "after", false, "read", Map.of());
+        verify(handler).endPrim();
+    }
+
+    /**
+     * Checks that malformed text inside a skipped array is rejected.
+     *
+     * @param array malformed array.
+     * @throws GeometryDataException if the handler fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"[\"a\" }", "[\"a\", )", "[(\"a\"]", "[{int}]", "[;]", "[\"a\","})
+    void parse_whenSkippedArrayMalformed_throwsGeometryDataExceptionWithLine(final String array)
+            throws GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        when(handler.isArraySkipped("string[]", "s")).thenReturn(true);
+
+        final var e = assertThrows(GeometryDataException.class,
+                () -> parse(HEADER + "def X \"x\" { string[] s = " + array, handler));
+
+        assertTrue(e.getMessage().startsWith("Line "), e.getMessage());
+    }
+
+    /**
+     * Checks that the values nested in a skipped array have a limit of depth.
+     *
+     * @throws GeometryDataException if the handler fails.
+     */
+    @Test
+    void parse_whenSkippedArrayNestedTooDeep_throwsGeometryDataException() throws GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        when(handler.isArraySkipped("string[]", "s")).thenReturn(true);
+        final var text = HEADER + "def X \"x\" { string[] s = " + "[".repeat(USDAParser.MAX_VALUE_DEPTH + 1);
+
+        final var e = assertThrows(GeometryDataException.class, () -> parse(text, handler));
+
+        assertTrue(e.getMessage().contains("nested over the limit"), e.getMessage());
+    }
+
+    /**
      * Checks that unsupported constructs are rejected and named, with their line.
      *
      * @param construct text of the construct, followed by a vertical bar and the name that the message must contain.

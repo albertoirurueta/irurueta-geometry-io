@@ -86,7 +86,7 @@ Counts and sizes are checked with `long` arithmetic, and the data of a mesh is s
 | `GeometryDataException`
 
 | USD (`.usda` and the USDA layer of a `.usdz`)
-| A layer that is not text USDA (a USDC layer says that the crate encoding cannot be read), a ZIP package without a USD layer as its first file or with a missing part, malformed text with the line, a `faceVarying`, `uniform` or indexed primvar, faces that are not triangles, references, payloads, variants, time samples, non-linear curves, transform operations other than `xformOp:transform`, an index out of range, an attribute whose length does not fit, and a value that is not finite.
+| A layer that is not text USDA (a USDC layer says that the crate encoding cannot be read), a ZIP package without a USD layer as its first file or with a missing part, malformed text with the line, references, payloads, variants, time samples, curves that are not linear segments, a transform operation that is missing, not supported or has no inverse, an unknown interpolation, a negative face count, counts that do not add up to the indices, an index out of range, an attribute whose length does not fit, a binding to something that is not a material, a texture that reads a primvar other than `st` and `st1`, and a value that is not finite.
 Declared counts never drive large allocations, because the data is staged in temporary files.
 | `GeometryDataException` / `IOException`
 
@@ -458,6 +458,27 @@ xref:format-gltf.adoc#_measured_conversion_error[measured conversion error].
 * *CRC of the package.* The CRC32 pass over the staged layer takes 0.2 to 0.4 s for 1.4 to 2.4 GB (1 s for 6 GB, with the file cached), under 2% of the time of writing, so it was not replaced.
 * *Packages over 4 GiB* fail clearly and leave nothing behind, but only after the layer was staged (65 s in the example). Stopping when the staged layer passes the limit is a possible improvement.
 * *Reading USDA.* A layer of 5.2 GB (200 MB heap, 1113 chunks, 127 968 002 triangles) is read in 20 s, and one of 14.5 GB in 45 s. Time is linear in the size of the layer.
+* *Reading layers of other tools.* Measured on 2026-12-31 (10 cores, 32 GB, JDK 21, `-Xmx200m`) with generated layers of quads with `faceVarying` normals, indexed `faceVarying` `st`, a `bool[]` for each face and 8 material `GeomSubset` children. There are 2 triangles for each face and 4 vertices for each face, plus those repeated at chunk borders. `Face order` and `Subsets` say if the faces of the mesh and the face indices of the subsets are in order or permuted.
++
+[cols="2,1,1,1,1,1,1", options="header"]
+|===
+| Faces (file) | Face order | Subsets | Time | Max resident size | Chunks | Triangles
+
+| 4 million (0.70 GB) | in order | ascending | 4.5 s | 245 MB | 248 | 8 million
+| 4 million | in order | random | 4.7 s | 250 MB | 248 | 8 million
+| 4 million | random | ascending | 25.5 s | 233 MB | 248 | 8 million
+| 4 million | random | random | 26.0 s | 237 MB | 248 | 8 million
+| 8 million (1.42 GB) | in order | ascending | 8.9 s | 246 MB | 496 | 16 million
+| 8 million | in order | random | 9.3 s | 255 MB | 496 | 16 million
+| 8 million | random | ascending | 56.4 s | 232 MB | 496 | 16 million
+| 8 million | random | random | 57.0 s | 247 MB | 496 | 16 million
+| 16 million (2.92 GB) | in order | ascending | 17.5 s | 247 MB | 984 | 32 million
+| 16 million | random | random | 128 s | 283 MB | 984 | 32 million
+| 32 million (5.97 GB) | random | random | 299 s | 282 MB | 1960 | 64 million
+|===
++
+With the faces in order, time is linear. With the faces in random order it grows somewhat faster than linearly: parsing and staging stay linear (21, 42.5 and 86.6 s for 4, 8 and 16 million faces), but building the chunks grows more (5, 14 and 41 s), so the total for each face goes from about 6.5 microseconds at 4 million faces to 9.3 at 32 million. The likely cause, not profiled, is that the points of a chunk fall in more pages of the temporary file as it grows, which is bounded by one read for each point. `OFFReader`, which uses the same chunk builder, showed the same on `develop` with the same quads in random order (21.4, 46.6 and 98.8 s in total, and 2.6, 7.8 and 22 s building chunks).
+* *Layers of `USDZWriter`.* They keep their previous path: the chunks are equal to those of the previous version and the time is the same (8 million triangles, 543 MB: 1.8 to 1.9 s, 63 chunks, 184 to 186 MB of resident size; 32 million triangles, 2.26 GB: 7.1 to 7.3 s, 261 chunks, 187 to 191 MB).
 * *Plain layers over 4 GB.* A USDA layer of 5.2 GB passed `usdcat -l` (39 s), as did the USDC layers of 2.4 GB and 1.42 GB, and the 2.4 GB package passed `usdchecker --arkit`.
 * *Many prims.* 1250, 5000, 10000 and 40000 chunks (and one fifth of that number of materials) are written in 78, 127, 207 and 446 ms (USDC) and 48, 90, 104 and 204 ms (USDA), growing linearly; the peak memory footprint is 112 to 296 MB (USDC) and 106 to 148 MB (USDA), including the chunks of the benchmark. 5000 chunks need 933 KB (USDC) and 2.4 MB (USDA).
 * The public API only grows (`USDZWriter`, `USDZWriterListener`, `USDZReader`, `USDZReaderListener`, `USDLayerEncoding`, `USDUpAxis` and `GeometryFormat.USDZ`; the only other difference with `develop` is that the nested class `GeometryWriter.Listeners` also implements `USDZReaderListener`), `pom.xml` is unchanged, and the other writers write the same bytes as before (42 outputs from 6 fixtures in OBJ, PLY, STL, binary v3, JSON, GLB and 3MF are byte-equal with `develop`).

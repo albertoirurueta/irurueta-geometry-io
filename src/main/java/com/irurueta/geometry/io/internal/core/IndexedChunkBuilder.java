@@ -42,7 +42,8 @@ import java.util.function.Function;
  * the elements of each array that the vertices of a chunk need are read in ascending order through windows
  * ({@link StagedGather}), so memory depends on the size of a chunk and not on the size of the mesh, and no
  * quadratic time is needed whatever the order of the vertices. Points are not shared: each one is a vertex, and its
- * chunks have no indices.
+ * chunks have no indices. An array with the slot {@link StagedMesh#CONSTANT} is not part of the tuples: every vertex
+ * gets its element 0.
  * <p>
  * A {@link StagedDeformation} adds joint influences and morph targets to the vertices. They depend only on the position
  * of a vertex, whose index is already the first integer of its tuple, so they are not part of the tuple: they cannot
@@ -62,6 +63,11 @@ public final class IndexedChunkBuilder<K> {
      * Number of components of a texture coordinate.
      */
     private static final int UV_COMPONENTS = 2;
+
+    /**
+     * Number of components of a color with opacity.
+     */
+    private static final int RGBA_COMPONENTS = 4;
 
     /**
      * Value of the table of tuples for a free slot.
@@ -307,8 +313,9 @@ public final class IndexedChunkBuilder<K> {
      * Builds the next chunk.
      *
      * @return chunk, with its type, name, material, positions, indices (but for points), normals, texture
-     * coordinates, colors, attributes and bounds, and those of the deformation: skin, joints, weights, joint palette
-     * and morph targets.
+     * coordinates, second texture coordinates, colors (bytes, or floats, which have 4 components if there are
+     * opacities), attributes and bounds, and those of the deformation: skin, joints, weights, joint palette and morph
+     * targets.
      * @throws NoSuchElementException if there are no more chunks.
      * @throws IOException            if an I/O error occurs.
      * @throws GeometryDataException  if the staged data cannot be read, or the limit of joints cannot hold a
@@ -356,7 +363,9 @@ public final class IndexedChunkBuilder<K> {
         final var used = new boolean[mesh.getCornerInts()];
         used[StagedMesh.BY_VERTEX] = true;
         for (final var array : allArrays(mesh)) {
-            used[array.slot()] = true;
+            if (array.slot() != StagedMesh.CONSTANT) {
+                used[array.slot()] = true;
+            }
         }
         var count = 0;
         for (final var slot : used) {
@@ -383,7 +392,7 @@ public final class IndexedChunkBuilder<K> {
     private static List<StagedArray> allArrays(final StagedMesh<?> mesh) {
         final var result = new ArrayList<StagedArray>();
         for (final var array : new StagedArray[]{mesh.getNormals(), mesh.getTextureCoordinates(),
-                mesh.getColors()}) {
+                mesh.getColors(), mesh.getFloatColors(), mesh.getOpacities(), mesh.getSecondTextureCoordinates()}) {
             if (array != null) {
                 result.add(array);
             }
@@ -730,8 +739,11 @@ public final class IndexedChunkBuilder<K> {
      * @return element for each vertex.
      */
     private int[] elementsOf(final StagedArray array) {
-        final var index = slotIndexOf(array);
         final var result = new int[vertexCount];
+        if (array.slot() == StagedMesh.CONSTANT) {
+            return result;
+        }
+        final var index = slotIndexOf(array);
         for (var v = 0; v < vertexCount; v++) {
             result[v] = tuples[v * slots.length + index];
         }
@@ -783,6 +795,11 @@ public final class IndexedChunkBuilder<K> {
             chunk.setColorComponents(colors.components());
             chunk.setColorData(result);
         }
+        final var secondTextureCoordinates = mesh.getSecondTextureCoordinates();
+        if (secondTextureCoordinates != null) {
+            chunk.setSecondTextureCoordinatesData(readFloats(secondTextureCoordinates, UV_COMPONENTS));
+        }
+        readFloatColors(chunk);
         for (final var attribute : mesh.getAttributes()) {
             chunk.addVertexAttribute(new VertexAttribute(attribute.name(), attribute.components(),
                     readFloats(attribute, attribute.components())));
@@ -791,6 +808,39 @@ public final class IndexedChunkBuilder<K> {
             readDeformation(chunk);
         }
         return chunk;
+    }
+
+    /**
+     * Sets the float colors of a chunk: the stored colors, with 3 components, or, if there are opacities, 4
+     * components with the stored colors (white if there are none) and the opacity.
+     *
+     * @param chunk chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void readFloatColors(final DataChunk chunk) throws IOException, GeometryDataException {
+        final var floatColors = mesh.getFloatColors();
+        final var opacities = mesh.getOpacities();
+        if (floatColors == null && opacities == null) {
+            return;
+        }
+        final var colors = floatColors != null ? readFloats(floatColors, XYZ_COMPONENTS) : null;
+        if (opacities == null) {
+            chunk.setColorComponents(XYZ_COMPONENTS);
+            chunk.setFloatColorData(colors);
+            return;
+        }
+        final var alphas = readFloats(opacities, 1);
+        final var result = new float[vertexCount * RGBA_COMPONENTS];
+        Arrays.fill(result, 1.0f);
+        for (var v = 0; v < vertexCount; v++) {
+            if (colors != null) {
+                System.arraycopy(colors, v * XYZ_COMPONENTS, result, v * RGBA_COMPONENTS, XYZ_COMPONENTS);
+            }
+            result[v * RGBA_COMPONENTS + XYZ_COMPONENTS] = alphas[v];
+        }
+        chunk.setColorComponents(RGBA_COMPONENTS);
+        chunk.setFloatColorData(result);
     }
 
     /**

@@ -66,7 +66,7 @@ Latest snapshot:
 ## How It Works
 
 irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
-STL and PLY formats and a custom binary format (binary v3, which also reads v2), JSON (version 2, which also reads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), reads 3DS (`.3ds` of Autodesk 3D Studio, meshes and materials), reads and writes OFF and VTK (legacy and XML PolyData), reads COLLADA, DXF and VRML and X3D, reads and writes Gaussian splats in `.splat` and SPZ (3DGS PLY goes through PLY), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads structure-from-motion reconstructions (cameras, image poses, tracks and sparse points) in COLMAP (text and binary, also written), VisualSfM NVM, Bundler and Meshroom, and is built so that a large 3D file can
+STL and PLY formats and a custom binary format (binary v3, which also reads v2), JSON (version 2, which also reads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads static USDA files, its own and those of other tools), reads 3DS (`.3ds` of Autodesk 3D Studio, meshes and materials), reads and writes OFF and VTK (legacy and XML PolyData), reads COLLADA, DXF and VRML and X3D, reads and writes Gaussian splats in `.splat` and SPZ (3DGS PLY goes through PLY), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads structure-from-motion reconstructions (cameras, image poses, tracks and sparse points) in COLMAP (text and binary, also written), VisualSfM NVM, Bundler and Meshroom, and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
@@ -156,7 +156,9 @@ writer.write();
 `USDZWriter` writes USD for AR: a `.usdz` package with a USDC layer by default, or a plain `.usda` or `.usdc` layer
 (`setLayerEncoding(USDLayerEncoding.USDA)` and `setPackaged(boolean)` change it). Triangles, points and lines are written,
 with `UsdPreviewSurface` materials, and the unit and the up axis (`Y` by default) are only declared. A package cannot exceed
-4 GiB (write a plain `.usdc` instead). `USDZReader` reads back USDA. The files pass `usdchecker --arkit --strict`; opening them
+4 GiB (write a plain `.usdc` instead). `USDZReader` reads static
+USDA files, those of the writer and those of other tools (polygons, any primvar interpolation, indexed primvars, transform
+operations and material subsets), but not USDC, composition arcs or animation. The files pass `usdchecker --arkit --strict`; opening them
 in AR Quick Look has not been verified.
 
 ```java

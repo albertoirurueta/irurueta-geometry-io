@@ -170,16 +170,67 @@ public final class USDAModel implements AutoCloseable {
     }
 
     /**
+     * How the elements of an array are assigned to a prim. {@code varying} is read as {@link #VERTEX}.
+     */
+    public enum Interpolation {
+
+        /**
+         * One element for each point.
+         */
+        VERTEX,
+
+        /**
+         * One element for each corner of the faces of a mesh.
+         */
+        FACE_VARYING,
+
+        /**
+         * One element for each face of a mesh or segment of a curve.
+         */
+        UNIFORM,
+
+        /**
+         * One element for the whole prim.
+         */
+        CONSTANT
+    }
+
+    /**
      * Position of an array in the staging.
      *
-     * @param offset     position in bytes of the first value.
-     * @param count      number of values (floats or integers, tuples flattened).
-     * @param components number of values of each element: 1 for scalars, 2 for texture coordinates and 3 for
-     *                   positions, normals and colours.
-     * @param constant   true if the array has one element for the whole prim ({@code interpolation = "constant"}),
-     *                   to be expanded when the chunk is built, and false if it has one for each vertex.
+     * @param offset        position in bytes of the first value.
+     * @param count         number of values (floats or integers, tuples flattened).
+     * @param components    number of values of each element: 1 for scalars, 2 for texture coordinates and 3 for
+     *                      positions, normals and colours.
+     * @param interpolation how the elements are assigned to the prim. An array of points is never
+     *                      {@link Interpolation#UNIFORM} nor {@link Interpolation#FACE_VARYING}, and one of curves is
+     *                      never {@link Interpolation#FACE_VARYING}.
+     * @param indices       integers that give the element of each point, corner or face of an indexed primvar, or null if
+     *                      it is not indexed. A constant array is never indexed.
      */
-    public record StagedArray(long offset, long count, int components, boolean constant) {
+    public record StagedArray(long offset, long count, int components, Interpolation interpolation,
+                              StagedArray indices) {
+
+        /**
+         * Constructor of an array that is not indexed, with one element for each vertex or one for the whole prim.
+         *
+         * @param offset     position in bytes of the first value.
+         * @param count      number of values.
+         * @param components number of values of each element.
+         * @param constant   true if the array has one element for the whole prim.
+         */
+        public StagedArray(final long offset, final long count, final int components, final boolean constant) {
+            this(offset, count, components, constant ? Interpolation.CONSTANT : Interpolation.VERTEX, null);
+        }
+
+        /**
+         * Tells whether the array has one element for the whole prim, to be expanded when the chunk is built.
+         *
+         * @return true if the interpolation is constant.
+         */
+        public boolean constant() {
+            return interpolation == Interpolation.CONSTANT;
+        }
 
         /**
          * Gets the number of elements.
@@ -188,6 +239,42 @@ public final class USDAModel implements AutoCloseable {
          */
         long elements() {
             return count / components;
+        }
+    }
+
+    /**
+     * Subset of the faces of a mesh that has its own material.
+     *
+     * @param offset       position in bytes of the face indices, which are integers lower than the number of faces.
+     * @param count        number of face indices.
+     * @param ascending    true if the face indices never decrease.
+     * @param materialPath path of the material, or null if the faces of the subset only show their vertex colours.
+     */
+    public record MaterialSubset(long offset, long count, boolean ascending, String materialPath) {
+    }
+
+    /**
+     * Topology of a prim that cannot be turned into chunks directly: a mesh with faces that are not triangles, that is
+     * left-handed or has material subsets, or any prim with indexed, {@code uniform} or {@code faceVarying} arrays.
+     *
+     * @param countsOffset position in bytes of {@code faceVertexCounts}, one integer for each face, or -1 if the prim is
+     *                     not a mesh.
+     * @param faces        number of faces of a mesh or of segments of a curve, or 0 for points. Faces with fewer than 3
+     *                     corners are counted.
+     * @param corners      number of corners of the faces of a mesh, those of faces with fewer than 3 included, or number
+     *                     of points of the other prims.
+     * @param triangles    number of triangles of the faces of a mesh, or 0 for the other prims.
+     * @param leftHanded   true if the faces of the mesh are left-handed.
+     * @param subsets      material subsets, in the order of the layer. A face in several of them gets the first one.
+     */
+    public record Topology(long countsOffset, long faces, long corners, long triangles, boolean leftHanded,
+                           List<MaterialSubset> subsets) {
+
+        /**
+         * Constructor that copies the list of subsets.
+         */
+        public Topology {
+            subsets = List.copyOf(subsets);
         }
     }
 
@@ -201,7 +288,7 @@ public final class USDAModel implements AutoCloseable {
     }
 
     /**
-     * Geometry prim: a {@code Mesh} of triangles, a {@code Points} or a linear {@code BasisCurves}.
+     * Geometry prim: a {@code Mesh}, a {@code Points} or a linear {@code BasisCurves}.
      *
      * @param type                          type of the primitives. Lines have two points for each segment and no
      *                                      indices.
@@ -219,11 +306,14 @@ public final class USDAModel implements AutoCloseable {
      * @param attributes                    other float primvars.
      * @param materialPath                  path of the material that it is bound to, or null if it has none.
      * @param doubleSided                   true if the prim is double sided.
+     * @param topology                      description of the general topology, or null if the arrays can be turned into
+     *                                      chunks directly: the faces are triangles and right-handed, there are no
+     *                                      subsets and no array is indexed, {@code uniform} or {@code faceVarying}.
      */
     public record Primitive(PrimitiveType type, String path, String name, double[] transform, StagedArray points,
                      StagedArray normals, StagedArray textureCoordinates, StagedArray secondTextureCoordinates,
                      StagedArray colors, StagedArray opacities, StagedArray indices, List<NamedArray> attributes,
-                     String materialPath, boolean doubleSided) {
+                     String materialPath, boolean doubleSided, Topology topology) {
 
         /**
          * Constructor that copies the list of attributes and the matrix.
@@ -231,6 +321,35 @@ public final class USDAModel implements AutoCloseable {
         public Primitive {
             attributes = List.copyOf(attributes);
             transform = transform != null ? transform.clone() : null;
+        }
+
+        /**
+         * Constructor of a prim without general topology.
+         *
+         * @param type                     type of the primitives.
+         * @param path                     path of the prim.
+         * @param name                     name of the chunk.
+         * @param transform                transform, or null.
+         * @param points                   positions.
+         * @param normals                  normals, or null.
+         * @param textureCoordinates       first set of texture coordinates, or null.
+         * @param secondTextureCoordinates second set of texture coordinates, or null.
+         * @param colors                   colours, or null.
+         * @param opacities                opacities, or null.
+         * @param indices                  indices of the faces, or null.
+         * @param attributes               other primvars.
+         * @param materialPath             path of the material, or null.
+         * @param doubleSided              true if the prim is double sided.
+         */
+        // the parameters are the components of the record that a prim without general topology has
+        @SuppressWarnings("checkstyle:ParameterNumber")
+        public Primitive(final PrimitiveType type, final String path, final String name, final double[] transform,
+                         final StagedArray points, final StagedArray normals, final StagedArray textureCoordinates,
+                         final StagedArray secondTextureCoordinates, final StagedArray colors,
+                         final StagedArray opacities, final StagedArray indices, final List<NamedArray> attributes,
+                         final String materialPath, final boolean doubleSided) {
+            this(type, path, name, transform, points, normals, textureCoordinates, secondTextureCoordinates, colors,
+                    opacities, indices, attributes, materialPath, doubleSided, null);
         }
 
         /**

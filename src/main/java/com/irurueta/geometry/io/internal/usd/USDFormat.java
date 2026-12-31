@@ -642,6 +642,61 @@ public final class USDFormat {
     static final String COLOR_SPACE_RAW = "raw";
 
     /**
+     * Prim type {@code GeomSubset}.
+     */
+    static final String TYPE_GEOM_SUBSET = "GeomSubset";
+
+    /**
+     * Attribute {@code indices} of a subset.
+     */
+    static final String ATTR_INDICES = "indices";
+
+    /**
+     * Attribute {@code elementType} of a subset.
+     */
+    static final String ATTR_ELEMENT_TYPE = "elementType";
+
+    /**
+     * Attribute {@code familyName} of a subset.
+     */
+    static final String ATTR_FAMILY_NAME = "familyName";
+
+    /**
+     * Attribute {@code orientation} of a mesh.
+     */
+    static final String ATTR_ORIENTATION = "orientation";
+
+    /**
+     * Element type {@code face}, the default of a subset.
+     */
+    static final String ELEMENT_TYPE_FACE = "face";
+
+    /**
+     * Family of the subsets that bind materials.
+     */
+    static final String FAMILY_MATERIAL_BIND = "materialBind";
+
+    /**
+     * Orientation {@code leftHanded}.
+     */
+    static final String ORIENTATION_LEFT_HANDED = "leftHanded";
+
+    /**
+     * Metadata {@code elementSize} of a primvar.
+     */
+    static final String META_ELEMENT_SIZE = "elementSize";
+
+    /**
+     * Primvar {@code normals}, which wins over {@link #ATTR_NORMALS}.
+     */
+    static final String PRIMVAR_NORMALS = PRIMVAR_PREFIX + ATTR_NORMALS;
+
+    /**
+     * Interpolation {@code varying}.
+     */
+    static final String INTERPOLATION_VARYING = "varying";
+
+    /**
      * Prevents instantiation.
      */
     private USDFormat() {
