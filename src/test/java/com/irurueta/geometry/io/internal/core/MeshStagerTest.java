@@ -175,6 +175,36 @@ class MeshStagerTest {
     private static final int ARRAY_KINDS = 4;
 
     /**
+     * Number of integers of each corner in the test with many indices.
+     */
+    private static final int MANY_CORNER_INTS = 7;
+
+    /**
+     * Number of positions of the dart that is borrowed.
+     */
+    private static final int DART_VERTICES = 4;
+
+    /**
+     * Values that precede the borrowed ones in their staging.
+     */
+    private static final float[] PADDING = {-9, -9};
+
+    /**
+     * Coordinates of a concave quad whose reflex corner is the second one.
+     */
+    private static final float[] DART = {0, 0, 0, 2, 1, 0, 4, 0, 0, 2, 4, 0};
+
+    /**
+     * Float values of the tests of new kinds of arrays.
+     */
+    private static final float[] FLOATS = {0.5f, 0.25f, 0.125f};
+
+    /**
+     * Number of components of the borrowed attribute.
+     */
+    private static final int PAIR = 2;
+
+    /**
      * Checks that the buffers of a mesh can be released while it is filled, without losing values.
      *
      * @throws Exception if something fails.
@@ -811,6 +841,233 @@ class MeshStagerTest {
     }
 
     /**
+     * Checks the values of float colors, opacities and second texture coordinates.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void endMesh_whenFloatColorsOpacitiesAndSecondTextureCoordinates_stagesTheirValues()
+            throws IOException, GeometryDataException {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            addSquare(stager);
+            stager.useFloatColors(StagedMesh.BY_VERTEX);
+            stager.useOpacities(StagedMesh.CONSTANT);
+            stager.useSecondTextureCoordinates(StagedMesh.BY_VERTEX);
+            stager.addFloatColor(FLOATS[0], FLOATS[1], FLOATS[2]);
+            stager.addOpacity(FLOATS[0]);
+            stager.addSecondTextureCoordinate(FLOATS[1], FLOATS[2]);
+            try (var mesh = stager.endMesh()) {
+                assertArrayEquals(FLOATS, floats(mesh.getFloatColors()));
+                assertArrayEquals(new float[]{FLOATS[0]}, floats(mesh.getOpacities()));
+                assertEquals(StagedMesh.CONSTANT, mesh.getOpacities().slot());
+                assertArrayEquals(new float[]{FLOATS[1], FLOATS[2]}, floats(mesh.getSecondTextureCoordinates()));
+            }
+        }
+    }
+
+    /**
+     * Checks that values cannot be added to new kinds that were not declared.
+     *
+     * @throws IOException if the test fails.
+     */
+    @Test
+    void addValues_whenNewKindsNotDeclared_throwsIllegalStateException() throws IOException {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            assertThrows(IllegalStateException.class, () -> stager.addFloatColor(0, 0, 0));
+            assertThrows(IllegalStateException.class, () -> stager.addOpacity(0));
+            assertThrows(IllegalStateException.class, () -> stager.addSecondTextureCoordinate(0, 0));
+        }
+    }
+
+    /**
+     * Checks that corners can have more than 4 indices.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void endMesh_whenMoreThanFourIndicesPerCorner_keepsAllOfThem() throws IOException, GeometryDataException {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, MANY_CORNER_INTS);
+            addSquare(stager);
+            stager.useAttribute("w", 1, MANY_CORNER_INTS - 1);
+            for (var i = 0; i < SQUARE_VERTICES; i++) {
+                stager.addAttribute("w", new float[]{i});
+            }
+            final var corners = IntStream.range(0, TRIANGLE_CORNERS * MANY_CORNER_INTS)
+                    .map(i -> i / MANY_CORNER_INTS).toArray();
+            stager.addPolygon("a", corners, TRIANGLE_CORNERS);
+            try (var mesh = stager.endMesh()) {
+                assertArrayEquals(corners, ints(mesh, mesh.getGroups().get(0)));
+            }
+        }
+    }
+
+    /**
+     * Checks that borrowed positions with an offset are used to triangulate and survive closing.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void beginMesh_whenPositionsBorrowed_triangulatesWithThemAndDoesNotDeleteThem()
+            throws IOException, GeometryDataException {
+        try (var staging = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            final var values = staged(staging, PADDING, DART);
+            stager.beginMesh(NAME, 1, values, (long) PADDING.length * Float.BYTES, DART_VERTICES);
+            stager.addPolygon("a", new int[]{0, 1, 2, 3}, QUAD_CORNERS);
+            final var mesh = stager.endMesh();
+            assertSame(values, mesh.getPositions().staging());
+            assertEquals(DART_VERTICES, mesh.getPositions().count());
+            assertDiagonal(ints(mesh, mesh.getGroups().get(0)), 1, 0, 1, DART_VERTICES - 1);
+            mesh.close();
+            assertTrue(Files.exists(values.getPath()));
+        }
+    }
+
+    /**
+     * Checks that positions cannot be added when they are borrowed.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void addPosition_whenPositionsBorrowed_throwsIllegalStateException() throws IOException, GeometryDataException {
+        try (var staging = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1, staged(staging, DART), 0, DART_VERTICES);
+            assertThrows(IllegalStateException.class, () -> stager.addPosition(0, 0, 0));
+        }
+    }
+
+    /**
+     * Checks that every kind of array can be borrowed from one staging, and that it is not deleted.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void borrow_whenAllArraysShareOneStaging_describesThemAndDoesNotDeleteIt()
+            throws IOException, GeometryDataException {
+        try (var staging = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            final var values = staged(staging, DART);
+            stager.beginMesh(NAME, 1, values, 0, DART_VERTICES);
+            stager.borrowNormals(values, 0, 1, StagedMesh.CONSTANT);
+            stager.borrowTextureCoordinates(values, Float.BYTES, 1, StagedMesh.CONSTANT);
+            stager.borrowSecondTextureCoordinates(values, 2L * Float.BYTES, 1, StagedMesh.CONSTANT);
+            stager.borrowColors(RGB_COMPONENTS, values, 0, 1, StagedMesh.CONSTANT);
+            stager.borrowFloatColors(values, 3L * Float.BYTES, 1, StagedMesh.CONSTANT);
+            stager.borrowOpacities(values, 4L * Float.BYTES, 1, StagedMesh.CONSTANT);
+            stager.borrowAttribute("w", PAIR, values, 5L * Float.BYTES, 1, StagedMesh.CONSTANT);
+            assertEquals(0, stager.bufferedBytes());
+            stager.releaseBuffers();
+            final var mesh = stager.endMesh();
+            final var arrays = List.of(mesh.getNormals(), mesh.getTextureCoordinates(),
+                    mesh.getSecondTextureCoordinates(), mesh.getColors(), mesh.getFloatColors(), mesh.getOpacities(),
+                    mesh.getAttributes().get(0));
+            for (final var array : arrays) {
+                assertSame(values, array.staging());
+                assertEquals(1, array.count());
+            }
+            assertArrayEquals(new float[]{DART[5], DART[6]}, floats(mesh.getAttributes().get(0)));
+            assertArrayEquals(new float[]{DART[3], DART[4], DART[5]}, floats(mesh.getFloatColors()));
+            mesh.close();
+            assertTrue(Files.exists(values.getPath()));
+        }
+    }
+
+    /**
+     * Checks that closing a stager whose mesh is not finished keeps the borrowed staging.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void close_whenMeshWithBorrowedArraysInProgress_doesNotDeleteTheirStaging()
+            throws IOException, GeometryDataException {
+        try (var staging = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            final var values = staged(staging, DART);
+            stager.beginMesh(NAME, 1, values, 0, DART_VERTICES);
+            stager.borrowNormals(values, 0, DART_VERTICES, StagedMesh.BY_VERTEX);
+            stager.close();
+            assertTrue(Files.exists(values.getPath()));
+        }
+    }
+
+    /**
+     * Checks that values cannot be added to a borrowed array, and that it cannot be declared twice.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void borrowNormals_whenDeclaredOrAddedTo_throwsIllegalStateException() throws IOException, GeometryDataException {
+        try (var staging = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            final var values = staged(staging, DART);
+            stager.beginMesh(NAME, 1);
+            stager.borrowNormals(values, 0, 1, StagedMesh.CONSTANT);
+            assertThrows(IllegalStateException.class, () -> stager.addNormal(0, 0, 1));
+            assertThrows(IllegalStateException.class, () -> stager.useNormals(0));
+            assertThrows(IllegalStateException.class,
+                    () -> stager.borrowNormals(values, 0, 1, StagedMesh.CONSTANT));
+        }
+    }
+
+    /**
+     * Checks that a negative offset or count of a borrowed array is rejected.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void borrow_whenOffsetOrCountNegative_throwsIllegalArgumentException() throws IOException, GeometryDataException {
+        try (var staging = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            final var values = staged(staging, DART);
+            assertThrows(IllegalArgumentException.class, () -> stager.beginMesh(NAME, 1, values, -1, 1));
+            assertThrows(IllegalArgumentException.class, () -> stager.beginMesh(NAME, 1, values, 0, -1));
+            stager.beginMesh(NAME, 1);
+            assertThrows(IllegalArgumentException.class, () -> stager.borrowOpacities(values, -1, 1, 0));
+            assertThrows(IllegalArgumentException.class, () -> stager.borrowOpacities(values, 0, -1, 0));
+        }
+    }
+
+    /**
+     * Checks an index that is out of the range of a borrowed array.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void endMesh_whenIndexOfBorrowedArrayOutOfRange_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
+        try (var staging = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            final var values = staged(staging, DART);
+            stager.beginMesh(NAME, 2, values, 0, DART_VERTICES);
+            stager.borrowOpacities(values, 0, 1, 1);
+            stager.addPolygon("a", new int[]{0, 0, 1, 0, 2, 1}, TRIANGLE_CORNERS);
+            assertThrows(GeometryDataException.class, stager::endMesh);
+            assertTrue(Files.exists(values.getPath()));
+        }
+    }
+
+    /**
+     * Checks that a constant array without elements is an error.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void endMesh_whenConstantArrayIsEmpty_throwsGeometryDataException() throws IOException, GeometryDataException {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            stager.useOpacities(StagedMesh.CONSTANT);
+            assertThrows(GeometryDataException.class, stager::endMesh);
+        }
+    }
+
+    /**
      * Asserts that the two triangles of a quad share a diagonal.
      *
      * @param values triangles, each corner with {@code stride} integers, the first one being the position.
@@ -921,5 +1178,27 @@ class MeshStagerTest {
             }
         }
         return result.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+
+    /**
+     * Writes floats in a staging.
+     *
+     * @param owner  scene that deletes the file.
+     * @param values arrays of values, written one after another.
+     * @return finished staging.
+     * @throws IOException if the test fails.
+     */
+    private static ChunkStaging staged(final StagedScene owner, final float[]... values) throws IOException {
+        final var staging = new ChunkStaging();
+        owner.own(staging);
+        staging.begin();
+        for (final var array : values) {
+            for (final var value : array) {
+                staging.putFloat(value);
+            }
+        }
+        staging.end();
+        return staging;
     }
 }

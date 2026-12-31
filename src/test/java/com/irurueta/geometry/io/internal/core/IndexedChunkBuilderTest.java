@@ -23,6 +23,7 @@ import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.SceneSkin;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -173,6 +174,48 @@ class IndexedChunkBuilderTest {
      * Name of the morph targets of tests.
      */
     private static final String TARGET_NAME = "target";
+
+    /**
+     * Color of the tests of float colors, one for each corner of the square.
+     */
+    private static final float[] SQUARE_COLORS = {
+            0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.15f, 0.25f, 0.35f};
+
+    /**
+     * Opacity of each corner of the square.
+     */
+    private static final float[] SQUARE_OPACITIES = {0.5f, 0.25f, 0.75f, 0.125f};
+
+    /**
+     * Second texture coordinates of each corner of the square.
+     */
+    private static final float[] SQUARE_SECOND_UVS = {0, 1, 2, 3, 4, 5, 6, 7};
+
+    /**
+     * Values that precede the borrowed ones in their staging.
+     */
+    private static final float BORROWED_PADDING = -7f;
+
+    /**
+     * Constant texture coordinate.
+     */
+    private static final float[] CONSTANT_UV = {2, 3};
+
+    /**
+     * Constant second texture coordinate.
+     */
+    private static final float[] CONSTANT_SECOND_UV = {4, 5};
+
+    /**
+     * Constant color, without alpha.
+     */
+    private static final int[] CONSTANT_COLOR = {1, 2, 3};
+
+    /**
+     * Colors of the square when the color is constant and opaque.
+     */
+    private static final short[] CONSTANT_COLORS = {
+            1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255};
 
     /**
      * Checks that a limit that cannot hold a triangle is rejected.
@@ -779,6 +822,140 @@ class IndexedChunkBuilderTest {
     }
 
     /**
+     * Checks that float colors without opacities have 3 components, and second texture coordinates are set.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void next_whenFloatColorsAndSecondTextureCoordinates_setsThem() throws IOException, GeometryDataException {
+        try (var mesh = coloredSquare(true, false);
+             var other = coloredSquare(false, false)) {
+            final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
+            assertEquals(XYZ, chunk.getColorComponents());
+            assertArrayEquals(SQUARE_COLORS, chunk.getFloatColorData());
+            assertArrayEquals(SQUARE_SECOND_UVS, chunk.getSecondTextureCoordinatesData());
+            assertNull(new IndexedChunkBuilder<>(other, null, GeometryReader.UNLIMITED_VERTICES).next()
+                    .getFloatColorData());
+        }
+    }
+
+    /**
+     * Checks that float colors with opacities have 4 components.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void next_whenFloatColorsAndOpacities_setsFourComponents() throws IOException, GeometryDataException {
+        try (var mesh = coloredSquare(true, true)) {
+            final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
+            assertEquals(RGBA, chunk.getColorComponents());
+            final var expected = new float[SQUARE_VERTICES * RGBA];
+            for (var v = 0; v < SQUARE_VERTICES; v++) {
+                System.arraycopy(SQUARE_COLORS, v * XYZ, expected, v * RGBA, XYZ);
+                expected[v * RGBA + XYZ] = SQUARE_OPACITIES[v];
+            }
+            assertArrayEquals(expected, chunk.getFloatColorData());
+        }
+    }
+
+    /**
+     * Checks that opacities without colors give white colors.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void next_whenOnlyOpacities_colorsAreWhite() throws IOException, GeometryDataException {
+        try (var mesh = coloredSquare(false, true)) {
+            final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
+            final var expected = new float[SQUARE_VERTICES * RGBA];
+            for (var v = 0; v < SQUARE_VERTICES; v++) {
+                Arrays.fill(expected, v * RGBA, v * RGBA + XYZ, 1.0f);
+                expected[v * RGBA + XYZ] = SQUARE_OPACITIES[v];
+            }
+            assertEquals(RGBA, chunk.getColorComponents());
+            assertArrayEquals(expected, chunk.getFloatColorData());
+        }
+    }
+
+    /**
+     * Checks that every kind of constant array gives its first element to every vertex without splitting them.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void next_whenConstantArrays_repeatsTheirFirstElementAndSharesVertices() throws IOException, GeometryDataException {
+        try (var scene = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            addPositions(stager);
+            stager.borrowNormals(floats(scene, new float[]{0, 0, 1, 1, 0, 0}), 0, 2, StagedMesh.CONSTANT);
+            stager.useTextureCoordinates(StagedMesh.CONSTANT);
+            stager.useSecondTextureCoordinates(StagedMesh.CONSTANT);
+            stager.useColors(RGBA, StagedMesh.CONSTANT);
+            stager.useFloatColors(StagedMesh.CONSTANT);
+            stager.useOpacities(StagedMesh.CONSTANT);
+            stager.useAttribute("w", 1, StagedMesh.CONSTANT);
+            stager.addTextureCoordinate(CONSTANT_UV[0], CONSTANT_UV[1]);
+            stager.addSecondTextureCoordinate(CONSTANT_SECOND_UV[0], CONSTANT_SECOND_UV[1]);
+            stager.addColor(CONSTANT_COLOR[0], CONSTANT_COLOR[1], CONSTANT_COLOR[2], OPAQUE);
+            stager.addFloatColor(SQUARE_COLORS[0], SQUARE_COLORS[1], SQUARE_COLORS[2]);
+            stager.addOpacity(SQUARE_OPACITIES[0]);
+            stager.addAttribute("w", new float[]{BORROWED_PADDING});
+            stager.addPolygon("k", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
+            stager.addPolygon("k", new int[]{0, 2, 3}, TRIANGLE_CORNERS);
+            try (var mesh = stager.endMesh()) {
+                final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
+                assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, chunk.getIndicesData());
+                assertArrayEquals(repeat(0, 0, 1), chunk.getNormalsData());
+                assertArrayEquals(repeat(CONSTANT_UV), chunk.getTextureCoordinatesData());
+                assertArrayEquals(repeat(CONSTANT_SECOND_UV), chunk.getSecondTextureCoordinatesData());
+                assertArrayEquals(CONSTANT_COLORS,
+                        chunk.getColorData());
+                assertArrayEquals(repeat(SQUARE_COLORS[0], SQUARE_COLORS[1], SQUARE_COLORS[2], SQUARE_OPACITIES[0]),
+                        chunk.getFloatColorData());
+                assertArrayEquals(repeat(BORROWED_PADDING), chunk.getVertexAttributes().get(0).getValues());
+            }
+        }
+    }
+
+    /**
+     * Checks two borrowed arrays of one staging, read from their offsets after the stager is closed.
+     *
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
+     */
+    @Test
+    void next_whenTwoArraysBorrowedFromOneStaging_readsEachFromItsOffset() throws IOException, GeometryDataException {
+        try (var scene = new StagedScene()) {
+            final var values = floats(scene, new float[]{BORROWED_PADDING, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0,
+                    0, 1, 2, 3, 4, 5, 6, 7});
+            final var positionsOffset = (long) Float.BYTES;
+            final var uvOffset = positionsOffset + (long) SQUARE_VERTICES * XYZ * Float.BYTES;
+            final StagedMesh<String> mesh;
+            try (var stager = new MeshStager<String>(LIMIT)) {
+                stager.beginMesh(NAME, 1, values, positionsOffset, SQUARE_VERTICES);
+                stager.borrowTextureCoordinates(values, uvOffset, SQUARE_VERTICES, StagedMesh.BY_VERTEX);
+                stager.addPolygon("k", new int[]{0, 1, 2, 3}, SQUARE_VERTICES);
+                mesh = stager.endMesh();
+            }
+            try (mesh) {
+                final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
+                final var coordinates = chunk.getVerticesCoordinatesData();
+                final var uvs = chunk.getTextureCoordinatesData();
+                for (var v = 0; v < SQUARE_VERTICES; v++) {
+                    // the u of each position is twice its number
+                    final var vertex = (int) uvs[v * 2] / 2;
+                    assertEquals(vertex == 1 || vertex == 2 ? 1 : 0, coordinates[v * XYZ]);
+                    assertEquals(vertex >= 2 ? 1 : 0, coordinates[v * XYZ + 1]);
+                }
+            }
+        }
+    }
+
+    /**
      * Creates a mesh of a square made of two triangles that share an edge.
      *
      * @return staged mesh.
@@ -891,5 +1068,57 @@ class IndexedChunkBuilderTest {
         }
         staging.end();
         return staging;
+    }
+
+
+    /**
+     * Creates a square with second texture coordinates and, optionally, float colors and opacities.
+     *
+     * @param colors    whether it has float colors.
+     * @param opacities whether it has opacities.
+     * @return staged mesh.
+     * @throws IOException           if something fails.
+     * @throws GeometryDataException if something fails.
+     */
+    private static StagedMesh<String> coloredSquare(final boolean colors, final boolean opacities)
+            throws IOException, GeometryDataException {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            addPositions(stager);
+            stager.useSecondTextureCoordinates(StagedMesh.BY_VERTEX);
+            if (colors) {
+                stager.useFloatColors(StagedMesh.BY_VERTEX);
+            }
+            if (opacities) {
+                stager.useOpacities(StagedMesh.BY_VERTEX);
+            }
+            for (var v = 0; v < SQUARE_VERTICES; v++) {
+                stager.addSecondTextureCoordinate(SQUARE_SECOND_UVS[v * 2], SQUARE_SECOND_UVS[v * 2 + 1]);
+                if (colors) {
+                    stager.addFloatColor(SQUARE_COLORS[v * XYZ], SQUARE_COLORS[v * XYZ + 1],
+                            SQUARE_COLORS[v * XYZ + 2]);
+                }
+                if (opacities) {
+                    stager.addOpacity(SQUARE_OPACITIES[v]);
+                }
+            }
+            stager.addPolygon("k", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
+            stager.addPolygon("k", new int[]{0, 2, 3}, TRIANGLE_CORNERS);
+            return stager.endMesh();
+        }
+    }
+
+    /**
+     * Repeats some values once for each vertex of the square.
+     *
+     * @param values values of one vertex.
+     * @return values of all the vertices.
+     */
+    private static float[] repeat(final float... values) {
+        final var result = new float[values.length * SQUARE_VERTICES];
+        for (var v = 0; v < SQUARE_VERTICES; v++) {
+            System.arraycopy(values, 0, result, v * values.length, values.length);
+        }
+        return result;
     }
 }

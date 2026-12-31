@@ -17,8 +17,11 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
 import com.irurueta.geometry.io.internal.core.TextureOutput;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.usd.USDAMeshStager;
 import com.irurueta.geometry.io.internal.usd.USDAModel;
 import com.irurueta.geometry.io.internal.usd.USDASceneReader;
 import com.irurueta.geometry.io.internal.usd.USDFormat;
@@ -37,18 +40,46 @@ import java.util.List;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
 /**
- * Reads a USD layer written as text (USDA), plain or as the root layer of a USDZ package, with the subset that
- * {@link USDZWriter} produces: {@code Mesh}, {@code Points} and linear {@code BasisCurves} prims inside
- * {@code Xform} and {@code Scope} prims, and the materials that they are bound to ({@code UsdPreviewSurface}
- * networks). USDC layers (the binary crate encoding), references, variants, time samples, animation and skinning are
- * not supported and fail with a {@link GeometryDataException} that says what is not.
+ * Reads a static USD layer written as text (USDA), plain or as the root layer of a USDZ package, whether it was
+ * written by {@link USDZWriter} or by another tool.
+ * <p>
+ * What is read is:
+ * <ul>
+ * <li>{@code Mesh}, {@code Points} and linear {@code BasisCurves} prims inside {@code Xform}, {@code Scope} and typeless
+ * prims.</li>
+ * <li>Faces of any number of corners, which are triangulated. Faces with fewer than 3 corners are skipped.</li>
+ * <li>Normals, {@code primvars:st}, {@code primvars:st1}, {@code primvars:displayColor},
+ * {@code primvars:displayOpacity} and other float primvars (as vertex attributes), with {@code vertex},
+ * {@code varying}, {@code faceVarying}, {@code uniform} or {@code constant} interpolation, with or without indices.
+ * Other primvars whose {@code elementSize} is not 1, or that are constant with several elements, are ignored.</li>
+ * <li>{@code leftHanded} meshes, which are returned right-handed.</li>
+ * <li>The translate, scale, rotate, orient and transform operations of {@code xformOpOrder}, inverted ones and
+ * {@code !resetXformStack!} included.</li>
+ * <li>The materials ({@code UsdPreviewSurface} networks) that prims are bound to, and those of the
+ * {@code GeomSubset} children that bind one to some faces of a mesh. A face in several subsets gets the material of
+ * the first one.</li>
+ * </ul>
+ * Subdivision surfaces are not subdivided: they are read as their control mesh, whatever {@code subdivisionScheme}
+ * says.
+ * <p>
+ * USDC layers (the binary crate encoding), references, payloads, variants and the other composition arcs, time samples,
+ * animation and skinning, curves that are not linear segments, and arrays or transform operations that are not valid
+ * are not supported and fail with a {@link GeometryDataException} that says what is not. A material bound to an ancestor
+ * of a prim is not inherited, {@code holeIndices} are ignored, and a texture can only read {@code st} or {@code st1}.
  * <p>
  * The layer is parsed when {@link #read()} is called and the data that grows with the geometry (positions, normals,
- * texture coordinates, colors, other primvars and indices) is staged in a temporary file, because it can be written
+ * texture coordinates, colors, other primvars and indices) is staged in temporary files, because it can be written
  * in any order and faces can refer to any vertex. Each call to {@link DataChunkIterator#next()} returns a chunk
  * of a prim, in the order of the layer, with the transforms of its ancestors applied to its data, so chunks have no
- * transform. Memory does not depend on the size of the file. Colors are linear floating point colors, with 4
- * components when the prim has {@code primvars:displayOpacity}.
+ * transform. A prim with material subsets gives one or more chunks for each material. Memory does not depend on the
+ * size of the file. Colors are linear floating point colors, with 4 components when the prim has
+ * {@code primvars:displayOpacity}.
+ * <p>
+ * A prim whose faces are all triangles, right-handed and without material subsets, and whose arrays are not indexed and
+ * have one element for each vertex or for the whole prim (as {@link USDZWriter} writes them), keeps the vertices of the
+ * file. In any other prim the vertices of a chunk are the distinct combinations of indices of the corners of its
+ * faces: corners share a vertex when all their indices are equal, and values are not compared, so the corners of a
+ * {@code faceVarying} array without indices are never shared. The lines of such a prim have indices.
  * <p>
  * Coordinates are returned as stored, whatever the unit of the layer, which is available in
  * {@link #getMetersPerUnit()} (and the up axis in {@link #getUpAxis()}) once the file has been read. Chunks have at
@@ -88,6 +119,11 @@ public class USDZReader extends GeometryReader {
      * Staged model, or null if no reading has started.
      */
     private USDAModel model;
+
+    /**
+     * Staged polygons of the prim that is being returned, or null if it does not need them.
+     */
+    private StagedMesh<String> mesh;
 
     /**
      * Unit of the last file that has been read, or null if none has been read.
@@ -275,7 +311,7 @@ public class USDZReader extends GeometryReader {
      * reader is closed.
      */
     boolean hasTemporaryFiles() {
-        return model != null;
+        return model != null || mesh != null;
     }
 
     /**
@@ -399,6 +435,8 @@ public class USDZReader extends GeometryReader {
      * Releases the temporary files and the package that this reader has created, but not the one of the file.
      */
     private void releaseResources() {
+        // the mesh reads arrays of the model, so it is closed first
+        releaseMesh();
         if (model != null) {
             model.close();
             model = null;
@@ -410,6 +448,16 @@ public class USDZReader extends GeometryReader {
                 // best effort: nothing else can be done with the package
             }
             usdzPackage = null;
+        }
+    }
+
+    /**
+     * Deletes the temporary files of the polygons of a prim, if any.
+     */
+    private void releaseMesh() {
+        if (mesh != null) {
+            mesh.close();
+            mesh = null;
         }
     }
 
@@ -475,11 +523,15 @@ public class USDZReader extends GeometryReader {
      * Indicates whether a prim has something to return.
      *
      * @param primitive prim.
-     * @return false if it has no vertices, or a mesh has no indices.
+     * @return false if it has no vertices, or a mesh has no indices or no triangles.
      */
     private static boolean hasData(final USDAModel.Primitive primitive) {
         if (primitive.vertexCount() == 0) {
             return false;
+        }
+        final var topology = primitive.topology();
+        if (topology != null && primitive.type() == PrimitiveType.TRIANGLES) {
+            return topology.triangles() > 0;
         }
         return primitive.indices() == null || primitive.indices().count() > 0;
     }
@@ -571,9 +623,15 @@ public class USDZReader extends GeometryReader {
         private int index;
 
         /**
-         * Splitter of the current prim, or null if no chunk of it has been read.
+         * Splitter of the current prim, or null if no chunk of it has been read or it has a general topology.
          */
         private ChunkSplitter splitter;
+
+        /**
+         * Builder of the chunks of the current prim, or null if no chunk of it has been read or it has no general
+         * topology.
+         */
+        private IndexedChunkBuilder<String> builder;
 
         /**
          * Elements of the prims that have been returned.
@@ -649,24 +707,23 @@ public class USDZReader extends GeometryReader {
         private DataChunk readNextChunk() throws GeometryDataException, IOException {
             try {
                 final var primitive = primitives.get(index);
-                if (splitter == null) {
-                    final var material = primitive.materialPath() != null
-                            ? model.getMaterials().get(primitive.materialPath()) : null;
-                    splitter = new ChunkSplitter(model.getStaging().openFileAccess(),
-                            storedChunkOf(primitive, material), getEffectiveMaxVerticesInChunk());
-                    splitter.setOpacities(arrayOf(primitive.opacities()));
-                }
-                final var chunk = splitter.next();
+                final var general = primitive.topology() != null;
+                final var chunk = general ? nextBuiltChunk(primitive) : nextSplitChunk(primitive);
                 if (primitive.transform() != null) {
                     chunk.setTransform(GLTFScene.transformOf(primitive.transform()));
                     chunk.applyTransform();
                 }
                 final var units = unitsOf(primitive);
-                if (splitter.hasNext()) {
-                    notifyReturned(returnedUnits + units * splitter.getProgress());
+                if (general ? builder.hasNext() : splitter.hasNext()) {
+                    final var fraction = general
+                            ? builder.getReturnedPrimitives() / (double) builder.getTotalPrimitives()
+                            : splitter.getProgress();
+                    notifyReturned(returnedUnits + units * fraction);
                 } else {
                     returnedUnits += units;
                     splitter = null;
+                    builder = null;
+                    releaseMesh();
                     index++;
                     skipEmpty();
                     notifyReturned(returnedUnits);
@@ -677,6 +734,46 @@ public class USDZReader extends GeometryReader {
                 releaseResources();
                 throw e;
             }
+        }
+
+        /**
+         * Reads the next chunk of a prim whose arrays can be turned into chunks directly.
+         *
+         * @param primitive current prim.
+         * @return next chunk, without its transform.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk nextSplitChunk(final USDAModel.Primitive primitive)
+                throws GeometryDataException, IOException {
+            if (splitter == null) {
+                final var material = primitive.materialPath() != null
+                        ? model.getMaterials().get(primitive.materialPath()) : null;
+                splitter = new ChunkSplitter(model.getStaging().openFileAccess(),
+                        storedChunkOf(primitive, material), getEffectiveMaxVerticesInChunk());
+                splitter.setOpacities(arrayOf(primitive.opacities()));
+            }
+            return splitter.next();
+        }
+
+        /**
+         * Reads the next chunk of a prim with a general topology, which is staged as polygons when its first chunk is
+         * read.
+         *
+         * @param primitive current prim.
+         * @return next chunk, without its transform.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk nextBuiltChunk(final USDAModel.Primitive primitive)
+                throws GeometryDataException, IOException {
+            if (builder == null) {
+                mesh = USDAMeshStager.stage(model, primitive);
+                final var materials = model.getMaterials();
+                builder = new IndexedChunkBuilder<>(mesh, key -> key != null ? materials.get(key) : null,
+                        getEffectiveMaxVerticesInChunk());
+            }
+            return builder.next();
         }
 
         /**

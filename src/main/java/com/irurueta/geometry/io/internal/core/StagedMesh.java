@@ -16,6 +16,7 @@
 package com.irurueta.geometry.io.internal.core;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Mesh whose data has been staged in temporary files by a {@link MeshStager}, so that it never has to be held in
@@ -26,9 +27,12 @@ import java.util.List;
  * A primitive is written as its corners, each one {@link #getCornerInts()} integers. The first integer of a corner is
  * the index of its position, and the others are the indices that arrays with that slot (see
  * {@link StagedArray#slot()}) use. An array with the slot {@link #BY_VERTEX} is indexed by the index of the position.
+ * An array with the slot {@link #CONSTANT} has no index in the corners: every corner uses its element 0.
  * All the indices have been checked to be in the range of their array. The stagings have been finished: use
  * {@link ChunkStaging#openFileAccess()} to read them. Instances own the temporary files, which are deleted by
- * {@link #close()}.
+ * {@link #close()}, except those of the arrays that were borrowed from whoever wrote them (see
+ * {@link MeshStager}), which must stay available while the mesh is read and which several arrays can share, each one
+ * at its own offset.
  *
  * @param <K> type of the key of the groups of primitives.
  */
@@ -38,6 +42,11 @@ public final class StagedMesh<K> implements AutoCloseable {
      * Slot of the arrays that are indexed by the index of the position.
      */
     public static final int BY_VERTEX = 0;
+
+    /**
+     * Slot of the arrays whose element 0 is used by every corner.
+     */
+    public static final int CONSTANT = -1;
 
     /**
      * Name of the mesh, or {@code null}.
@@ -65,7 +74,12 @@ public final class StagedMesh<K> implements AutoCloseable {
     private final List<PrimitiveGroup<K>> groups;
 
     /**
-     * Constructor.
+     * Stagings of arrays that are not owned by the mesh, and so are not deleted by it.
+     */
+    private final Set<ChunkStaging> borrowed;
+
+    /**
+     * Constructor of a mesh that owns the stagings of all its arrays.
      *
      * @param name       name of the mesh, or {@code null}.
      * @param cornerInts number of integers of each corner.
@@ -76,20 +90,39 @@ public final class StagedMesh<K> implements AutoCloseable {
      */
     StagedMesh(final String name, final int cornerInts, final List<StagedArray> arrays,
                final ChunkStaging primitives, final List<PrimitiveGroup<K>> groups) {
+        this(name, cornerInts, arrays, primitives, groups, Set.of());
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param name       name of the mesh, or {@code null}.
+     * @param cornerInts number of integers of each corner.
+     * @param arrays     arrays of the mesh.
+     * @param primitives staging of the primitives.
+     * @param groups     groups of primitives.
+     * @param borrowed   stagings of arrays that are not deleted when the mesh is closed.
+     */
+    StagedMesh(final String name, final int cornerInts, final List<StagedArray> arrays,
+               final ChunkStaging primitives, final List<PrimitiveGroup<K>> groups,
+               final Set<ChunkStaging> borrowed) {
         this.name = name;
         this.cornerInts = cornerInts;
         this.arrays = List.copyOf(arrays);
         this.primitives = primitives;
         this.groups = List.copyOf(groups);
+        this.borrowed = Set.copyOf(borrowed);
     }
 
     /**
-     * Deletes all the temporary files. It can be called any number of times.
+     * Deletes all the temporary files that the mesh owns. It can be called any number of times.
      */
     @Override
     public void close() {
         for (final var array : arrays) {
-            array.staging().close();
+            if (!borrowed.contains(array.staging())) {
+                array.staging().close();
+            }
         }
         primitives.close();
     }
@@ -106,7 +139,7 @@ public final class StagedMesh<K> implements AutoCloseable {
     /**
      * Gets the number of integers of each corner of a primitive.
      *
-     * @return number of integers, from 1 to 4.
+     * @return number of integers, from 1 to 32.
      */
     public int getCornerInts() {
         return cornerInts;
@@ -146,6 +179,33 @@ public final class StagedMesh<K> implements AutoCloseable {
      */
     public StagedArray getColors() {
         return find(ArrayKind.COLORS);
+    }
+
+    /**
+     * Gets the colors stored as floats, 3 floats each.
+     *
+     * @return colors, or {@code null} if there are none.
+     */
+    public StagedArray getFloatColors() {
+        return find(ArrayKind.FLOAT_COLORS);
+    }
+
+    /**
+     * Gets the opacities, 1 float each.
+     *
+     * @return opacities, or {@code null} if there are none.
+     */
+    public StagedArray getOpacities() {
+        return find(ArrayKind.OPACITIES);
+    }
+
+    /**
+     * Gets the second texture coordinates, 2 floats each.
+     *
+     * @return second texture coordinates, or {@code null} if there are none.
+     */
+    public StagedArray getSecondTextureCoordinates() {
+        return find(ArrayKind.SECOND_TEXTURE_COORDINATES);
     }
 
     /**
@@ -211,6 +271,18 @@ public final class StagedMesh<K> implements AutoCloseable {
          */
         COLORS,
         /**
+         * Colors, 3 floats each.
+         */
+        FLOAT_COLORS,
+        /**
+         * Opacities, 1 float each.
+         */
+        OPACITIES,
+        /**
+         * Second texture coordinates, 2 floats each.
+         */
+        SECOND_TEXTURE_COORDINATES,
+        /**
          * Named attribute, floats.
          */
         ATTRIBUTE
@@ -268,10 +340,9 @@ public final class StagedMesh<K> implements AutoCloseable {
      * @param staging    staging where the values are.
      * @param offset     position of the first value in the staging, in bytes.
      * @param count      number of elements.
-     * @param components number of components of each element: floats (positions, normals, texture coordinates and
-     *                   attributes) or bytes (colors).
+     * @param components number of components of each element: bytes (colors) or floats (the other arrays).
      * @param slot       which integer of a corner is the index of the array: {@link #BY_VERTEX} if it is the index of
-     *                   the position.
+     *                   the position, or {@link #CONSTANT} if every corner uses the element 0.
      */
     public record StagedArray(ArrayKind kind, String name, ChunkStaging staging, long offset,
                               long count, int components, int slot) {

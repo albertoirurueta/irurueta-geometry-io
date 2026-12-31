@@ -32,7 +32,8 @@ import java.util.regex.Pattern;
  * {@code #usda 1.0}, the metadata of the layer, prims ({@code def}, {@code over}, {@code class}) with their metadata,
  * attributes, connections ({@code .connect}), relationships and children. Numeric arrays are streamed value by value to
  * an {@link ArraySink} and never kept in memory. Other values (scalars, tuples, strings, short arrays and dictionaries)
- * are built in memory, with a limit on the number of elements of an array.
+ * are built in memory, with a limit on the number of elements of an array. The handler can skip the arrays that are not
+ * numeric, which are then read without being stored and have no limit.
  * <p>
  * Values given to the handler are {@code null} ({@code None} or no value), {@link Long} (integer numbers),
  * {@link Double}, {@link String} (strings, tokens and other identifiers), {@link AssetPath}, {@link PrimPath},
@@ -407,14 +408,23 @@ final class USDAParser {
             return;
         }
         tokenizer.consume();
-        if (type.endsWith(ARRAY_SUFFIX) && isNumeric(type) && isPunctuation('[')) {
-            final var sink = handler.arrayAttribute(type, name, uniform);
-            streamArray(sink, 0);
-            final var metadata = isPunctuation('(') ? parseMetadata() : new LinkedHashMap<String, Object>();
-            if (sink != null) {
-                sink.end(metadata);
+        if (type.endsWith(ARRAY_SUFFIX) && isPunctuation('[')) {
+            if (isNumeric(type)) {
+                final var sink = handler.arrayAttribute(type, name, uniform);
+                streamArray(sink, 0);
+                final var metadata = isPunctuation('(') ? parseMetadata() : new LinkedHashMap<String, Object>();
+                if (sink != null) {
+                    sink.end(metadata);
+                }
+                return;
             }
-            return;
+            if (handler.isArraySkipped(type, name)) {
+                skipValue(0);
+                if (isPunctuation('(')) {
+                    parseMetadata();
+                }
+                return;
+            }
         }
         final var value = parseValue(0);
         final var metadata = isPunctuation('(') ? parseMetadata() : new LinkedHashMap<String, Object>();
@@ -588,6 +598,42 @@ final class USDAParser {
             }
             result.add(parseValue(depth + 1));
         }
+    }
+
+    /**
+     * Reads a value without storing it. Tuples and arrays have no limit of elements.
+     *
+     * @param depth depth of the value.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed or the value is nested over the limit.
+     */
+    private void skipValue(final int depth) throws IOException, GeometryDataException {
+        final var tuple = isPunctuation('(');
+        if (depth < MAX_VALUE_DEPTH && (tuple || isPunctuation('['))) {
+            tokenizer.consume();
+            skipList(tuple ? ')' : ']', depth);
+        } else {
+            parseValue(depth);
+        }
+    }
+
+    /**
+     * Skips the elements of a tuple or an array after its opening character.
+     *
+     * @param close character that closes the list.
+     * @param depth depth of the list.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void skipList(final char close, final int depth) throws IOException, GeometryDataException {
+        while (!isPunctuation(close)) {
+            if (isPunctuation(',')) {
+                tokenizer.consume();
+            } else {
+                skipValue(depth + 1);
+            }
+        }
+        tokenizer.consume();
     }
 
     /**
@@ -858,6 +904,19 @@ final class USDAParser {
          * @throws GeometryDataException if it is not acceptable.
          */
         ArraySink arrayAttribute(String type, String name, boolean uniform) throws GeometryDataException;
+
+        /**
+         * Tells whether an array that is not numeric is skipped. A skipped array is read without being stored, so it
+         * has no limit of elements, and {@link #attribute} is not called for it.
+         *
+         * @param type type, with {@code []}.
+         * @param name name.
+         * @return true to skip it. By default it is false.
+         * @throws GeometryDataException if it is not acceptable.
+         */
+        default boolean isArraySkipped(final String type, final String name) throws GeometryDataException {
+            return false;
+        }
 
         /**
          * Called for each target of a connection.

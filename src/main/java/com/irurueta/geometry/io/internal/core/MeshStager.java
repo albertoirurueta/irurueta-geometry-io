@@ -27,6 +27,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Fills a {@link StagedMesh} for the readers of formats whose data is not in a convenient order (the coordinates
@@ -34,7 +37,8 @@ import java.util.Map;
  * <ol>
  *     <li>{@link #beginMesh(String, int)}.</li>
  *     <li>Declare the optional arrays ({@link #useNormals(int)}, {@link #useTextureCoordinates(int)},
- *     {@link #useColors(int, int)}, {@link #useAttribute(String, int, int)}), then add their elements with the sink
+ *     {@link #useSecondTextureCoordinates(int)}, {@link #useColors(int, int)}, {@link #useFloatColors(int)},
+ *     {@link #useOpacities(int)}, {@link #useAttribute(String, int, int)}), then add their elements with the sink
  *     of each array, in any order and interleaved with the polygons.</li>
  *     <li>{@link #addPolygon(Object, int[], int)}, {@link #addLine(Object, int[])} and
  *     {@link #addPoint(Object, int[])} stage the primitives as they come, in a temporary file, without
@@ -44,6 +48,11 @@ import java.util.Map;
  *     in bounded blocks with {@link TriangleBlocks}. The coordinates of the corners of those polygons are read through
  *     a small cache of blocks whose size is limited, and triangles never read them.</li>
  * </ol>
+ * An array whose values are already in a finished {@link ChunkStaging} can be borrowed instead of being added:
+ * {@link #beginMesh(String, int, ChunkStaging, long, long)} for the positions and the {@code borrow} methods for the
+ * others. It is not copied, finished nor deleted, and several arrays can share one staging, each one at its own
+ * offset. It must stay available while the mesh is filled and read.
+ * <p>
  * Memory does not depend on the size of the mesh. The temporary files of the mesh being filled are deleted by
  * {@link #close()}, those of a finished mesh by {@link StagedMesh#close()}. Instances can be reused for other
  * meshes and are not thread safe.
@@ -56,7 +65,7 @@ public final class MeshStager<K> implements AutoCloseable {
     /**
      * Maximum number of integers that each corner can have.
      */
-    static final int MAX_CORNER_INTS = 4;
+    public static final int MAX_CORNER_INTS = 32;
 
     /**
      * Number of positions of a block of the cache of coordinates.
@@ -97,6 +106,11 @@ public final class MeshStager<K> implements AutoCloseable {
      * Number of components of a texture coordinate.
      */
     private static final int TEXTURE_COMPONENTS = 2;
+
+    /**
+     * Number of components of a color stored as floats.
+     */
+    private static final int FLOAT_COLOR_COMPONENTS = 3;
 
     /**
      * Number of integers of the header of a staged primitive: type and key, and number of corners.
@@ -164,6 +178,21 @@ public final class MeshStager<K> implements AutoCloseable {
     private Array colors;
 
     /**
+     * Colors stored as floats of the mesh being filled.
+     */
+    private Array floatColors;
+
+    /**
+     * Opacities of the mesh being filled.
+     */
+    private Array opacities;
+
+    /**
+     * Second texture coordinates of the mesh being filled.
+     */
+    private Array secondTextureCoordinates;
+
+    /**
      * Staging of the primitives, as they come.
      */
     private ChunkStaging polygons;
@@ -191,7 +220,7 @@ public final class MeshStager<K> implements AutoCloseable {
      */
     @Override
     public void close() {
-        for (final var array : allArrays()) {
+        for (final var array : ownedArrays()) {
             array.staging.close();
         }
         if (polygons != null) {
@@ -211,34 +240,60 @@ public final class MeshStager<K> implements AutoCloseable {
      * @throws IOException              if a temporary file cannot be created.
      */
     public void beginMesh(final String newName, final int newCornerInts) throws IOException {
-        if (newCornerInts < 1 || newCornerInts > MAX_CORNER_INTS) {
-            throw new IllegalArgumentException("the number of integers of a corner must be from 1 to "
-                    + MAX_CORNER_INTS);
-        }
+        checkCornerInts(newCornerInts);
         close();
         try {
             positions = newArray(ArrayKind.POSITIONS, null, POSITION_COMPONENTS, StagedMesh.BY_VERTEX);
-            polygons = new ChunkStaging();
-            polygons.begin();
+            start(newName, newCornerInts);
         } catch (final IOException | RuntimeException e) {
             close();
             throw e;
         }
-        this.name = newName;
-        this.cornerInts = newCornerInts;
+    }
+
+    /**
+     * Starts a mesh whose positions, 3 floats each, have already been written. No file is created for them, and no
+     * more can be added. A mesh that was being filled is discarded and its files deleted.
+     *
+     * @param newName       name of the mesh, or {@code null}.
+     * @param newCornerInts number of integers of each corner of the primitives, from 1 to {@link #MAX_CORNER_INTS}.
+     * @param staging       finished staging where the positions are.
+     * @param offset        position of the first value in the staging, in bytes.
+     * @param count         number of positions.
+     * @throws IllegalArgumentException if the number of integers, the offset or the count are not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void beginMesh(final String newName, final int newCornerInts, final ChunkStaging staging,
+                          final long offset, final long count) throws IOException {
+        checkCornerInts(newCornerInts);
+        checkRange(offset, count);
+        close();
+        try {
+            positions = new Array(ArrayKind.POSITIONS, null, POSITION_COMPONENTS, StagedMesh.BY_VERTEX, staging,
+                    offset, count);
+            start(newName, newCornerInts);
+        } catch (final IOException | RuntimeException e) {
+            close();
+            throw e;
+        }
     }
 
     /**
      * Declares the normals of the mesh.
      *
      * @param slot slot of the index of the normals in a corner: {@link StagedMesh#BY_VERTEX} if they are indexed by
-     *             the position.
+     *             the position. Constant normals are declared with
+     *             {@link #borrowNormals(ChunkStaging, long, long, int)}, because {@link StagedMesh#CONSTANT} is not
+     *             accepted here: it has always been rejected as a negative slot.
      * @throws IllegalStateException    if there is no mesh, the normals were declared or have elements.
      * @throws IllegalArgumentException if the slot is not valid.
      * @throws IOException              if a temporary file cannot be created.
      */
     public void useNormals(final int slot) throws IOException {
         checkDeclarable(normals, slot);
+        if (slot == StagedMesh.CONSTANT) {
+            throw new IllegalArgumentException("the slot must not be negative");
+        }
         normals = newArray(ArrayKind.NORMALS, null, NORMAL_COMPONENTS, slot);
     }
 
@@ -265,9 +320,7 @@ public final class MeshStager<K> implements AutoCloseable {
      * @throws IOException              if a temporary file cannot be created.
      */
     public void useColors(final int components, final int slot) throws IOException {
-        if (components != RGB_COMPONENTS && components != RGBA_COMPONENTS) {
-            throw new IllegalArgumentException("colors have 3 or 4 components");
-        }
+        checkColorComponents(components);
         checkDeclarable(colors, slot);
         colors = newArray(ArrayKind.COLORS, null, components, slot);
     }
@@ -283,11 +336,165 @@ public final class MeshStager<K> implements AutoCloseable {
      * @throws IOException              if a temporary file cannot be created.
      */
     public void useAttribute(final String attributeName, final int components, final int slot) throws IOException {
-        if (components < 1) {
-            throw new IllegalArgumentException("an attribute has at least 1 component");
-        }
+        checkAttributeComponents(components);
         checkDeclarable(attributes.get(attributeName), slot);
         attributes.put(attributeName, newArray(ArrayKind.ATTRIBUTE, attributeName, components, slot));
+    }
+
+    /**
+     * Declares colors stored as floats of the mesh, 3 for each element.
+     *
+     * @param slot slot of the index of the colors in a corner.
+     * @throws IllegalStateException    if there is no mesh, the colors were declared or have elements.
+     * @throws IllegalArgumentException if the slot is not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void useFloatColors(final int slot) throws IOException {
+        checkDeclarable(floatColors, slot);
+        floatColors = newArray(ArrayKind.FLOAT_COLORS, null, FLOAT_COLOR_COMPONENTS, slot);
+    }
+
+    /**
+     * Declares the opacities of the mesh, 1 float for each element.
+     *
+     * @param slot slot of the index of the opacities in a corner.
+     * @throws IllegalStateException    if there is no mesh, the opacities were declared or have elements.
+     * @throws IllegalArgumentException if the slot is not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void useOpacities(final int slot) throws IOException {
+        checkDeclarable(opacities, slot);
+        opacities = newArray(ArrayKind.OPACITIES, null, 1, slot);
+    }
+
+    /**
+     * Declares the second texture coordinates of the mesh.
+     *
+     * @param slot slot of the index of the second texture coordinates in a corner.
+     * @throws IllegalStateException    if there is no mesh, the coordinates were declared or have elements.
+     * @throws IllegalArgumentException if the slot is not valid.
+     * @throws IOException              if a temporary file cannot be created.
+     */
+    public void useSecondTextureCoordinates(final int slot) throws IOException {
+        checkDeclarable(secondTextureCoordinates, slot);
+        secondTextureCoordinates = newArray(ArrayKind.SECOND_TEXTURE_COORDINATES, null, TEXTURE_COMPONENTS, slot);
+    }
+
+    /**
+     * Declares normals that have already been written, 3 floats each.
+     *
+     * @param staging finished staging where the values are.
+     * @param offset  position of the first value in the staging, in bytes.
+     * @param count   number of elements.
+     * @param slot    slot of the index of the normals in a corner.
+     * @throws IllegalStateException    if there is no mesh, or the normals were declared.
+     * @throws IllegalArgumentException if the slot, the offset or the count are not valid.
+     */
+    public void borrowNormals(final ChunkStaging staging, final long offset, final long count, final int slot) {
+        checkBorrowable(normals, slot, offset, count);
+        normals = new Array(ArrayKind.NORMALS, null, NORMAL_COMPONENTS, slot, staging, offset, count);
+    }
+
+    /**
+     * Declares texture coordinates that have already been written, 2 floats each.
+     *
+     * @param staging finished staging where the values are.
+     * @param offset  position of the first value in the staging, in bytes.
+     * @param count   number of elements.
+     * @param slot    slot of the index of the coordinates in a corner.
+     * @throws IllegalStateException    if there is no mesh, or the coordinates were declared.
+     * @throws IllegalArgumentException if the slot, the offset or the count are not valid.
+     */
+    public void borrowTextureCoordinates(final ChunkStaging staging, final long offset, final long count,
+                                         final int slot) {
+        checkBorrowable(textureCoordinates, slot, offset, count);
+        textureCoordinates = new Array(ArrayKind.TEXTURE_COORDINATES, null, TEXTURE_COMPONENTS, slot, staging, offset,
+                count);
+    }
+
+    /**
+     * Declares second texture coordinates that have already been written, 2 floats each.
+     *
+     * @param staging finished staging where the values are.
+     * @param offset  position of the first value in the staging, in bytes.
+     * @param count   number of elements.
+     * @param slot    slot of the index of the coordinates in a corner.
+     * @throws IllegalStateException    if there is no mesh, or the coordinates were declared.
+     * @throws IllegalArgumentException if the slot, the offset or the count are not valid.
+     */
+    public void borrowSecondTextureCoordinates(final ChunkStaging staging, final long offset, final long count,
+                                               final int slot) {
+        checkBorrowable(secondTextureCoordinates, slot, offset, count);
+        secondTextureCoordinates = new Array(ArrayKind.SECOND_TEXTURE_COORDINATES, null, TEXTURE_COMPONENTS, slot,
+                staging, offset, count);
+    }
+
+    /**
+     * Declares colors of 8 bits for each component that have already been written.
+     *
+     * @param components number of components, 3 or 4.
+     * @param staging    finished staging where the values are.
+     * @param offset     position of the first value in the staging, in bytes.
+     * @param count      number of elements.
+     * @param slot       slot of the index of the colors in a corner.
+     * @throws IllegalStateException    if there is no mesh, or the colors were declared.
+     * @throws IllegalArgumentException if the number of components, the slot, the offset or the count are not valid.
+     */
+    public void borrowColors(final int components, final ChunkStaging staging, final long offset, final long count,
+                             final int slot) {
+        checkColorComponents(components);
+        checkBorrowable(colors, slot, offset, count);
+        colors = new Array(ArrayKind.COLORS, null, components, slot, staging, offset, count);
+    }
+
+    /**
+     * Declares colors stored as floats that have already been written, 3 floats each.
+     *
+     * @param staging finished staging where the values are.
+     * @param offset  position of the first value in the staging, in bytes.
+     * @param count   number of elements.
+     * @param slot    slot of the index of the colors in a corner.
+     * @throws IllegalStateException    if there is no mesh, or the colors were declared.
+     * @throws IllegalArgumentException if the slot, the offset or the count are not valid.
+     */
+    public void borrowFloatColors(final ChunkStaging staging, final long offset, final long count, final int slot) {
+        checkBorrowable(floatColors, slot, offset, count);
+        floatColors = new Array(ArrayKind.FLOAT_COLORS, null, FLOAT_COLOR_COMPONENTS, slot, staging, offset, count);
+    }
+
+    /**
+     * Declares opacities that have already been written, 1 float each.
+     *
+     * @param staging finished staging where the values are.
+     * @param offset  position of the first value in the staging, in bytes.
+     * @param count   number of elements.
+     * @param slot    slot of the index of the opacities in a corner.
+     * @throws IllegalStateException    if there is no mesh, or the opacities were declared.
+     * @throws IllegalArgumentException if the slot, the offset or the count are not valid.
+     */
+    public void borrowOpacities(final ChunkStaging staging, final long offset, final long count, final int slot) {
+        checkBorrowable(opacities, slot, offset, count);
+        opacities = new Array(ArrayKind.OPACITIES, null, 1, slot, staging, offset, count);
+    }
+
+    /**
+     * Declares a named attribute of floats that has already been written.
+     *
+     * @param attributeName name of the attribute.
+     * @param components    number of components of each element, at least 1.
+     * @param staging       finished staging where the values are.
+     * @param offset        position of the first value in the staging, in bytes.
+     * @param count         number of elements.
+     * @param slot          slot of the index of the attribute in a corner.
+     * @throws IllegalStateException    if there is no mesh, or the attribute was declared.
+     * @throws IllegalArgumentException if the number of components, the slot, the offset or the count are not valid.
+     */
+    public void borrowAttribute(final String attributeName, final int components, final ChunkStaging staging,
+                                final long offset, final long count, final int slot) {
+        checkAttributeComponents(components);
+        checkBorrowable(attributes.get(attributeName), slot, offset, count);
+        attributes.put(attributeName, new Array(ArrayKind.ATTRIBUTE, attributeName, components, slot, staging,
+                offset, count));
     }
 
     /**
@@ -296,11 +503,11 @@ public final class MeshStager<K> implements AutoCloseable {
      * @param x x coordinate.
      * @param y y coordinate.
      * @param z z coordinate.
-     * @throws IllegalStateException if there is no mesh.
+     * @throws IllegalStateException if there is no mesh, or its positions were borrowed.
      * @throws IOException           if an I/O error occurs.
      */
     public void addPosition(final float x, final float y, final float z) throws IOException {
-        checkMesh();
+        checkDeclared(positions);
         final var staging = positions.staging;
         staging.putFloat(x);
         staging.putFloat(y);
@@ -362,6 +569,51 @@ public final class MeshStager<K> implements AutoCloseable {
     }
 
     /**
+     * Adds a color stored as floats.
+     *
+     * @param red   red.
+     * @param green green.
+     * @param blue  blue.
+     * @throws IllegalStateException if the float colors were not declared.
+     * @throws IOException           if an I/O error occurs.
+     */
+    public void addFloatColor(final float red, final float green, final float blue) throws IOException {
+        checkDeclared(floatColors);
+        floatColors.staging.putFloat(red);
+        floatColors.staging.putFloat(green);
+        floatColors.staging.putFloat(blue);
+        floatColors.count++;
+    }
+
+    /**
+     * Adds an opacity.
+     *
+     * @param opacity opacity.
+     * @throws IllegalStateException if the opacities were not declared.
+     * @throws IOException           if an I/O error occurs.
+     */
+    public void addOpacity(final float opacity) throws IOException {
+        checkDeclared(opacities);
+        opacities.staging.putFloat(opacity);
+        opacities.count++;
+    }
+
+    /**
+     * Adds a second texture coordinate.
+     *
+     * @param u u coordinate.
+     * @param v v coordinate.
+     * @throws IllegalStateException if the second texture coordinates were not declared.
+     * @throws IOException           if an I/O error occurs.
+     */
+    public void addSecondTextureCoordinate(final float u, final float v) throws IOException {
+        checkDeclared(secondTextureCoordinates);
+        secondTextureCoordinates.staging.putFloat(u);
+        secondTextureCoordinates.staging.putFloat(v);
+        secondTextureCoordinates.count++;
+    }
+
+    /**
      * Adds an element of a named attribute.
      *
      * @param attributeName name of the attribute.
@@ -390,7 +642,7 @@ public final class MeshStager<K> implements AutoCloseable {
      */
     public int bufferedBytes() {
         var result = polygons == null ? 0 : polygons.bufferLength();
-        for (final var array : allArrays()) {
+        for (final var array : ownedArrays()) {
             result += array.staging.bufferLength();
         }
         return result;
@@ -406,7 +658,7 @@ public final class MeshStager<K> implements AutoCloseable {
         if (polygons != null) {
             polygons.releaseBuffer();
         }
-        for (final var array : allArrays()) {
+        for (final var array : ownedArrays()) {
             array.staging.releaseBuffer();
         }
     }
@@ -461,7 +713,8 @@ public final class MeshStager<K> implements AutoCloseable {
      *
      * @return the staged mesh, which the caller must close.
      * @throws IllegalStateException if there is no mesh.
-     * @throws GeometryDataException if an index is negative or not lower than the number of elements of its array.
+     * @throws GeometryDataException if an index is negative or not lower than the number of elements of its array, or
+     *                               a constant array has no elements.
      * @throws IOException           if an I/O error occurs.
      */
     public StagedMesh<K> endMesh() throws IOException, GeometryDataException {
@@ -484,6 +737,9 @@ public final class MeshStager<K> implements AutoCloseable {
         normals = null;
         textureCoordinates = null;
         colors = null;
+        floatColors = null;
+        opacities = null;
+        secondTextureCoordinates = null;
         polygons = null;
         attributes.clear();
         keys.clear();
@@ -511,13 +767,99 @@ public final class MeshStager<K> implements AutoCloseable {
     }
 
     /**
+     * Creates the staging of the primitives and sets the description of the mesh.
+     *
+     * @param newName       name, or {@code null}.
+     * @param newCornerInts number of integers of each corner.
+     * @throws IOException if the staging cannot be created.
+     */
+    private void start(final String newName, final int newCornerInts) throws IOException {
+        polygons = new ChunkStaging();
+        polygons.begin();
+        name = newName;
+        cornerInts = newCornerInts;
+    }
+
+    /**
+     * Checks the number of integers of a corner.
+     *
+     * @param newCornerInts number of integers.
+     */
+    private static void checkCornerInts(final int newCornerInts) {
+        if (newCornerInts < 1 || newCornerInts > MAX_CORNER_INTS) {
+            throw new IllegalArgumentException("the number of integers of a corner must be from 1 to "
+                    + MAX_CORNER_INTS);
+        }
+    }
+
+    /**
+     * Checks the number of components of colors.
+     *
+     * @param components number of components.
+     */
+    private static void checkColorComponents(final int components) {
+        if (components != RGB_COMPONENTS && components != RGBA_COMPONENTS) {
+            throw new IllegalArgumentException("colors have 3 or 4 components");
+        }
+    }
+
+    /**
+     * Checks the number of components of an attribute.
+     *
+     * @param components number of components.
+     */
+    private static void checkAttributeComponents(final int components) {
+        if (components < 1) {
+            throw new IllegalArgumentException("an attribute has at least 1 component");
+        }
+    }
+
+    /**
+     * Checks the position and number of elements of a borrowed array.
+     *
+     * @param offset position of the first value.
+     * @param count  number of elements.
+     */
+    private static void checkRange(final long offset, final long count) {
+        if (offset < 0 || count < 0) {
+            throw new IllegalArgumentException("the offset and the count must not be negative");
+        }
+    }
+
+    /**
+     * Checks that a borrowed array can be declared.
+     *
+     * @param existing array that is already declared, or {@code null}.
+     * @param slot     slot.
+     * @param offset   position of the first value.
+     * @param count    number of elements.
+     */
+    private void checkBorrowable(final Array existing, final int slot, final long offset, final long count) {
+        checkDeclarable(existing, slot);
+        checkRange(offset, count);
+    }
+
+    /**
+     * Gets the arrays of the mesh being filled whose staging belongs to it.
+     *
+     * @return arrays.
+     */
+    private List<Array> ownedArrays() {
+        final var result = allArrays();
+        result.removeIf(array -> array.borrowed);
+        return result;
+    }
+
+    /**
      * Gets all the arrays of the mesh being filled.
      *
      * @return arrays.
      */
     private List<Array> allArrays() {
-        final var result = new ArrayList<Array>(4 + attributes.size());
-        for (final var array : new Array[]{positions, normals, textureCoordinates, colors}) {
+        final var fixed = new Array[]{positions, normals, textureCoordinates, colors, floatColors, opacities,
+            secondTextureCoordinates};
+        final var result = new ArrayList<Array>(fixed.length + attributes.size());
+        for (final var array : fixed) {
             if (array != null) {
                 result.add(array);
             }
@@ -546,13 +888,13 @@ public final class MeshStager<K> implements AutoCloseable {
         if (existing != null) {
             throw new IllegalStateException("the array was already declared");
         }
-        if (slot < 0 || slot >= cornerInts) {
-            throw new IllegalArgumentException("the slot must be from 0 to " + (cornerInts - 1));
+        if (slot != StagedMesh.CONSTANT && (slot < 0 || slot >= cornerInts)) {
+            throw new IllegalArgumentException("the slot must be from 0 to " + (cornerInts - 1) + " or constant");
         }
     }
 
     /**
-     * Checks that an array was declared.
+     * Checks that an array was declared and that values can be added to it.
      *
      * @param array array, or {@code null}.
      */
@@ -560,6 +902,9 @@ public final class MeshStager<K> implements AutoCloseable {
         checkMesh();
         if (array == null) {
             throw new IllegalStateException("the array was not declared");
+        }
+        if (array.borrowed) {
+            throw new IllegalStateException("values cannot be added to a borrowed array");
         }
     }
 
@@ -576,7 +921,7 @@ public final class MeshStager<K> implements AutoCloseable {
             throws IOException {
         checkMesh();
         final var length = count * cornerInts;
-        if (corners.length < length) {
+        if (corners.length < (long) count * cornerInts) {
             throw new IllegalArgumentException("too few indices for the corners");
         }
         var id = keyIds.get(key);
@@ -601,7 +946,7 @@ public final class MeshStager<K> implements AutoCloseable {
      * @throws GeometryDataException if an index is not valid.
      */
     private StagedMesh<K> finishMesh() throws IOException, GeometryDataException {
-        for (final var array : allArrays()) {
+        for (final var array : ownedArrays()) {
             array.staging.end();
         }
         polygons.end();
@@ -611,7 +956,11 @@ public final class MeshStager<K> implements AutoCloseable {
             final var groups = distribute(output);
             output.end();
             polygons.close();
-            return new StagedMesh<>(name, cornerInts, stagedArrays(), output, groups);
+            final Set<ChunkStaging> borrowed = allArrays().stream()
+                    .filter(array -> array.borrowed)
+                    .map(array -> array.staging)
+                    .collect(Collectors.toSet());
+            return new StagedMesh<>(name, cornerInts, stagedArrays(), output, groups, borrowed);
         } catch (final IOException | GeometryDataException | RuntimeException e) {
             output.close();
             throw e;
@@ -690,12 +1039,17 @@ public final class MeshStager<K> implements AutoCloseable {
      * Gets the number of elements that the index of each slot of a corner must be lower than.
      *
      * @return limits by slot.
+     * @throws GeometryDataException if a constant array has no elements.
      */
-    private long[] limits() {
+    private long[] limits() throws GeometryDataException {
         final var result = new long[cornerInts];
         Arrays.fill(result, Long.MAX_VALUE);
         for (final var array : allArrays()) {
-            result[array.slot] = Math.min(result[array.slot], array.count);
+            if (array.slot != StagedMesh.CONSTANT) {
+                result[array.slot] = Math.min(result[array.slot], array.count);
+            } else if (array.count == 0) {
+                throw new GeometryDataException("A constant array has no elements");
+            }
         }
         return result;
     }
@@ -730,8 +1084,8 @@ public final class MeshStager<K> implements AutoCloseable {
     private List<StagedArray> stagedArrays() {
         final var result = new ArrayList<StagedArray>();
         for (final var array : allArrays()) {
-            result.add(new StagedArray(array.kind, array.name, array.staging, 0, array.count, array.components,
-                    array.slot));
+            result.add(new StagedArray(array.kind, array.name, array.staging, array.offset, array.count,
+                    array.components, array.slot));
         }
         return result;
     }
@@ -764,7 +1118,17 @@ public final class MeshStager<K> implements AutoCloseable {
         /**
          * Staging of the values.
          */
-        private final ChunkStaging staging = new ChunkStaging();
+        private final ChunkStaging staging;
+
+        /**
+         * Position of the first value in the staging, in bytes.
+         */
+        private final long offset;
+
+        /**
+         * Whether the values were written by someone else, who owns the staging.
+         */
+        private final boolean borrowed;
 
         /**
          * Number of elements.
@@ -772,7 +1136,7 @@ public final class MeshStager<K> implements AutoCloseable {
         private long count;
 
         /**
-         * Constructor.
+         * Constructor of an array that is filled by the stager.
          *
          * @param kind       kind.
          * @param name       name, or {@code null}.
@@ -784,6 +1148,32 @@ public final class MeshStager<K> implements AutoCloseable {
             this.name = name;
             this.components = components;
             this.slot = slot;
+            staging = new ChunkStaging();
+            offset = 0;
+            borrowed = false;
+        }
+
+        /**
+         * Constructor of a borrowed array.
+         *
+         * @param kind       kind.
+         * @param name       name, or {@code null}.
+         * @param components number of components.
+         * @param slot       slot.
+         * @param staging    finished staging where the values are.
+         * @param offset     position of the first value in the staging, in bytes.
+         * @param count      number of elements.
+         */
+        private Array(final ArrayKind kind, final String name, final int components, final int slot,
+                      final ChunkStaging staging, final long offset, final long count) {
+            this.kind = kind;
+            this.name = name;
+            this.components = components;
+            this.slot = slot;
+            this.staging = Objects.requireNonNull(staging);
+            this.offset = offset;
+            this.count = count;
+            borrowed = true;
         }
     }
 
@@ -922,7 +1312,7 @@ public final class MeshStager<K> implements AutoCloseable {
                 }
                 final var first = (long) number * CACHE_BLOCK_VERTICES;
                 final var n = (int) Math.min(CACHE_BLOCK_VERTICES, positions.count - first);
-                block = positions.staging.readFloats(first * POSITION_COMPONENTS * Float.BYTES,
+                block = positions.staging.readFloats(positions.offset + first * POSITION_COMPONENTS * Float.BYTES,
                         n * POSITION_COMPONENTS);
                 blocks.put(number, block);
             }
