@@ -56,14 +56,30 @@ public record StagedDeformation(SceneSkin skin, Influences influences, List<Targ
     }
 
     /**
-     * Morph target of the positions of a mesh.
+     * Morph target of the positions, and optionally of the normals, of a mesh.
      *
      * @param name          name of the target, or {@code null}.
      * @param defaultWeight weight of the target by default.
      * @param positions     3 floats for each position of the mesh.
-     * @param relative      true if the values are deltas, false if they are the positions of the target, whose delta
-     *                      is the target minus the base.
+     * @param relative      true if the position values are deltas, false if they are the positions of the target, whose
+     *                      delta is the target minus the base.
+     * @param normals       3 floats for each position of the mesh with the delta of the normal of its vertices, or
+     *                      {@code null}. They are always deltas, whatever {@code relative} is.
      */
-    public record Target(String name, double defaultWeight, StagedArray positions, boolean relative) {
+    public record Target(String name, double defaultWeight, StagedArray positions, boolean relative,
+                         StagedArray normals) {
+
+        /**
+         * Constructor of a target that does not change normals.
+         *
+         * @param name          name of the target, or {@code null}.
+         * @param defaultWeight weight of the target by default.
+         * @param positions     3 floats for each position of the mesh.
+         * @param relative      true if the values are deltas, false if they are the positions of the target.
+         */
+        public Target(final String name, final double defaultWeight, final StagedArray positions,
+                      final boolean relative) {
+            this(name, defaultWeight, positions, relative, null);
+        }
     }
 }

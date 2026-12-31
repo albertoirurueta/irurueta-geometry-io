@@ -17,9 +17,13 @@ package com.irurueta.geometry.io.internal.usd;
 
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.USDUpAxis;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.StagedDeformation;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -73,6 +77,26 @@ public final class USDAModel implements AutoCloseable {
     private final ChunkStaging staging;
 
     /**
+     * What an animated reading keeps to build the scene, or null for a static one.
+     */
+    private USDAStructure structure;
+
+    /**
+     * Deletes the temporary files of the deformations.
+     */
+    private final List<Runnable> resources = new ArrayList<>();
+
+    /**
+     * Scene of an animated reading, or null if it has not been built.
+     */
+    private Scene scene;
+
+    /**
+     * Binding of each primitive to the scene, empty if it has not been built.
+     */
+    private List<Binding> bindings = List.of();
+
+    /**
      * Constructor.
      *
      * @param metersPerUnit unit of the coordinates in meters.
@@ -97,10 +121,12 @@ public final class USDAModel implements AutoCloseable {
     }
 
     /**
-     * Deletes the temporary file with the arrays.
+     * Deletes the temporary file with the arrays, and those of the deformations of the scene.
      */
     @Override
     public void close() {
+        resources.forEach(Runnable::run);
+        resources.clear();
         staging.close();
     }
 
@@ -161,12 +187,82 @@ public final class USDAModel implements AutoCloseable {
     }
 
     /**
+     * Gets the scene of an animated reading.
+     *
+     * @return scene built by {@link USDASceneBuilder#build(USDAModel)}, or null if it has not been built.
+     */
+    public Scene getScene() {
+        return scene;
+    }
+
+    /**
+     * Gets the binding of a primitive to the scene.
+     *
+     * @param primitive position of the primitive in {@link #getPrimitives()}.
+     * @return binding, or null if the scene has not been built.
+     * @throws IndexOutOfBoundsException if the scene has been built and there is no primitive at that position.
+     */
+    public Binding getBinding(final int primitive) {
+        return scene != null ? bindings.get(primitive) : null;
+    }
+
+    /**
      * Gets the shader networks of the {@code Material} prims.
      *
      * @return the networks, in the order of the layer.
      */
     List<Network> getNetworks() {
         return networks;
+    }
+
+    /**
+     * Gets what an animated reading keeps to build the scene.
+     *
+     * @return structure of the layer, or null if it was read as static.
+     */
+    USDAStructure getStructure() {
+        return structure;
+    }
+
+    /**
+     * Sets what an animated reading keeps to build the scene.
+     *
+     * @param newStructure structure of the layer.
+     */
+    void setStructure(final USDAStructure newStructure) {
+        structure = newStructure;
+    }
+
+    /**
+     * Sets the scene of an animated reading.
+     *
+     * @param newScene    scene.
+     * @param newBindings binding of each primitive, in the order of {@link #getPrimitives()}.
+     */
+    void setScene(final Scene newScene, final List<Binding> newBindings) {
+        bindings = List.copyOf(newBindings);
+        scene = newScene;
+    }
+
+    /**
+     * Keeps a resource that {@link #close()} must release.
+     *
+     * @param closer releases the resource.
+     */
+    void addResource(final Runnable closer) {
+        resources.add(closer);
+    }
+
+    /**
+     * How a primitive belongs to the scene.
+     *
+     * @param node              node of its prim in the scene.
+     * @param deformation       skin and blend shapes that deform it, or null if nothing does. Its files are deleted by
+     *                          {@link USDAModel#close()}.
+     * @param geomBindTransform 4x4 matrix in column-major order to be applied to the positions, normals and offsets of a
+     *                          skinned primitive, or null if it is the identity or the primitive is not skinned.
+     */
+    public record Binding(int node, StagedDeformation deformation, double[] geomBindTransform) {
     }
 
     /**
@@ -370,8 +466,11 @@ public final class USDAModel implements AutoCloseable {
      * @param values      values of the inputs (without {@code inputs:}), as given by {@link USDAParser}.
      * @param connections paths of the outputs that the inputs read (without {@code inputs:}), such as
      *                    {@code /Root/Mat/Tex.outputs:rgb}.
+     * @param samples     time samples of the inputs (without {@code inputs:}): all of them for the inputs that can be
+     *                    animated when the reading is animated, or else only the earliest one.
      */
-    record Shader(String path, String id, Map<String, Object> values, Map<String, String> connections) {
+    record Shader(String path, String id, Map<String, Object> values, Map<String, String> connections,
+                  Map<String, USDASamples> samples) {
 
         /**
          * Constructor that copies the maps.
@@ -379,6 +478,27 @@ public final class USDAModel implements AutoCloseable {
         Shader {
             values = Map.copyOf(values);
             connections = Map.copyOf(connections);
+            samples = Map.copyOf(samples);
+        }
+
+        /**
+         * Gets the value of an input.
+         *
+         * @param input name of the input without {@code inputs:}.
+         * @return its default value, or that of its earliest sample if it has no default, in the form in which the
+         * parser gives default values; or null if it has neither or that sample is blocked.
+         */
+        Object value(final String input) {
+            final var value = values.get(input);
+            final var inputSamples = samples.get(input);
+            if (value != null || inputSamples == null || inputSamples.isEmpty()) {
+                return value;
+            }
+            final var numbers = inputSamples.valuesAt(0);
+            if (numbers == null) {
+                return inputSamples.tokenAt(0);
+            }
+            return numbers.length == 1 ? (Object) numbers[0] : Arrays.stream(numbers).boxed().toList();
         }
     }
 

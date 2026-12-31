@@ -1,0 +1,45 @@
+#usda 1.0
+(
+    doc = "Written by hand for the tests, in centimetres with Z up. gltf/authored-animated-nodes.gltf is its glTF form."
+    defaultPrim = "arm"
+    metersPerUnit = 0.01
+    upAxis = "Z"
+    startTimeCode = 0
+    endTimeCode = 20
+    timeCodesPerSecond = 10
+)
+
+def Xform "arm"
+{
+    float xformOp:rotateZ.timeSamples = {
+        0: 0,
+        20: 90,
+    }
+    double3 xformOp:translate.timeSamples = {
+        0: (0, 0, 0),
+        10: (100, 0, 0),
+        20: (100, 200, 50),
+    }
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+    def Xform "hand"
+    {
+        float xformOp:rotateX.timeSamples = {
+            0: 0,
+            10: 90,
+            20: 0,
+        }
+        float3 xformOp:scale = (2, 1, 1)
+        double3 xformOp:translate = (100, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateX", "xformOp:scale"]
+
+        def Mesh "palm"
+        {
+            float3[] extent = [(0, 0, 0), (50, 50, 50)]
+            int[] faceVertexCounts = [3, 3]
+            int[] faceVertexIndices = [0, 1, 2, 0, 1, 3]
+            point3f[] points = [(0, 0, 0), (50, 0, 0), (0, 50, 0), (0, 0, 50)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+}

@@ -86,7 +86,7 @@ Counts and sizes are checked with `long` arithmetic, and the data of a mesh is s
 | `GeometryDataException`
 
 | USD (`.usda` and the USDA layer of a `.usdz`)
-| A layer that is not text USDA (a USDC layer says that the crate encoding cannot be read), a ZIP package without a USD layer as its first file or with a missing part, malformed text with the line, references, payloads, variants, time samples, curves that are not linear segments, a transform operation that is missing, not supported or has no inverse, an unknown interpolation, a negative face count, counts that do not add up to the indices, an index out of range, an attribute whose length does not fit, a binding to something that is not a material, a texture that reads a primvar other than `st` and `st1`, and a value that is not finite.
+| A layer that is not text USDA (a USDC layer says that the crate encoding cannot be read), a ZIP package without a USD layer as its first file or with a missing part, malformed text with the line, references, payloads, variants, time samples of points, normals, topology, primvars, joint influences or `xformOpOrder`, curves that are not linear segments, a transform operation that is missing, not supported or has no inverse, an unknown interpolation, a negative face count, counts that do not add up to the indices, an index out of range, an attribute whose length does not fit, a binding to something that is not a material, a texture that reads a primvar other than `st` and `st1`, and a value that is not finite. With animated reading, also a blocked sample of an animated value, an animated inverted `scale` or `transform`, `dualQuaternion` skinning, a camera with an aperture offset or whose projection changes, a joint that does not exist and wrong counts (xref:format-usdz.adoc#_skipped_and_rejected[details]).
 Declared counts never drive large allocations, because the data is staged in temporary files.
 | `GeometryDataException` / `IOException`
 
@@ -482,6 +482,7 @@ With the faces in order, time is linear. With the faces in random order it grows
 * *Plain layers over 4 GB.* A USDA layer of 5.2 GB passed `usdcat -l` (39 s), as did the USDC layers of 2.4 GB and 1.42 GB, and the 2.4 GB package passed `usdchecker --arkit`.
 * *Many prims.* 1250, 5000, 10000 and 40000 chunks (and one fifth of that number of materials) are written in 78, 127, 207 and 446 ms (USDC) and 48, 90, 104 and 204 ms (USDA), growing linearly; the peak memory footprint is 112 to 296 MB (USDC) and 106 to 148 MB (USDA), including the chunks of the benchmark. 5000 chunks need 933 KB (USDC) and 2.4 MB (USDA).
 * The public API only grows (`USDZWriter`, `USDZWriterListener`, `USDZReader`, `USDZReaderListener`, `USDLayerEncoding`, `USDUpAxis` and `GeometryFormat.USDZ`; the only other difference with `develop` is that the nested class `GeometryWriter.Listeners` also implements `USDZReaderListener`), `pom.xml` is unchanged, and the other writers write the same bytes as before (42 outputs from 6 fixtures in OBJ, PLY, STL, binary v3, JSON, GLB and 3MF are byte-equal with `develop`).
+* *Animated reading* (skeletons and blend shapes) is measured in xref:format-usdz.adoc#_memory_and_speed[animated reading of USD].
 * Not measured: USD with `-Xmx64m`.
 
 === 3DS: memory and speed

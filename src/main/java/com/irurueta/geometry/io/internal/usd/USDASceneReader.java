@@ -37,7 +37,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
 
 /**
@@ -68,12 +70,25 @@ import java.util.stream.Stream;
  * prims in it are read as a network, and {@link USDAMaterialBuilder} turns the networks that geometry prims and their
  * subsets are bound to into {@link Material}s, one for each network, shared by its prims.
  * <p>
+ * The {@code SkelRoot} prim is a container too. Of the time samples, a reading that is not animated only uses the
+ * earliest one of the attributes without default value: transform operations, {@code doubleSided} and the inputs of
+ * shaders. Those of the other attributes are skipped, except the ones of points, normals, topology, primvars and
+ * {@code xformOpOrder}, which are not supported. {@code Camera}, {@code Skeleton}, {@code SkelAnimation} and
+ * {@code BlendShape} prims are skipped.
+ * <p>
+ * An animated reading also reads those prims and keeps, for {@link USDAModel#getStructure()}, the hierarchy, the time
+ * samples of transform operations, {@code visibility}, cameras, colours of materials and skeletal animations, the
+ * binding of UsdSkel and the times of the layer. Arrays of influences and blend shapes are staged, and influences never
+ * are extra attributes. Geometry inside a prim that a static reading skips is skipped too, so both give the same
+ * primitives. {@code dualQuaternion} skinning is not supported. {@code USDZReader} reads with animation when it is
+ * enabled, and then builds the scene with {@link USDASceneBuilder}.
+ * <p>
  * The reader fails with a {@link GeometryDataException} that tells the path of the prim and the line, and that names
  * what is wrong or not supported, on: USDC layers, arrays whose length does not match their interpolation, unknown
  * interpolations, indices out of range, curves that are not linear or whose segments have more than two points,
  * transform operations that are missing, not supported or have no inverse, and (through {@link USDAParser}) references,
- * payloads, variants, time samples and the other composition arcs. The units and the up axis that the layer does not
- * declare are the fallbacks of USD ({@value #FALLBACK_METERS_PER_UNIT} and {@code Y}).
+ * payloads, variants, time samples that are not supported and the other composition arcs. The units and the up axis
+ * that the layer does not declare are the fallbacks of USD ({@value #FALLBACK_METERS_PER_UNIT} and {@code Y}).
  * <p>
  * Instances read one layer: {@link #read(InputStream)} is called once.
  */
@@ -160,6 +175,11 @@ public final class USDASceneReader implements USDAParser.Handler {
     private static final String TRUE = "true";
 
     /**
+     * Start of the message about a value that is not valid.
+     */
+    private static final String INVALID = "Invalid ";
+
+    /**
      * Separator of the names of prims in a path.
      */
     private static final String PATH_SEPARATOR = "/";
@@ -210,6 +230,73 @@ public final class USDASceneReader implements USDAParser.Handler {
     private static final String AT_THE_POSITION = " at the position ";
 
     /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Attributes of geometry that give its topology and its positions, whose time samples are not supported.
+     */
+    private static final Set<String> GEOMETRY_ATTRIBUTES = Set.of(USDFormat.ATTR_POINTS, USDFormat.ATTR_NORMALS,
+            USDFormat.ATTR_FACE_VERTEX_COUNTS, USDFormat.ATTR_FACE_VERTEX_INDICES,
+            USDFormat.ATTR_CURVE_VERTEX_COUNTS, USDFormat.ATTR_ORIENTATION, USDFormat.ATTR_CURVE_TYPE);
+
+    /**
+     * Attributes of a subset whose time samples are not supported.
+     */
+    private static final Set<String> SUBSET_ATTRIBUTES = Set.of(USDFormat.ATTR_INDICES, USDFormat.ATTR_ELEMENT_TYPE,
+            USDFormat.ATTR_FAMILY_NAME);
+
+    /**
+     * Inputs of a surface that can be animated.
+     */
+    private static final Set<String> ANIMATED_INPUTS = Set.of(USDFormat.INPUT_DIFFUSE_COLOR, USDFormat.INPUT_OPACITY,
+            USDFormat.INPUT_EMISSIVE_COLOR);
+
+    /**
+     * Attributes of a camera that it uses.
+     */
+    private static final Set<String> CAMERA_ATTRIBUTES = Set.of("projection", "focalLength", "horizontalAperture",
+            "verticalAperture", "horizontalApertureOffset", "verticalApertureOffset", "clippingRange");
+
+    /**
+     * Arrays of a skeletal animation that can be animated.
+     */
+    private static final Set<String> SKEL_ANIMATION_ARRAYS = Set.of(USDFormat.ATTR_TRANSLATIONS,
+            USDFormat.ATTR_ROTATIONS, USDFormat.ATTR_SCALES, USDFormat.ATTR_BLEND_SHAPE_WEIGHTS);
+
+    /**
+     * Attributes of a skeleton.
+     */
+    private static final Set<String> SKELETON_ATTRIBUTES = Set.of(USDFormat.ATTR_JOINTS,
+            USDFormat.ATTR_BIND_TRANSFORMS, USDFormat.ATTR_REST_TRANSFORMS);
+
+    /**
+     * Attributes of a blend shape.
+     */
+    private static final Set<String> BLEND_SHAPE_ATTRIBUTES = Set.of(USDFormat.ATTR_OFFSETS,
+            USDFormat.ATTR_NORMAL_OFFSETS, USDFormat.ATTR_POINT_INDICES);
+
+    /**
+     * Attributes of UsdSkel, and visibility, whose default values are kept.
+     */
+    private static final Set<String> KEPT_ATTRIBUTES = Set.of(USDFormat.ATTR_VISIBILITY, USDFormat.ATTR_JOINTS,
+            USDFormat.ATTR_BLEND_SHAPES, USDFormat.ATTR_SKEL_JOINTS, USDFormat.ATTR_SKEL_BLEND_SHAPES,
+            USDFormat.ATTR_SKINNING_METHOD, USDFormat.PRIMVAR_GEOM_BIND_TRANSFORM);
+
+    /**
+     * Arrays of tokens that are kept.
+     */
+    private static final Set<String> KEPT_TOKEN_ARRAYS = Set.of(USDFormat.ATTR_JOINTS, USDFormat.ATTR_BLEND_SHAPES,
+            USDFormat.ATTR_SKEL_JOINTS, USDFormat.ATTR_SKEL_BLEND_SHAPES);
+
+    /**
+     * Relationships of UsdSkel that are kept.
+     */
+    private static final Set<String> KEPT_RELATIONSHIPS = Set.of(USDFormat.REL_SKELETON,
+            USDFormat.REL_ANIMATION_SOURCE, USDFormat.REL_BLEND_SHAPE_TARGETS);
+
+    /**
      * Components of each type of array of floats.
      */
     private static final Map<String, Integer> FLOAT_TYPES = Map.of(
@@ -245,6 +332,41 @@ public final class USDASceneReader implements USDAParser.Handler {
     private final List<USDAModel.Network> networks = new ArrayList<>();
 
     /**
+     * True to keep what the scene of an animated reading needs.
+     */
+    private final boolean animation;
+
+    /**
+     * Number of joint influences to be kept for each point.
+     */
+    private final int influencesPerVertex;
+
+    /**
+     * Prims that give or animate nodes, in the order of the layer.
+     */
+    private final List<USDAPrim> prims = new ArrayList<>();
+
+    /**
+     * Metadata of the layer with its times.
+     */
+    private final Map<String, Object> times = new HashMap<>();
+
+    /**
+     * Time code of the earliest sample that animates something.
+     */
+    private double earliest = Double.POSITIVE_INFINITY;
+
+    /**
+     * Time code of the latest sample that animates something.
+     */
+    private double latest = Double.NEGATIVE_INFINITY;
+
+    /**
+     * True when the text of the layer has been parsed.
+     */
+    private boolean parsed;
+
+    /**
      * Parser that calls this handler, to tell the line of an error.
      */
     private USDAParser parser;
@@ -269,6 +391,30 @@ public final class USDASceneReader implements USDAParser.Handler {
      */
     private GeometryDataException own;
 
+    /**
+     * Constructor of a reader that reads layers as static.
+     */
+    public USDASceneReader() {
+        animation = false;
+        influencesPerVertex = 0;
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param animation           true to also read what animates the layer, so that its scene can be built.
+     * @param influencesPerVertex number of joint influences to be kept for each point, at least 1. It is only used with
+     *                            animation.
+     * @throws IllegalArgumentException if there is animation and the number of influences is lower than 1.
+     */
+    public USDASceneReader(final boolean animation, final int influencesPerVertex) {
+        if (animation && influencesPerVertex < 1) {
+            throw new IllegalArgumentException("influencesPerVertex must be at least 1: " + influencesPerVertex);
+        }
+        this.animation = animation;
+        this.influencesPerVertex = influencesPerVertex;
+    }
+
     @Override
     public void layerMetadata(final String name, final Object value) throws GeometryDataException {
         if (USDFormat.META_METERS_PER_UNIT.equals(name)) {
@@ -285,12 +431,17 @@ public final class USDASceneReader implements USDAParser.Handler {
             } else {
                 throw invalid(USDFormat.META_UP_AXIS, value);
             }
+        } else if (USDFormat.META_TIME_CODES_PER_SECOND.equals(name)
+                || USDFormat.META_FRAMES_PER_SECOND.equals(name)
+                || USDFormat.META_START_TIME_CODE.equals(name) || USDFormat.META_END_TIME_CODE.equals(name)) {
+            times.put(name, value);
         }
     }
 
     @Override
     public boolean isArraySkipped(final String type, final String name) {
-        return !USDFormat.ATTR_XFORM_OP_ORDER.equals(name);
+        return !(USDFormat.ATTR_XFORM_OP_ORDER.equals(name)
+                || animation && skipped == 0 && KEPT_TOKEN_ARRAYS.contains(name));
     }
 
     @Override
@@ -302,8 +453,13 @@ public final class USDASceneReader implements USDAParser.Handler {
             skipped++;
             return;
         }
-        final var node = new Node(parent, (parent != null ? parent.path : "") + PATH_SEPARATOR + name, kind,
-                new USDATransform(this::error));
+        final var path = (parent != null ? parent.path : "") + PATH_SEPARATOR + name;
+        final var display = metadata.get(USDFormat.META_DISPLAY_NAME) instanceof String text && !text.isEmpty()
+                ? text : name;
+        final var node = new Node(parent, path, kind, new USDATransform(message -> errorOf(path, message)));
+        if (animation) {
+            node.prim = newPrim(node, typeName, display);
+        }
         switch (kind) {
             case GEOMETRY -> {
                 final var type = switch (typeName) {
@@ -311,9 +467,7 @@ public final class USDASceneReader implements USDAParser.Handler {
                     case USDFormat.TYPE_BASIS_CURVES -> PrimitiveType.LINES;
                     default -> PrimitiveType.TRIANGLES;
                 };
-                final var display = metadata.get(USDFormat.META_DISPLAY_NAME);
-                node.geometry = new Geometry(type, node, display instanceof String text && !text.isEmpty() ? text
-                        : name);
+                node.geometry = new Geometry(type, node, display);
             }
             case SUBSET -> node.subset = new Subset(node.path);
             case MATERIAL -> node.shaders = new LinkedHashMap<>();
@@ -347,6 +501,9 @@ public final class USDASceneReader implements USDAParser.Handler {
             }
             return;
         }
+        if (node.prim != null && value != null) {
+            keep(node.prim, name, value);
+        }
         if (USDFormat.ATTR_XFORM_OP_ORDER.equals(name)) {
             node.transform.setOrder(value);
         } else if (name.startsWith(XFORM_OP_PREFIX)) {
@@ -354,7 +511,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         } else if (node.kind == Kind.GEOMETRY) {
             final var geometry = node.geometry;
             if (USDFormat.ATTR_DOUBLE_SIDED.equals(name)) {
-                geometry.doubleSided = isTrue(value);
+                geometry.doubleSided = value != null ? isTrue(value) : null;
             } else if (USDFormat.ATTR_CURVE_TYPE.equals(name) && geometry.type == PrimitiveType.LINES) {
                 geometry.curveType = value instanceof String text ? text : null;
             } else if (USDFormat.ATTR_ORIENTATION.equals(name) && geometry.type == PrimitiveType.TRIANGLES) {
@@ -375,9 +532,12 @@ public final class USDASceneReader implements USDAParser.Handler {
                     ? integers(type, name, array -> node.subset.indices = array) : null;
         }
         if (node.kind != Kind.GEOMETRY) {
-            return null;
+            return node.prim != null ? primArray(node.prim, type, name) : null;
         }
         final var geometry = node.geometry;
+        if (name.startsWith(USDFormat.PRIMVAR_SKEL_PREFIX)) {
+            return node.prim != null ? influenceArray(node, type, name) : null;
+        }
         if (name.startsWith(USDFormat.PRIMVAR_PREFIX) && name.endsWith(INDICES_SUFFIX)) {
             final var primvar = name.substring(0, name.length() - INDICES_SUFFIX.length());
             return integers(type, name, array -> geometry.primvarIndices.put(primvar, array));
@@ -408,6 +568,21 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     @Override
+    public USDAParser.TimeSampleSink timeSamples(final String type, final String name, final boolean uniform) {
+        final var node = stack.peek();
+        if (skipped > 0 || node == null) {
+            return USDAParser.SKIPPED_SAMPLES;
+        }
+        return switch (node.kind) {
+            case MATERIAL -> USDAParser.SKIPPED_SAMPLES;
+            case SHADER -> inputSamples(node, name);
+            case SUBSET -> SUBSET_ATTRIBUTES.contains(name) ? null : USDAParser.SKIPPED_SAMPLES;
+            case GEOMETRY -> geometrySamples(type, name, node);
+            default -> primSamples(name, node);
+        };
+    }
+
+    @Override
     public void connection(final String name, final String targetPath) {
         final var node = stack.peek();
         if (skipped > 0 || node == null) {
@@ -423,6 +598,9 @@ public final class USDASceneReader implements USDAParser.Handler {
     @Override
     public void relationship(final String name, final List<String> targets) {
         final var node = stack.peek();
+        if (skipped == 0 && node != null && node.prim != null && KEPT_RELATIONSHIPS.contains(name)) {
+            node.prim.put(name, List.copyOf(targets));
+        }
         if (skipped > 0 || node == null || !USDFormat.REL_MATERIAL_BINDING.equals(name) || targets.isEmpty()) {
             return;
         }
@@ -446,7 +624,12 @@ public final class USDASceneReader implements USDAParser.Handler {
         open.local = open.transform.matrix();
         final var node = stack.pop();
         switch (node.kind) {
-            case GEOMETRY -> endGeometry(node.geometry);
+            case GEOMETRY -> {
+                if (node.prim != null) {
+                    endBinding(node);
+                }
+                endGeometry(node.geometry);
+            }
             case SUBSET -> {
                 if (node.subset.isMaterialSubset()) {
                     node.parent.geometry.subsets.add(node.subset);
@@ -454,7 +637,7 @@ public final class USDASceneReader implements USDAParser.Handler {
             }
             case MATERIAL -> networks.add(new USDAModel.Network(node.path, node.surface, node.shaders));
             case SHADER -> stack.peek().shaders.put(node.path, new USDAModel.Shader(node.path, node.shaderId,
-                    node.inputs, node.connections));
+                    node.inputs, node.connections, node.samples));
             default -> {
                 // containers only hold other prims
             }
@@ -478,6 +661,7 @@ public final class USDASceneReader implements USDAParser.Handler {
             parser = new USDAParser(pushback, this);
             staging.begin();
             parse();
+            parsed = true;
             staging.end();
             final var model = buildModel();
             done = true;
@@ -537,6 +721,23 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
+     * Creates the exception of something that is not acceptable in a given prim, which tells the line while the layer
+     * is being parsed.
+     *
+     * @param path    path of the prim.
+     * @param message what is wrong.
+     * @return the exception to throw.
+     */
+    private GeometryDataException errorOf(final String path, final String message) {
+        if (parsed) {
+            return new GeometryDataException("Prim " + path + MESSAGE_SEPARATOR + message);
+        }
+        own = new GeometryDataException(LINE_PREFIX + parser.getLine() + PRIM_INFIX + path + MESSAGE_SEPARATOR
+                + message);
+        return own;
+    }
+
+    /**
      * Creates the exception of a value of the metadata of the layer that is not valid.
      *
      * @param name  name of the metadata.
@@ -544,7 +745,7 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @return the exception to throw.
      */
     private GeometryDataException invalid(final String name, final Object value) {
-        return error("Invalid " + name + MESSAGE_SEPARATOR + value);
+        return error(INVALID + name + MESSAGE_SEPARATOR + value);
     }
 
     /**
@@ -571,26 +772,330 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param parent   open parent, or null.
      * @return the kind, or null if the prim and its descendants are skipped.
      */
-    private static Kind kindOf(final String typeName, final Node parent) {
+    private Kind kindOf(final String typeName, final Node parent) {
         if (parent != null && parent.kind == Kind.MATERIAL) {
             return USDFormat.TYPE_SHADER.equals(typeName) ? Kind.SHADER : null;
         }
-        if (parent != null && (parent.kind == Kind.SHADER || parent.kind == Kind.SUBSET)) {
+        if (parent != null && (parent.kind == Kind.SHADER || parent.kind == Kind.SUBSET
+                || parent.kind == Kind.CAMERA)) {
             return null;
         }
         if (parent != null && parent.kind == Kind.GEOMETRY && parent.geometry.type == PrimitiveType.TRIANGLES
                 && USDFormat.TYPE_GEOM_SUBSET.equals(typeName)) {
             return Kind.SUBSET;
         }
-        if (typeName == null) {
-            return Kind.CONTAINER;
-        }
-        return switch (typeName) {
-            case USDFormat.TYPE_XFORM, USDFormat.TYPE_SCOPE -> Kind.CONTAINER;
+        final var kind = typeName == null ? Kind.CONTAINER : switch (typeName) {
+            case USDFormat.TYPE_XFORM, USDFormat.TYPE_SCOPE, USDFormat.TYPE_SKEL_ROOT -> Kind.CONTAINER;
             case USDFormat.TYPE_MESH, USDFormat.TYPE_POINTS, USDFormat.TYPE_BASIS_CURVES -> Kind.GEOMETRY;
             case USDFormat.TYPE_MATERIAL -> Kind.MATERIAL;
+            case USDFormat.TYPE_CAMERA -> animation ? Kind.CAMERA : null;
+            case USDFormat.TYPE_SKELETON -> animation ? Kind.SKELETON : null;
+            case USDFormat.TYPE_SKEL_ANIMATION -> animation ? Kind.SKEL_ANIMATION : null;
+            case USDFormat.TYPE_BLEND_SHAPE -> animation ? Kind.BLEND_SHAPE : null;
             default -> null;
         };
+        // what a static reading skips gives no primitives to an animated one either
+        final var hidden = parent != null && parent.skippedIfStatic;
+        return hidden && (kind == Kind.GEOMETRY || kind == Kind.MATERIAL) ? null : kind;
+    }
+
+    /**
+     * Creates the prim that an animated reading keeps for a node, if it keeps one.
+     *
+     * @param node     open prim.
+     * @param typeName type of the prim, or null.
+     * @param name     name of its node.
+     * @return the prim, or null for materials, shaders and subsets.
+     */
+    private USDAPrim newPrim(final Node node, final String typeName, final String name) {
+        final var type = switch (node.kind) {
+            case CONTAINER -> USDFormat.TYPE_SKEL_ROOT.equals(typeName)
+                    ? USDAPrim.Type.SKEL_ROOT : USDAPrim.Type.CONTAINER;
+            case GEOMETRY -> USDAPrim.Type.GEOMETRY;
+            case CAMERA -> USDAPrim.Type.CAMERA;
+            case SKELETON -> USDAPrim.Type.SKELETON;
+            case SKEL_ANIMATION -> USDAPrim.Type.SKEL_ANIMATION;
+            case BLEND_SHAPE -> USDAPrim.Type.BLEND_SHAPE;
+            default -> null;
+        };
+        if (type == null) {
+            return null;
+        }
+        final var path = node.path;
+        final var prim = new USDAPrim(type, path, name, node.parent != null ? node.parent.prim : null,
+                node.transform, message -> errorOf(path, message));
+        prims.add(prim);
+        return prim;
+    }
+
+    /**
+     * Keeps the default value of an attribute of a prim of an animated reading.
+     *
+     * @param prim  prim.
+     * @param name  name of the attribute.
+     * @param value value.
+     */
+    private static void keep(final USDAPrim prim, final String name, final Object value) {
+        if (prim.camera() != null) {
+            prim.camera().attribute(name, value);
+        }
+        if (KEPT_ATTRIBUTES.contains(name)) {
+            prim.put(name, value);
+        }
+    }
+
+    /**
+     * Creates the sink of an array of a skeleton, a skeletal animation or a blend shape.
+     *
+     * @param prim prim.
+     * @param type type of the attribute.
+     * @param name name of the attribute.
+     * @return the sink, or null to skip the array.
+     * @throws GeometryDataException if the type is not supported for the attribute.
+     */
+    private USDAParser.ArraySink primArray(final USDAPrim prim, final String type, final String name)
+            throws GeometryDataException {
+        return switch (prim.type()) {
+            case SKELETON -> SKELETON_ATTRIBUTES.contains(name) ? heapArray(prim, name) : null;
+            case SKEL_ANIMATION -> SKEL_ANIMATION_ARRAYS.contains(name) ? heapArray(prim, name) : null;
+            case BLEND_SHAPE -> blendShapeArray(prim, type, name);
+            default -> null;
+        };
+    }
+
+    /**
+     * Creates the sink of an array that is held in the heap.
+     *
+     * @param prim prim.
+     * @param name name of the attribute.
+     * @return the sink.
+     * @throws GeometryDataException if it cannot be created.
+     */
+    private static USDAParser.ArraySink heapArray(final USDAPrim prim, final String name)
+            throws GeometryDataException {
+        return USDASampleSinks.array(new USDASamples(name, prim::error), numbers -> prim.put(name, numbers));
+    }
+
+    /**
+     * Creates the sink of an array of a blend shape, which is staged.
+     *
+     * @param prim prim of the shape.
+     * @param type type of the attribute.
+     * @param name name of the attribute.
+     * @return the sink, or null to skip the array.
+     * @throws GeometryDataException if the type is not supported for the attribute.
+     */
+    private USDAParser.ArraySink blendShapeArray(final USDAPrim prim, final String type, final String name)
+            throws GeometryDataException {
+        if (!BLEND_SHAPE_ATTRIBUTES.contains(name)) {
+            return null;
+        }
+        if (!USDFormat.ATTR_POINT_INDICES.equals(name)) {
+            return floats(type, name, XYZ, null, array -> prim.put(name, array));
+        }
+        if (!USDFormat.TYPE_UINT_ARRAY.equals(type)) {
+            checkIntArray(type, name);
+        }
+        return new IntegerSink(name, array -> prim.put(name, array.array()));
+    }
+
+    /**
+     * Creates the sink of a primvar of the joint influences, which is staged and kept in its mesh with its
+     * interpolation and element size.
+     *
+     * @param node open geometry prim.
+     * @param type type of the attribute.
+     * @param name name of the attribute.
+     * @return the sink, or null to skip the array.
+     * @throws GeometryDataException if the primvar is indexed or its type is wrong.
+     */
+    private USDAParser.ArraySink influenceArray(final Node node, final String type, final String name)
+            throws GeometryDataException {
+        if (name.endsWith(INDICES_SUFFIX)) {
+            throw error("Indexed joint influences are not supported");
+        }
+        if (USDFormat.PRIMVAR_JOINT_INDICES.equals(name)) {
+            checkIntArray(type, name);
+            final var indices = new Integers[1];
+            final var sink = new IntegerSink(name, array -> indices[0] = array);
+            return new PrimvarSink(name, sink, (interpolation, elementSize) -> {
+                node.jointIndices = new USDAModel.StagedArray(indices[0].offset(), indices[0].count(), SCALAR,
+                        interpolation, null);
+                node.jointIndicesSize = elementSize;
+            });
+        }
+        if (USDFormat.PRIMVAR_JOINT_WEIGHTS.equals(name)) {
+            final var weights = new USDAModel.StagedArray[1];
+            final var sink = floats(type, name, SCALAR, null, array -> weights[0] = array);
+            return new PrimvarSink(name, sink, (interpolation, elementSize) -> {
+                node.jointWeights = new USDAModel.StagedArray(weights[0].offset(), weights[0].count(), SCALAR,
+                        interpolation, null);
+                node.jointWeightsSize = elementSize;
+            });
+        }
+        return null;
+    }
+
+    /**
+     * Checks the binding of a geometry prim of an animated reading that ends and keeps it in its prim.
+     *
+     * @param node geometry prim.
+     * @throws GeometryDataException if the influences or the geometry bind transform are not consistent.
+     */
+    private void endBinding(final Node node) throws GeometryDataException {
+        final var indices = node.jointIndices;
+        final var weights = node.jointWeights;
+        if (indices != null || weights != null) {
+            if (indices == null || weights == null) {
+                throw node.prim.error(MISSING + (indices == null ? USDFormat.PRIMVAR_JOINT_INDICES
+                        : USDFormat.PRIMVAR_JOINT_WEIGHTS));
+            }
+            if (node.jointIndicesSize != node.jointWeightsSize) {
+                throw node.prim.error("The element sizes of the joint indices and weights differ: "
+                        + node.jointIndicesSize + " and " + node.jointWeightsSize);
+            }
+            node.prim.setInfluences(new USDAInfluences.Primvars(indices, weights, node.jointIndicesSize));
+        }
+        final var bind = node.prim.value(USDFormat.PRIMVAR_GEOM_BIND_TRANSFORM);
+        if (bind != null) {
+            final var matrix = flatten(bind).toArray();
+            if (matrix.length != MATRIX_VALUES || !Arrays.stream(matrix).allMatch(Double::isFinite)) {
+                throw node.prim.error(USDFormat.PRIMVAR_GEOM_BIND_TRANSFORM + " must be a matrix of " + MATRIX_VALUES
+                        + " finite numbers");
+            }
+            node.prim.setGeomBindTransform(matrix);
+        }
+    }
+
+    /**
+     * Gets the numbers of a value of nested lists, in order.
+     *
+     * @param value number or list.
+     * @return the numbers, with NaN for anything that is not one.
+     */
+    private static DoubleStream flatten(final Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream().flatMapToDouble(USDASceneReader::flatten);
+        }
+        return DoubleStream.of(value instanceof Number number ? number.doubleValue() : Double.NaN);
+    }
+
+    /**
+     * Gets the sink of the samples of an input of a shader.
+     *
+     * @param node open shader.
+     * @param name name of the attribute.
+     * @return the sink, or null if the samples are not supported.
+     */
+    private USDAParser.TimeSampleSink inputSamples(final Node node, final String name) {
+        if (USDFormat.INFO_ID.equals(name)) {
+            return null;
+        }
+        if (!name.startsWith(USDFormat.INPUTS_PREFIX)) {
+            return USDAParser.SKIPPED_SAMPLES;
+        }
+        final var input = name.substring(USDFormat.INPUTS_PREFIX.length());
+        final var samples = new USDASamples(name, message -> errorOf(node.path, message));
+        final Consumer<USDASamples> target = result -> node.samples.put(input, result);
+        return animation && ANIMATED_INPUTS.contains(input)
+                ? USDASampleSinks.all(samples, this::sampleAt, target)
+                : USDASampleSinks.earliest(samples, target);
+    }
+
+    /**
+     * Gets the sink of the samples of an attribute of a geometry prim.
+     *
+     * @param type type of the attribute.
+     * @param name name of the attribute.
+     * @param node open geometry prim.
+     * @return the sink, or null if the samples are not supported.
+     */
+    private USDAParser.TimeSampleSink geometrySamples(final String type, final String name, final Node node) {
+        if (name.startsWith(USDFormat.PRIMVAR_SKEL_PREFIX) || name.startsWith(USDFormat.SKEL_PREFIX)) {
+            // they only matter to animation
+            return animation ? null : USDAParser.SKIPPED_SAMPLES;
+        }
+        if (GEOMETRY_ATTRIBUTES.contains(name) || name.startsWith(USDFormat.PRIMVAR_PREFIX)
+                && (name.endsWith(INDICES_SUFFIX) || FLOAT_TYPES.containsKey(type))) {
+            return null;
+        }
+        if (USDFormat.ATTR_DOUBLE_SIDED.equals(name)) {
+            return USDASampleSinks.earliest(new USDASamples(name, message -> errorOf(node.path, message)),
+                    samples -> node.geometry.doubleSidedSamples = samples);
+        }
+        return primSamples(name, node);
+    }
+
+    /**
+     * Gets the sink of the samples of an attribute of a prim that has a transform.
+     *
+     * @param name name of the attribute.
+     * @param node open prim.
+     * @return the sink, or null if the samples are not supported.
+     */
+    private USDAParser.TimeSampleSink primSamples(final String name, final Node node) {
+        if (USDFormat.ATTR_XFORM_OP_ORDER.equals(name)) {
+            return null;
+        }
+        if (name.startsWith(XFORM_OP_PREFIX)) {
+            final var samples = new USDASamples(name, message -> errorOf(node.path, message));
+            final Consumer<USDASamples> target = result -> node.transform.putSamples(name, result);
+            return animation ? USDASampleSinks.all(samples, this::sampleAt, target)
+                    : USDASampleSinks.earliest(samples, target);
+        }
+        final var prim = node.prim;
+        if (prim == null) {
+            return USDAParser.SKIPPED_SAMPLES;
+        }
+        if (USDFormat.ATTR_VISIBILITY.equals(name)) {
+            return allSamples(prim, name, prim::putSamples);
+        }
+        return switch (prim.type()) {
+            case CAMERA -> CAMERA_ATTRIBUTES.contains(name)
+                    ? allSamples(prim, name, prim.camera()::timeSamples) : USDAParser.SKIPPED_SAMPLES;
+            case SKELETON -> SKELETON_ATTRIBUTES.contains(name) ? null : USDAParser.SKIPPED_SAMPLES;
+            case SKEL_ANIMATION -> skelAnimationSamples(prim, name);
+            case BLEND_SHAPE -> BLEND_SHAPE_ATTRIBUTES.contains(name) ? null : USDAParser.SKIPPED_SAMPLES;
+            default -> name.startsWith(USDFormat.SKEL_PREFIX) ? null : USDAParser.SKIPPED_SAMPLES;
+        };
+    }
+
+    /**
+     * Gets the sink of the samples of an attribute of a skeletal animation.
+     *
+     * @param prim prim.
+     * @param name name of the attribute.
+     * @return the sink, or null if the samples are not supported.
+     */
+    private USDAParser.TimeSampleSink skelAnimationSamples(final USDAPrim prim, final String name) {
+        if (SKEL_ANIMATION_ARRAYS.contains(name)) {
+            return allSamples(prim, name, prim::putSamples);
+        }
+        return USDFormat.ATTR_JOINTS.equals(name) || USDFormat.ATTR_BLEND_SHAPES.equals(name)
+                ? null : USDAParser.SKIPPED_SAMPLES;
+    }
+
+    /**
+     * Creates the sink that keeps all the samples of an attribute of a prim.
+     *
+     * @param prim   prim.
+     * @param name   name of the attribute.
+     * @param target receives the samples.
+     * @return the sink.
+     */
+    private USDAParser.TimeSampleSink allSamples(final USDAPrim prim, final String name,
+                                                 final Consumer<USDASamples> target) {
+        return USDASampleSinks.all(new USDASamples(name, prim::error), this::sampleAt, target);
+    }
+
+    /**
+     * Takes into account the time of a sample that animates something.
+     *
+     * @param time time code.
+     */
+    private void sampleAt(final double time) {
+        earliest = Math.min(earliest, time);
+        latest = Math.max(latest, time);
     }
 
     /**
@@ -604,6 +1109,30 @@ public final class USDASceneReader implements USDAParser.Handler {
             return number.doubleValue() != 0.0;
         }
         return TRUE.equals(value);
+    }
+
+    /**
+     * Gets the interpolation that the metadata of an array declare.
+     *
+     * @param name                 name of the attribute.
+     * @param declared             value of the metadata, or null.
+     * @param defaultInterpolation interpolation when it is not declared.
+     * @return the interpolation.
+     * @throws GeometryDataException if it is unknown.
+     */
+    private USDAModel.Interpolation declaredInterpolation(final String name, final Object declared,
+                                                    final USDAModel.Interpolation defaultInterpolation)
+            throws GeometryDataException {
+        if (declared == null) {
+            return defaultInterpolation;
+        }
+        return switch (String.valueOf(declared)) {
+            case USDFormat.INTERPOLATION_VERTEX, USDFormat.INTERPOLATION_VARYING -> USDAModel.Interpolation.VERTEX;
+            case USDFormat.INTERPOLATION_FACE_VARYING -> USDAModel.Interpolation.FACE_VARYING;
+            case USDFormat.INTERPOLATION_UNIFORM -> USDAModel.Interpolation.UNIFORM;
+            case USDFormat.INTERPOLATION_CONSTANT -> USDAModel.Interpolation.CONSTANT;
+            default -> throw error(ARRAY_PREFIX + name + "' has the unknown interpolation " + declared);
+        };
     }
 
     /**
@@ -915,15 +1444,91 @@ public final class USDASceneReader implements USDAParser.Handler {
                 bindings.add(new Binding(subset.materialPath, subset.path, subset.materialLine));
             }
             buildMaterials(bindings, byPath, builder, materials, vertexColorsOnly);
-            if (geometry.doubleSided) {
+            if (geometry.isDoubleSided()) {
                 bindings.stream().map(binding -> materials.get(binding.material())).filter(Objects::nonNull)
                         .forEach(material -> material.setDoubleSided(true));
             }
         }
         for (final var geometry : geometries) {
+            final var prim = geometry.node.prim;
+            if (prim != null) {
+                prim.setPrimitive(primitives.size());
+            }
             primitives.add(primitiveOf(geometry, materials.keySet()));
         }
-        return new USDAModel(metersPerUnit, upAxis, primitives, networks, materials, builder.getImages(), staging);
+        final var model = new USDAModel(metersPerUnit, upAxis, primitives, networks, materials, builder.getImages(),
+                staging);
+        if (animation) {
+            model.setStructure(buildStructure(byPath, builder, materials.keySet()));
+        }
+        return model;
+    }
+
+    /**
+     * Checks and gathers what an animated reading keeps for the scene.
+     *
+     * @param byPath    shader networks by the path of their material.
+     * @param builder   builder of materials.
+     * @param materials paths of the materials of the model.
+     * @return the structure.
+     * @throws GeometryDataException if the times of the layer are not valid, a skinned mesh uses a skinning method
+     *                               that is not supported or an animated material is not valid.
+     */
+    private USDAStructure buildStructure(final Map<String, USDAModel.Network> byPath,
+                                         final USDAMaterialBuilder builder, final Set<String> materials)
+            throws GeometryDataException {
+        for (final var prim : prims) {
+            checkSkinningMethod(prim);
+        }
+        final var animations = new HashMap<String, USDAMaterialBuilder.ColorAnimation>();
+        for (final var path : materials) {
+            final var colors = builder.animationOf(byPath.get(path));
+            if (colors != null) {
+                animations.put(path, colors);
+            }
+        }
+        final var timeline = USDATimeline.of(time(USDFormat.META_TIME_CODES_PER_SECOND),
+                time(USDFormat.META_FRAMES_PER_SECOND), time(USDFormat.META_START_TIME_CODE),
+                time(USDFormat.META_END_TIME_CODE), earliest, latest, GeometryDataException::new);
+        return new USDAStructure(prims, timeline, influencesPerVertex, animations);
+    }
+
+    /**
+     * Gets a value of the metadata of the layer about its times.
+     *
+     * @param name name of the metadata.
+     * @return the value, or null if it is not declared.
+     * @throws GeometryDataException if it is not a number.
+     */
+    private Double time(final String name) throws GeometryDataException {
+        final var value = times.get(name);
+        if (value == null) {
+            return null;
+        }
+        if (!(value instanceof Number number)) {
+            throw new GeometryDataException(INVALID + name + MESSAGE_SEPARATOR + value);
+        }
+        return number.doubleValue();
+    }
+
+    /**
+     * Checks that the skinning method of a skinned mesh, which can be inherited, is supported.
+     *
+     * @param prim prim.
+     * @throws GeometryDataException if the prim is a skinned mesh with dual quaternion skinning.
+     */
+    private static void checkSkinningMethod(final USDAPrim prim) throws GeometryDataException {
+        if (prim.influences() == null || prim.skeleton() == null || !prim.isInSkelRoot()) {
+            return;
+        }
+        var current = prim;
+        while (current != null && current.value(USDFormat.ATTR_SKINNING_METHOD) == null) {
+            current = current.parent();
+        }
+        if (current != null
+                && USDFormat.SKINNING_DUAL_QUATERNION.equals(current.value(USDFormat.ATTR_SKINNING_METHOD))) {
+            throw prim.error("Skinning with " + USDFormat.SKINNING_DUAL_QUATERNION + " is not supported");
+        }
     }
 
     /**
@@ -970,7 +1575,8 @@ public final class USDASceneReader implements USDAParser.Handler {
         return new USDAModel.Primitive(geometry.type, geometry.node.path, geometry.name, globalOf(geometry.node),
                 geometry.points, geometry.normals, geometry.textureCoordinates, geometry.secondTextureCoordinates,
                 geometry.colors, geometry.opacities, indices, geometry.attributes,
-                materialOf(geometry.materialPath, materials), geometry.doubleSided, topologyOf(geometry, materials));
+                materialOf(geometry.materialPath, materials), geometry.isDoubleSided(),
+                topologyOf(geometry, materials));
     }
 
     /**
@@ -1075,7 +1681,27 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * {@code GeomSubset} inside a mesh.
          */
-        SUBSET
+        SUBSET,
+
+        /**
+         * {@code Camera}, in an animated reading.
+         */
+        CAMERA,
+
+        /**
+         * {@code Skeleton}, in an animated reading.
+         */
+        SKELETON,
+
+        /**
+         * {@code SkelAnimation}, in an animated reading.
+         */
+        SKEL_ANIMATION,
+
+        /**
+         * {@code BlendShape}, in an animated reading.
+         */
+        BLEND_SHAPE
     }
 
     /**
@@ -1144,6 +1770,41 @@ public final class USDASceneReader implements USDAParser.Handler {
         private final Map<String, String> connections = new LinkedHashMap<>();
 
         /**
+         * Time samples of the inputs, for a shader.
+         */
+        private final Map<String, USDASamples> samples = new HashMap<>();
+
+        /**
+         * True if a static reading skips this prim, for being or being inside one that only an animated one reads.
+         */
+        private final boolean skippedIfStatic;
+
+        /**
+         * Prim kept for the scene, or null.
+         */
+        private USDAPrim prim;
+
+        /**
+         * Joint indices of a geometry prim, or null.
+         */
+        private USDAModel.StagedArray jointIndices;
+
+        /**
+         * Joint weights of a geometry prim, or null.
+         */
+        private USDAModel.StagedArray jointWeights;
+
+        /**
+         * Element size of the joint indices.
+         */
+        private int jointIndicesSize;
+
+        /**
+         * Element size of the joint weights.
+         */
+        private int jointWeightsSize;
+
+        /**
          * Constructor.
          *
          * @param parent    parent, or null.
@@ -1156,6 +1817,8 @@ public final class USDASceneReader implements USDAParser.Handler {
             this.path = path;
             this.kind = kind;
             this.transform = transform;
+            skippedIfStatic = parent != null && parent.skippedIfStatic || kind == Kind.CAMERA
+                    || kind == Kind.SKELETON || kind == Kind.SKEL_ANIMATION || kind == Kind.BLEND_SHAPE;
         }
     }
 
@@ -1245,9 +1908,14 @@ public final class USDASceneReader implements USDAParser.Handler {
         private long materialLine;
 
         /**
-         * True if the prim is double sided.
+         * True if the prim is double sided, or null if it has no default value.
          */
-        private boolean doubleSided;
+        private Boolean doubleSided;
+
+        /**
+         * Earliest sample of {@code doubleSided}, or null.
+         */
+        private USDASamples doubleSidedSamples;
 
         /**
          * Type of the curves.
@@ -1295,6 +1963,21 @@ public final class USDASceneReader implements USDAParser.Handler {
             this.type = type;
             this.node = node;
             this.name = name;
+        }
+
+        /**
+         * Tells whether the prim is double sided, by the default value or else by the earliest sample.
+         *
+         * @return true if it is.
+         */
+        boolean isDoubleSided() {
+            if (doubleSided != null) {
+                return doubleSided;
+            }
+            if (doubleSidedSamples == null || doubleSidedSamples.isEmpty()) {
+                return false;
+            }
+            return isTrue(doubleSidedSamples.tokenAt(0));
         }
     }
 
@@ -1383,6 +2066,66 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
+     * Sink of a primvar that also needs its interpolation and element size.
+     */
+    private final class PrimvarSink implements USDAParser.ArraySink {
+
+        /**
+         * Name of the attribute.
+         */
+        private final String name;
+
+        /**
+         * Sink of the values.
+         */
+        private final USDAParser.ArraySink values;
+
+        /**
+         * Receives the interpolation and the element size once the values have been received.
+         */
+        private final BiConsumer<USDAModel.Interpolation, Integer> target;
+
+        /**
+         * Constructor.
+         *
+         * @param name   name of the attribute.
+         * @param values sink of the values.
+         * @param target receives the interpolation and the element size.
+         */
+        PrimvarSink(final String name, final USDAParser.ArraySink values,
+                    final BiConsumer<USDAModel.Interpolation, Integer> target) {
+            this.name = name;
+            this.values = values;
+            this.target = target;
+        }
+
+        @Override
+        public void integer(final long value) throws GeometryDataException {
+            values.integer(value);
+        }
+
+        @Override
+        public void number(final double value) throws GeometryDataException {
+            values.number(value);
+        }
+
+        @Override
+        public void end(final Map<String, Object> metadata) throws GeometryDataException {
+            values.end(metadata);
+            final var declared = metadata.get(USDFormat.META_ELEMENT_SIZE);
+            var size = 1L;
+            if (declared != null) {
+                size = declared instanceof Long number ? number : 0L;
+            }
+            if (size < 1 || size > Integer.MAX_VALUE) {
+                throw error(ARRAY_PREFIX + name + "' has an invalid elementSize: " + declared);
+            }
+            target.accept(declaredInterpolation(name, metadata.get(USDFormat.META_INTERPOLATION),
+                    USDAModel.Interpolation.CONSTANT), (int) size);
+        }
+    }
+
+    /**
      * Sink that stages an array of floats.
      */
     private final class FloatSink implements USDAParser.ArraySink {
@@ -1461,29 +2204,9 @@ public final class USDASceneReader implements USDAParser.Handler {
                 return;
             }
             final var interpolation = defaultInterpolation != null
-                    ? interpolationOf(metadata.get(USDFormat.META_INTERPOLATION)) : USDAModel.Interpolation.VERTEX;
+                    ? declaredInterpolation(name, metadata.get(USDFormat.META_INTERPOLATION), defaultInterpolation)
+                    : USDAModel.Interpolation.VERTEX;
             target.accept(new USDAModel.StagedArray(offset, count, components, interpolation, null));
-        }
-
-        /**
-         * Gets the interpolation that the metadata of the array declare.
-         *
-         * @param declared value of the metadata, or null.
-         * @return the interpolation.
-         * @throws GeometryDataException if it is unknown.
-         */
-        private USDAModel.Interpolation interpolationOf(final Object declared) throws GeometryDataException {
-            if (declared == null) {
-                return defaultInterpolation;
-            }
-            return switch (String.valueOf(declared)) {
-                case USDFormat.INTERPOLATION_VERTEX, USDFormat.INTERPOLATION_VARYING ->
-                        USDAModel.Interpolation.VERTEX;
-                case USDFormat.INTERPOLATION_FACE_VARYING -> USDAModel.Interpolation.FACE_VARYING;
-                case USDFormat.INTERPOLATION_UNIFORM -> USDAModel.Interpolation.UNIFORM;
-                case USDFormat.INTERPOLATION_CONSTANT -> USDAModel.Interpolation.CONSTANT;
-                default -> throw error(ARRAY_PREFIX + name + "' has the unknown interpolation " + declared);
-            };
         }
 
         /**

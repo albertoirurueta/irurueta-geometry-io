@@ -36,9 +36,10 @@ package com.irurueta.geometry.io;
  * so their memory grows with the number of keyframes of the file. When animated reading is disabled, animations,
  * cameras, visibility, skins and morph targets are not read.
  * <p>
- * The readers that support it are {@link GLTFReader}, {@link COLLADAReader}, {@link BinaryReader} and
- * {@link JsonReader}. The first two read everything described here that their format defines (the morph targets of
- * COLLADA change positions but not normals, and COLLADA has no visibility of nodes). The last two read everything
+ * The readers that support it are {@link GLTFReader}, {@link COLLADAReader}, {@link USDZReader}, {@link BinaryReader}
+ * and {@link JsonReader}. The first three read everything described here that their format defines (the morph targets
+ * of COLLADA change positions but not normals, COLLADA has no visibility of nodes, and USD is only read from text
+ * layers). The last two read everything
  * described here from files of version 3 of the binary format and version 2 of the JSON one that have been written with
  * a scene (see {@link GeometryWriter#setScene(Scene)}); their other files have no scene. A static reading of any of them
  * skips animations without parsing them.

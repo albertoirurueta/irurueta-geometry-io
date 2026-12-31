@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -129,6 +130,26 @@ class USDAParserTest {
      * Value of a coordinate written by the writer in the test of round trip.
      */
     private static final float COORDINATE = 0.1f;
+
+    /**
+     * Time of the second sample.
+     */
+    private static final double SECOND_TIME = 2.5;
+
+    /**
+     * Time of the third sample.
+     */
+    private static final double THIRD_TIME = 10.0;
+
+    /**
+     * Value of the second sample.
+     */
+    private static final double SECOND_VALUE = -1.5;
+
+    /**
+     * Number of integer values of the samples of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
 
     /**
      * Checks the text printed by {@code usdcat}.
@@ -626,6 +647,259 @@ class USDAParserTest {
         final var e = assertThrows(GeometryDataException.class, () -> parse(HEADER + "def X \"x\" { }", handler));
 
         assertEquals("rejected", e.getMessage());
+    }
+
+    /**
+     * Samples of a scalar arrive with their times, in the order of the text, with a trailing comma and metadata.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    @Test
+    void parse_whenScalarTimeSamples_givesEachSampleAndMetadata() throws IOException, GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        final var sink = mock(USDAParser.TimeSampleSink.class);
+        when(handler.timeSamples("double", "xformOp:rotateZ", false)).thenReturn(sink);
+
+        parse(HEADER + """
+                def Xform "a"
+                {
+                    double xformOp:rotateZ.timeSamples = {
+                        10: 3,
+                        2.5: -1.5,
+                    } (
+                        interpolation = "constant"
+                    )
+                    token after = "read"
+                }
+                """, handler);
+
+        final var order = inOrder(sink);
+        order.verify(sink).begin(THIRD_TIME);
+        order.verify(sink).integer(TUPLE);
+        order.verify(sink).endSample();
+        order.verify(sink).begin(SECOND_TIME);
+        order.verify(sink).number(SECOND_VALUE);
+        order.verify(sink).endSample();
+        order.verify(sink).end(Map.of("interpolation", "constant"));
+        verifyNoMoreInteractions(sink);
+        verify(handler).attribute("token", "after", false, "read", Map.of());
+    }
+
+    /**
+     * Numbers of tuples and matrices arrive flattened.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    @Test
+    void parse_whenTupleTimeSamples_flattensTheirNumbers() throws IOException, GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        final var translation = mock(USDAParser.TimeSampleSink.class);
+        final var transform = mock(USDAParser.TimeSampleSink.class);
+        when(handler.timeSamples("double3", "t", true)).thenReturn(translation);
+        when(handler.timeSamples("matrix4d", "m", false)).thenReturn(transform);
+
+        parse(HEADER + "def X \"x\" { uniform double3 t.timeSamples = {0: (1.5, 2.5, 1.5)} "
+                + "matrix4d m.timeSamples = {0: ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))} }",
+                handler);
+
+        final var order = inOrder(translation);
+        order.verify(translation).begin(0.0);
+        order.verify(translation).number(ONE_AND_HALF);
+        order.verify(translation).number(TWO_AND_HALF);
+        order.verify(translation).number(ONE_AND_HALF);
+        order.verify(translation).endSample();
+        order.verify(translation).end(Map.of());
+        verifyNoMoreInteractions(translation);
+        verify(transform, times(MATRIX_VALUES)).integer(anyLong());
+    }
+
+    /**
+     * Arrays are streamed, also arrays of tuples, and a blocked sample arrives as null.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    @Test
+    void parse_whenArrayTimeSamples_streamsNumbersAndBlocks() throws IOException, GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        final var sink = mock(USDAParser.TimeSampleSink.class);
+        when(handler.timeSamples("quatf[]", "rotations", false)).thenReturn(sink);
+
+        parse(HEADER + "def X \"x\" { quatf[] rotations.timeSamples = {0: [(1, 0, 0, 0)], 2.5: None, 10: []} }",
+                handler);
+
+        final var order = inOrder(sink);
+        order.verify(sink).begin(0.0);
+        order.verify(sink).integer(1);
+        order.verify(sink, times(TUPLE)).integer(0);
+        order.verify(sink).endSample();
+        order.verify(sink).begin(SECOND_TIME);
+        order.verify(sink).value(null);
+        order.verify(sink).endSample();
+        order.verify(sink).begin(THIRD_TIME);
+        order.verify(sink).endSample();
+        order.verify(sink).end(Map.of());
+        verifyNoMoreInteractions(sink);
+    }
+
+    /**
+     * A blocked sample of a scalar arrives as null.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    @Test
+    void parse_whenBlockedScalarSample_givesNullValue() throws IOException, GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        final var sink = mock(USDAParser.TimeSampleSink.class);
+        when(handler.timeSamples("float", "a", false)).thenReturn(sink);
+
+        parse(HEADER + "def X \"x\" { float a.timeSamples = {0: None} }", handler);
+
+        verify(sink).value(null);
+    }
+
+    /**
+     * Samples that are not numbers arrive as values.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    @Test
+    void parse_whenTokenTimeSamples_givesValues() throws IOException, GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        final var visibility = mock(USDAParser.TimeSampleSink.class);
+        final var joints = mock(USDAParser.TimeSampleSink.class);
+        when(handler.timeSamples("token", "visibility", false)).thenReturn(visibility);
+        when(handler.timeSamples("token[]", "joints", false)).thenReturn(joints);
+
+        parse(HEADER + "def X \"x\" { token visibility.timeSamples = {0: \"invisible\", 2.5: None} "
+                + "token[] joints.timeSamples = {0: [\"a\", \"a/b\"]} }", handler);
+
+        final var order = inOrder(visibility);
+        order.verify(visibility).begin(0.0);
+        order.verify(visibility).value("invisible");
+        order.verify(visibility).endSample();
+        order.verify(visibility).begin(SECOND_TIME);
+        order.verify(visibility).value(null);
+        order.verify(visibility).endSample();
+        verify(joints).value(List.of("a", "a/b"));
+    }
+
+    /**
+     * An empty dictionary gives no sample.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    @Test
+    void parse_whenEmptyTimeSamples_onlyEnds() throws IOException, GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        final var sink = mock(USDAParser.TimeSampleSink.class);
+        when(handler.timeSamples("float", "a", false)).thenReturn(sink);
+
+        parse(HEADER + "def X \"x\" { float a.timeSamples = {} }", handler);
+
+        verify(sink).end(Map.of());
+        verifyNoMoreInteractions(sink);
+    }
+
+    /**
+     * Skipped samples with arrays over the limit of memory are read past.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    @Test
+    void parse_whenSkippedTimeSamplesOverLimit_readsWhatFollows() throws IOException, GeometryDataException {
+        final var count = USDAParser.MAX_IN_MEMORY_ELEMENTS + 1;
+        final var text = HEADER + "def X \"x\"\n{\n"
+                + "    float[] w.timeSamples = {0: [" + "1.5,".repeat(count) + "], 1: None} (\"doc\")\n"
+                + "    string[] n.timeSamples = {0: [" + "\"a\",".repeat(count) + "], 1: None, 2: []}\n"
+                + "    token after = \"read\"\n}\n";
+        final var handler = mock(USDAParser.Handler.class);
+        when(handler.timeSamples(anyString(), anyString(), anyBoolean())).thenReturn(USDAParser.SKIPPED_SAMPLES);
+
+        parse(text, handler);
+
+        verify(handler).attribute("token", "after", false, "read", Map.of());
+        verify(handler).endPrim();
+    }
+
+    /**
+     * Malformed samples are rejected with their line, both when they are received and when they are skipped.
+     *
+     * @param attribute malformed attribute.
+     * @throws GeometryDataException if the handler fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "float a.timeSamples",
+            "float a.timeSamples = None",
+            "float a.timeSamples = {",
+            "float a.timeSamples = {0: 1",
+            "float a.timeSamples = {0 1}",
+            "float a.timeSamples = {0: 1 1: 2}",
+            "float a.timeSamples = {, 0: 1}",
+            "float a.timeSamples = {\"0\": 1}",
+            "float a.timeSamples = {0: }",
+            "float a.timeSamples = {0: \"s\"}",
+            "float a.timeSamples = {0: [1]}",
+            "float a.timeSamples = {0: x}",
+            "float3 a.timeSamples = {0: (1, 2}",
+            "float[] a.timeSamples = {0: 1}",
+            "float[] a.timeSamples = {0: (1)}",
+            "float[] a.timeSamples = {0: [1, \"s\"]}",
+            "token a.timeSamples = {0: }",
+            "token[] a.timeSamples = {0: [\"s\" }"})
+    void parse_whenMalformedTimeSamples_throwsGeometryDataExceptionWithLine(final String attribute)
+            throws GeometryDataException {
+        final var text = HEADER + "def X \"x\" { " + attribute;
+        final var receiving = mock(USDAParser.Handler.class);
+        when(receiving.timeSamples(anyString(), anyString(), anyBoolean()))
+                .thenReturn(mock(USDAParser.TimeSampleSink.class));
+        final var skipping = mock(USDAParser.Handler.class);
+        when(skipping.timeSamples(anyString(), anyString(), anyBoolean())).thenReturn(USDAParser.SKIPPED_SAMPLES);
+
+        final var received = assertThrows(GeometryDataException.class, () -> parse(text, receiving));
+        final var skipped = assertThrows(GeometryDataException.class, () -> parse(text, skipping));
+
+        assertTrue(received.getMessage().startsWith("Line "), received.getMessage());
+        assertTrue(skipped.getMessage().startsWith("Line "), skipped.getMessage());
+    }
+
+    /**
+     * A time that is not a finite number is rejected, with its line.
+     *
+     * @param time time.
+     * @throws GeometryDataException if the handler fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"inf ", "-inf ", "nan ", "1e999"})
+    void parse_whenTimeNotFinite_throwsGeometryDataException(final String time) throws GeometryDataException {
+        final var handler = mock(USDAParser.Handler.class);
+        when(handler.timeSamples("float", "a", false)).thenReturn(USDAParser.SKIPPED_SAMPLES);
+
+        final var e = assertThrows(GeometryDataException.class,
+                () -> parse(HEADER + "def X \"x\" { float a.timeSamples = {" + time + ": 1} }", handler));
+
+        assertTrue(e.getMessage().startsWith("Line 2"), e.getMessage());
+        assertTrue(e.getMessage().contains("finite"), e.getMessage());
+    }
+
+    /**
+     * A handler that does not override the method does not support time samples.
+     */
+    @Test
+    void parse_whenHandlerDoesNotAcceptTimeSamples_throwsGeometryDataException() {
+        final var handler = mock(USDAParser.Handler.class, CALLS_REAL_METHODS);
+
+        final var e = assertThrows(GeometryDataException.class,
+                () -> parse(HEADER + "def X \"x\" { float a.timeSamples = {0: 1} }", handler));
+
+        assertTrue(e.getMessage().contains("Unsupported construct: timeSamples"), e.getMessage());
     }
 
     /**

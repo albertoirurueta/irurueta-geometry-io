@@ -253,7 +253,7 @@ public final class StagedMesh<K> implements AutoCloseable {
     /**
      * Kind of array.
      */
-    enum ArrayKind {
+    public enum ArrayKind {
         /**
          * Positions, 3 floats each.
          */

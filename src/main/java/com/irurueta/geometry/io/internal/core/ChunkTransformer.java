@@ -278,6 +278,48 @@ public final class ChunkTransformer {
     }
 
     /**
+     * Transforms in place the deltas that a morph target adds to unit normals,
+     * so that the transformed delta added to the transformed (normalized)
+     * normal has the direction of the transformed morphed normal. Each delta is
+     * multiplied by the inverse transpose of the matrix, as the normal of its
+     * vertex, and divided by the length of the transformed normal before it is
+     * normalized. The delta of a vertex whose transformed normal has no
+     * direction is set to zero. Normals and positions must be the ones before
+     * they are transformed, and are not modified.
+     *
+     * @param deltas  x, y, z deltas of the normals to be transformed. The
+     *                transformation must not be degenerate.
+     * @param normals x, y, z normals of the vertices, with at least as many
+     *                values as deltas.
+     * @param coords  coordinates of the vertices before being transformed, or
+     *                null to consider that all vertices are at the origin.
+     */
+    public void transformNormalDeltas(final float[] deltas, final float[] normals, final float[] coords) {
+        final var useCoords = coords != null && coords.length >= deltas.length;
+        for (var i = 0; i + 2 < deltas.length; i += VERTEX_SIZE) {
+            final double x = useCoords ? coords[i] : 0.0;
+            final double y = useCoords ? coords[i + 1] : 0.0;
+            final double z = useCoords ? coords[i + 2] : 0.0;
+            final double nx = normals[i];
+            final double ny = normals[i + 1];
+            final double nz = normals[i + 2];
+            final var d = -(nx * x + ny * y + nz * z);
+            final var tx = column(0, nx, ny, nz, d);
+            final var ty = column(1, nx, ny, nz, d);
+            final var tz = column(2, nx, ny, nz, d);
+            final var length = Math.sqrt(tx * tx + ty * ty + tz * tz);
+            final var valid = length > 0.0 && !Double.isInfinite(length);
+            final double dx = deltas[i];
+            final double dy = deltas[i + 1];
+            final double dz = deltas[i + 2];
+            final var deltaD = -(dx * x + dy * y + dz * z);
+            for (var k = 0; k < VERTEX_SIZE; k++) {
+                deltas[i + k] = valid ? (float) (column(k, dx, dy, dz, deltaD) / length) : 0.0f;
+            }
+        }
+    }
+
+    /**
      * Computes the axis aligned box containing the 8 transformed corners of a
      * box.
      *

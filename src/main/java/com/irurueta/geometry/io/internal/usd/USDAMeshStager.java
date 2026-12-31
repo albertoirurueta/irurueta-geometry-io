@@ -29,8 +29,8 @@ import java.util.List;
 
 /**
  * Stages again, as polygons, lines and points, a prim of a {@link USDAModel} that has a
- * {@linkplain USDAModel.Primitive#topology() general topology}, so that its chunks can be built from a
- * {@link StagedMesh} whose groups have the path of their material as key.
+ * {@linkplain USDAModel.Primitive#topology() general topology}, or that is deformed, so that its chunks can be built
+ * from a {@link StagedMesh} whose groups have the path of their material as key.
  * <p>
  * Each corner of a primitive has the index of its point, then the number of the corner if a {@code faceVarying} array
  * has no indices, then the number of the face or segment if a {@code uniform} array has none, and then one index for
@@ -100,12 +100,12 @@ public final class USDAMeshStager {
      * Constructor.
      *
      * @param model     model of the layer.
-     * @param primitive prim of the model with a general topology.
+     * @param primitive prim of the model.
      */
     private USDAMeshStager(final USDAModel model, final USDAModel.Primitive primitive) {
         staging = model.getStaging();
         this.primitive = primitive;
-        topology = primitive.topology();
+        topology = primitive.topology() != null ? primitive.topology() : directTopologyOf(primitive);
         fields = fieldsOf(primitive);
     }
 
@@ -131,6 +131,21 @@ public final class USDAMeshStager {
         if (primitive.topology() == null) {
             throw new IllegalArgumentException("the prim has no general topology: " + primitive.path());
         }
+        return stageAny(model, primitive);
+    }
+
+    /**
+     * Stages a prim, whether it has a general topology or not, as a deformed prim needs: its chunks can only be built
+     * from a {@link StagedMesh}. Apart from that it behaves as {@link #stage(USDAModel, USDAModel.Primitive)}.
+     *
+     * @param model     model of the layer.
+     * @param primitive prim of the model.
+     * @return mesh named as the prim, which the caller must close.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the prim cannot be staged. The message tells the path of the prim.
+     */
+    public static StagedMesh<String> stageAny(final USDAModel model, final USDAModel.Primitive primitive)
+            throws IOException, GeometryDataException {
         try {
             return new USDAMeshStager(model, primitive).run();
         } catch (final GeometryDataException e) {
@@ -302,7 +317,9 @@ public final class USDAMeshStager {
             throws IOException, GeometryDataException {
         final var type = primitive.type();
         final var mesh = type == PrimitiveType.TRIANGLES;
-        final var counts = mesh ? new IntWindow(topology.countsOffset(), topology.faces()) : null;
+        // a mesh without general topology has no counts: all its faces are triangles
+        final var counts = mesh && topology.countsOffset() >= 0
+                ? new IntWindow(topology.countsOffset(), topology.faces()) : null;
         final var points = mesh ? new IntWindow(primitive.indices().offset(), primitive.indices().count()) : null;
         final var primitives = type == PrimitiveType.POINTS ? topology.corners() : topology.faces();
         final var faceValues = new int[sources.size()];
@@ -311,7 +328,7 @@ public final class USDAMeshStager {
         try (var subsets = subsets()) {
             for (var face = 0L; face < primitives; face++) {
                 final var count = switch (type) {
-                    case TRIANGLES -> counts.next();
+                    case TRIANGLES -> counts != null ? counts.next() : MIN_FACE_CORNERS;
                     case LINES -> SEGMENT_POINTS;
                     case POINTS -> 1;
                 };
@@ -399,6 +416,26 @@ public final class USDAMeshStager {
             case OPACITIES -> stager.addOpacity(values[0]);
             default -> stager.addAttribute(field.name(), values);
         }
+    }
+
+    /**
+     * Describes the topology of a prim whose arrays can be turned into chunks directly: a mesh of right-handed
+     * triangles, segments or points, without subsets.
+     *
+     * @param primitive prim without general topology.
+     * @return its topology, without counts.
+     */
+    private static USDAModel.Topology directTopologyOf(final USDAModel.Primitive primitive) {
+        final var vertices = primitive.vertexCount();
+        return switch (primitive.type()) {
+            case TRIANGLES -> {
+                final var corners = primitive.indices() != null ? primitive.indices().count() : 0;
+                final var faces = corners / MIN_FACE_CORNERS;
+                yield new USDAModel.Topology(-1, faces, corners, faces, false, List.of());
+            }
+            case LINES -> new USDAModel.Topology(-1, vertices / SEGMENT_POINTS, vertices, 0, false, List.of());
+            case POINTS -> new USDAModel.Topology(-1, 0, vertices, 0, false, List.of());
+        };
     }
 
     /**

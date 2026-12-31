@@ -15,14 +15,20 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.internal.core.AnimationSettings;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.DeformedChunkTransformer;
 import com.irurueta.geometry.io.internal.core.ImageSize;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
+import com.irurueta.geometry.io.internal.core.StagedDeformation;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
 import com.irurueta.geometry.io.internal.core.TextureOutput;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
 import com.irurueta.geometry.io.internal.usd.USDAMeshStager;
 import com.irurueta.geometry.io.internal.usd.USDAModel;
+import com.irurueta.geometry.io.internal.usd.USDASceneBuilder;
 import com.irurueta.geometry.io.internal.usd.USDASceneReader;
 import com.irurueta.geometry.io.internal.usd.USDFormat;
 import com.irurueta.geometry.io.internal.usd.USDZPackage;
@@ -40,13 +46,15 @@ import java.util.List;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
 /**
- * Reads a static USD layer written as text (USDA), plain or as the root layer of a USDZ package, whether it was
- * written by {@link USDZWriter} or by another tool.
+ * Reads a USD layer written as text (USDA), plain or as the root layer of a USDZ package, whether it was written by
+ * {@link USDZWriter} or by another tool. By default the layer is read as static, and with
+ * {@linkplain #setAnimationEnabled(boolean) animated reading} its node hierarchy, animation, cameras, skeletons and
+ * blend shapes are read too (see {@link AnimatableReader}).
  * <p>
  * What is read is:
  * <ul>
- * <li>{@code Mesh}, {@code Points} and linear {@code BasisCurves} prims inside {@code Xform}, {@code Scope} and typeless
- * prims.</li>
+ * <li>{@code Mesh}, {@code Points} and linear {@code BasisCurves} prims inside {@code Xform}, {@code Scope},
+ * {@code SkelRoot} and typeless prims.</li>
  * <li>Faces of any number of corners, which are triangulated. Faces with fewer than 3 corners are skipped.</li>
  * <li>Normals, {@code primvars:st}, {@code primvars:st1}, {@code primvars:displayColor},
  * {@code primvars:displayOpacity} and other float primvars (as vertex attributes), with {@code vertex},
@@ -62,22 +70,52 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * Subdivision surfaces are not subdivided: they are read as their control mesh, whatever {@code subdivisionScheme}
  * says.
  * <p>
- * USDC layers (the binary crate encoding), references, payloads, variants and the other composition arcs, time samples,
- * animation and skinning, curves that are not linear segments, and arrays or transform operations that are not valid
- * are not supported and fail with a {@link GeometryDataException} that says what is not. A material bound to an ancestor
- * of a prim is not inherited, {@code holeIndices} are ignored, and a texture can only read {@code st} or {@code st1}.
+ * A static reading of a layer with time samples gives, for each attribute, its default value, or that of its earliest
+ * sample if it has none, and returns the meshes of a {@code SkelRoot} undeformed, without reading skeletons, blend
+ * shapes or cameras. So a problem that only matters to animation never makes it fail.
+ * <p>
+ * An animated reading keeps the data of each chunk in the space of its mesh: the chunk refers to the node of its prim
+ * and has the global matrix of that node in the rest pose as transform. {@link #getScene()} gives the scene:
+ * <ul>
+ * <li>A node for each {@code Xform}, {@code Scope}, {@code SkelRoot}, {@code Skeleton}, {@code Camera}, geometry and
+ * typeless prim. A prim that resets the transform stack is a root node, with the visibility of its ancestors folded
+ * into its own.</li>
+ * <li>One animation with the time samples of transform operations, {@code visibility}, cameras, {@code diffuseColor},
+ * {@code opacity} and {@code emissiveColor} of the materials, joints and blend shape weights. Times are in seconds from
+ * {@code startTimeCode} at {@code timeCodesPerSecond}, else {@code framesPerSecond}, else 24, and samples are
+ * interpolated as USD does by default: linearly, spherically for quaternions and held for tokens. A field of view of an
+ * animated focal length or aperture, and an {@code orient} that is not in the order translate, orient, scale, are
+ * resampled with an error of at most 1e-6 radians.</li>
+ * <li>The cameras and the materials that the chunks share.</li>
+ * <li>The joints of each {@code Skeleton}, as nodes under its node, and a skin for each skinned mesh. A mesh is skinned
+ * when it is inside a {@code SkelRoot}, has joint influences and is bound to a skeleton. Its
+ * {@code skel:geomBindTransform} is applied to the chunk, and a vertex without a positive weight follows the node of its
+ * mesh.</li>
+ * <li>The blend shapes of those meshes, as morph targets with position and normal deltas.</li>
+ * </ul>
+ * In-between blend shapes, samples of attributes that are not used and of other inputs of {@code UsdPreviewSurface} and
+ * of textures are skipped, and a mesh bound to a skeleton outside a {@code SkelRoot} is rigid.
+ * <p>
+ * USDC layers (the binary crate encoding), references, payloads, variants and the other composition arcs, time samples
+ * of points, normals, topology, primvars, joint influences or {@code xformOpOrder}, curves that are not linear segments,
+ * and arrays or transform operations that are not valid are not supported and fail with a
+ * {@link GeometryDataException} that says what is not. An animated reading also fails on blocked samples of an animated
+ * value, an animated inverted {@code scale} or {@code transform}, {@code dualQuaternion} skinning, a camera with an
+ * aperture offset or whose projection changes, a joint that does not exist and wrong counts. A material bound to an
+ * ancestor of a prim is not inherited, {@code holeIndices} are ignored, and a texture can only read {@code st} or
+ * {@code st1}.
  * <p>
  * The layer is parsed when {@link #read()} is called and the data that grows with the geometry (positions, normals,
  * texture coordinates, colors, other primvars and indices) is staged in temporary files, because it can be written
  * in any order and faces can refer to any vertex. Each call to {@link DataChunkIterator#next()} returns a chunk
- * of a prim, in the order of the layer, with the transforms of its ancestors applied to its data, so chunks have no
- * transform. A prim with material subsets gives one or more chunks for each material. Memory does not depend on the
- * size of the file. Colors are linear floating point colors, with 4 components when the prim has
+ * of a prim, in the order of the layer. In a static reading the transforms of its ancestors are applied to its data, so
+ * chunks have no transform. A prim with material subsets gives one or more chunks for each material. Memory does not
+ * depend on the size of the file, except for the keyframes and joints of the scene. Colors are linear floating point colors, with 4 components when the prim has
  * {@code primvars:displayOpacity}.
  * <p>
  * A prim whose faces are all triangles, right-handed and without material subsets, and whose arrays are not indexed and
  * have one element for each vertex or for the whole prim (as {@link USDZWriter} writes them), keeps the vertices of the
- * file. In any other prim the vertices of a chunk are the distinct combinations of indices of the corners of its
+ * file, unless it is deformed. In any other prim the vertices of a chunk are the distinct combinations of indices of the corners of its
  * faces: corners share a vertex when all their indices are equal, and values are not compared, so the corners of a
  * {@code faceVarying} array without indices are never shared. The lines of such a prim have indices.
  * <p>
@@ -88,7 +126,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * Progress is notified with the bytes read (half of the progress) and the primitives returned over the total (the
  * other half), and never goes back.
  */
-public class USDZReader extends GeometryReader {
+public class USDZReader extends GeometryReader implements AnimatableReader {
 
     /**
      * Progress that is reached when the file has been read and staged.
@@ -106,9 +144,19 @@ public class USDZReader extends GeometryReader {
     private static final int COPY_BLOCK_SIZE = 64 * 1024;
 
     /**
+     * Settings of animated reading.
+     */
+    private final AnimationSettings animationSettings = new AnimationSettings();
+
+    /**
      * Last progress notified while reading. Progress never goes back.
      */
     private float lastProgress;
+
+    /**
+     * Scene of the last reading, or null if there is none.
+     */
+    private Scene scene;
 
     /**
      * Package that is being read, or null if the file is a plain layer or no reading has started.
@@ -249,6 +297,108 @@ public class USDZReader extends GeometryReader {
         return upAxis;
     }
 
+    // CPD-OFF: every animatable reader implements the settings of animated reading of AnimatableReader
+
+    /**
+     * Indicates whether animated reading is enabled. It is false by default.
+     *
+     * @return true if animated reading is enabled, false otherwise.
+     * @see AnimatableReader#isAnimationEnabled()
+     */
+    @Override
+    public boolean isAnimationEnabled() {
+        return animationSettings.isEnabled();
+    }
+
+    /**
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading.
+     *
+     * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
+     * @throws LockedException if a reading is in progress.
+     * @see AnimatableReader#setAnimationEnabled(boolean)
+     */
+    @Override
+    public void setAnimationEnabled(final boolean animationEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setEnabled(animationEnabled);
+        if (!animationEnabled) {
+            scene = null;
+        }
+    }
+
+    /**
+     * Gets the scene of the file, which is available when {@link #read()} returns.
+     *
+     * @return scene of the last file that has been read, or null if animated reading is not enabled or no file has been
+     * read successfully.
+     * @see AnimatableReader#getScene()
+     */
+    @Override
+    public Scene getScene() {
+        return scene;
+    }
+
+    /**
+     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default.
+     *
+     * @return number of influences of each vertex, at least 1.
+     * @see AnimatableReader#getInfluencesPerVertex()
+     */
+    @Override
+    public int getInfluencesPerVertex() {
+        return animationSettings.getInfluencesPerVertex();
+    }
+
+    /**
+     * Sets the number of joint influences that each vertex of a skinned chunk has, which is only used in animated
+     * reading.
+     *
+     * @param influences number of influences of each vertex, at least 1.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the number is less than 1, or if there is a limit of joints and it is less
+     *                                  than 3 times the number.
+     * @see AnimatableReader#setInfluencesPerVertex(int)
+     */
+    @Override
+    public void setInfluencesPerVertex(final int influences) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setInfluencesPerVertex(influences);
+    }
+
+    /**
+     * Gets the maximum number of joints that a skinned chunk uses.
+     *
+     * @return maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}, which is the default.
+     * @see AnimatableReader#getMaxJointsInChunk()
+     */
+    @Override
+    public int getMaxJointsInChunk() {
+        return animationSettings.getMaxJointsInChunk();
+    }
+
+    /**
+     * Sets the maximum number of joints that a skinned chunk uses, which gives every skinned chunk a joint palette. It
+     * is only used in animated reading.
+     *
+     * @param maxJoints maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is less than 3 times the number of influences of each vertex.
+     * @see AnimatableReader#setMaxJointsInChunk(int)
+     */
+    @Override
+    public void setMaxJointsInChunk(final int maxJoints) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        animationSettings.setMaxJointsInChunk(maxJoints);
+    }
+
+    // CPD-ON
+
     /**
      * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
@@ -334,6 +484,7 @@ public class USDZReader extends GeometryReader {
         releaseResources();
         metersPerUnit = null;
         upAxis = null;
+        scene = null;
         try {
             final InputStream raw;
             final long size;
@@ -346,13 +497,20 @@ public class USDZReader extends GeometryReader {
                 size = file.length();
             }
             try (var input = new CountingInputStream(raw, size)) {
-                model = new USDASceneReader().read(input);
+                final var sceneReader = animationSettings.isEnabled()
+                        ? new USDASceneReader(true, animationSettings.getInfluencesPerVertex())
+                        : new USDASceneReader();
+                model = sceneReader.read(input);
+            }
+            if (animationSettings.isEnabled()) {
+                USDASceneBuilder.build(model);
             }
             notifyProgress(STAGING_PROGRESS);
             deliverImages();
             final var iterator = new USDZReaderIterator(createRestartingIteratorListener());
             metersPerUnit = model.getMetersPerUnit();
             upAxis = model.getUpAxis();
+            scene = model.getScene();
             return iterator;
         } catch (final IOException | GeometryDataException | RuntimeException e) {
             releaseResources();
@@ -623,13 +781,18 @@ public class USDZReader extends GeometryReader {
         private int index;
 
         /**
-         * Splitter of the current prim, or null if no chunk of it has been read or it has a general topology.
+         * Rest pose of the scene, which gives the global matrices of the nodes, or null in a static reading.
+         */
+        private final ScenePose restPose;
+
+        /**
+         * Splitter of the current prim, or null if no chunk of it has been read or its chunks are built.
          */
         private ChunkSplitter splitter;
 
         /**
-         * Builder of the chunks of the current prim, or null if no chunk of it has been read or it has no general
-         * topology.
+         * Builder of the chunks of the current prim, or null if no chunk of it has been read or its arrays are turned
+         * into chunks directly.
          */
         private IndexedChunkBuilder<String> builder;
 
@@ -653,6 +816,7 @@ public class USDZReader extends GeometryReader {
                 }
             }
             totalUnits = units;
+            restPose = model.getScene() != null ? new ScenePose(model.getScene()) : null;
             skipEmpty();
         }
 
@@ -707,15 +871,20 @@ public class USDZReader extends GeometryReader {
         private DataChunk readNextChunk() throws GeometryDataException, IOException {
             try {
                 final var primitive = primitives.get(index);
-                final var general = primitive.topology() != null;
-                final var chunk = general ? nextBuiltChunk(primitive) : nextSplitChunk(primitive);
-                if (primitive.transform() != null) {
+                final var binding = model.getBinding(index);
+                final var deformation = binding != null ? binding.deformation() : null;
+                // only the builder keeps what deforms a prim
+                final var built = primitive.topology() != null || deformation != null;
+                final var chunk = built ? nextBuiltChunk(primitive, deformation) : nextSplitChunk(primitive);
+                if (binding != null) {
+                    attach(chunk, binding);
+                } else if (primitive.transform() != null) {
                     chunk.setTransform(GLTFScene.transformOf(primitive.transform()));
                     chunk.applyTransform();
                 }
                 final var units = unitsOf(primitive);
-                if (general ? builder.hasNext() : splitter.hasNext()) {
-                    final var fraction = general
+                if (built ? builder.hasNext() : splitter.hasNext()) {
+                    final var fraction = built
                             ? builder.getReturnedPrimitives() / (double) builder.getTotalPrimitives()
                             : splitter.getProgress();
                     notifyReturned(returnedUnits + units * fraction);
@@ -724,6 +893,7 @@ public class USDZReader extends GeometryReader {
                     splitter = null;
                     builder = null;
                     releaseMesh();
+                    release(deformation);
                     index++;
                     skipEmpty();
                     notifyReturned(returnedUnits);
@@ -733,6 +903,62 @@ public class USDZReader extends GeometryReader {
                 index = primitives.size();
                 releaseResources();
                 throw e;
+            }
+        }
+
+        /**
+         * Makes a chunk of an animated reading refer to the node of its prim, with the global rest matrix of that node
+         * as transform. The data stays in the space of the mesh, apart from the geometry bind transform of a skinned
+         * prim.
+         *
+         * @param chunk   chunk without transform.
+         * @param binding binding of its prim to the scene.
+         * @throws GeometryDataException if a matrix is not a transformation.
+         */
+        private void attach(final DataChunk chunk, final USDAModel.Binding binding) throws GeometryDataException {
+            final var bindTransform = binding.geomBindTransform();
+            final var transform = bindTransform != null ? GLTFScene.transformOf(bindTransform) : null;
+            if (transform != null) {
+                chunk.setTransform(transform);
+                DeformedChunkTransformer.apply(chunk, bindTransform);
+            }
+            // applying a transform removes the node, so it is set afterwards
+            chunk.setNode(model.getScene().getNode(binding.node()));
+            chunk.setTransform(globalTransformOf(binding.node()));
+        }
+
+        /**
+         * Gets the global rest transform of a node.
+         *
+         * @param node index of the node.
+         * @return transform, or null if it is the identity.
+         * @throws GeometryDataException if the matrix is not a transformation.
+         */
+        private ProjectiveTransformation3D globalTransformOf(final int node) throws GeometryDataException {
+            final var matrix = new double[Transform4x4.MATRIX_LENGTH];
+            restPose.copyGlobalMatrix(node, matrix);
+            return GLTFScene.transformOf(matrix);
+        }
+
+        /**
+         * Deletes the temporary files of what deforms a prim whose chunks have all been read.
+         *
+         * @param deformation what deforms the prim, or null.
+         */
+        private void release(final StagedDeformation deformation) {
+            if (deformation == null) {
+                return;
+            }
+            final var influences = deformation.influences();
+            if (influences != null) {
+                influences.joints().close();
+                influences.weights().close();
+            }
+            for (final var target : deformation.targets()) {
+                target.positions().staging().close();
+                if (target.normals() != null) {
+                    target.normals().staging().close();
+                }
             }
         }
 
@@ -757,21 +983,22 @@ public class USDZReader extends GeometryReader {
         }
 
         /**
-         * Reads the next chunk of a prim with a general topology, which is staged as polygons when its first chunk is
-         * read.
+         * Reads the next chunk of a prim with a general topology or a deformation, which is staged as polygons when its
+         * first chunk is read.
          *
-         * @param primitive current prim.
+         * @param primitive   current prim.
+         * @param deformation what deforms the prim, or null.
          * @return next chunk, without its transform.
          * @throws GeometryDataException if file data is corrupt or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk nextBuiltChunk(final USDAModel.Primitive primitive)
+        private DataChunk nextBuiltChunk(final USDAModel.Primitive primitive, final StagedDeformation deformation)
                 throws GeometryDataException, IOException {
             if (builder == null) {
-                mesh = USDAMeshStager.stage(model, primitive);
+                mesh = USDAMeshStager.stageAny(model, primitive);
                 final var materials = model.getMaterials();
                 builder = new IndexedChunkBuilder<>(mesh, key -> key != null ? materials.get(key) : null,
-                        getEffectiveMaxVerticesInChunk());
+                        getEffectiveMaxVerticesInChunk(), deformation, getMaxJointsInChunk());
             }
             return builder.next();
         }

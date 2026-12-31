@@ -41,6 +41,9 @@ import java.util.function.Consumer;
  * the writer creates for chunks with vertex colors and no material: it is not a material, and the result is
  * {@code null}.
  * <p>
+ * An input without default value has the value of its earliest time sample. The colours that a network animates are
+ * given apart, by {@link #animationOf(USDAModel.Network)}.
+ * <p>
  * The images are numbered in the order they are found: the identifier of the {@link Texture} of an image is its
  * position in {@link #getImages()}. Instances are not thread safe.
  */
@@ -129,6 +132,27 @@ final class USDAMaterialBuilder {
     }
 
     /**
+     * Gets the colours that a network animates: the base colour, the opacity, which is the alpha of the base colour,
+     * and the emissive colour. An input that reads a texture or a primvar is not animated.
+     *
+     * @param network network of a {@code Material} prim.
+     * @return the samples of the animated inputs, or null if none is animated.
+     * @throws GeometryDataException if a sample has a wrong number of values.
+     */
+    ColorAnimation animationOf(final USDAModel.Network network) throws GeometryDataException {
+        final var surface = surfaceOf(network);
+        if (surface == null) {
+            return null;
+        }
+        final var scope = new Scope(network);
+        final var baseColor = animatedInput(surface, USDFormat.INPUT_DIFFUSE_COLOR, RGB, scope);
+        final var opacity = animatedInput(surface, USDFormat.INPUT_OPACITY, 1, scope);
+        final var emissive = animatedInput(surface, USDFormat.INPUT_EMISSIVE_COLOR, RGB, scope);
+        return baseColor == null && opacity == null && emissive == null ? null
+                : new ColorAnimation(baseColor, opacity, emissive);
+    }
+
+    /**
      * Finds the shader of the surface.
      *
      * @param network network of the material.
@@ -159,14 +183,14 @@ final class USDAMaterialBuilder {
         final var source = scope.shaderRead(surface, USDFormat.INPUT_DIFFUSE_COLOR);
         if (source != null && USDFormat.SHADER_UV_TEXTURE.equals(source.id())) {
             target.setBaseColorTextureMap(textureOf(source, scope));
-            final var factor = floats(source.values().get(USDFormat.INPUT_SCALE), RGBA);
+            final var factor = floats(source.value(USDFormat.INPUT_SCALE), RGBA);
             if (factor != null && !isAll(factor, 1.0f, RGBA)) {
                 target.setBaseColor(factor[0], factor[GREEN], factor[BLUE], factor[ALPHA]);
             }
         } else if (source != null && USDFormat.SHADER_PRIMVAR_READER_FLOAT3.equals(source.id())) {
             scope.readsColors = true;
         } else if (source == null) {
-            final var color = floats(surface.values().get(USDFormat.INPUT_DIFFUSE_COLOR), RGB);
+            final var color = floats(surface.value(USDFormat.INPUT_DIFFUSE_COLOR), RGB);
             if (color != null) {
                 target.setBaseColorRed(color[0]);
                 target.setBaseColorGreen(color[GREEN]);
@@ -177,11 +201,11 @@ final class USDAMaterialBuilder {
         final var opacitySource = scope.shaderRead(surface, USDFormat.INPUT_OPACITY);
         scope.readsOpacity = opacitySource != null
                 && USDFormat.SHADER_PRIMVAR_READER_FLOAT.equals(opacitySource.id());
-        final var opacity = floats(surface.values().get(USDFormat.INPUT_OPACITY), 1);
+        final var opacity = floats(surface.value(USDFormat.INPUT_OPACITY), 1);
         if (opacity != null) {
             target.setBaseColorAlpha(opacity[0]);
         }
-        final var threshold = floats(surface.values().get(USDFormat.INPUT_OPACITY_THRESHOLD), 1);
+        final var threshold = floats(surface.value(USDFormat.INPUT_OPACITY_THRESHOLD), 1);
         if (threshold != null) {
             target.setAlphaMode(AlphaMode.MASK);
             target.setAlphaCutoff(threshold[0]);
@@ -204,12 +228,12 @@ final class USDAMaterialBuilder {
         final var metallic = scope.shaderRead(surface, USDFormat.INPUT_METALLIC);
         if (metallic != null && USDFormat.SHADER_UV_TEXTURE.equals(metallic.id())) {
             target.setMetallicTextureMap(textureOf(metallic, scope));
-            final var factor = floats(metallic.values().get(USDFormat.INPUT_SCALE), RGBA);
+            final var factor = floats(metallic.value(USDFormat.INPUT_SCALE), RGBA);
             if (factor != null && factor[BLUE] != 1.0f) {
                 target.setMetallicFactor(factor[BLUE]);
             }
         } else if (metallic == null) {
-            final var value = floats(surface.values().get(USDFormat.INPUT_METALLIC), 1);
+            final var value = floats(surface.value(USDFormat.INPUT_METALLIC), 1);
             if (value != null) {
                 target.setMetallicFactor(value[0]);
             }
@@ -218,12 +242,12 @@ final class USDAMaterialBuilder {
         final var roughness = scope.shaderRead(surface, USDFormat.INPUT_ROUGHNESS);
         if (roughness != null && USDFormat.SHADER_UV_TEXTURE.equals(roughness.id())) {
             target.setRoughnessTextureMap(textureOf(roughness, scope));
-            final var factor = floats(roughness.values().get(USDFormat.INPUT_SCALE), RGBA);
+            final var factor = floats(roughness.value(USDFormat.INPUT_SCALE), RGBA);
             if (factor != null && factor[GREEN] != 1.0f) {
                 target.setRoughnessFactor(factor[GREEN]);
             }
         } else if (roughness == null) {
-            final var value = floats(surface.values().get(USDFormat.INPUT_ROUGHNESS), 1);
+            final var value = floats(surface.value(USDFormat.INPUT_ROUGHNESS), 1);
             if (value != null) {
                 target.setRoughnessFactor(value[0]);
             }
@@ -263,16 +287,39 @@ final class USDAMaterialBuilder {
         final var source = scope.shaderRead(surface, USDFormat.INPUT_EMISSIVE_COLOR);
         if (source != null && USDFormat.SHADER_UV_TEXTURE.equals(source.id())) {
             target.setEmissiveTextureMap(textureOf(source, scope));
-            final var factor = floats(source.values().get(USDFormat.INPUT_SCALE), RGB);
+            final var factor = floats(source.value(USDFormat.INPUT_SCALE), RGB);
             if (factor != null && !isAll(factor, 1.0f, RGB)) {
                 target.setEmissiveColor(factor[0], factor[GREEN], factor[BLUE]);
             }
         } else if (source == null) {
-            final var color = floats(surface.values().get(USDFormat.INPUT_EMISSIVE_COLOR), RGB);
+            final var color = floats(surface.value(USDFormat.INPUT_EMISSIVE_COLOR), RGB);
             if (color != null) {
                 target.setEmissiveColor(color[0], color[GREEN], color[BLUE]);
             }
         }
+    }
+
+    /**
+     * Gets the samples of an input that animates the material.
+     *
+     * @param surface surface shader.
+     * @param input   name of the input.
+     * @param width   number of values of each sample.
+     * @param scope   scope of the material.
+     * @return the samples, or null if the input has none or reads another shader.
+     * @throws GeometryDataException if a sample has another number of values.
+     */
+    private static USDASamples animatedInput(final USDAModel.Shader surface, final String input, final int width,
+                                             final Scope scope) throws GeometryDataException {
+        final var samples = surface.samples().get(input);
+        if (samples == null || samples.isEmpty() || scope.shaderRead(surface, input) != null) {
+            return null;
+        }
+        if (samples.width() != 0 && samples.width() != width) {
+            throw new GeometryDataException(MATERIAL_PREFIX + scope.network.path() + ": the samples of the input '"
+                    + input + "' must have " + width + " numbers");
+        }
+        return samples;
     }
 
     /**
@@ -284,23 +331,23 @@ final class USDAMaterialBuilder {
      * @throws GeometryDataException if it reads a set of texture coordinates that is not {@code st} or {@code st1}.
      */
     private Texture textureOf(final USDAModel.Shader shader, final Scope scope) throws GeometryDataException {
-        final var file = assetOf(shader.values().get(USDFormat.INPUT_FILE));
+        final var file = assetOf(shader.value(USDFormat.INPUT_FILE));
         if (file == null) {
             return null;
         }
         final var id = imageIds.computeIfAbsent(file, key -> imageIds.size());
         final var texture = new Texture(file, id);
-        texture.setWrapModeU(wrapOf(shader.values().get(USDFormat.INPUT_WRAP_S)));
-        texture.setWrapModeV(wrapOf(shader.values().get(USDFormat.INPUT_WRAP_T)));
+        texture.setWrapModeU(wrapOf(shader.value(USDFormat.INPUT_WRAP_S)));
+        texture.setWrapModeV(wrapOf(shader.value(USDFormat.INPUT_WRAP_T)));
 
         var coordinates = scope.shaderRead(shader, USDFormat.INPUT_ST);
         if (coordinates != null && USDFormat.SHADER_TRANSFORM_2D.equals(coordinates.id())) {
-            final var scale = floats(coordinates.values().get(USDFormat.INPUT_SCALE), UV);
+            final var scale = floats(coordinates.value(USDFormat.INPUT_SCALE), UV);
             if (scale != null) {
                 texture.setScaleU(scale[0]);
                 texture.setScaleV(scale[1]);
             }
-            final var translation = floats(coordinates.values().get(USDFormat.INPUT_TRANSLATION), UV);
+            final var translation = floats(coordinates.value(USDFormat.INPUT_TRANSLATION), UV);
             if (translation != null) {
                 texture.setOffsetU(translation[0]);
                 texture.setOffsetV(translation[1]);
@@ -322,7 +369,7 @@ final class USDAMaterialBuilder {
      * @throws GeometryDataException if it reads any other primvar.
      */
     private static int setOf(final USDAModel.Shader reader, final Scope scope) throws GeometryDataException {
-        final var name = reader.values().get(USDFormat.INPUT_VARNAME);
+        final var name = reader.value(USDFormat.INPUT_VARNAME);
         if (name == null || USDFormat.ST.equals(name)) {
             return 0;
         }
@@ -414,6 +461,17 @@ final class USDAMaterialBuilder {
     private static String primOf(final String output) {
         final var dot = output.lastIndexOf(ATTRIBUTE_SEPARATOR);
         return dot < 0 ? output : output.substring(0, dot);
+    }
+
+    /**
+     * Time samples of the inputs of a surface that animate its material. Any of them can be null. A sample can be
+     * blocked.
+     *
+     * @param baseColor     samples of {@code diffuseColor}, of 3 values.
+     * @param opacity       samples of {@code opacity}, of 1 value.
+     * @param emissiveColor samples of {@code emissiveColor}, of 3 values.
+     */
+    record ColorAnimation(USDASamples baseColor, USDASamples opacity, USDASamples emissiveColor) {
     }
 
     /**

@@ -1,14 +1,15 @@
 = Scene Hierarchy and Animation
 :description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationTarget, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, morph targets with a vertex shader or ChunkMorpher, and a complete Java example.
-:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, COLLADAReader, AnimationTarget, opacity, horizontal field of view, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS, morph targets, blend shapes, MorphTarget, morph weights, ChunkMorpher, GL_MAX_VERTEX_ATTRIBS
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, COLLADAReader, USDZReader, USD time samples, UsdSkel, AnimationTarget, opacity, horizontal field of view, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS, morph targets, blend shapes, MorphTarget, morph weights, ChunkMorpher, GL_MAX_VERTEX_ATTRIBS
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
 A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials,
-the skins, the morph targets and the animations of the file. `GLTFReader` and `COLLADAReader` do, see
-xref:format-gltf.adoc[] and xref:format-collada.adoc[], and so do `BinaryReader` and `JsonReader` with the files of the
+the skins, the morph targets and the animations of the file. `GLTFReader`, `COLLADAReader` and `USDZReader` (text
+layers only) do, see
+xref:format-gltf.adoc[], xref:format-collada.adoc[] and xref:format-usdz.adoc#_animated_reading[USD], and so do `BinaryReader` and `JsonReader` with the files of the
 library that were written with a scene, see <<_storing_a_scene>>.
 
 == What the library does and what the renderer does
@@ -195,6 +196,7 @@ classDiagram
     }
     AnimatableReader <|.. GLTFReader
     AnimatableReader <|.. COLLADAReader
+    AnimatableReader <|.. USDZReader
     AnimatableReader <|.. BinaryReader
     AnimatableReader <|.. JsonReader
     AnimationChannel "1" --> "1" AnimationTarget
@@ -281,7 +283,9 @@ type gives its local matrix with `getMatrix(double[], int)`. New values can be a
 `switch` on them a `default`.
 
 glTF only produces `TRANSLATION_ROTATION_SCALE` and `MATRIX`; it stores a quaternion with the scalar *last*, and the
-reader reorders it. COLLADA produces `OPERATIONS`.
+reader reorders it. COLLADA produces `OPERATIONS`. USD produces `MATRIX` for a transform that is not animated,
+`TRANSLATION_ROTATION_SCALE` for the joints and for an animated transform in the plain order translate, orient, scale, and
+`OPERATIONS` for other animated transforms.
 
 A `SKEW` has 7 values (the angle, the rotation axis and the translation axis), and a `LOOK_AT` 9 (the eye, the interest
 point and the up vector): it places an object at the eye, looking along its -Z axis towards the interest point. They are
@@ -300,7 +304,8 @@ With animated reading enabled, a chunk of `GLTFReader` is different from the fla
 
 `COLLADAReader` gives its chunks in the same way, with the `bind_shape_matrix` of a controller applied to the vertices,
 and with the skins and morph targets of its controllers
-(xref:format-collada.adoc#_animated_reading[animated reading of COLLADA]).
+(xref:format-collada.adoc#_animated_reading[animated reading of COLLADA]). `USDZReader` does so too, with
+`skel:geomBindTransform` applied to skinned chunks (xref:format-usdz.adoc#_animated_reading[animated reading of USD]).
 
 `applyTransform()` transforms the data and clears the node, because the vertices are no longer in the space of the node.
 It also removes the <<_morph_targets,morph targets>> and the skin of the chunk.
@@ -314,8 +319,9 @@ A skinned chunk uses neither: its joint matrices replace them, see <<_skinned_me
 == Skinned meshes
 
 A skinned mesh is deformed by a skeleton: each of its vertices follows one or more *joints*, which are nodes of the scene,
-with a weight for each one. With animated reading enabled, `GLTFReader` and `COLLADAReader` read the skins of the file
-(xref:format-gltf.adoc#_skins[skins of glTF], xref:format-collada.adoc#_skins_and_morph_targets[skins of COLLADA]). Animating the joint nodes, with a sampler or by hand, then deforms the mesh.
+with a weight for each one. With animated reading enabled, `GLTFReader`, `COLLADAReader` and `USDZReader` read the skins of the file
+(xref:format-gltf.adoc#_skins[skins of glTF], xref:format-collada.adoc#_skins_and_morph_targets[skins of COLLADA],
+xref:format-usdz.adoc#_usdskel[UsdSkel]). Animating the joint nodes, with a sampler or by hand, then deforms the mesh.
 
 === Skins and joints
 
@@ -638,9 +644,10 @@ average, 126 MB of heap). It was not measured in random order.
 
 A morph target (also called blend shape or shape key) is another shape of a mesh, stored as the difference (*delta*)
 between that shape and the base one. Each target has a weight, and animating the weights deforms the mesh, for example
-to move a face. With animated reading enabled, `GLTFReader` and `COLLADAReader` read the targets of the file
+to move a face. With animated reading enabled, `GLTFReader`, `COLLADAReader` and `USDZReader` read the targets of the file
 (xref:format-gltf.adoc#_morph_targets[morph targets of glTF],
-xref:format-collada.adoc#_skins_and_morph_targets[morph targets of COLLADA], which change positions but not normals). With
+xref:format-collada.adoc#_skins_and_morph_targets[morph targets of COLLADA], which change positions but not normals,
+xref:format-usdz.adoc#_usdskel[blend shapes of UsdSkel]). With
 animated reading disabled they are ignored, weights included, and chunks have the base shape.
 
 The formulas are:
@@ -997,6 +1004,10 @@ and component.
 
 Tangent arrays have as many values as `values`. The incoming tangent of the first keyframe and the outgoing tangent of the
 last one are not used.
+
+USD layers give `LINEAR` and `STEP` channels. What a linear channel cannot represent, the field of view of an animated
+focal length or aperture and an `orient` outside the plain order translate, orient, scale, is *resampled* with extra
+keyframes until the error is at most 1e-6 radians (xref:format-usdz.adoc#_what_is_read[what is read]).
 
 The signs of consecutive quaternions are aligned, so a rotation between `q` and `-q` does not turn, in every
 interpolation. For cubic rotations whose consecutive keyframes have a negative dot product this differs from a strict
@@ -1530,9 +1541,10 @@ with a gap between them, see the limit of different transformations in the Javad
 
 == Not read yet
 
-Lights of a file are not read. Animations, cameras, skins and morph targets are read from glTF and COLLADA, and
-visibility from glTF only. The xref:format-gltf.adoc#_supported_animation_features[table of animation features of glTF] and
-the xref:format-collada.adoc#_animation_targets[targets of COLLADA] say what is read, skipped and rejected. Binary v3,
+Lights of a file are not read. Animations, cameras, skins and morph targets are read from glTF, COLLADA and USD (text
+layers), and visibility from glTF and USD. The xref:format-gltf.adoc#_supported_animation_features[table of animation
+features of glTF], the xref:format-collada.adoc#_animation_targets[targets of COLLADA] and
+xref:format-usdz.adoc#_skipped_and_rejected[what USD skips and rejects] say what is read, skipped and rejected. Binary v3,
 JSON v2 and glTF write animations, cameras, visibility, skins and morph targets (<<_storing_a_scene>>); the other writers
 do not. There is no COLLADA writer.
 
@@ -1581,6 +1593,10 @@ do not. There is no COLLADA writer.
 | `COLLADAReader`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/COLLADAReader.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/COLLADAReader.html[Javadoc]
+
+| `USDZReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/USDZReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/USDZReader.html[Javadoc]
 
 | `AnimationSampler`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationSampler.java[Source]

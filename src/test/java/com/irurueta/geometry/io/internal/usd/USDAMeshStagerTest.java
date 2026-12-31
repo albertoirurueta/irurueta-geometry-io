@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -553,6 +554,31 @@ class USDAMeshStagerTest {
 
         final var primitive = model.getPrimitives().getFirst();
         assertThrows(IllegalArgumentException.class, () -> USDAMeshStager.stage(model, primitive));
+    }
+
+    /**
+     * A mesh, segments and points without general topology can be staged with any of them.
+     */
+    @Test
+    void stageAny_whenNoTopology_stagesEveryPrimitive() throws Exception {
+        final var layers = Map.of(
+                mesh("int[] faceVertexCounts = [3]\nint[] faceVertexIndices = [0, 1, 3]\n" + POINTS), 1,
+                prim("BasisCurves", "uniform token type = \"linear\"\nint[] curveVertexCounts = [2, 2, 2]\n"
+                        + POINTS), 3,
+                prim("Points", POINTS), 6);
+
+        for (final var entry : layers.entrySet()) {
+            try (final var model = read(entry.getKey())) {
+                final var primitive = model.getPrimitives().getFirst();
+                assertNull(primitive.topology());
+
+                try (final var mesh = USDAMeshStager.stageAny(model, primitive)) {
+                    final var group = mesh.getGroups().getFirst();
+
+                    assertEquals(entry.getValue().intValue(), Arrays.stream(group.counts()).sum());
+                }
+            }
+        }
     }
 
     /**

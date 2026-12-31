@@ -697,6 +697,176 @@ public final class USDFormat {
     static final String INTERPOLATION_VARYING = "varying";
 
     /**
+     * Metadata {@code timeCodesPerSecond} of a layer.
+     */
+    static final String META_TIME_CODES_PER_SECOND = "timeCodesPerSecond";
+
+    /**
+     * Metadata {@code framesPerSecond} of a layer.
+     */
+    static final String META_FRAMES_PER_SECOND = "framesPerSecond";
+
+    /**
+     * Metadata {@code startTimeCode} of a layer.
+     */
+    static final String META_START_TIME_CODE = "startTimeCode";
+
+    /**
+     * Metadata {@code endTimeCode} of a layer.
+     */
+    static final String META_END_TIME_CODE = "endTimeCode";
+
+    /**
+     * Type of an array of unsigned integers.
+     */
+    static final String TYPE_UINT_ARRAY = "uint[]";
+
+    /**
+     * Prim type {@code SkelRoot}.
+     */
+    static final String TYPE_SKEL_ROOT = "SkelRoot";
+
+    /**
+     * Prim type {@code Camera}.
+     */
+    static final String TYPE_CAMERA = "Camera";
+
+    /**
+     * Prim type {@code Skeleton}.
+     */
+    static final String TYPE_SKELETON = "Skeleton";
+
+    /**
+     * Prim type {@code SkelAnimation}.
+     */
+    static final String TYPE_SKEL_ANIMATION = "SkelAnimation";
+
+    /**
+     * Prim type {@code BlendShape}.
+     */
+    static final String TYPE_BLEND_SHAPE = "BlendShape";
+
+    /**
+     * Attribute {@code visibility}.
+     */
+    static final String ATTR_VISIBILITY = "visibility";
+
+    /**
+     * Namespace of the properties of UsdSkel.
+     */
+    static final String SKEL_PREFIX = "skel:";
+
+    /**
+     * Namespace of the primvars of UsdSkel.
+     */
+    static final String PRIMVAR_SKEL_PREFIX = PRIMVAR_PREFIX + SKEL_PREFIX;
+
+    /**
+     * Primvar with the joints of the influences.
+     */
+    static final String PRIMVAR_JOINT_INDICES = PRIMVAR_SKEL_PREFIX + "jointIndices";
+
+    /**
+     * Primvar with the weights of the influences.
+     */
+    static final String PRIMVAR_JOINT_WEIGHTS = PRIMVAR_SKEL_PREFIX + "jointWeights";
+
+    /**
+     * Primvar with the geometry bind transform.
+     */
+    static final String PRIMVAR_GEOM_BIND_TRANSFORM = PRIMVAR_SKEL_PREFIX + "geomBindTransform";
+
+    /**
+     * Relationship with the skeleton.
+     */
+    static final String REL_SKELETON = SKEL_PREFIX + "skeleton";
+
+    /**
+     * Relationship with the skeletal animation.
+     */
+    static final String REL_ANIMATION_SOURCE = SKEL_PREFIX + "animationSource";
+
+    /**
+     * Relationship with the blend shapes.
+     */
+    static final String REL_BLEND_SHAPE_TARGETS = SKEL_PREFIX + "blendShapeTargets";
+
+    /**
+     * Attribute {@code joints} of a skeleton or a skeletal animation.
+     */
+    static final String ATTR_JOINTS = "joints";
+
+    /**
+     * Attribute {@code blendShapes} of a skeletal animation.
+     */
+    static final String ATTR_BLEND_SHAPES = "blendShapes";
+
+    /**
+     * Attribute with the joints of a mesh.
+     */
+    static final String ATTR_SKEL_JOINTS = SKEL_PREFIX + ATTR_JOINTS;
+
+    /**
+     * Attribute with the names of the blend shapes of a mesh.
+     */
+    static final String ATTR_SKEL_BLEND_SHAPES = SKEL_PREFIX + ATTR_BLEND_SHAPES;
+
+    /**
+     * Attribute with the skinning method.
+     */
+    static final String ATTR_SKINNING_METHOD = SKEL_PREFIX + "skinningMethod";
+
+    /**
+     * Skinning method that is not supported.
+     */
+    static final String SKINNING_DUAL_QUATERNION = "dualQuaternion";
+
+    /**
+     * Attribute {@code bindTransforms} of a skeleton.
+     */
+    static final String ATTR_BIND_TRANSFORMS = "bindTransforms";
+
+    /**
+     * Attribute {@code restTransforms} of a skeleton.
+     */
+    static final String ATTR_REST_TRANSFORMS = "restTransforms";
+
+    /**
+     * Attribute {@code translations} of a skeletal animation.
+     */
+    static final String ATTR_TRANSLATIONS = "translations";
+
+    /**
+     * Attribute {@code rotations} of a skeletal animation.
+     */
+    static final String ATTR_ROTATIONS = "rotations";
+
+    /**
+     * Attribute {@code scales} of a skeletal animation.
+     */
+    static final String ATTR_SCALES = "scales";
+
+    /**
+     * Attribute {@code blendShapeWeights} of a skeletal animation.
+     */
+    static final String ATTR_BLEND_SHAPE_WEIGHTS = "blendShapeWeights";
+
+    /**
+     * Attribute {@code offsets} of a blend shape.
+     */
+    static final String ATTR_OFFSETS = "offsets";
+
+    /**
+     * Attribute {@code normalOffsets} of a blend shape.
+     */
+    static final String ATTR_NORMAL_OFFSETS = "normalOffsets";
+
+    /**
+     * Attribute {@code pointIndices} of a blend shape.
+     */
+    static final String ATTR_POINT_INDICES = "pointIndices";
+
+    /**
      * Prevents instantiation.
      */
     private USDFormat() {

@@ -9,12 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- USD animation and UsdSkel: `USDZReader` is an `AnimatableReader` for text layers (also inside USDZ). With animated
+  reading enabled it gives the node hierarchy, the time samples of transforms, cameras, visibility and material colours,
+  and the skeletons and blend shapes of UsdSkel as skins and morph targets, with the limits of influences, joints and
+  vertices. Time samples of geometry, `dualQuaternion` skinning and a few other constructs are rejected, and in-between
+  blend shapes are skipped. No new dependency.
 - `USDZReader` reads static USDA files of other tools, not only the subset of `USDZWriter`: faces of any size
   (triangulated), every primvar interpolation, indexed primvars, `leftHanded` meshes, the translate, scale, rotate, orient
   and transform operations of `xformOpOrder` (with `!invert!` and `!resetXformStack!`) and material `GeomSubset` children.
   Memory stays bounded and files of `USDZWriter` give the same chunks as before. Subdivision surfaces are read as their
-  control mesh, material bindings are not inherited from ancestors and `holeIndices` are ignored. USDC, composition arcs,
-  time samples and animation are still rejected. No public API change and no new dependency.
+  control mesh, material bindings are not inherited from ancestors and `holeIndices` are ignored. USDC and composition
+  arcs are still rejected. No public API change and no new dependency.
 - COLLADA animation: `COLLADAReader` is an `AnimatableReader`. With animated reading enabled it gives the node hierarchy
   with each local transform as its list of operations, node animations and animation clips, cameras and animated material
   colours and opacity; an unsupported interpolation or an animation that cannot be represented then fails to read. Skin and
@@ -245,6 +250,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A static reading of a USDA layer with time samples reads the default values, or the earliest samples, instead of
+  failing (samples of geometry still fail), and meshes inside a `SkelRoot` are returned undeformed instead of being
+  skipped.
 - Faster reading with less garbage, with no change of results or public API. The OBJ, ASCII PLY, ASCII STL and XYZ
   readers parse the text in reused buffers without creating strings; binary PLY uses a map of primitives and reuses face
   arrays; OBJ keeps the latest parsed vertices, texture coordinates and normals (at most 65536 of each);
