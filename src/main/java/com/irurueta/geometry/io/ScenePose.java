@@ -726,6 +726,19 @@ public final class ScenePose {
     }
 
     /**
+     * Writes the global matrix of a node without rounding it to {@code float}, for writers that place chunks with it.
+     *
+     * @param node   index of the node.
+     * @param result array where the 16 values of the matrix are stored in column-major order.
+     * @throws IllegalArgumentException if there is no node with the given index.
+     */
+    void copyGlobalMatrix(final int node, final double[] result) {
+        checkNode(node);
+        evaluate();
+        System.arraycopy(globalMatrices, node * Transform4x4.MATRIX_LENGTH, result, 0, Transform4x4.MATRIX_LENGTH);
+    }
+
+    /**
      * Sets some consecutive values of a colour of a material in this pose, which makes the colour available, and keeps
      * the other values.
      *

@@ -71,7 +71,19 @@ public final class SRGBColors {
      */
     public static float toLinear(final short component) {
         final double c = component / MAX_COLOR;
-        return (float) (c <= SRGB_LINEAR_LIMIT ? c / SRGB_SLOPE : Math.pow((c + SRGB_OFFSET) / SRGB_SCALE, SRGB_GAMMA));
+        return (float) linearFromUnit(c);
+    }
+
+    /**
+     * Converts a sRGB value from 0 to 1 into a linear value from 0 to 1. It is used for colors that are not whole
+     * components, such as those of animations.
+     *
+     * @param srgb sRGB value.
+     * @return linear value.
+     */
+    public static double linearFromUnit(final double srgb) {
+        return srgb <= SRGB_LINEAR_LIMIT ? srgb / SRGB_SLOPE
+                : Math.pow((srgb + SRGB_OFFSET) / SRGB_SCALE, SRGB_GAMMA);
     }
 
     /**

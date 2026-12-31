@@ -1456,8 +1456,9 @@ nothing.
 
 == Storing a scene
 
-Parsing a glTF or COLLADA file again each time is not needed: binary v3 and JSON v2 store the scene and the animated data
-of the chunks. Read the scene, give it to `BinaryWriter` or `JsonWriter` with `setScene`, and read the file back with
+A scene can be written as glTF, to be used by other tools (xref:format-gltf.adoc#_writing_a_scene[writing a scene]), or
+in the formats of this library, so that parsing a glTF or COLLADA file again each time is not needed: binary v3 and JSON v2
+store the scene and the animated data of the chunks as they are. Read the scene, give it to `BinaryWriter` or `JsonWriter` with `setScene`, and read the file back with
 `BinaryReader` or `JsonReader`, which are `AnimatableReader`:
 
 [source,java]
@@ -1511,25 +1512,29 @@ A sampler also keeps, for each node with animated operations, the values of all 
 the matrix of each one. Channels created with `withTarget` share their keyframes.
 
 Conversion::
-Binary v3 and JSON v2 keep the hierarchy, skins and morph targets when the writer has a scene (<<_storing_a_scene>>). The
-rest of this paragraph is about every other output, those two without a scene included. Writers still place each rigid
-chunk correctly, because of `getTransform()`, but they do not write the hierarchy: each chunk is written as before. They
-do not write morph targets: a morphed chunk is written in its base shape, whatever its default weights. They do not write
-skins either, and `getLostFeatures()` does not report it: a skinned chunk
-read with animated reading is written as its bind shape placed by the transform of its node, which glTF says to ignore for
-skinned meshes. A static reading applies the transform of the node to a skinned mesh, as for any other mesh. With a `ChunkSimplifier` (xref:simplification.adoc[]) the simplified mesh can differ from the one of a
-flattened reading: the simplifier transforms the coordinates of the mesh in `double`, while a flattened reading gives it
-coordinates already rounded to `float`. Also, chunks of nodes with different transformations that touch can be simplified
-as separate surfaces, with a gap between them, see the limit of different transformations in the Javadoc of
-`ChunkSimplifier`.
+Binary v3, JSON v2 and glTF keep the hierarchy, skins and morph targets when the writer has a scene
+(<<_storing_a_scene>>); glTF converts what it does not have, see
+xref:format-gltf.adoc#_conversion_of_the_animations[its conversions]. Every other writer with a scene writes the
+xref:conversion.adoc#_the_rest_pose[rest pose] and reports what it loses.
++
+Without a scene, binary v3, JSON v2, glTF and the rest write each chunk as before: rigid chunks are placed correctly
+because of `getTransform()`, but the hierarchy, skins and morph targets are not written (a morphed chunk has its base
+shape) and `getLostFeatures()` does not report them. A skinned chunk read with animated reading is then written as its bind
+shape placed by the transform of its node, which glTF says to ignore for skinned meshes. A static reading applies the
+transform of the node to a skinned mesh, as for any other mesh.
++
+With a `ChunkSimplifier` (xref:simplification.adoc[]) the simplified mesh can differ from the one of a flattened reading:
+the simplifier transforms the coordinates of the mesh in `double`, while a flattened reading gives it coordinates already
+rounded to `float`. Also, chunks of nodes with different transformations that touch can be simplified as separate surfaces,
+with a gap between them, see the limit of different transformations in the Javadoc of `ChunkSimplifier`.
 
 == Not read yet
 
 Lights of a file are not read. Animations, cameras, skins and morph targets are read from glTF and COLLADA, and
 visibility from glTF only. The xref:format-gltf.adoc#_supported_animation_features[table of animation features of glTF] and
-the xref:format-collada.adoc#_animation_targets[targets of COLLADA] say what is read, skipped and rejected. Only binary v3
-and JSON v2 write animations, cameras, visibility, skins and morph targets (<<_storing_a_scene>>): `GLTFWriter` and the
-other writers do not.
+the xref:format-collada.adoc#_animation_targets[targets of COLLADA] say what is read, skipped and rejected. Binary v3,
+JSON v2 and glTF write animations, cameras, visibility, skins and morph targets (<<_storing_a_scene>>); the other writers
+do not. There is no COLLADA writer.
 
 == Related classes
 

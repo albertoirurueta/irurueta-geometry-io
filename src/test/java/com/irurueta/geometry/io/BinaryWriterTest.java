@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
@@ -2701,26 +2702,56 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that version 2 ignores the scene.
+     * Checks that version 2 writes the vertices of a chunk placed by the matrix of its node, and that the listener
+     * of the scene is told that the hierarchy is lost.
      *
-     * @throws Exception if writing fails.
+     * @throws Exception if writing or reading fails.
      */
     @Test
-    void write_whenSceneIsSetForVersion2_ignoresIt() throws Exception {
+    void write_whenNodeIsTranslatedForVersion2_placesVertices() throws Exception {
+        final var scene = SceneTestSources.translatedScene();
+        final var chunk = SceneTestSources.translatedChunk(scene);
+        final var file = tempDir.resolve("translated2.bin").toFile();
+        final var writer = new BinaryWriter(SceneTestSources.source(scene, List.of(chunk)), file);
+        writer.setVersion(BinaryWriter.VERSION_2);
+        writer.setScene(scene);
+        writer.write();
+
+        assertEquals(Set.of(GeometryFeature.SCENE_HIERARCHY), writer.getLostFeatures());
+        SceneTestSources.assertTranslated(SceneTestSources.readAll(new BinaryReader(file)));
+    }
+
+    /**
+     * Checks that version 2 reports the scene as lost and writes the rest pose with placed vertices, and that without
+     * setting a scene the output does not depend on the source having one.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSceneIsSetForVersion2_writesRestPose() throws Exception {
         final var scene = SceneSamples.scene();
-        final var chunk = SceneSamples.rigidChunk(scene);
+        final var chunks = SceneSamples.chunks(scene);
+        final var expected = tempDir.resolve("expected2.bin").toFile();
         final var plain = tempDir.resolve("plain2.bin").toFile();
         final var withScene = tempDir.resolve("scene2.bin").toFile();
-        for (final var file : List.of(plain, withScene)) {
-            final var writer = new BinaryWriter(SceneTestSources.source(scene, List.of(chunk)), file);
-            writer.setVersion(BinaryWriter.VERSION_2);
-            if (file == withScene) {
-                writer.setScene(scene);
-            }
-            writer.write();
-        }
+        final var expectedWriter = new BinaryWriter(SceneTestSources.source(null, chunks), expected);
+        expectedWriter.setVersion(BinaryWriter.VERSION_2);
+        expectedWriter.write();
+        final var plainWriter = new BinaryWriter(SceneTestSources.source(scene, chunks), plain);
+        plainWriter.setVersion(BinaryWriter.VERSION_2);
+        plainWriter.write();
+        final var sceneWriter = new BinaryWriter(SceneTestSources.source(scene, chunks), withScene);
+        sceneWriter.setVersion(BinaryWriter.VERSION_2);
+        sceneWriter.setScene(scene);
+        sceneWriter.write();
 
-        assertArrayEquals(Files.readAllBytes(plain.toPath()), Files.readAllBytes(withScene.toPath()));
+        assertArrayEquals(Files.readAllBytes(expected.toPath()), Files.readAllBytes(plain.toPath()));
+        assertTrue(sceneWriter.getLostFeatures().containsAll(List.of(
+                GeometryFeature.SCENE_HIERARCHY, GeometryFeature.ANIMATIONS, GeometryFeature.SKINNING,
+                GeometryFeature.MORPH_TARGETS, GeometryFeature.SCENE_CAMERAS)));
+        assertFalse(sceneWriter.getLostFeatures().contains(GeometryFeature.TRANSFORMS));
+        SceneTestSources.assertPlacedAtRest(scene, chunks,
+                SceneTestSources.readAll(new BinaryReader(withScene)));
     }
 
     /**

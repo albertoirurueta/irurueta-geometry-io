@@ -1,5 +1,5 @@
 = glTF Format
-:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes, how GLTFReader reads them and their animations, cameras, node visibility, skins and morph targets, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
+:description: glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes and animated scenes, how GLTFReader reads them and their animations, cameras, node visibility, skins and morph targets, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.
 :keywords: glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, skins, skinning, JOINTS_0, WEIGHTS_0, inverseBindMatrices, morph targets, targets, morph weights, targetNames, Draco, meshopt, KHR_meshopt_compression, EXT_mesh_gpu_instancing, supported animation features, Khronos sample models, PBR
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
@@ -10,14 +10,15 @@ No library was added for it: the JSON is read with the strict streaming parser o
 written with plain strings.
 
 Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
-<<_sizes_and_limits>>). Files written by the library were checked with the Khronos `glTF-Validator` (no errors or
-warnings), three.js and Blender, and read back with the same vertices, triangles and bounding boxes.
+<<_sizes_and_limits>>). Files written without a scene were checked with the Khronos `glTF-Validator` (no errors or
+warnings), three.js and Blender, and read back with the same vertices, triangles and bounding boxes. For files written with a
+scene see <<_validation_of_written_scenes>>.
 
 == Writing a glTF file
 
 `GLTFWriter` wraps *any* `GeometryReader` (already pointed at its own source file, in any supported format, glTF included)
-and drives it internally -- you do not call `reader.read()` yourself. Every `DataChunk` becomes one node with one mesh with
-one primitive.
+and drives it internally -- you do not call `reader.read()` yourself. Without a scene, every `DataChunk` becomes one node
+with one mesh with one primitive. With a scene, the file also has its hierarchy and animations, see <<_writing_a_scene>>.
 
 [source,java]
 ----
@@ -111,7 +112,7 @@ try (final var out = new FileOutputStream("out/model.gltf")) {
 | Library | glTF
 
 | Chunk
-| One node with one mesh with one primitive; the name is the `name` of the node and of the mesh. Chunks without vertices or
+| Without a scene, one node with one mesh with one primitive (with a scene see <<_nodes_meshes_and_materials_of_the_scene>>); the name is the `name` of the node and of the mesh. Chunks without vertices or
 without primitives are skipped.
 
 | `POINTS`, `LINES`, `TRIANGLES`
@@ -187,6 +188,234 @@ Float colours (`DataChunk.getFloatColorData()`) are kept as they are in both dir
 The library keeps the origin of V at the *bottom* of the image, as OBJ does, and glTF at the *top*. The writer stores
 `1 - v` and the reader reads `1 - v`, also for the offset of `KHR_texture_transform` (`1 - scaleV - offsetV`), so a mesh goes
 through glTF and returns with the V of its source within the precision of a `float`.
+
+== Writing a scene
+
+Give the writer the scene of the source with `GeometryWriter.setScene(Scene)` and the file also gets its node hierarchy,
+skins, morph targets, cameras, animations, material colours and node visibility. The scene comes from a first reading, and
+the reader of the writer needs animated reading enabled so that its chunks are linked to the nodes (see
+xref:animations.adoc#_storing_a_scene[storing a scene] for how chunks are matched to a scene):
+
+[source,java]
+----
+final var file = new File("model.dae");
+final Scene scene;
+try (final var reader = new COLLADAReader(file)) {
+    reader.setAnimationEnabled(true);
+    reader.read();                       // the scene is available when read() returns
+    scene = reader.getScene();
+}
+try (final var reader = new COLLADAReader(file)) {
+    reader.setAnimationEnabled(true);    // without it, chunks are flattened and written as extra root nodes
+    final var writer = new GLTFWriter(reader, new File("model.glb"));
+    writer.setScene(scene);
+    writer.write();
+    System.out.println(writer.getLostFeatures());   // what glTF could not hold
+}
+----
+
+Any `AnimatableReader` can be the source, and the scene can be edited before it is set (for example with one more
+animation). Without `setScene` the writer produces the same file and the same report as for a static source, even if the
+reader has animated reading enabled.
+
+[mermaid]
+....
+flowchart TD
+    A["Chunks of the reader"] --> B["Meshes, with joints, weights and morph targets"]
+    B --> C["Skins and their inverse bind matrices"]
+    C --> D["Scene materials that no chunk used"]
+    D --> E["Animations, with their keyframes in the buffers"]
+    E --> F["JSON document"]
+....
+
+=== Nodes, meshes and materials of the scene
+
+* *Node, camera and skin indices are those of the scene*: node `i` of the scene is node `i` of the file, with its name,
+children, camera and rest translation, rotation and scale. A matrix or a list of operations at rest is decomposed into
+them. A hidden node, or one whose visibility is animated, has `KHR_node_visibility`.
+* *Extra nodes go after them.* `GLTFReader` numbers nodes depth first, so indices can differ after reading back; names and
+hierarchy do not.
+* *Meshes.* The chunks of a node with the same skin and the same morph targets (number and names) are primitives of one
+mesh, in the coordinates of the mesh, so the transform of the chunk is not used. The first such group goes in the node, and
+each other group in an extra child node with the identity transform. A chunk without node is an extra root node, with its
+transform written as without a scene. A chunk name that differs from the one that a reader gives back (that of the node, or
+else of the mesh) is reported as `NAMES`.
+* *Materials.* The first materials of the file are those of the scene, in order and without merging equal ones, so each
+keeps its own animations; those that no chunk uses are written too. A scene material used by chunks with different sets of
+texture coordinates can get a variant after them, which is animated as well. Other materials are merged by content, as
+without a scene.
+* *Skins* have their `joints`, `inverseBindMatrices` (with an exact last row) and `skeleton`, which is written only when it is
+an ancestor of all the joints or one of them. If the joints of a skin have no common root, which glTF requires, their roots
+become children of an extra node. glTF forbids repeated joints in a skin, so each repetition of a node is written as an
+extra child of the joint with the identity transform.
+* *Joints and weights* are `JOINTS_n` (`UNSIGNED_SHORT`) and `WEIGHTS_n` (`FLOAT`), four per set, with palettes resolved to
+joints of the skin. The weights of a joint repeated in a vertex are added, a joint with weight 0 is written as joint 0, a
+vertex without weights gets joint 0 with weight 1, and weights are normalised only when their sum is out of the tolerance
+of the validator.
+* *Morph targets* are the `targets` of the primitives, with `POSITION` and `NORMAL` deltas, their names in
+`extras.targetNames` of the mesh, and the rest weights in the node (the default weights of the chunk when the node has
+none). A chunk whose number of targets differs from the number of weights of its node is a `GeometryDataException`.
+
+=== Conversion of the animations
+
+Each channel is written with the path `translation`, `rotation`, `scale` or `weights`, or with `KHR_animation_pointer` for
+visibility, colours and cameras. Equal times share one accessor.
+
+[cols="3,3,2", options="header"]
+|===
+| Source | glTF | Error
+
+| `STEP`, `LINEAR`, `CUBICSPLINE`
+| The same interpolation
+| None, `float` precision
+
+| `HERMITE`
+| `CUBICSPLINE`, with each tangent divided by the length of its segment
+| None, `float` precision
+
+| `BEZIER` with control times at 1/3 and 2/3 of each segment (relative tolerance 1e-9)
+| `CUBICSPLINE`, with tangent `3 * (control - value) / length`
+| None, `float` precision
+
+| Channels of some components of a property, with equal times and interpolation
+| One channel, the other components holding their rest value
+| None, `float` precision
+
+| Any other `BEZIER`, partial channels with different times or interpolations, cubic rotations whose keyframes have
+different norms, a cubic channel cut inside a segment or with times that are equal as `float`
+| `LINEAR` keyframes, resampled
+| At most 1e-4 of the range of the values, or 1e-4 rad for rotations
+
+| Channels of operations of a node (`Property.OPERATION`)
+| Translation, rotation and scale keyframes with shared times, from the decomposition of the local matrix
+| Translation at most 1e-4 of its range, the rest of the matrix at most 1e-4 of its norm
+
+| Diffuse colour (sRGB) and opacity
+| `baseColorFactor` (linear `VEC4`, clamped to 0 to 1), where the conversion of the material to PBR takes the base colour
+from them
+| Resampled as above when a conversion is needed
+
+| Emissive colour
+| `emissiveFactor`, divided by the emissive strength, which is raised over 1 when an animated value needs it
+(`KHR_materials_emissive_strength`); clamped to 0 to 1
+| Resampled only when clamping changes it
+
+| Horizontal field of view of a camera with aspect ratio
+| `yfov`, resampled together with an animated aspect ratio
+| As resampled channels
+|===
+
+Resampling is adaptive: each interval between keyframes is halved until linear (spherical for rotations) interpolation is
+within the tolerance at 1/4, 1/2 and 3/4, with 4 to 1024 parts, so the tolerance is not guaranteed for a segment that would
+need more. A `STEP` jump keeps two keyframes. For operations, the intervals are also divided so that rotations turn at most
+45 degrees between keyframes, so whole turns are not missed. These limits are not settings.
+
+*Only what plays is written.* glTF has no negative times and no duration, so channels are cut to the times from 0 to
+`Animation.getDuration()`, and when all of them end earlier the first one gets a final keyframe that holds its value. The
+largest animated emissive value and whether an animated opacity goes below 1 (which makes a material without alpha mode
+`BLEND`) are measured at 16 points of each segment between keyframes, so a shorter peak of a cubic curve can be missed.
+
+=== Measured conversion error
+
+COLLADA files with `BEZIER` channels and lists of operations, written as glTF and compared at 20 000 times of each
+animation: the largest distance between world positions, relative to the size of the scene. `FormatConversionTest` requires
+at most 2e-4.
+
+[cols="3,1", options="header"]
+|===
+| File (test fixtures of the repository) | Error
+
+| `authored-animated-hierarchy.dae` | 9.9e-6
+| `authored-animated-scene.dae` | 7.1e-8
+| `authored-animation-targets.dae` (no geometry: points placed by each node) | 7.5e-5
+| `authored-skeleton.dae` | 8.1e-8
+| `authored-skinned-morphed.dae` | 1.0e-7
+|===
+
+A node with a static shear cannot be written exactly: the node `skewed` of the first file is not part of the value above, is
+reported as `SCENE_HIERARCHY` and is off by 5.5e-2 of the size of the scene.
+
+=== What a scene loses in glTF
+
+What glTF cannot hold is reported with `getLostFeatures()` and `onFeatureLost` (and makes a strict writer fail), never
+silently changed, except for the clamping of colour factors described above.
+
+[cols="4,3,2", options="header"]
+|===
+| Case | Result | Reported
+
+| Static node with shear, or with a translation or scale that is not finite
+| Closest translation, rotation and scale (0 for what is not finite)
+| `SCENE_HIERARCHY`
+
+| Animated node with shear
+| Closest translation, rotation and scale at each sample
+| `ANIMATIONS`
+
+| Ambient or specular colour, or a diffuse colour or opacity that the static conversion does not use
+| Left out
+| `ANIMATIONS`
+
+| Animated opacity that gives the alpha of a material whose alpha mode is explicitly `OPAQUE`, going below 1
+| Written, but not seen, because the material keeps its mode
+| `ANIMATIONS`
+
+| Pointer to `zfar` or `aspectRatio` that the camera does not define
+| Left out
+| `ANIMATIONS`
+
+| Horizontal field of view without aspect ratio
+| Written with aspect ratio 1
+| `SCENE_CAMERAS`
+
+| Negative near of an orthographic camera
+| 0
+| `SCENE_CAMERAS`, or `ANIMATIONS` if it is a keyframe
+
+| Animation without any channel left
+| Left out, because glTF needs one
+| `ANIMATIONS`
+
+| Morph weights of a node without a morphed mesh, or a mesh whose chunks have different weights
+| Left out
+| `MORPH_TARGETS`
+
+| Morph targets of a chunk without node whose transform has to be applied to the coordinates, or deltas that are not finite
+| Left out, or written as 0
+| `MORPH_TARGETS`
+
+| A `skeleton` that is not a root of the joints, inverse bind matrices that are not affine or finite, a chunk with a skin
+and no joints (or the opposite), and weights that are negative, not finite or that do not add up to 1
+| Corrected or left out
+| `SKINNING`
+|===
+
+A track value that does not fit in a `float` makes `write()` fail with `GeometryDataException`.
+
+NOTE: The animated alpha of a base colour is never reported for an `OPAQUE` material, which already ignores it in the
+source. So a glTF file that animates it, converted to glTF again, loses nothing.
+
+=== Extensions used by a scene
+
+`KHR_node_visibility` and `KHR_animation_pointer` are listed in `extensionsUsed` only when they are used, and never in
+`extensionsRequired`, so a viewer without them still shows the model: hidden nodes are visible and colours, visibility and
+cameras do not change.
+
+=== Validation of written scenes
+
+Scenes written by the library were checked with the Khronos `glTF-Validator` (npm `gltf-validator` 2.0.0-dev.3.10): 84 files
+(28 scenes, each as `GLB`, separate and embedded) with 0 errors. The warnings are `NODE_SKINNED_MESH_LOCAL_TRANSFORMS` (12),
+`NODE_SKINNED_MESH_NON_ROOT` (9, which the Khronos samples `RiggedFigure` and `RiggedSimple` also give) and
+`KHR_MATERIALS_EMISSIVE_STRENGTH_ZERO_FACTOR` (3, an emissive colour that is zero at rest and animated over 1). The
+validator does not fully support the two extensions above, and says so, as it does for the Khronos samples that use them.
+
+=== Memory of a scene
+
+Vertices are still held in the heap one chunk at a time, but the scene, the keyframes of the animation being written and the
+JSON of nodes and accessors are in the heap too. The data of skins and animations goes to the buffers after the chunks, so
+the 4 GiB limit of `GLB` and the 1 GiB of each `.bin` apply to it. A skinned and morphed scene (6 influences, 2 targets)
+written as `GLB` with `-Xmx200m` took 0.4, 1.2 and 2.1 s for 1.7, 6.9 and 13.8 million vertices, with 135 MB of heap pools
+in the three cases.
 
 == Reading a glTF file
 
@@ -467,8 +696,7 @@ shortest path, which differs from a strict evaluation of the glTF formula.
 *Memory.* Keyframes are held in the heap, about twice their size in `double` values, whatever
 `getMaxVerticesInChunk()` is.
 
-`GLTFWriter` does not write animations: converting an animated file keeps the meshes and loses its animations, cameras,
-visibility, skins, morph targets and hierarchy.
+`GLTFWriter` writes them when it is given the scene, see <<_writing_a_scene>>.
 
 ==== Animation pointers
 
@@ -603,7 +831,8 @@ them of another type, or a joint with a weight over 0 that is not in the skin (w
 The transform of the node of a skinned chunk is kept in `getTransform()`, as for other chunks, but glTF says that it must be
 ignored: the joint matrices replace it. A static reading applies it to the bind shape, as for any mesh.
 
-`GLTFWriter` does not write skins, `JOINTS_n` or `WEIGHTS_n`, and does not report them as lost.
+`GLTFWriter` writes skins, `JOINTS_n` and `WEIGHTS_n` only when it is given the scene (<<_writing_a_scene>>). Without it
+they are not written and not reported as lost.
 
 === Morph targets
 
@@ -643,7 +872,8 @@ accessor that does not exist;
 vertex, or a position delta that is not finite. A normal delta that is not finite becomes 0, and normals are reported as
 repaired.
 
-`GLTFWriter` does not write morph targets, and does not report them as lost: a morphed chunk is written in its base shape.
+`GLTFWriter` writes morph targets only when it is given the scene (<<_writing_a_scene>>). Without it a morphed chunk is
+written in its base shape, and the targets are not reported as lost.
 
 === Detection
 
@@ -741,10 +971,8 @@ is ignored, as glTF says: with `EXT_mesh_gpu_instancing`, for example, only one 
 `KHR_node_visibility` and `KHR_animation_pointer` are accepted also when animated reading is disabled.
 * *Not read and not written:* lights, `TANGENT` (of meshes and of morph targets), `TEXCOORD_2` and above, and `extras`
 other than the `targetNames` of a mesh. What is skipped of an animation is listed in <<_supported_animation_features>>.
-* *Not written:* cameras, node visibility, pointer animations, skins (with `JOINTS_n` and `WEIGHTS_n`) and morph targets
-(with their weights) are read but `GLTFWriter` does not write them.
-* *Node hierarchy and animations when writing.* Both can be read (see xref:animations.adoc[]), but `GLTFWriter` writes one
-node for each chunk, without parents, and no animations, cameras, visibility, skins or morph targets.
+* *Without a scene* `GLTFWriter` writes one node for each chunk, without parents, and no animations, cameras, visibility,
+skins or morph targets. Give it the scene to write them, see <<_writing_a_scene>>.
 * *glTF 1.0* (and a `minVersion` over 2.0) is rejected.
 * Remote buffers and images are never downloaded.
 

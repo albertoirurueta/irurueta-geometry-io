@@ -29,6 +29,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +45,9 @@ import java.util.TreeSet;
  * Images must be registered before the materials that use them (see {@link #registerImage}), because where an image
  * is stored (a URI or a buffer view) depends on the storage mode, which this class does not know. A map whose image
  * has not been registered is not written and is reported as a lost {@link GeometryFeature#TEXTURES}.
+ * <p>
+ * The materials of a scene (see {@link #setSceneMaterials}) are not merged: they keep the first positions and their
+ * order, because animations refer to them by index.
  */
 public class GLTFMaterialWriter {
 
@@ -118,9 +123,34 @@ public class GLTFMaterialWriter {
     private final Map<String, Integer> textures = new LinkedHashMap<>();
 
     /**
-     * JSON of the materials, stored once by content.
+     * JSON of the materials. The position of a scene material that no chunk has used yet holds null.
      */
-    private final Map<String, Integer> materials = new LinkedHashMap<>();
+    private final List<String> materials = new ArrayList<>();
+
+    /**
+     * Index of the materials that are not in the scene, stored once by content.
+     */
+    private final Map<String, Integer> materialIndices = new HashMap<>();
+
+    /**
+     * Materials of the scene, in order.
+     */
+    private final List<SceneMaterial> sceneEntries = new ArrayList<>();
+
+    /**
+     * Index in the scene of each instance of a material that chunks can use.
+     */
+    private final Map<Material, Integer> sceneIndices = new IdentityHashMap<>();
+
+    /**
+     * Scene materials whose base color factor is written even if it has the default value.
+     */
+    private final Set<Integer> animatedBaseColors = new HashSet<>();
+
+    /**
+     * Scene materials whose emissive factor is written even if it has the default value.
+     */
+    private final Set<Integer> animatedEmissiveColors = new HashSet<>();
 
     /**
      * Extensions that have been written.
@@ -167,13 +197,95 @@ public class GLTFMaterialWriter {
     }
 
     /**
+     * Sets the materials of the scene, which take the first positions of {@link #getMaterials()} in their order, even
+     * when some of them are equal. The entry of each one is built when a chunk first uses it, because its textures
+     * depend on the texture coordinates of the chunk, and {@link #finishSceneMaterials()} builds those that no chunk
+     * used.
+     *
+     * @param sceneMaterials  materials of the scene, whose values are written. They are never modified.
+     * @param sharedMaterials instance that chunks use for each scene material, in the same order. Only the texture maps
+     *                        that it has are written.
+     * @param emissivePeaks   largest animated emissive component of the scene materials whose emissive color is
+     *                        animated, by index.
+     * @param translucent     indices of the scene materials whose animated opacity goes below 1.
+     * @throws IllegalArgumentException if both lists do not have the same size.
+     * @throws IllegalStateException    if a material has already been registered or set.
+     */
+    public void setSceneMaterials(final List<Material> sceneMaterials, final List<Material> sharedMaterials,
+                                  final Map<Integer, Float> emissivePeaks, final Set<Integer> translucent) {
+        if (sceneMaterials.size() != sharedMaterials.size()) {
+            throw new IllegalArgumentException("sharedMaterials must have one material for each scene material");
+        }
+        if (!materials.isEmpty()) {
+            throw new IllegalStateException("The scene materials must be set once, before registering any material");
+        }
+        for (var i = 0; i < sceneMaterials.size(); i++) {
+            final var material = sceneMaterials.get(i);
+            final var shared = sharedMaterials.get(i);
+            final var peak = emissivePeaks.getOrDefault(i, 0.0f);
+            var strength = Math.max(1.0f, emissiveStrength(material));
+            if (Float.isFinite(peak)) {
+                strength = Math.max(strength, peak);
+            }
+            sceneEntries.add(new SceneMaterial(material, shared, strength, translucent.contains(i),
+                    new LinkedHashMap<>()));
+            materials.add(null);
+            sceneIndices.put(shared, i);
+        }
+        // chunks can also use the materials of the scene that was set
+        for (var i = 0; i < sceneMaterials.size(); i++) {
+            sceneIndices.putIfAbsent(sceneMaterials.get(i), i);
+        }
+    }
+
+    /**
+     * Builds the entries of the scene materials that no chunk has used. It must be called, when there are scene
+     * materials, after the last chunk and before {@link #getMaterials()}.
+     *
+     * @return features of those materials that the document cannot hold.
+     */
+    public Set<GeometryFeature> finishSceneMaterials() {
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+        for (var i = 0; i < sceneEntries.size(); i++) {
+            if (materials.get(i) == null) {
+                lost.addAll(registerScene(i, true, true).lostFeatures());
+            }
+        }
+        return lost;
+    }
+
+    /**
+     * Gets the entries of a scene material: its own position, followed by the variants that have been written for
+     * chunks with other texture coordinates. An animation of the material has to animate all of them.
+     *
+     * @param sceneMaterial index of the material in the scene.
+     * @return indices of the entries, which is empty if the material has not been used nor finished yet.
+     * @throws IndexOutOfBoundsException if there is no such scene material.
+     */
+    public List<Integer> indicesOf(final int sceneMaterial) {
+        return List.copyOf(sceneEntries.get(sceneMaterial).indices().values());
+    }
+
+    /**
+     * Gets the emissive strength of the entries of a scene material, by which animated emissive colors have to be
+     * divided.
+     *
+     * @param sceneMaterial index of the material in the scene.
+     * @return emissive strength, which is 1 when the extension is not written.
+     * @throws IndexOutOfBoundsException if there is no such scene material.
+     */
+    public float emissiveStrengthOf(final int sceneMaterial) {
+        return sceneEntries.get(sceneMaterial).strength();
+    }
+
+    /**
      * Registers the material of the chunks that have none: white, not metallic and rough. It has to be written because
      * the default material of glTF is fully metallic, which viewers without an environment map draw almost black.
      *
      * @return index of the material.
      */
     public int registerDefault() {
-        return indexOf(materials, DEFAULT_MATERIAL);
+        return materialIndexOf(DEFAULT_MATERIAL);
     }
 
     /**
@@ -185,67 +297,15 @@ public class GLTFMaterialWriter {
      * @return index of the material and the features that have been lost.
      */
     public Registration register(final Material material, final boolean hasUv0, final boolean hasUv1) {
+        final var sceneMaterial = sceneIndices.get(material);
+        if (sceneMaterial != null) {
+            return registerScene(sceneMaterial, hasUv0, hasUv1);
+        }
         final var lost = EnumSet.noneOf(GeometryFeature.class);
-        final var phong = hasPhongProperty(material);
-        if (phong) {
-            // the conversion from Phong is an approximation
-            lost.add(GeometryFeature.MATERIALS);
-        }
-        final var source = phong ? withPbr(material) : material;
-        final var uvs = new boolean[]{hasUv0, hasUv1};
-        final var written = new ArrayList<String>();
-
-        final var json = new StringBuilder(OPEN_BRACE);
-        var first = true;
-        final var name = nameOf(material);
-        if (name != null) {
-            json.append("\"name\":").append(quote(name));
-            first = false;
-        }
-
-        final var pbr = buildPbr(source, uvs, lost, written);
-        if (pbr != null) {
-            first = append(json, first, "\"pbrMetallicRoughness\":" + pbr);
-        }
-        final var normal = textureInfo(source.getNormalTextureMap(), uvs, lost, written);
-        if (normal != null) {
-            first = append(json, first, "\"normalTexture\":" + normal);
-        }
-        final var occlusion = textureInfo(source.getOcclusionTextureMap(), uvs, lost, written);
-        if (occlusion != null) {
-            first = append(json, first, "\"occlusionTexture\":" + occlusion);
-        }
-        final var emissiveMap = textureInfo(source.getEmissiveTextureMap(), uvs, lost, written);
-        if (emissiveMap != null) {
-            first = append(json, first, "\"emissiveTexture\":" + emissiveMap);
-        }
-        final var emissive = buildEmissive(source, emissiveMap != null);
-        if (emissive != null) {
-            first = append(json, first, "\"emissiveFactor\":" + emissive);
-        }
-        if (source.isAlphaModeAvailable() && source.getAlphaMode() != AlphaMode.OPAQUE) {
-            first = append(json, first, "\"alphaMode\":" + quote(source.getAlphaMode().name()));
-        }
-        // the validator warns (MATERIAL_ALPHA_CUTOFF_INVALID_MODE) when a cutoff accompanies another mode, and the
-        // reader always gives the default cutoff of 0.5
-        if (source.isAlphaCutoffAvailable() && source.isAlphaModeAvailable()
-                && source.getAlphaMode() == AlphaMode.MASK) {
-            first = append(json, first, "\"alphaCutoff\":" + number(Math.max(source.getAlphaCutoff(), 0.0f)));
-        }
-        if (source.isDoubleSided()) {
-            first = append(json, first, "\"doubleSided\":true");
-        }
-        final var strength = emissiveStrength(source);
-        if (strength > 1.0f) {
-            written.add(GLTFFormat.EXT_EMISSIVE_STRENGTH);
-            first = append(json, first, "\"extensions\":{\"" + GLTFFormat.EXT_EMISSIVE_STRENGTH
-                    + "\":{\"emissiveStrength\":" + number(strength) + "}}");
-        }
-        checkUnsupportedMaps(source, lost);
-        json.append('}');
-
-        extensionsUsed.addAll(written);
-        return new Registration(indexOf(materials, json.toString()), lost);
+        final var strength = Math.max(1.0f, emissiveStrength(material));
+        final var json = build(material, material, new boolean[]{hasUv0, hasUv1},
+                new Animated(strength, false, false, false), lost);
+        return new Registration(materialIndexOf(json), lost);
     }
 
     /**
@@ -281,7 +341,7 @@ public class GLTFMaterialWriter {
      * @return one JSON object for each material.
      */
     public List<String> getMaterials() {
-        return List.copyOf(materials.keySet());
+        return List.copyOf(materials);
     }
 
     /**
@@ -411,16 +471,144 @@ public class GLTFMaterialWriter {
     }
 
     /**
+     * Sets which scene materials have their factors animated, so that those are written even when they have the
+     * default value, because a pointer of an animation must refer to a property of the document. It must be called
+     * before registering any material.
+     *
+     * @param baseColors     indices of the materials whose base color factor is animated.
+     * @param emissiveColors indices of the materials whose emissive factor is animated.
+     */
+    void setAnimatedFactors(final Set<Integer> baseColors, final Set<Integer> emissiveColors) {
+        animatedBaseColors.addAll(baseColors);
+        animatedEmissiveColors.addAll(emissiveColors);
+    }
+
+    /**
+     * Registers the use of a scene material, adding a variant if its JSON differs from the entries that it has.
+     *
+     * @param sceneMaterial index of the material in the scene.
+     * @param hasUv0        true if there is a first set of texture coordinates.
+     * @param hasUv1        true if there is a second set of texture coordinates.
+     * @return index of the entry and the features that have been lost.
+     */
+    private Registration registerScene(final int sceneMaterial, final boolean hasUv0, final boolean hasUv1) {
+        final var entry = sceneEntries.get(sceneMaterial);
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+        final var animated = new Animated(entry.strength(), entry.translucent(),
+                animatedBaseColors.contains(sceneMaterial), animatedEmissiveColors.contains(sceneMaterial));
+        final var json = build(entry.material(), entry.shared(), new boolean[]{hasUv0, hasUv1}, animated, lost);
+        var index = entry.indices().get(json);
+        if (index == null) {
+            if (entry.indices().isEmpty()) {
+                index = sceneMaterial;
+                materials.set(index, json);
+            } else {
+                index = materials.size();
+                materials.add(json);
+            }
+            entry.indices().put(json, index);
+        }
+        return new Registration(index, lost);
+    }
+
+    /**
+     * Builds the JSON of a material, registering the textures that it uses.
+     *
+     * @param material    material to be written. It is never modified.
+     * @param shared      material whose texture maps limit those that are written.
+     * @param uvs         availability of the sets of texture coordinates.
+     * @param animated    what the animations of the material need.
+     * @param lost        set where lost features are added.
+     * @return JSON of the material.
+     */
+    private String build(final Material material, final Material shared, final boolean[] uvs, final Animated animated,
+                         final Set<GeometryFeature> lost) {
+        final var strength = animated.strength();
+        final var phong = hasPhongProperty(material);
+        if (phong) {
+            // the conversion from Phong is an approximation
+            lost.add(GeometryFeature.MATERIALS);
+        }
+        final var source = withDerivedPbr(material);
+        final var maps = shared == material ? source : withDerivedPbr(shared);
+        final var written = new ArrayList<String>();
+
+        final var json = new StringBuilder(OPEN_BRACE);
+        var first = true;
+        final var name = nameOf(material);
+        if (name != null) {
+            json.append("\"name\":").append(quote(name));
+            first = false;
+        }
+
+        var pbr = buildPbr(source, maps, uvs, lost, written);
+        if (animated.baseColor()) {
+            pbr = withBaseColorFactor(pbr, source);
+        }
+        if (pbr != null) {
+            first = append(json, first, "\"pbrMetallicRoughness\":" + pbr);
+        }
+        final var normal = textureInfo(kept(source.getNormalTextureMap(), maps.getNormalTextureMap()),
+                uvs, lost, written);
+        if (normal != null) {
+            first = append(json, first, "\"normalTexture\":" + normal);
+        }
+        final var occlusion = textureInfo(kept(source.getOcclusionTextureMap(), maps.getOcclusionTextureMap()),
+                uvs, lost, written);
+        if (occlusion != null) {
+            first = append(json, first, "\"occlusionTexture\":" + occlusion);
+        }
+        final var emissiveMap = textureInfo(kept(source.getEmissiveTextureMap(), maps.getEmissiveTextureMap()),
+                uvs, lost, written);
+        if (emissiveMap != null) {
+            first = append(json, first, "\"emissiveTexture\":" + emissiveMap);
+        }
+        var emissive = buildEmissive(source, emissiveMap != null, strength);
+        if (emissive == null && animated.emissiveColor()) {
+            emissive = "[0.0,0.0,0.0]";
+        }
+        if (emissive != null) {
+            first = append(json, first, "\"emissiveFactor\":" + emissive);
+        }
+        // an animated opacity is only seen if the material is blended
+        final var alphaMode = animated.translucent() && !material.isAlphaModeAvailable() ? AlphaMode.BLEND
+                : source.getAlphaMode();
+        if (alphaMode != null && alphaMode != AlphaMode.OPAQUE) {
+            first = append(json, first, "\"alphaMode\":" + quote(alphaMode.name()));
+        }
+        // the validator warns (MATERIAL_ALPHA_CUTOFF_INVALID_MODE) when a cutoff accompanies another mode, and the
+        // reader always gives the default cutoff of 0.5
+        if (source.isAlphaCutoffAvailable() && source.isAlphaModeAvailable()
+                && source.getAlphaMode() == AlphaMode.MASK) {
+            first = append(json, first, "\"alphaCutoff\":" + number(Math.max(source.getAlphaCutoff(), 0.0f)));
+        }
+        if (source.isDoubleSided()) {
+            first = append(json, first, "\"doubleSided\":true");
+        }
+        if (strength > 1.0f) {
+            written.add(GLTFFormat.EXT_EMISSIVE_STRENGTH);
+            first = append(json, first, "\"extensions\":{\"" + GLTFFormat.EXT_EMISSIVE_STRENGTH
+                    + "\":{\"emissiveStrength\":" + number(strength) + "}}");
+        }
+        checkUnsupportedMaps(source, lost);
+        json.append('}');
+
+        extensionsUsed.addAll(written);
+        return json.toString();
+    }
+
+    /**
      * Builds the JSON of the metallic-roughness section.
      *
      * @param source  material with PBR fields.
+     * @param maps    material whose texture maps limit those that are written.
      * @param uvs     availability of the sets of texture coordinates.
      * @param lost    set where lost features are added.
      * @param written list where the used extensions are added.
      * @return JSON object, or null if the section is empty.
      */
-    private String buildPbr(final Material source, final boolean[] uvs, final Set<GeometryFeature> lost,
-                            final List<String> written) {
+    private String buildPbr(final Material source, final Material maps, final boolean[] uvs,
+                            final Set<GeometryFeature> lost, final List<String> written) {
         final var json = new StringBuilder(OPEN_BRACE);
         var first = true;
         final var color = MaterialColors.baseColorToWrite(source);
@@ -431,7 +619,8 @@ public class GLTFMaterialWriter {
             }
             first = append(json, first, "\"baseColorFactor\":" + factor + CLOSE_BRACKET);
         }
-        final var baseMap = textureInfo(source.getBaseColorTextureMap(), uvs, lost, written);
+        final var baseMap = textureInfo(
+                kept(source.getBaseColorTextureMap(), maps.getBaseColorTextureMap()), uvs, lost, written);
         if (baseMap != null) {
             first = append(json, first, "\"baseColorTexture\":" + baseMap);
         }
@@ -441,7 +630,7 @@ public class GLTFMaterialWriter {
         if (source.isRoughnessFactorAvailable()) {
             first = append(json, first, "\"roughnessFactor\":" + number(clamp(source.getRoughnessFactor())));
         }
-        final var metallicRoughness = metallicRoughnessInfo(source, uvs, lost, written);
+        final var metallicRoughness = metallicRoughnessInfo(source, maps, uvs, lost, written);
         if (metallicRoughness != null) {
             first = append(json, first, "\"metallicRoughnessTexture\":" + metallicRoughness);
         }
@@ -452,19 +641,35 @@ public class GLTFMaterialWriter {
     }
 
     /**
+     * Adds a white base color factor, which is the default one, to a metallic-roughness section without one.
+     *
+     * @param pbr    JSON of the section, or null.
+     * @param source material with PBR fields.
+     * @return JSON of the section.
+     */
+    private static String withBaseColorFactor(final String pbr, final Material source) {
+        if (MaterialColors.baseColorToWrite(source) != null) {
+            return pbr;
+        }
+        final var factor = "{\"baseColorFactor\":[1.0,1.0,1.0,1.0]";
+        return pbr == null ? factor + '}' : factor + COMMA + pbr.substring(1);
+    }
+
+    /**
      * Builds the JSON of the metallic-roughness texture. glTF needs both maps in one image, so maps with different
      * images, or only one of them, are lost.
      *
      * @param source  material with PBR fields.
+     * @param maps    material whose texture maps limit those that are written.
      * @param uvs     availability of the sets of texture coordinates.
      * @param lost    set where lost features are added.
      * @param written list where the used extensions are added.
      * @return JSON object, or null if there is nothing to write.
      */
-    private String metallicRoughnessInfo(final Material source, final boolean[] uvs,
+    private String metallicRoughnessInfo(final Material source, final Material maps, final boolean[] uvs,
                                          final Set<GeometryFeature> lost, final List<String> written) {
-        final var metallic = source.getMetallicTextureMap();
-        final var roughness = source.getRoughnessTextureMap();
+        final var metallic = kept(source.getMetallicTextureMap(), maps.getMetallicTextureMap());
+        final var roughness = kept(source.getRoughnessTextureMap(), maps.getRoughnessTextureMap());
         if (metallic == null && roughness == null) {
             return null;
         }
@@ -478,18 +683,43 @@ public class GLTFMaterialWriter {
     /**
      * Builds the JSON of the emissive factor.
      *
-     * @param source material with PBR fields.
-     * @param hasMap true if the emissive map has been written.
+     * @param source   material with PBR fields.
+     * @param hasMap   true if the emissive map has been written.
+     * @param strength emissive strength, by which the color is divided.
      * @return JSON array, or null if there is nothing to write.
      */
-    private static String buildEmissive(final Material source, final boolean hasMap) {
-        final var color = MaterialColors.emissiveColorToWrite(source);
+    private static String buildEmissive(final Material source, final boolean hasMap, final float strength) {
+        var color = MaterialColors.emissiveColorToWrite(source);
         if (color == null) {
-            return hasMap ? "[1.0,1.0,1.0]" : null;
+            if (!hasMap) {
+                return null;
+            }
+            // the map is emitted as it is at rest
+            color = new float[]{1.0f, 1.0f, 1.0f};
         }
-        final var strength = Math.max(1.0f, emissiveStrength(source));
         return OPEN_BRACKET + number(clamp(color[0] / strength)) + COMMA + number(clamp(color[1] / strength)) + COMMA
                 + number(clamp(color[2] / strength)) + CLOSE_BRACKET;
+    }
+
+    /**
+     * Gets a material with its PBR fields derived from the Phong ones, if it has any.
+     *
+     * @param material material, which is not modified.
+     * @return temporary material, or the same one if it has no Phong property.
+     */
+    private static Material withDerivedPbr(final Material material) {
+        return hasPhongProperty(material) ? withPbr(material) : material;
+    }
+
+    /**
+     * Gets a texture map only if the material that limits the maps has it too.
+     *
+     * @param texture texture map of the material being written.
+     * @param limit   texture map of the limiting material.
+     * @return texture, or null if there is no limiting one.
+     */
+    private static Texture kept(final Texture texture, final Texture limit) {
+        return limit != null ? texture : null;
     }
 
     /**
@@ -589,6 +819,19 @@ public class GLTFMaterialWriter {
     }
 
     /**
+     * Gets the index of a material that is not in the scene, adding it if it is new.
+     *
+     * @param json JSON of the material.
+     * @return index of the material.
+     */
+    private int materialIndexOf(final String json) {
+        return materialIndices.computeIfAbsent(json, k -> {
+            materials.add(k);
+            return materials.size() - 1;
+        });
+    }
+
+    /**
      * Gets the index of a JSON element, adding it if it is new.
      *
      * @param map  elements and their indices.
@@ -642,5 +885,29 @@ public class GLTFMaterialWriter {
         public Registration {
             lostFeatures = Set.copyOf(lostFeatures);
         }
+    }
+
+    /**
+     * What the animations of a material need in its JSON.
+     *
+     * @param strength      emissive strength, not below 1.
+     * @param translucent   true if an animated opacity goes below 1.
+     * @param baseColor     true if the base color factor is animated.
+     * @param emissiveColor true if the emissive factor is animated.
+     */
+    private record Animated(float strength, boolean translucent, boolean baseColor, boolean emissiveColor) {
+    }
+
+    /**
+     * A material of the scene and the entries that it has in the document.
+     *
+     * @param material    material whose values are written.
+     * @param shared      material that chunks use.
+     * @param strength    emissive strength, not below 1.
+     * @param translucent true if an animated opacity goes below 1.
+     * @param indices     index of each entry by its JSON, in order of addition.
+     */
+    private record SceneMaterial(Material material, Material shared, float strength, boolean translucent,
+                                 Map<String, Integer> indices) {
     }
 }

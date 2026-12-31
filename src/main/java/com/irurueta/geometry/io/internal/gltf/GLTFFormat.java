@@ -217,6 +217,27 @@ public final class GLTFFormat {
     public static final String ATTRIBUTE_COLOR_0 = "COLOR_0";
 
     /**
+     * Accessor type of a 4x4 matrix.
+     */
+    public static final String TYPE_MAT4 = "MAT4";
+
+    /**
+     * Prefix of the name of the attributes of the joints of a skin, which is followed by the number of the set.
+     */
+    public static final String ATTRIBUTE_JOINTS_PREFIX = "JOINTS_";
+
+    /**
+     * Prefix of the name of the attributes of the weights of the joints of a skin, which is followed by the number of
+     * the set.
+     */
+    public static final String ATTRIBUTE_WEIGHTS_PREFIX = "WEIGHTS_";
+
+    /**
+     * Name of the animation pointer extension.
+     */
+    public static final String EXT_ANIMATION_POINTER = "KHR_animation_pointer";
+
+    /**
      * Component type of signed bytes.
      */
     static final int COMPONENT_TYPE_BYTE = 5120;
@@ -255,11 +276,6 @@ public final class GLTFFormat {
      * Sampler wrap mode {@code MIRRORED_REPEAT}.
      */
     static final int WRAP_MIRRORED_REPEAT = 33648;
-
-    /**
-     * Accessor type of a 4x4 matrix.
-     */
-    static final String TYPE_MAT4 = "MAT4";
 
     /**
      * Text that ends the prefix of a base64 data URI, before its data.
@@ -355,11 +371,6 @@ public final class GLTFFormat {
      * Name of the node visibility extension.
      */
     static final String EXT_NODE_VISIBILITY = "KHR_node_visibility";
-
-    /**
-     * Name of the animation pointer extension.
-     */
-    static final String EXT_ANIMATION_POINTER = "KHR_animation_pointer";
 
     /**
      * JSON key {@code asset}.
@@ -827,17 +838,6 @@ public final class GLTFFormat {
      * JSON key {@code skeleton}.
      */
     static final String KEY_SKELETON = "skeleton";
-
-    /**
-     * Prefix of the name of the attributes of the joints of a skin, which is followed by the number of the set.
-     */
-    static final String ATTRIBUTE_JOINTS_PREFIX = "JOINTS_";
-
-    /**
-     * Prefix of the name of the attributes of the weights of the joints of a skin, which is followed by the number of
-     * the set.
-     */
-    static final String ATTRIBUTE_WEIGHTS_PREFIX = "WEIGHTS_";
 
     /**
      * Animation path of {@code KHR_animation_pointer}, which is also the JSON key of its pointer.

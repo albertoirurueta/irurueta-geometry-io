@@ -55,6 +55,41 @@ class SRGBColorsTest {
     private static final float DELTA = 1e-6f;
 
     /**
+     * Last sRGB value of the linear segment.
+     */
+    private static final double LINEAR_SEGMENT_END = 0.04045;
+
+    /**
+     * Slope of the linear segment.
+     */
+    private static final double SLOPE = 12.92;
+
+    /**
+     * Offset of the power segment.
+     */
+    private static final double OFFSET = 0.055;
+
+    /**
+     * Scale of the power segment.
+     */
+    private static final double SCALE = 1.055;
+
+    /**
+     * Gamma of the power segment.
+     */
+    private static final double GAMMA = 2.4;
+
+    /**
+     * Half of the sRGB range.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * Linear value of the half of the sRGB range.
+     */
+    private static final double HALF_LINEAR = 0.214041;
+
+    /**
      * Checks the ends and both segments of the transfer function.
      */
     @Test
@@ -82,5 +117,30 @@ class SRGBColorsTest {
     void toSrgb_whenOutOfRange_returnsClampedComponent() {
         assertEquals(0, SRGBColors.toSrgb(-1.0f));
         assertEquals(MAX_COMPONENT, SRGBColors.toSrgb(2.0f));
+    }
+
+    /**
+     * Checks that sharing the conversion of doubles has not changed any component.
+     */
+    @Test
+    void toLinear_whenAnyComponent_returnsSameValueAsFloatFormula() {
+        for (var i = 0; i <= MAX_COMPONENT; i++) {
+            final double c = i / (float) MAX_COMPONENT;
+            final var expected = (float) (c <= LINEAR_SEGMENT_END ? c / SLOPE
+                    : Math.pow((c + OFFSET) / SCALE, GAMMA));
+
+            assertEquals(expected, SRGBColors.toLinear((short) i), 0.0f);
+        }
+    }
+
+    /**
+     * Checks both segments of the transfer function for values from 0 to 1.
+     */
+    @Test
+    void linearFromUnit_whenValueInRange_returnsLinearValue() {
+        assertEquals(0.0, SRGBColors.linearFromUnit(0.0), 0.0);
+        assertEquals(LINEAR_SEGMENT_END / SLOPE, SRGBColors.linearFromUnit(LINEAR_SEGMENT_END), 0.0);
+        assertEquals(HALF_LINEAR, SRGBColors.linearFromUnit(HALF), DELTA);
+        assertEquals(1.0, SRGBColors.linearFromUnit(1.0), DELTA);
     }
 }

@@ -898,7 +898,7 @@ public class COLMAPWriter extends GeometryWriter {
          */
         private void writeChunks(final PointOutput out) throws GeometryIOException, IOException, NotReadyException,
                 NotAvailableException {
-            final var iterator = source.read();
+            final var iterator = restPose(source.read());
             var sequence = 0L;
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();

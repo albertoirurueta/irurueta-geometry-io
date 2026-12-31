@@ -253,9 +253,15 @@ public abstract class GeometryWriter {
     /**
      * Sets the scene of the source, to be stored in the output together with the chunks.
      * <p>
-     * Only {@link BinaryWriter} in version 3 of its format and {@link JsonWriter} in version 2 of its format store
-     * the scene. Other writers, including those two in their older versions (binary version 2 and JSON version 1),
-     * ignore it.
+     * {@link GLTFWriter}, {@link BinaryWriter} in version 3 of its format and {@link JsonWriter} in version 2 of its
+     * format store the scene ({@link GLTFWriter} converts what glTF does not have and reports what it cannot hold, see
+     * its documentation). Other writers, including those two in their older versions (binary version 2 and JSON version 1),
+     * report what the scene has as lost ({@link GeometryFeature#SCENE_HIERARCHY},
+     * {@link GeometryFeature#ANIMATIONS}, {@link GeometryFeature#SKINNING}, {@link GeometryFeature#MORPH_TARGETS} and
+     * {@link GeometryFeature#SCENE_CAMERAS}) before writing anything, and write the rest pose: each chunk with a node
+     * gets the global matrix that its node has at rest in the scene that is set here as its transform, without node,
+     * skin, joints or morph targets. Joint matrices and morph weights are not applied to the vertices, and hidden nodes
+     * are written. A chunk that has skinning or morph data that the scene did not declare reports it too.
      * <p>
      * {@link #write()} reads the source itself, so the scene must be obtained before with another reading of the same
      * source. The reader of this writer must have animated reading enabled for its chunks to be linked to the nodes of
@@ -334,6 +340,17 @@ public abstract class GeometryWriter {
      * @return true if the output keeps the cameras, false (default) if they are lost.
      */
     protected boolean holdsCameras() {
+        return false;
+    }
+
+    /**
+     * Indicates whether the output format can hold the scene given with {@link #setScene(Scene)}. By default it
+     * cannot, so what the scene has is reported as lost and the rest pose is written. Writers that store scenes
+     * override it.
+     *
+     * @return true if the output keeps the scene, false (default) if it is lost.
+     */
+    boolean holdsScene() {
         return false;
     }
 
@@ -437,7 +454,8 @@ public abstract class GeometryWriter {
      * Starts reading the source, simplifying its triangles if a simplifier is set. Writers that write the triangles of
      * the source must get its chunks with this method.
      *
-     * @return the iterator of the reader when there is no simplifier, otherwise an iterator of the simplified chunks.
+     * @return the iterator of the reader, giving the rest pose of the chunks if there is a scene that the output cannot
+     * hold, and simplifying them if there is a simplifier.
      * @throws LockedException       if the reader is locked.
      * @throws NotReadyException     if the reader is not ready.
      * @throws IOException           if an I/O error occurs.
@@ -445,8 +463,19 @@ public abstract class GeometryWriter {
      */
     final DataChunkIterator readChunks()
             throws LockedException, NotReadyException, IOException, GeometryDataException {
-        final var iter = reader.read();
+        final var iter = restPose(reader.read());
         return simplifier == null ? iter : new SimplifyingChunkIterator(this, iter, simplifier);
+    }
+
+    /**
+     * Gives the rest pose of the chunks of the source when there is a scene that the output cannot hold. Writers that
+     * do not use {@link #readChunks()} must wrap the iterator of the reader with this method.
+     *
+     * @param iterator iterator of the reader.
+     * @return the same iterator if there is no scene or the output holds it, otherwise an iterator of the rest pose.
+     */
+    final DataChunkIterator restPose(final DataChunkIterator iterator) {
+        return scene == null || holdsScene() ? iterator : new RestPoseChunkIterator(this, iterator, scene);
     }
 
     /**
@@ -482,6 +511,9 @@ public abstract class GeometryWriter {
 
             if (!holdsCameras() && sourceHasCameras()) {
                 reportLost(GeometryFeature.CAMERAS);
+            }
+            if (scene != null && !holdsScene()) {
+                reportLostScene();
             }
 
             operation.run();
@@ -641,6 +673,29 @@ public abstract class GeometryWriter {
             return !sfmReader.getCameras().isEmpty();
         } catch (final IOException | GeometryDataException e) {
             return false;
+        }
+    }
+
+    /**
+     * Reports as lost each kind of element that the scene has.
+     *
+     * @throws LostDataException if this writer is strict.
+     */
+    private void reportLostScene() throws LostDataException {
+        if (scene.getNodeCount() > 0) {
+            reportLost(GeometryFeature.SCENE_HIERARCHY);
+        }
+        if (!scene.getAnimations().isEmpty()) {
+            reportLost(GeometryFeature.ANIMATIONS);
+        }
+        if (!scene.getSkins().isEmpty()) {
+            reportLost(GeometryFeature.SKINNING);
+        }
+        if (scene.getNodes().stream().anyMatch(node -> node.getMorphTargetCount() > 0)) {
+            reportLost(GeometryFeature.MORPH_TARGETS);
+        }
+        if (!scene.getCameras().isEmpty()) {
+            reportLost(GeometryFeature.SCENE_CAMERAS);
         }
     }
 

@@ -1124,6 +1124,39 @@ public class DataChunk {
     }
 
     /**
+     * Gets a copy of this chunk that does not refer to a scene, without modifying this one. The copy has no node,
+     * skin, joint indices, joint weights, joint palette or morph targets, and shares every other array with this
+     * chunk. The number of influences per vertex is kept.
+     *
+     * @param newTransform transform of the copy, or null for none.
+     * @return a new chunk.
+     */
+    DataChunk withoutSceneReferences(final ProjectiveTransformation3D newTransform) {
+        final var result = new DataChunk();
+        result.coords = coords;
+        result.colors = colors;
+        result.indices = indices;
+        result.textureCoords = textureCoords;
+        result.normals = normals;
+        result.colorComponents = colorComponents;
+        result.minX = minX;
+        result.minY = minY;
+        result.minZ = minZ;
+        result.maxX = maxX;
+        result.maxY = maxY;
+        result.maxZ = maxZ;
+        result.material = material;
+        result.primitiveType = primitiveType;
+        result.name = name;
+        result.secondTextureCoords = secondTextureCoords;
+        result.floatColors = floatColors;
+        result.vertexAttributes.addAll(vertexAttributes);
+        result.influencesPerVertex = influencesPerVertex;
+        result.transform = newTransform;
+        return result;
+    }
+
+    /**
      * Copies an array.
      *
      * @param values array to copy or null.

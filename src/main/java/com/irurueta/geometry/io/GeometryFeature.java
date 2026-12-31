@@ -106,12 +106,48 @@ public enum GeometryFeature {
     TRIANGLES,
 
     /**
-     * Cameras, image poses and observations of a structure-from-motion source.
+     * Cameras, image poses and observations of a structure-from-motion source, which are those of photographs. The
+     * cameras of a scene are {@link #SCENE_CAMERAS}.
      */
     CAMERAS,
 
     /**
      * Lens distortion that had to be approximated or dropped.
      */
-    LENS_DISTORTION
+    LENS_DISTORTION,
+
+    /**
+     * Hierarchy of the nodes of a scene, with their names, local transformations and visibility. Like the other
+     * features of scenes, it is only reported when a scene was set with {@link GeometryWriter#setScene(Scene)}.
+     */
+    SCENE_HIERARCHY,
+
+    /**
+     * Animations of a scene. It is only reported when a scene was set with {@link GeometryWriter#setScene(Scene)}.
+     */
+    ANIMATIONS,
+
+    /**
+     * Skins of a scene, and the joint indices, joint weights and joint palettes of the chunks. It is only reported
+     * when a scene was set with {@link GeometryWriter#setScene(Scene)}.
+     */
+    SKINNING,
+
+    /**
+     * Morph targets of the chunks and morph weights of the nodes of a scene. It is only reported when a scene was set
+     * with {@link GeometryWriter#setScene(Scene)}.
+     */
+    MORPH_TARGETS,
+
+    /**
+     * Cameras of a scene, which are not those of photographs ({@link #CAMERAS}). It is only reported when a scene was
+     * set with {@link GeometryWriter#setScene(Scene)}.
+     */
+    SCENE_CAMERAS,
+
+    /**
+     * Animations of the vertices of a scene. It is only reported when a scene was set with
+     * {@link GeometryWriter#setScene(Scene)}.
+     */
+    VERTEX_ANIMATIONS
 }

@@ -17,19 +17,32 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
 import com.irurueta.geometry.io.internal.core.TestTransformations;
 import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
 import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -42,6 +55,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Tests for {@link GLTFChunkWriter}.
  */
 class GLTFChunkWriterTest {
+
+    /**
+     * Morph weights of a node with two targets.
+     */
+    private static final double[] NODE_WEIGHTS = {0.75, -0.5};
 
     /**
      * Translation along X of a georeferenced mesh, which a float cannot hold.
@@ -187,6 +205,47 @@ class GLTFChunkWriterTest {
      * Coordinates of a triangle.
      */
     private static final float[] TRIANGLE = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Distance between the elements of the diagonal of a matrix.
+     */
+    private static final int DIAGONAL_STEP = 5;
+
+    /**
+     * Error allowed when comparing matrices and weights read back.
+     */
+    private static final double SCENE_ERROR = 1e-6;
+
+    /**
+     * Name of the JSON file of a document that is read back.
+     */
+    private static final String SCENE_FILE = "scene.gltf";
+
+    /**
+     * Number of nodes and chunks of some scenes, and of influences of a test.
+     */
+    private static final int FOUR = 4;
+
+    /**
+     * Number of joints of the skins of the influences tests.
+     */
+    private static final int INFLUENCE_JOINTS = 8;
+
+    /**
+     * Offset of the mesh nodes used in tests.
+     */
+    private static final double OFFSET = 2.0;
+
+    /**
+     * Folder of the documents that are read back.
+     */
+    @TempDir
+    private File folder;
 
     /**
      * Verifies the positions, their exact bounds, the indices and the mode of a triangle with indices.
@@ -939,6 +998,562 @@ class GLTFChunkWriterTest {
     }
 
     /**
+     * Verifies that the nodes, their names, hierarchy, transforms, visibility and cameras are those of the scene, and
+     * that chunks keep their node, when the sample scene is read back.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenSceneSample_readsBackNodesCamerasAndVisibility() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+        final var file = write(scene, SceneSamples.chunks(scene), lost);
+
+        final var reader = SceneTestSources.animatedReader(file);
+        final var chunks = SceneTestSources.readAll(reader);
+        final var read = ((AnimatableReader) reader).getScene();
+
+        assertEquals(SceneSamples.chunks(scene).size(), chunks.size());
+        assertEquals(scene.getCameras().size(), read.getCameras().size());
+        for (final var node : scene.getNodes()) {
+            final var actual = node.getName() == null ? null : read.getNodes().stream()
+                    .filter(n -> node.getName().equals(n.getName())).findFirst().orElseThrow();
+            if (actual == null) {
+                continue;
+            }
+            assertEquals(node.isVisible(), actual.isVisible(), node.getName());
+            assertEquals(node.getCamera() == null ? null : node.getCamera().getType(),
+                    actual.getCamera() == null ? null : actual.getCamera().getType(), node.getName());
+            final var expectedMatrix = new double[MATRIX_VALUES];
+            final var actualMatrix = new double[MATRIX_VALUES];
+            node.getLocalTransform().getMatrix(expectedMatrix, 0);
+            actual.getLocalTransform().getMatrix(actualMatrix, 0);
+            if (node.getIndex() != SceneSamples.OPERATIONS_NODE) {
+                assertArrayEquals(expectedMatrix, actualMatrix, SCENE_ERROR, node.getName());
+            }
+        }
+        // the operations of one node have shear, and one skeleton root is not an ancestor of all the joints
+        assertTrue(lost.contains(GeometryFeature.SCENE_HIERARCHY), lost.toString());
+        assertTrue(lost.contains(GeometryFeature.SKINNING), lost.toString());
+        // chunks of the sample do not have the names of their nodes
+        assertTrue(lost.contains(GeometryFeature.NAMES), lost.toString());
+    }
+
+    /**
+     * Verifies that chunks of a node with the same skin are primitives of one mesh, and that other ones are placed in
+     * extra child nodes with the identity, after the nodes of the scene.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenSeveralChunksAndSkinsInANode_groupsThemInMeshes() throws Exception {
+        final var builder = new Scene.Builder();
+        builder.addNode("body", Scene.NO_PARENT, NodeTransform.ofTranslationRotationScale(
+                new double[]{OFFSET, 0.0, 0.0}, null, null));
+        builder.addNode("joint", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addSkin(new SceneSkin("one", new int[]{1}, null, SceneSkin.NO_SKELETON_ROOT));
+        builder.addSkin(new SceneSkin("two", new int[]{1}, null, 1));
+        final var scene = builder.build();
+        final var rigid = nodeChunk(scene, "body");
+        final var skinned = skinnedChunk(scene, "body", 0);
+        final var other = skinnedChunk(scene, "body", 1);
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var file = write(scene, List.of(rigid, nodeChunk(scene, "body"), skinned, other), lost);
+        final var json = Files.readString(file.toPath());
+        final var reader = SceneTestSources.animatedReader(file);
+        final var chunks = SceneTestSources.readAll(reader);
+        final var read = ((AnimatableReader) reader).getScene();
+
+        assertTrue(lost.isEmpty(), lost.toString());
+        assertEquals(FOUR, chunks.size());
+        assertEquals(FOUR, read.getNodeCount());
+        assertEquals(2, read.getSkins().size());
+        assertTrue(json.contains("{\"name\":\"body\",\"children\":[2,3],\"mesh\":0,"
+                + "\"translation\":[2.0,0.0,0.0]}"), json);
+        assertTrue(json.contains("{\"mesh\":1,\"skin\":0}"), json);
+        assertTrue(json.contains("{\"mesh\":2,\"skin\":1}"), json);
+        assertTrue(json.contains("\"skeleton\":1"), json);
+        assertEquals(2, chunks.stream().filter(DataChunk::isSkinAvailable).count());
+    }
+
+    /**
+     * Verifies that a chunk without a node is an extra root node, which keeps its transform.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenChunkWithoutNodeInScene_addsRootNodeWithMatrix() throws Exception {
+        final var builder = new Scene.Builder();
+        builder.addNode("a", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var scene = builder.build();
+        final var chunk = new DataChunk();
+        chunk.setName("loose");
+        chunk.setVerticesCoordinatesData(TRIANGLE);
+        chunk.setTransform(TestTransformations.transformation(translation()));
+        final var moved = nodeChunk(scene, "a");
+        moved.setTransform(TestTransformations.transformation(translation()));
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var file = write(scene, List.of(chunk, moved), lost);
+        final var json = Files.readString(file.toPath());
+
+        assertTrue(lost.isEmpty(), lost.toString());
+        assertTrue(json.contains("\"scenes\":[{\"nodes\":[0,1]}]"), json);
+        assertTrue(json.contains("{\"name\":\"loose\",\"mesh\":0,\"matrix\":[1.0,0.0,0.0,0.0,"
+                + "0.0,1.0,0.0,0.0,0.0,0.0,1.0,0.0,2.0,0.0,0.0,1.0]}"), json);
+        // the transform of a chunk with a node is not used
+        assertTrue(json.contains("{\"name\":\"a\",\"mesh\":1}"), json);
+    }
+
+    /**
+     * Verifies that 1, 4 and 8 influences per vertex, with and without a joint palette, are read back with the joints
+     * of the skin.
+     *
+     * @param influences influences per vertex.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, FOUR, INFLUENCE_JOINTS})
+    void writeChunk_whenSkinnedWithPalette_readsBackJointsOfSkin(final int influences) throws Exception {
+        final var builder = new Scene.Builder();
+        builder.addNode("body", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var joints = new int[INFLUENCE_JOINTS];
+        final var palette = new int[INFLUENCE_JOINTS];
+        for (var i = 0; i < INFLUENCE_JOINTS; i++) {
+            joints[i] = builder.addNode("joint" + i, 0, NodeTransform.IDENTITY);
+            palette[i] = INFLUENCE_JOINTS - 1 - i;
+        }
+        builder.addSkin(new SceneSkin("skin", joints, null, 0));
+        final var scene = builder.build();
+        final var chunk = nodeChunk(scene, "body");
+        chunk.setSkin(scene.getSkins().getFirst());
+        chunk.setInfluencesPerVertex(influences);
+        final var vertices = TRIANGLE.length / VERTEX_FLOATS;
+        final var indices = new short[vertices * influences];
+        final var weights = new float[vertices * influences];
+        for (var i = 0; i < indices.length; i++) {
+            indices[i] = (short) (i % influences);
+            weights[i] = 1.0f / influences;
+        }
+        chunk.setJointIndicesData(indices);
+        chunk.setJointWeightsData(weights);
+        chunk.setJointPalette(palette);
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var reader = new GLTFReader(write(scene, List.of(chunk), lost));
+        reader.setAnimationEnabled(true);
+        reader.setInfluencesPerVertex(influences);
+        final var read = SceneTestSources.readAll(reader).getFirst();
+
+        assertTrue(lost.isEmpty(), lost.toString());
+        final var actualJoints = read.getJointIndicesData();
+        final var actualWeights = read.getJointWeightsData();
+        assertEquals(vertices * influences, actualJoints.length);
+        for (var v = 0; v < vertices; v++) {
+            final var found = new HashSet<Integer>();
+            for (var i = v * influences; i < (v + 1) * influences; i++) {
+                found.add(read.getJointPalette() == null ? actualJoints[i]
+                        : read.getJointPalette()[actualJoints[i]]);
+                assertEquals(1.0f / influences, actualWeights[i], SCENE_ERROR);
+            }
+            assertEquals(IntStream.range(0, influences).mapToObj(i -> palette[i]).collect(Collectors.toSet()), found);
+        }
+    }
+
+    /**
+     * Verifies that joints without a common root get one, and that the inverse bind matrices are read back.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeSkins_whenJointsWithoutCommonRoot_addsNodeOverTheirRoots() throws Exception {
+        final var builder = new Scene.Builder();
+        builder.addNode("body", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode("left", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode("right", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var matrices = new double[2 * MATRIX_VALUES];
+        for (var i = 0; i < matrices.length; i++) {
+            matrices[i] = i % MATRIX_VALUES % DIAGONAL_STEP == 0 ? 1.0 : 0.0;
+        }
+        matrices[12] = OFFSET;
+        builder.addSkin(new SceneSkin("skin", new int[]{1, 2}, matrices, SceneSkin.NO_SKELETON_ROOT));
+        final var scene = builder.build();
+        final var chunk = skinnedChunk(scene, "body", 0);
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var file = write(scene, List.of(chunk), lost);
+        final var reader = SceneTestSources.animatedReader(file);
+        SceneTestSources.readAll(reader);
+        final var read = ((AnimatableReader) reader).getScene();
+
+        assertTrue(lost.isEmpty(), lost.toString());
+        assertEquals(FOUR, read.getNodeCount());
+        assertEquals(2, read.getRootNodes().size());
+        final var matrix = new double[MATRIX_VALUES];
+        read.getSkins().getFirst().getInverseBindMatrix(0, matrix, 0);
+        assertEquals(OFFSET, matrix[12], SCENE_ERROR);
+    }
+
+    /**
+     * Verifies that names that a reader would not give to a chunk are reported.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenNameDiffersFromNodeAndMeshName_reportsNames() throws Exception {
+        final var builder = new Scene.Builder();
+        builder.addNode("named", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addNode(null, Scene.NO_PARENT, NodeTransform.IDENTITY);
+        final var scene = builder.build();
+        final var writer = new Fixture().writer;
+        writer.setScene(scene, new SceneReferences(scene, null));
+
+        final var sameAsNode = writer.writeChunk(nodeChunk(scene, "named"));
+        final var other = nodeChunk(scene, "named");
+        other.setName("other");
+        final var differsFromNode = writer.writeChunk(other);
+        final var first = nodeChunk(scene, null);
+        first.setName("mesh");
+        final var meshName = writer.writeChunk(first);
+        final var second = nodeChunk(scene, null);
+        second.setName("another");
+        final var differsFromMesh = writer.writeChunk(second);
+        final var third = nodeChunk(scene, null);
+        third.setName(null);
+        final var unnamed = writer.writeChunk(third);
+
+        assertTrue(sameAsNode.isEmpty());
+        assertEquals(Set.of(GeometryFeature.NAMES), differsFromNode);
+        assertTrue(meshName.isEmpty());
+        assertEquals(Set.of(GeometryFeature.NAMES), differsFromMesh);
+        assertTrue(unnamed.isEmpty());
+    }
+
+    /**
+     * Verifies that skins and joints that cannot be written are reported, and the chunk is written rigid.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenJointsWithoutSkinOrSkinWithoutJoints_reportsSkinning() throws Exception {
+        final var builder = new Scene.Builder();
+        builder.addNode("body", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addSkin(new SceneSkin("skin", new int[]{0}, null, SceneSkin.NO_SKELETON_ROOT));
+        final var scene = builder.build();
+        final var fixture = new Fixture();
+        fixture.writer.setScene(scene, new SceneReferences(scene, null));
+        final var noSkin = skinnedChunk(scene, "body", 0);
+        noSkin.setSkin(null);
+        final var noJoints = nodeChunk(scene, "body");
+        noJoints.setSkin(scene.getSkins().getFirst());
+
+        final var first = fixture.writer.writeChunk(noSkin);
+        final var second = fixture.writer.writeChunk(noJoints);
+        final var json = fixture.json();
+
+        assertEquals(Set.of(GeometryFeature.SKINNING), first);
+        assertEquals(Set.of(GeometryFeature.SKINNING), second);
+        assertFalse(json.contains("JOINTS_0"), json);
+    }
+
+    /**
+     * Verifies that a scene is set only once and before the chunks.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setScene_whenSetTwiceOrAfterChunks_throwsIllegalStateException() throws Exception {
+        final var scene = new Scene.Builder().build();
+        final var references = new SceneReferences(scene, null);
+        final var set = new Fixture().writer;
+        set.setScene(scene, references);
+        final var written = new Fixture().writer;
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(TRIANGLE);
+        written.writeChunk(chunk);
+
+        assertThrows(IllegalStateException.class, () -> set.setScene(scene, references));
+        assertThrows(IllegalStateException.class, () -> written.setScene(scene, references));
+    }
+
+    /**
+     * Verifies that without a scene there are no skins to write.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeSkins_whenNoScene_writesNothing() throws Exception {
+        final var fixture = new Fixture();
+
+        assertTrue(fixture.writer.writeSkins().isEmpty());
+        assertFalse(fixture.json().contains("skins"));
+    }
+
+    /**
+     * Verifies that morph targets are read back with their deltas and names, and that the rest weights are those of
+     * the node, which replace those of the chunk.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenMorphTargets_readsBackDeltasNamesAndNodeWeights() throws Exception {
+        final var scene = morphScene(NODE_WEIGHTS);
+        final var chunk = morphedChunk(scene, new MorphTarget("a", 0.0, deltas(1.0f), deltas(2.0f)),
+                new MorphTarget("b", 0.0, deltas(-1.0f), null));
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var file = write(scene, List.of(chunk), lost);
+        final var json = Files.readString(file.toPath());
+        final var reader = SceneTestSources.animatedReader(file);
+        final var read = SceneTestSources.readAll(reader).getFirst();
+        final var readScene = ((AnimatableReader) reader).getScene();
+
+        assertTrue(lost.isEmpty(), lost.toString());
+        assertArrayEquals(NODE_WEIGHTS, readScene.getNode(0).getMorphWeights());
+        assertTrue(json.contains("\"extras\":{\"targetNames\":[\"a\",\"b\"]}"), json);
+        assertTrue(json.contains("\"min\":[1.0,2.0,3.0],\"max\":[7.0,8.0,9.0]"), json);
+        final var targets = read.getMorphTargets();
+        assertEquals(List.of("a", "b"), targets.stream().map(MorphTarget::getName).toList());
+        assertArrayEquals(deltas(1.0f), targets.getFirst().getPositionDeltas());
+        assertArrayEquals(deltas(2.0f), targets.getFirst().getNormalDeltas());
+        assertArrayEquals(deltas(-1.0f), targets.get(1).getPositionDeltas());
+    }
+
+    /**
+     * Verifies that targets with only normals share one accessor of positions without data, and that without names
+     * there are no extras.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenTargetsWithOnlyNormals_writesPositionsWithoutData() throws Exception {
+        final var scene = morphScene(null);
+        final var chunk = morphedChunk(scene, new MorphTarget(null, HALF, null, deltas(1.0f)),
+                new MorphTarget(null, QUARTER, null, deltas(2.0f)));
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var file = write(scene, List.of(chunk), lost);
+        final var json = Files.readString(file.toPath());
+        final var reader = SceneTestSources.animatedReader(file);
+        final var read = SceneTestSources.readAll(reader).getFirst();
+        final var readScene = ((AnimatableReader) reader).getScene();
+
+        assertTrue(lost.isEmpty(), lost.toString());
+        assertFalse(json.contains("targetNames"), json);
+        assertTrue(json.contains("{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\","
+                + "\"min\":[0.0,0.0,0.0],\"max\":[0.0,0.0,0.0]}"), json);
+        assertTrue(json.contains("\"targets\":[{\"POSITION\":3,\"NORMAL\":4},{\"POSITION\":3,\"NORMAL\":5}]"),
+                json);
+        assertArrayEquals(new double[]{HALF, QUARTER}, readScene.getNode(0).getMorphWeights());
+        assertArrayEquals(new float[TRIANGLE.length], read.getMorphTargets().getFirst().getPositionDeltas());
+        assertArrayEquals(deltas(2.0f), read.getMorphTargets().get(1).getNormalDeltas());
+    }
+
+    /**
+     * Verifies that targets with only some names are written with empty names, which is reported.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenSomeTargetsWithoutName_reportsNames() throws Exception {
+        final var scene = morphScene(null);
+        final var chunk = morphedChunk(scene, new MorphTarget("a", 0.0, null, null),
+                new MorphTarget(null, 0.0, null, null));
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var json = Files.readString(write(scene, List.of(chunk), lost).toPath());
+
+        assertEquals(Set.of(GeometryFeature.NAMES), lost);
+        assertTrue(json.contains("\"targetNames\":[\"a\",\"\"]"), json);
+    }
+
+    /**
+     * Verifies that several primitives of a mesh have their own targets and share the weights of its node, and that
+     * default weights of a chunk that differ from those of the mesh are reported.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenSeveralMorphedPrimitives_sharesWeightsOfMesh() throws Exception {
+        final var scene = morphScene(null);
+        final var first = morphedChunk(scene, new MorphTarget("a", HALF, deltas(1.0f), null));
+        final var second = morphedChunk(scene, new MorphTarget("a", HALF, deltas(2.0f), null));
+        final var third = morphedChunk(scene, new MorphTarget("a", QUARTER, deltas(3.0f), null));
+        final var same = EnumSet.noneOf(GeometryFeature.class);
+        final var different = EnumSet.noneOf(GeometryFeature.class);
+
+        final var reader = SceneTestSources.animatedReader(write(scene, List.of(first, second), same));
+        final var chunks = SceneTestSources.readAll(reader);
+        write(scene, List.of(first, third), different);
+
+        assertTrue(same.isEmpty(), same.toString());
+        assertEquals(1, ((AnimatableReader) reader).getScene().getNodeCount());
+        assertArrayEquals(deltas(2.0f), chunks.get(1).getMorphTargets().getFirst().getPositionDeltas());
+        assertEquals(Set.of(GeometryFeature.MORPH_TARGETS), different);
+    }
+
+    /**
+     * Verifies that a skinned and morphed chunk keeps its skin and its targets.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenSkinnedAndMorphed_readsBackBoth() throws Exception {
+        final var builder = new Scene.Builder();
+        builder.addNode("body", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.setNodeMorphWeights(0, new double[]{HALF});
+        builder.addSkin(new SceneSkin("skin", new int[]{0}, null, 0));
+        final var scene = builder.build();
+        final var chunk = skinnedChunk(scene, "body", 0);
+        chunk.setMorphTargets(List.of(new MorphTarget("a", 0.0, deltas(1.0f), null)));
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var reader = SceneTestSources.animatedReader(write(scene, List.of(chunk), lost));
+        final var read = SceneTestSources.readAll(reader).getFirst();
+
+        assertTrue(lost.isEmpty(), lost.toString());
+        assertTrue(read.isSkinAvailable());
+        assertArrayEquals(deltas(1.0f), read.getMorphTargets().getFirst().getPositionDeltas());
+        assertArrayEquals(new double[]{HALF},
+                ((AnimatableReader) reader).getScene().getNode(0).getMorphWeights());
+    }
+
+    /**
+     * Verifies that a morphed chunk without node writes its targets, with their default weights in its root node.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenMorphedChunkWithoutNode_writesWeightsOfChunk() throws Exception {
+        final var scene = new Scene.Builder().build();
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(TRIANGLE);
+        chunk.setMorphTargets(List.of(new MorphTarget("a", QUARTER, deltas(1.0f), null)));
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var file = write(scene, List.of(chunk), lost);
+        final var json = Files.readString(file.toPath());
+        final var reader = SceneTestSources.animatedReader(file);
+        final var read = SceneTestSources.readAll(reader).getFirst();
+
+        assertTrue(lost.isEmpty(), lost.toString());
+        assertTrue(json.contains("{\"mesh\":0,\"weights\":[0.25]}"), json);
+        assertArrayEquals(deltas(1.0f), read.getMorphTargets().getFirst().getPositionDeltas());
+    }
+
+    /**
+     * Verifies that deltas that are not finite are written as zero and reported.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenNonFiniteDeltas_writesZeroAndReportsMorphTargets() throws Exception {
+        final var scene = morphScene(null);
+        final var positions = deltas(1.0f);
+        positions[0] = Float.NaN;
+        final var normals = deltas(2.0f);
+        normals[1] = Float.POSITIVE_INFINITY;
+        final var chunk = morphedChunk(scene, new MorphTarget("a", 0.0, positions, normals));
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var reader = SceneTestSources.animatedReader(write(scene, List.of(chunk), lost));
+        final var target = SceneTestSources.readAll(reader).getFirst().getMorphTargets().getFirst();
+
+        assertEquals(Set.of(GeometryFeature.MORPH_TARGETS), lost);
+        assertEquals(0.0f, target.getPositionDeltas()[0]);
+        assertEquals(0.0f, target.getNormalDeltas()[1]);
+    }
+
+    /**
+     * Verifies that deltas of normals are not written for a chunk without normals, which is reported.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenNormalDeltasWithoutNormals_reportsMorphTargets() throws Exception {
+        final var scene = morphScene(null);
+        final var chunk = morphedChunk(scene, new MorphTarget("a", 0.0, deltas(1.0f), deltas(2.0f)));
+        chunk.setNormalsData(null);
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var json = Files.readString(write(scene, List.of(chunk), lost).toPath());
+
+        assertEquals(Set.of(GeometryFeature.MORPH_TARGETS), lost);
+        assertFalse(json.contains("NORMAL"), json);
+    }
+
+    /**
+     * Verifies that the targets of a chunk without node whose transform has to be applied are lost.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenTransformAppliedToMorphedChunk_reportsMorphTargets() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(TRIANGLE);
+        chunk.setMorphTargets(List.of(new MorphTarget("a", 0.0, deltas(1.0f), null)));
+        final var shear = new double[]{1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        chunk.setTransform(TestTransformations.transformation(shear));
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var json = Files.readString(write(new Scene.Builder().build(), List.of(chunk), lost).toPath());
+
+        assertEquals(Set.of(GeometryFeature.MORPH_TARGETS), lost);
+        assertFalse(json.contains("targets"), json);
+    }
+
+    /**
+     * Verifies that a chunk with a number of targets other than the number of weights of its node is rejected.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenTargetsAreNotAsManyAsWeights_throwsGeometryDataException() throws Exception {
+        final var scene = morphScene(NODE_WEIGHTS);
+        final var chunk = morphedChunk(scene, new MorphTarget("a", 0.0, null, null));
+        final var writer = new Fixture().writer;
+        writer.setScene(scene, new SceneReferences(scene, null));
+
+        assertThrows(GeometryDataException.class, () -> writer.writeChunk(chunk));
+    }
+
+    /**
+     * Verifies that the weights of a node whose chunks do not have targets are not written, which is reported.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeSkins_whenNodeWeightsWithoutMorphTargets_reportsMorphTargets() throws Exception {
+        final var scene = morphScene(NODE_WEIGHTS);
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+
+        final var json = Files.readString(write(scene, List.of(nodeChunk(scene, "body")), lost).toPath());
+
+        assertEquals(Set.of(GeometryFeature.MORPH_TARGETS), lost);
+        assertFalse(json.contains("weights"), json);
+    }
+
+    /**
+     * Verifies that without a scene the morph targets of a chunk do not change the document.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenMorphTargetsWithoutScene_ignoresThem() throws Exception {
+        final var plain = new Fixture();
+        final var morphed = new Fixture();
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(TRIANGLE);
+        plain.writer.writeChunk(chunk);
+        chunk.setMorphTargets(List.of(new MorphTarget("a", HALF, deltas(1.0f), null)));
+        morphed.writer.writeChunk(chunk);
+
+        assertEquals(plain.json(), morphed.json());
+        assertArrayEquals(plain.data.toByteArray(), morphed.data.toByteArray());
+    }
+
+    /**
      * Writes a chunk with a transform and gets the JSON.
      *
      * @param transformation transform of the chunk.
@@ -953,6 +1568,148 @@ class GLTFChunkWriterTest {
         chunk.setTransform(transformation);
         fixture.writer.writeChunk(chunk);
         return fixture.json();
+    }
+
+    /**
+     * Gets the values of a translation along X.
+     *
+     * @return 16 values in row-major order.
+     */
+    private static double[] translation() {
+        return new double[]{1, 0, 0, OFFSET, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    }
+
+    /**
+     * Creates a triangle placed by the node of a scene with a name, or the node without name.
+     *
+     * @param scene scene.
+     * @param name  name of the node, which is also that of the chunk, or null.
+     * @return a new chunk.
+     */
+    private static DataChunk nodeChunk(final Scene scene, final String name) {
+        final var chunk = new DataChunk();
+        chunk.setName(name);
+        chunk.setVerticesCoordinatesData(TRIANGLE);
+        chunk.setIndicesData(new int[]{0, 1, 2});
+        chunk.setNode(scene.getNodes().stream().filter(n -> Objects.equals(name, n.getName())).findFirst()
+                .orElseThrow());
+        return chunk;
+    }
+
+    /**
+     * Creates a triangle deformed by the first joint of a skin.
+     *
+     * @param scene scene.
+     * @param name  name of the node and of the chunk.
+     * @param skin  index of the skin.
+     * @return a new chunk.
+     */
+    private static DataChunk skinnedChunk(final Scene scene, final String name, final int skin) {
+        final var chunk = nodeChunk(scene, name);
+        chunk.setSkin(scene.getSkins().get(skin));
+        chunk.setInfluencesPerVertex(1);
+        chunk.setJointIndicesData(new short[]{0, 0, 0});
+        chunk.setJointWeightsData(new float[]{1.0f, 1.0f, 1.0f});
+        return chunk;
+    }
+
+    /**
+     * Creates a scene with one node called "body".
+     *
+     * @param weights morph weights of the node, or null.
+     * @return a new scene.
+     */
+    private static Scene morphScene(final double[] weights) {
+        final var builder = new Scene.Builder();
+        builder.addNode("body", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.setNodeMorphWeights(0, weights);
+        return builder.build();
+    }
+
+    /**
+     * Creates a triangle with normals and morph targets placed by the node of a {@link #morphScene(double[])}.
+     *
+     * @param scene   scene.
+     * @param targets morph targets.
+     * @return a new chunk.
+     */
+    private static DataChunk morphedChunk(final Scene scene, final MorphTarget... targets) {
+        final var chunk = nodeChunk(scene, "body");
+        chunk.setNormalsData(new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1});
+        chunk.setMorphTargets(List.of(targets));
+        return chunk;
+    }
+
+    /**
+     * Creates the deltas of the three vertices of a triangle: 1 to 9 times a factor.
+     *
+     * @param factor factor.
+     * @return deltas.
+     */
+    private static float[] deltas(final float factor) {
+        final var result = new float[TRIANGLE.length];
+        for (var i = 0; i < result.length; i++) {
+            result[i] = factor * (i + 1);
+        }
+        return result;
+    }
+
+    /**
+     * Writes a document with a scene to a file and its buffers.
+     *
+     * @param scene  scene.
+     * @param chunks chunks.
+     * @param lost   receives the lost features.
+     * @return the JSON file.
+     * @throws Exception if it cannot be written.
+     */
+    private File write(final Scene scene, final List<DataChunk> chunks, final Set<GeometryFeature> lost)
+            throws Exception {
+        final var streams = new ArrayList<OutputStream>();
+        final var output = new GLTFBufferOutput.SeparateOutput(index -> {
+            final var stream = new FileOutputStream(new File(folder, "b" + index + ".bin"));
+            streams.add(stream);
+            return stream;
+        }, Integer.MAX_VALUE);
+        final var writer = new GLTFChunkWriter(output, new GLTFMaterialWriter());
+        lost.addAll(writer.setScene(scene, new SceneReferences(scene, null)));
+        for (final var chunk : chunks) {
+            lost.addAll(writer.writeChunk(chunk));
+        }
+        lost.addAll(writer.writeSkins());
+        output.align();
+        writer.alignBufferLengths();
+        for (final var stream : streams) {
+            stream.close();
+        }
+        final var file = new File(folder, SCENE_FILE);
+        try (final var out = new FileOutputStream(file)) {
+            writer.writeDocument(out, new GLTFChunkWriter.BufferUris() {
+                /**
+                 * Gives a URI to every buffer.
+                 *
+                 * @param bufferIndex index of the buffer.
+                 * @return always true.
+                 */
+                @Override
+                public boolean hasUri(final int bufferIndex) {
+                    return true;
+                }
+
+                /**
+                 * Writes the name of the file.
+                 *
+                 * @param bufferIndex index of the buffer.
+                 * @param stream      destination.
+                 * @throws IOException if it cannot be written.
+                 */
+                @Override
+                public void writeUri(final int bufferIndex, final OutputStream stream) throws IOException {
+                    stream.write(("b" + bufferIndex + ".bin").getBytes(StandardCharsets.UTF_8));
+                }
+            });
+        }
+        return file;
     }
 
     /**

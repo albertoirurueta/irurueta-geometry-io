@@ -18,9 +18,12 @@ package com.irurueta.geometry.io;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.internal.core.ChunkChecks;
 import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
+import com.irurueta.geometry.io.internal.gltf.GLTFAnimationWriter;
 import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
 import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
 import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import com.irurueta.geometry.io.internal.gltf.GLTFSceneNodes;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -28,13 +31,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
- * Writes the chunks of a mesh as the binary data and the JSON of a glTF 2.0 document. Each chunk becomes one node
- * with one mesh with one primitive. Arrays are converted by blocks while they are written to a
+ * Writes the chunks of a mesh as the binary data and the JSON of a glTF 2.0 document. Without a scene, each chunk
+ * becomes one node with one mesh with one primitive. Arrays are converted by blocks while they are written to a
  * {@link GLTFBufferOutput}, so memory does not depend on the size of the chunk (only the chunks whose transform has
  * to be applied are copied).
  * <p>
@@ -60,6 +65,13 @@ import java.util.Set;
  * glTF cannot hold non-finite values: in the coordinates they are an error, because the geometry would change, and in
  * the other attributes they are written as zero and the feature is lost. The matrix is written with the precision of
  * {@code double}. Chunks without vertices or without primitives are skipped.
+ * <p>
+ * With a scene, given to {@link #setScene(Scene, SceneReferences)}, the nodes, cameras and skins of the file are those
+ * of the scene (see {@link GLTFSceneNodes}), and {@link #writeAnimations()} writes its animations (see
+ * {@link GLTFAnimationWriter}). A chunk with a node keeps the coordinates of its mesh, so its transform
+ * is not used, and a skinned one gets {@code JOINTS_n} and {@code WEIGHTS_n}. The morph targets of a chunk become the
+ * {@code targets} of its primitive, their names the {@code extras.targetNames} of its mesh, and the rest weights of its
+ * node the {@code weights} of the node of the file. Without a scene, morph targets are not written.
  */
 class GLTFChunkWriter {
 
@@ -248,6 +260,26 @@ class GLTFChunkWriter {
     private final List<Long> bufferLengths = new ArrayList<>();
 
     /**
+     * Nodes, meshes, skins and cameras of the scene, or null if there is none.
+     */
+    private GLTFSceneNodes sceneNodes;
+
+    /**
+     * Scene that is written, or null if there is none.
+     */
+    private Scene scene;
+
+    /**
+     * Animations of the scene, or null if they have not been written.
+     */
+    private GLTFAnimationWriter.Result animations;
+
+    /**
+     * Resolves the references of the chunks to the scene, or null if there is none.
+     */
+    private SceneReferences references;
+
+    /**
      * Block where floats are converted.
      */
     private final float[] floatBlock = new float[VERTICES_PER_BLOCK * MAX_COMPONENTS];
@@ -269,11 +301,104 @@ class GLTFChunkWriter {
     }
 
     /**
+     * Sets the scene that the chunks belong to. It is optional, and must be called before the first chunk.
+     *
+     * @param newScene      scene to be written.
+     * @param newReferences resolves the references of the chunks to the scene.
+     * @return features of the nodes and cameras of the scene that glTF cannot hold.
+     * @throws IllegalStateException if a chunk has already been written or a scene has been set.
+     */
+    Set<GeometryFeature> setScene(final Scene newScene, final SceneReferences newReferences) {
+        if (sceneNodes != null || !meshes.isEmpty()) {
+            throw new IllegalStateException("The scene must be set once, before writing any chunk");
+        }
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+        sceneNodes = new GLTFSceneNodes(newScene, lost);
+        scene = newScene;
+        references = newReferences;
+        return lost;
+    }
+
+    /**
+     * Writes the skins of the scene, whose inverse bind matrices go in the buffers. It must be called once, after the
+     * last chunk and before {@link #alignBufferLengths()}. It does nothing without a scene.
+     *
+     * @return features of the skins that glTF cannot hold, and {@link GeometryFeature#MORPH_TARGETS} if a node of the
+     * scene has morph weights but none of its chunks has morph targets, so the weights are not written.
+     * @throws IOException if the data cannot be written.
+     */
+    Set<GeometryFeature> writeSkins() throws IOException {
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+        if (sceneNodes == null) {
+            return lost;
+        }
+        sceneNodes.checkMorphWeights(lost);
+        for (var i = 0; i < sceneNodes.getSkinCount(); i++) {
+            final var matrices = sceneNodes.inverseBindMatrices(i, lost);
+            final var location = output.writeFloats(matrices, 0, matrices.length);
+            sceneNodes.addSkin(addAccessor(addBufferView(location, 0, 0), GLTFFormat.COMPONENT_TYPE_FLOAT,
+                    matrices.length / (MATRIX_SIZE * MATRIX_SIZE), GLTFFormat.TYPE_MAT4, false, null, null), lost);
+        }
+        return lost;
+    }
+
+    /**
+     * Writes the animations of the scene, whose keyframes go in the buffers. It must be called once, after the last
+     * chunk, after the scene materials have been finished and before {@link #alignBufferLengths()}. It does nothing
+     * without a scene.
+     *
+     * @return features of the animations that glTF cannot hold.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if an animation cannot be played or a value does not fit in a {@code float}.
+     */
+    Set<GeometryFeature> writeAnimations() throws IOException {
+        final var lost = EnumSet.noneOf(GeometryFeature.class);
+        if (sceneNodes == null) {
+            return lost;
+        }
+        animations = new GLTFAnimationWriter(scene, sceneNodes, materials, new GLTFAnimationWriter.Accessors() {
+            /**
+             * Writes floats and describes them with an accessor.
+             *
+             * @param values values.
+             * @param type   type of the elements.
+             * @param count  number of elements.
+             * @param min    minimum of each component, or null.
+             * @param max    maximum of each component, or null.
+             * @return index of the accessor.
+             * @throws IOException if the data cannot be written.
+             */
+            @Override
+            public int floats(final float[] values, final String type, final int count, final float[] min,
+                              final float[] max) throws IOException {
+                return addAccessor(addBufferView(output.writeFloats(values, 0, values.length), 0, 0),
+                        GLTFFormat.COMPONENT_TYPE_FLOAT, count, type, false, min, max);
+            }
+
+            /**
+             * Writes unsigned bytes and describes them with a scalar accessor.
+             *
+             * @param values values.
+             * @return index of the accessor.
+             * @throws IOException if the data cannot be written.
+             */
+            @Override
+            public int bytes(final byte[] values) throws IOException {
+                return addAccessor(addBufferView(output.writeBytes(values, 0, values.length), 0, 0),
+                        GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE, values.length, GLTFFormat.TYPE_SCALAR, false, null,
+                        null);
+            }
+        }).write(lost);
+        return lost;
+    }
+
+    /**
      * Writes a chunk: validates it, writes its arrays and keeps the JSON of its accessors, buffer views, mesh and node.
      *
      * @param chunk chunk to write.
      * @return features of the chunk that glTF cannot hold, which is empty if nothing is lost or the chunk is skipped.
-     * @throws GeometryDataException if the arrays of the chunk are not consistent or a coordinate is not finite.
+     * @throws GeometryDataException if the arrays of the chunk are not consistent, a coordinate is not finite or, with
+     *                               a scene, the morph targets of the chunk are not as many as the weights of its node.
      * @throws IOException           if the data cannot be written.
      */
     Set<GeometryFeature> writeChunk(final DataChunk chunk) throws GeometryDataException, IOException {
@@ -284,9 +409,23 @@ class GLTFChunkWriter {
             return lost;
         }
 
+        var sceneNode = GLTFSceneNodes.NONE;
+        var skin = GLTFSceneNodes.NONE;
+        if (sceneNodes != null) {
+            sceneNode = references.nodeOf(chunk);
+            skin = references.skinOf(chunk);
+            if (skin == GLTFSceneNodes.NONE || !chunk.isJointIndicesDataAvailable()) {
+                if (skin != GLTFSceneNodes.NONE || chunk.isJointIndicesDataAvailable()) {
+                    lost.add(GeometryFeature.SKINNING);
+                }
+                skin = GLTFSceneNodes.NONE;
+            }
+        }
+
         var source = chunk;
         double[] matrix = null;
-        if (chunk.isTransformAvailable()) {
+        // the vertices of a chunk with a node of the scene are in the space of its mesh
+        if (sceneNode == GLTFSceneNodes.NONE && chunk.isTransformAvailable()) {
             final var normalised = normalisedMatrix(chunk.getTransform());
             if (normalised != null && isNodeMatrix(normalised)) {
                 matrix = isIdentity(normalised) ? null : toColumnMajor(normalised);
@@ -298,9 +437,24 @@ class GLTFChunkWriter {
             }
         }
 
+        var targets = List.<MorphTarget>of();
+        var morphing = GLTFSceneNodes.Morphing.NONE;
+        if (sceneNodes != null && chunk.areMorphTargetsAvailable()) {
+            if (source == chunk) {
+                targets = chunk.getMorphTargets();
+                morphing = sceneNodes.morphingOf(sceneNode, targets);
+            } else {
+                // deltas are in the space of the mesh, which is lost when the transform is applied
+                lost.add(GeometryFeature.MORPH_TARGETS);
+            }
+        }
+
         final var attributes = new LinkedHashMap<String, Integer>();
         final var sourceIndices = source.getIndicesData();
         writeAttributes(source, vertexCount, attributes, lost);
+        if (skin != GLTFSceneNodes.NONE) {
+            writeInfluences(chunk, vertexCount, attributes, lost);
+        }
         final var primitive = new StringBuilder("{\"attributes\":{");
         var first = true;
         for (final var entry : attributes.entrySet()) {
@@ -323,8 +477,16 @@ class GLTFChunkWriter {
             material = materials.registerDefault();
         }
         primitive.append(",\"material\":").append(material);
+        if (!targets.isEmpty()) {
+            primitive.append(",\"targets\":[").append(writeTargets(targets, vertexCount,
+                    attributes.containsKey(GLTFFormat.ATTRIBUTE_NORMAL), lost)).append(CLOSE_BRACKET);
+        }
         primitive.append('}');
 
+        if (sceneNodes != null) {
+            addToScene(chunk, sceneNode, skin, morphing, primitive.toString(), matrix, lost);
+            return lost;
+        }
         final var name = chunk.isNameAvailable() ? "\"name\":" + GLTFMaterialWriter.quote(chunk.getName()) + COMMA : "";
         final var meshIndex = meshes.size();
         meshes.add(OPEN_BRACE + name + "\"primitives\":[" + primitive + "]}");
@@ -380,16 +542,26 @@ class GLTFChunkWriter {
     void writeDocument(final OutputStream out, final BufferUris uris) throws IOException {
         emit(out, "{\"asset\":{\"version\":\"" + GLTFFormat.GLTF_VERSION + "\",\"generator\":\""
                 + GLTFFormat.GENERATOR + "\"},\"scene\":0,\"scenes\":[{");
-        if (!nodes.isEmpty()) {
+        final var nodeJson = sceneNodes != null ? sceneNodes.getNodes() : nodes;
+        final var roots = sceneNodes != null ? sceneNodes.getRootNodes()
+                : IntStream.range(0, nodes.size()).boxed().toList();
+        if (!roots.isEmpty()) {
             final var indices = new StringBuilder("\"nodes\":[");
-            for (var i = 0; i < nodes.size(); i++) {
-                indices.append(i > 0 ? COMMA : "").append(i);
+            for (var i = 0; i < roots.size(); i++) {
+                indices.append(i > 0 ? COMMA : "").append(roots.get(i));
             }
             emit(out, indices.append(']').toString());
         }
         emit(out, "}]");
-        writeList(out, "nodes", nodes);
-        writeList(out, "meshes", meshes);
+        writeList(out, "nodes", nodeJson);
+        writeList(out, "meshes", sceneNodes != null ? sceneNodes.getMeshes() : meshes);
+        if (sceneNodes != null) {
+            writeList(out, "skins", sceneNodes.getSkins());
+            writeList(out, "cameras", sceneNodes.getCameras());
+        }
+        if (animations != null) {
+            writeList(out, "animations", animations.animations());
+        }
         writeList(out, "materials", materials.getMaterials());
         writeList(out, "textures", materials.getTextures());
         writeList(out, "samplers", materials.getSamplers());
@@ -409,7 +581,13 @@ class GLTFChunkWriter {
             }
             emit(out, CLOSE_BRACKET);
         }
-        final var extensions = materials.getExtensionsUsed();
+        final var extensions = new LinkedHashSet<>(materials.getExtensionsUsed());
+        if (sceneNodes != null) {
+            extensions.addAll(sceneNodes.getExtensionsUsed());
+        }
+        if (animations != null && animations.pointers()) {
+            extensions.add(GLTFFormat.EXT_ANIMATION_POINTER);
+        }
         if (!extensions.isEmpty()) {
             final var names = new ArrayList<String>();
             for (final var extension : extensions) {
@@ -418,6 +596,143 @@ class GLTFChunkWriter {
             writeList(out, "extensionsUsed", names);
         }
         emit(out, CLOSE_BRACE);
+    }
+
+    /**
+     * Places the primitive of a chunk in the scene.
+     *
+     * @param chunk     chunk.
+     * @param node      index of its node, or {@link GLTFSceneNodes#NONE}.
+     * @param skin      index of its skin, or {@link GLTFSceneNodes#NONE}.
+     * @param morphing  names and weights of its morph targets.
+     * @param primitive JSON of the primitive.
+     * @param matrix    matrix of the node of a chunk without node, or null.
+     * @param lost      receives the features that cannot be written.
+     */
+    private void addToScene(final DataChunk chunk, final int node, final int skin,
+                            final GLTFSceneNodes.Morphing morphing, final String primitive, final double[] matrix,
+                            final Set<GeometryFeature> lost) {
+        if (node == GLTFSceneNodes.NONE) {
+            sceneNodes.addRootPrimitive(chunk.getName(), morphing, primitive, matrix, lost);
+        } else {
+            sceneNodes.addPrimitive(node, skin, morphing, chunk.getName(), primitive, lost);
+        }
+    }
+
+    /**
+     * Writes the deltas of the morph targets of a primitive. Positions are always written, as an accessor without data
+     * for a target that does not have them, and normals only if the primitive has normals.
+     *
+     * @param targets     morph targets, which are not empty.
+     * @param vertexCount number of vertices.
+     * @param normals     true if the primitive has normals.
+     * @param lost        receives {@link GeometryFeature#MORPH_TARGETS} if a delta is not finite, or deltas of normals
+     *                    cannot be written because the primitive has no normals.
+     * @return JSON of the targets, separated by commas.
+     * @throws IOException if the data cannot be written.
+     */
+    private String writeTargets(final List<MorphTarget> targets, final int vertexCount, final boolean normals,
+                                final Set<GeometryFeature> lost) throws IOException {
+        final var json = new StringBuilder();
+        var zeros = -1;
+        for (final var target : targets) {
+            final var deltas = target.getPositionDeltas();
+            final int positions;
+            if (deltas == null) {
+                if (zeros < 0) {
+                    zeros = addAccessor(-1, GLTFFormat.COMPONENT_TYPE_FLOAT, vertexCount, GLTFFormat.TYPE_VEC3,
+                            false, new float[XYZ], new float[XYZ]);
+                }
+                positions = zeros;
+            } else {
+                positions = writePositionDeltas(deltas, vertexCount, lost);
+            }
+            json.append(json.isEmpty() ? "" : COMMA).append(OPEN_BRACE);
+            appendAccessor(json, GLTFFormat.ATTRIBUTE_POSITION, positions);
+            if (target.getNormalDeltas() != null) {
+                if (normals) {
+                    final var location = writeFloatArray(target.getNormalDeltas(), XYZ, Kind.PLAIN,
+                            GeometryFeature.MORPH_TARGETS, lost);
+                    appendAccessor(json.append(COMMA), GLTFFormat.ATTRIBUTE_NORMAL,
+                            addFloatAccessor(location, vertexCount, GLTFFormat.TYPE_VEC3));
+                } else {
+                    lost.add(GeometryFeature.MORPH_TARGETS);
+                }
+            }
+            json.append(CLOSE_BRACE);
+        }
+        return json.toString();
+    }
+
+    /**
+     * Writes the deltas of the positions of a morph target, with their bounds. A delta that is not finite is written as
+     * zero.
+     *
+     * @param deltas      deltas.
+     * @param vertexCount number of vertices.
+     * @param lost        receives {@link GeometryFeature#MORPH_TARGETS} if a delta is not finite.
+     * @return index of the accessor.
+     * @throws IOException if the data cannot be written.
+     */
+    private int writePositionDeltas(final float[] deltas, final int vertexCount, final Set<GeometryFeature> lost)
+            throws IOException {
+        final var min = new float[XYZ];
+        final var max = new float[XYZ];
+        Arrays.fill(min, Float.POSITIVE_INFINITY);
+        Arrays.fill(max, Float.NEGATIVE_INFINITY);
+        for (var i = 0; i < deltas.length; i++) {
+            final var value = finite(deltas[i], GeometryFeature.MORPH_TARGETS, lost);
+            min[i % XYZ] = Math.min(min[i % XYZ], value);
+            max[i % XYZ] = Math.max(max[i % XYZ], value);
+        }
+        final var location = writeFloatArray(deltas, XYZ, Kind.PLAIN, GeometryFeature.MORPH_TARGETS, lost);
+        return addAccessor(addBufferView(location, GLTFFormat.TARGET_ARRAY_BUFFER, 0),
+                GLTFFormat.COMPONENT_TYPE_FLOAT, vertexCount, GLTFFormat.TYPE_VEC3, false, min, max);
+    }
+
+    /**
+     * Writes the joints and weights of a skinned chunk.
+     *
+     * @param chunk       chunk.
+     * @param vertexCount number of vertices.
+     * @param attributes  receives the accessors.
+     * @param lost        receives the features that cannot be written.
+     * @throws IOException if the data cannot be written.
+     */
+    private void writeInfluences(final DataChunk chunk, final int vertexCount,
+                                 final Map<String, Integer> attributes, final Set<GeometryFeature> lost)
+            throws IOException {
+        final var influences = GLTFSceneNodes.influences(chunk, lost);
+        final var perVertex = influences.sets() * GLTFSceneNodes.INFLUENCES_PER_SET;
+        for (var set = 0; set < influences.sets(); set++) {
+            final var offset = set * GLTFSceneNodes.INFLUENCES_PER_SET;
+            final var jointBytes = (long) vertexCount * GLTFSceneNodes.INFLUENCES_PER_SET * SHORT_BYTES;
+            final var jointStart = output.beginArray(jointBytes);
+            for (var from = 0; from < vertexCount; from += VERTICES_PER_BLOCK) {
+                final var count = Math.min(VERTICES_PER_BLOCK, vertexCount - from);
+                for (var v = 0; v < count; v++) {
+                    System.arraycopy(influences.joints(), (from + v) * perVertex + offset, shortBlock,
+                            v * GLTFSceneNodes.INFLUENCES_PER_SET, GLTFSceneNodes.INFLUENCES_PER_SET);
+                }
+                output.appendShorts(shortBlock, 0, count * GLTFSceneNodes.INFLUENCES_PER_SET);
+            }
+            attributes.put(GLTFFormat.ATTRIBUTE_JOINTS_PREFIX + set, addAccessor(
+                    addBufferView(output.endArray(jointStart, jointBytes), GLTFFormat.TARGET_ARRAY_BUFFER, 0),
+                    GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT, vertexCount, GLTFFormat.TYPE_VEC4, false, null, null));
+
+            final var weightBytes = (long) vertexCount * GLTFSceneNodes.INFLUENCES_PER_SET * FLOAT_BYTES;
+            final var weightStart = output.beginArray(weightBytes);
+            for (var from = 0; from < vertexCount; from += VERTICES_PER_BLOCK) {
+                final var count = Math.min(VERTICES_PER_BLOCK, vertexCount - from);
+                for (var v = 0; v < count; v++) {
+                    System.arraycopy(influences.weights(), (from + v) * perVertex + offset, floatBlock,
+                            v * GLTFSceneNodes.INFLUENCES_PER_SET, GLTFSceneNodes.INFLUENCES_PER_SET);
+                }
+                output.appendFloats(floatBlock, 0, count * GLTFSceneNodes.INFLUENCES_PER_SET);
+            }
+            attributes.put(GLTFFormat.ATTRIBUTE_WEIGHTS_PREFIX + set, addFloatAccessor(
+                    output.endArray(weightStart, weightBytes), vertexCount, GLTFFormat.TYPE_VEC4));
+        }
     }
 
     /**
@@ -753,6 +1068,17 @@ class GLTFChunkWriter {
         }
         accessors.add(json.append('}').toString());
         return accessors.size() - 1;
+    }
+
+    /**
+     * Appends the member of an object that gives the accessor of an attribute.
+     *
+     * @param json      destination.
+     * @param attribute name of the attribute.
+     * @param accessor  index of the accessor.
+     */
+    private static void appendAccessor(final StringBuilder json, final String attribute, final int accessor) {
+        json.append(GLTFMaterialWriter.quote(attribute)).append(':').append(accessor);
     }
 
     /**

@@ -67,6 +67,46 @@ import static org.mockito.Mockito.verify;
 class GLTFWriterTest {
 
     /**
+     * Vertical field of view, aspect ratio, near and far of a camera.
+     */
+    private static final double[] CAMERA_VALUES = {0.8, 1.5, 0.1, 100.0};
+
+    /**
+     * Values of the factors of a material.
+     */
+    private static final float[] FACTORS = {0.5f, 0.25f, 0.75f, 0.125f};
+
+    /**
+     * Duration of the animation of the scene that glTF holds exactly.
+     */
+    private static final double EXACT_DURATION = 2.0;
+
+    /**
+     * Number of keyframes of an animation that exceeds the limit of a GLB.
+     */
+    private static final int LONG_KEYFRAMES = 10_000;
+
+    /**
+     * Times at which the sample scene is compared.
+     */
+    private static final double[] COMPARED_TIMES = {0.0, 0.2, 0.5, 0.9, 1.3, 1.5, 2.5};
+
+    /**
+     * Tolerance of the values of the sample scene, which has resampled channels.
+     */
+    private static final float COMPARED_TOLERANCE = 2e-3f;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_LENGTH = 16;
+
+    /**
+     * Number of values of a colour with alpha.
+     */
+    private static final int RGBA_LENGTH = 4;
+
+    /**
      * Name of the OBJ file with materials and textures.
      */
     private static final String TEXTURED_OBJ = "M1112.obj";
@@ -1323,6 +1363,195 @@ class GLTFWriterTest {
     }
 
     /**
+     * Checks that a scene whose animations glTF holds exactly is read back with the same poses in every storage mode.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSceneHasExactAnimations_keepsPosesInEveryMode() throws Exception {
+        for (final var mode : GLTFStorageMode.values()) {
+            final var scene = exactScene();
+            final var file = tempDir.resolve(mode.name() + (mode == GLTFStorageMode.GLB ? ".glb" : ".gltf"))
+                    .toFile();
+            final var writer = new GLTFWriter(SceneTestSources.source(scene, List.of(exactChunk(scene))), file);
+            writer.setStorageMode(mode);
+            writer.setStrict(true);
+            writer.setScene(scene);
+
+            writer.write();
+
+            assertTrue(writer.getLostFeatures().isEmpty());
+            final var reader = (GLTFReader) SceneTestSources.animatedReader(file);
+            try (reader) {
+                SceneTestSources.readAll(reader);
+                SceneSamples.assertSamePoses(scene, reader.getScene());
+                assertEquals("move", reader.getScene().getAnimations().getFirst().getName());
+                assertEquals(EXACT_DURATION, reader.getScene().getAnimations().getFirst().getDuration());
+            }
+        }
+    }
+
+    /**
+     * Checks that the animations, hierarchy, colours, cameras and morph weights of the sample scene are kept, and that
+     * exactly what glTF cannot hold is reported.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSampleScene_keepsWhatGltfHoldsAndReportsTheRest() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var file = tempDir.resolve("sample.glb").toFile();
+        final var listener = mock(GeometryWriterListener.class);
+        final var writer = new GLTFWriter(SceneTestSources.source(scene, SceneSamples.chunks(scene)), file, listener);
+        writer.setScene(scene);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.SCENE_HIERARCHY,
+                GeometryFeature.ANIMATIONS, GeometryFeature.SKINNING, GeometryFeature.SCENE_CAMERAS),
+                writer.getLostFeatures());
+        for (final var feature : writer.getLostFeatures()) {
+            verify(listener).onFeatureLost(writer, feature);
+        }
+        final var json = new String(Glb.of(Files.readAllBytes(file.toPath())).json, StandardCharsets.UTF_8);
+        assertTrue(json.contains("\"extensionsUsed\":[\"KHR_"), json);
+        assertTrue(json.contains("\"KHR_animation_pointer\""), json);
+        assertTrue(json.contains("\"KHR_node_visibility\""), json);
+        assertFalse(json.contains("extensionsRequired"), json);
+        assertSampleScene(scene, file);
+    }
+
+    /**
+     * Checks that a scene written to a stream gives the same bytes as to a file.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSceneToStream_writesTheSameAsToFile() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var file = tempDir.resolve("sample.glb").toFile();
+        final var stream = new ByteArrayOutputStream();
+        final var fileWriter = new GLTFWriter(SceneTestSources.source(scene, SceneSamples.chunks(scene)), file);
+        fileWriter.setScene(scene);
+        final var streamWriter = new GLTFWriter(SceneTestSources.source(scene, SceneSamples.chunks(scene)), stream);
+        streamWriter.setScene(scene);
+
+        fileWriter.write();
+        streamWriter.write();
+
+        assertArrayEquals(Files.readAllBytes(file.toPath()), stream.toByteArray());
+        assertEquals(fileWriter.getLostFeatures(), streamWriter.getLostFeatures());
+    }
+
+    /**
+     * Checks that strict mode fails when the scene has something that glTF cannot hold, leaving no buffer files.
+     *
+     * @throws Exception if the writer cannot be prepared.
+     */
+    @Test
+    void write_whenStrictAndSceneLosesFeatures_throwsLostDataException() throws Exception {
+        final var scene = SceneSamples.scene();
+        final var file = tempDir.resolve("strict.gltf").toFile();
+        final var writer = new GLTFWriter(SceneTestSources.source(scene, SceneSamples.chunks(scene)), file);
+        writer.setScene(scene);
+        writer.setStrict(true);
+
+        assertThrows(LostDataException.class, writer::write);
+        assertFalse(tempDir.resolve("strict.bin").toFile().exists());
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that a writer that wrote a scene gives the usual output once the scene is removed.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSceneIsRemovedFromReusedWriter_writesAsWithoutScene() throws Exception {
+        final var scene = exactScene();
+        final var chunk = exactChunk(scene);
+        final var file = tempDir.resolve("reused.glb").toFile();
+        final var writer = new GLTFWriter(SceneTestSources.source(scene, List.of(chunk)), file);
+        writer.setScene(scene);
+        writer.write();
+        final var withScene = Files.readAllBytes(file.toPath());
+        writer.setScene(null);
+
+        writer.write();
+
+        final var plain = tempDir.resolve("plain.glb").toFile();
+        new GLTFWriter(SceneTestSources.source(scene, List.of(chunk)), plain).write();
+        assertArrayEquals(Files.readAllBytes(plain.toPath()), Files.readAllBytes(file.toPath()));
+        assertFalse(Arrays.equals(withScene, Files.readAllBytes(file.toPath())));
+    }
+
+    /**
+     * Checks that the keyframes count for the limit of the size of a GLB.
+     *
+     * @throws Exception if the writer cannot be prepared.
+     */
+    @Test
+    void write_whenAnimationsExceedGlbLimit_throwsGeometryDataException() throws Exception {
+        final var times = new double[LONG_KEYFRAMES];
+        final var values = new double[LONG_KEYFRAMES * 3];
+        for (var i = 0; i < LONG_KEYFRAMES; i++) {
+            times[i] = i;
+            values[3 * i] = i;
+        }
+        final var scene = sceneWithTranslation(times, values);
+        final var writer = new GLTFWriter(SceneTestSources.source(scene, List.of(exactChunk(scene))),
+                tempDir.resolve("limit.glb").toFile());
+        writer.setScene(scene);
+        writer.setMaxGlbLength(LONG_KEYFRAMES);
+
+        final var error = assertThrows(GeometryDataException.class, writer::write);
+
+        assertTrue(error.getMessage().contains("4 GiB"), error.getMessage());
+    }
+
+    /**
+     * Checks that a value that does not fit in a float is a data error.
+     *
+     * @throws Exception if the writer cannot be prepared.
+     */
+    @Test
+    void write_whenAnimatedValueDoesNotFitInFloat_throwsGeometryDataException() throws Exception {
+        final var scene = sceneWithTranslation(new double[]{0.0, 1.0}, new double[]{0.0, 0.0, 0.0, 1e39, 0.0, 0.0});
+        final var writer = new GLTFWriter(SceneTestSources.source(scene, List.of(exactChunk(scene))),
+                tempDir.resolve("huge.glb").toFile());
+        writer.setScene(scene);
+
+        final var error = assertThrows(GeometryDataException.class, writer::write);
+
+        assertTrue(error.getCause() instanceof IllegalArgumentException, String.valueOf(error.getCause()));
+    }
+
+    /**
+     * Checks that a simplified mesh is written with its scene.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenSimplifierAndSceneAreSet_writesFewerTrianglesAndTheScene() throws Exception {
+        final var scene = exactScene();
+        final var chunk = SimplifierTestData.grid(0.0f);
+        chunk.setNode(scene.getNode(1));
+        final var file = tempDir.resolve("simplified.glb").toFile();
+        final var writer = new GLTFWriter(SceneTestSources.source(scene, List.of(chunk)), file);
+        writer.setScene(scene);
+        writer.setSimplifier(SimplifierTestData.simplifier());
+
+        writer.write();
+
+        final var triangles = SimplifierTestData.triangles(new GLTFReader(file));
+        assertTrue(triangles > 0 && triangles < SimplifierTestData.GRID_TRIANGLES, String.valueOf(triangles));
+        try (var reader = (GLTFReader) SceneTestSources.animatedReader(file)) {
+            SceneTestSources.readAll(reader);
+            assertEquals(1, reader.getScene().getAnimations().size());
+        }
+    }
+
+    /**
      * Creates a glTF file with a triangle whose texture is an external image, in its own folder.
      *
      * @return created file.
@@ -1532,6 +1761,159 @@ class GLTFWriterTest {
             throw new IllegalStateException(e);
         }
         return reader;
+    }
+
+    /**
+     * Creates a scene that glTF holds exactly: two nodes, a camera, a material and one animation.
+     *
+     * @return a new scene.
+     */
+    private static Scene exactScene() {
+        final var builder = new Scene.Builder();
+        builder.addCamera(SceneCamera.perspective("camera", CAMERA_VALUES[0], CAMERA_VALUES[1], CAMERA_VALUES[2],
+                CAMERA_VALUES[3]));
+        builder.addNode("root", Scene.NO_PARENT, NodeTransform.ofTranslationRotationScale(
+                new double[]{1.0, 2.0, 3.0}, null, null));
+        builder.addNode("child", 0, NodeTransform.ofTranslationRotationScale(
+                new double[]{0.0, 1.0, 0.0}, new double[]{0.6, 0.0, 0.0, 0.8}, null));
+        builder.setNodeCamera(1, 0);
+        final var material = new Material();
+        material.setBaseColor(FACTORS[0], FACTORS[1], FACTORS[2], 1.0f);
+        material.setEmissiveColor(FACTORS[0], FACTORS[1], FACTORS[3]);
+        material.setMetallicFactor(FACTORS[0]);
+        builder.addMaterial(material);
+        final var times = new double[]{0.0, 1.0, EXACT_DURATION};
+        builder.addAnimation(new Animation("move", List.of(
+                AnimationChannel.linear(AnimationTarget.of(AnimationChannel.Property.TRANSLATION, 0), times,
+                        new double[]{0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, 0.0}),
+                AnimationChannel.cubicSpline(AnimationTarget.of(AnimationChannel.Property.ROTATION, 1), times,
+                        new double[]{1.0, 0.0, 0.0, 0.0, 0.8, 0.6, 0.0, 0.0, 0.6, 0.0, 0.8, 0.0},
+                        new double[12], new double[12]),
+                AnimationChannel.step(AnimationTarget.of(AnimationChannel.Property.VISIBILITY, 1), times,
+                        new double[]{1.0, 0.0, 1.0}),
+                AnimationChannel.linear(AnimationTarget.of(AnimationChannel.Property.BASE_COLOR, 0), times,
+                        new double[]{0.5, 0.25, 0.75, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0}),
+                AnimationChannel.linear(AnimationTarget.of(AnimationChannel.Property.EMISSIVE_COLOR, 0), times,
+                        new double[]{0.5, 0.25, 0.125, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0}))));
+        return builder.build();
+    }
+
+    /**
+     * Creates a scene with one node whose translation is animated.
+     *
+     * @param times  times of the keyframes.
+     * @param values translations.
+     * @return a new scene.
+     */
+    private static Scene sceneWithTranslation(final double[] times, final double[] values) {
+        final var builder = new Scene.Builder();
+        builder.addNode("root", Scene.NO_PARENT, NodeTransform.IDENTITY);
+        builder.addMaterial(new Material());
+        builder.addAnimation(new Animation("move", List.of(AnimationChannel.linear(
+                AnimationTarget.of(AnimationChannel.Property.TRANSLATION, 0), times, values))));
+        return builder.build();
+    }
+
+    /**
+     * Creates a triangle of the first node and material of a scene.
+     *
+     * @param scene scene.
+     * @return a new chunk.
+     */
+    private static DataChunk exactChunk(final Scene scene) {
+        final var chunk = triangle(0.0f);
+        chunk.setNode(scene.getNode(0));
+        chunk.setMaterial(scene.getMaterials().getFirst());
+        return chunk;
+    }
+
+    /**
+     * Checks the hierarchy, animations, colours, camera and morph weights of the sample scene read from a file.
+     *
+     * @param scene original scene.
+     * @param file  written file.
+     * @throws Exception if reading fails.
+     */
+    private static void assertSampleScene(final Scene scene, final File file) throws Exception {
+        try (var reader = (GLTFReader) SceneTestSources.animatedReader(file)) {
+            SceneTestSources.readAll(reader);
+            final var read = reader.getScene();
+            final var animations = read.getAnimations();
+            assertEquals(Arrays.asList("walk \u00f1", null, "parts"),
+                    animations.stream().map(Animation::getName).toList());
+            assertEquals(scene.getAnimations().getFirst().getDuration(), animations.getFirst().getDuration());
+            final var nodes = read.getNodes().stream().filter(node -> node.getName() != null)
+                    .collect(Collectors.toMap(SceneNode::getName, SceneNode::getIndex, (first, second) -> first));
+            final var expectedPose = new ScenePose(scene);
+            final var actualPose = new ScenePose(read);
+            // the materials and cameras are animated by the second animation, which keeps its position
+            final var readOfOriginal = new int[]{0, 1};
+            for (final var index : readOfOriginal) {
+                final var expectedSampler = new AnimationSampler(scene, scene.getAnimations().get(index));
+                final var actualSampler = new AnimationSampler(read, animations.get(index));
+                for (final var time : COMPARED_TIMES) {
+                    expectedPose.reset();
+                    actualPose.reset();
+                    expectedSampler.sample(time, expectedPose);
+                    actualSampler.sample(time, actualPose);
+                    for (final var node : scene.getNodes()) {
+                        // the operations node has shear, which is approximated
+                        if (node.getName() != null && node.getIndex() != SceneSamples.OPERATIONS_NODE) {
+                            assertSameNode(expectedPose, node.getIndex(), actualPose, nodes.get(node.getName()));
+                        }
+                    }
+                    assertSameColor(expectedPose, actualPose, AnimationChannel.Property.BASE_COLOR, 0);
+                    assertSameColor(expectedPose, actualPose, AnimationChannel.Property.EMISSIVE_COLOR, 1);
+                    assertEquals(expectedPose.getCameraParameter(0,
+                                    AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW),
+                            actualPose.getCameraParameter(0, AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW),
+                            COMPARED_TOLERANCE);
+                }
+            }
+            final var weights = read.getNode(nodes.get("morph")).getMorphWeights();
+            assertArrayEquals(scene.getNode(SceneSamples.MORPH_NODE).getMorphWeights(), weights,
+                    COMPARED_TOLERANCE);
+        }
+    }
+
+    /**
+     * Checks the global matrix, visibility and morph weights of a node in two poses.
+     *
+     * @param expected     expected pose.
+     * @param expectedNode node in the expected pose.
+     * @param actual       actual pose.
+     * @param actualNode   node in the actual pose.
+     */
+    private static void assertSameNode(final ScenePose expected, final int expectedNode, final ScenePose actual,
+                                       final int actualNode) {
+        final var first = new float[MATRIX_LENGTH];
+        final var second = new float[MATRIX_LENGTH];
+        expected.getGlobalMatrix(expectedNode, first, 0);
+        actual.getGlobalMatrix(actualNode, second, 0);
+        assertArrayEquals(first, second, COMPARED_TOLERANCE);
+        assertEquals(expected.isGlobalVisible(expectedNode), actual.isGlobalVisible(actualNode));
+        final var expectedWeights = new float[expected.getMorphTargetCount(expectedNode)];
+        final var actualWeights = new float[actual.getMorphTargetCount(actualNode)];
+        expected.getMorphWeights(expectedNode, expectedWeights, 0);
+        actual.getMorphWeights(actualNode, actualWeights, 0);
+        assertArrayEquals(expectedWeights, actualWeights, COMPARED_TOLERANCE);
+    }
+
+    /**
+     * Checks a colour of a material in two poses.
+     *
+     * @param expected expected pose.
+     * @param actual   actual pose.
+     * @param property colour.
+     * @param material index of the material.
+     */
+    private static void assertSameColor(final ScenePose expected, final ScenePose actual,
+                                        final AnimationChannel.Property property, final int material) {
+        final var first = new float[RGBA_LENGTH];
+        final var second = new float[RGBA_LENGTH];
+        expected.getMaterialColor(material, property, first, 0);
+        actual.getMaterialColor(material, property, second, 0);
+        assertArrayEquals(first, second, COMPARED_TOLERANCE);
     }
 
     /**

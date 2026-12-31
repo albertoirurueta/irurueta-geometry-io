@@ -382,6 +382,36 @@ public final class SceneSamples {
     }
 
     /**
+     * Checks that two scenes are posed in the same way as {@link #assertSamePoses(Scene, Scene)} does, when the actual
+     * scene has materials after those of the expected one, which are not compared.
+     *
+     * @param expected       expected scene.
+     * @param actual         actual scene.
+     * @param addedMaterials number of materials that the actual scene has after those of the expected one.
+     */
+    static void assertSamePosesWithAddedMaterials(final Scene expected, final Scene actual, final int addedMaterials) {
+        assertEquals(expected.getMaterials().size() + addedMaterials, actual.getMaterials().size());
+        assertEquals(expected.getAnimations().size(), actual.getAnimations().size());
+        final var expectedPose = new ScenePose(expected);
+        final var actualPose = new ScenePose(actual);
+        for (var i = -1; i < expected.getAnimations().size(); i++) {
+            for (final var time : SAMPLE_TIMES) {
+                expectedPose.reset();
+                actualPose.reset();
+                // the rest pose is compared before the animations
+                if (i >= 0) {
+                    new AnimationSampler(expected, expected.getAnimations().get(i)).sample(time, expectedPose);
+                    new AnimationSampler(actual, actual.getAnimations().get(i)).sample(time, actualPose);
+                }
+                assertSameNodePoses(expectedPose, actualPose);
+                assertSameSkinPoses(expectedPose, actualPose);
+                assertSameCameraPoses(expectedPose, actualPose);
+                assertSameFirstMaterialPoses(expectedPose, actualPose, expected.getMaterials().size());
+            }
+        }
+    }
+
+    /**
      * Adds the cameras to a scene.
      *
      * @param builder builder of the scene.
@@ -1046,6 +1076,28 @@ public final class SceneSamples {
     private static void assertSameMaterialPoses(final ScenePose expected, final ScenePose actual) {
         final var count = expected.getScene().getMaterials().size();
         assertEquals(count, actual.getScene().getMaterials().size());
+        for (var i = 0; i < count; i++) {
+            for (final var property : AnimationChannel.Property.values()) {
+                if (property.getTargetType() == AnimationChannel.TargetType.MATERIAL) {
+                    final var first = new float[RGBA_LENGTH];
+                    final var second = new float[RGBA_LENGTH];
+                    assertEquals(expected.getMaterialColor(i, property, first, 0),
+                            actual.getMaterialColor(i, property, second, 0));
+                    assertArrayEquals(first, second, POSE_TOLERANCE);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks the colours and opacities of the first materials of two poses.
+     *
+     * @param expected expected pose.
+     * @param actual   actual pose.
+     * @param count    number of materials to be compared.
+     */
+    private static void assertSameFirstMaterialPoses(final ScenePose expected, final ScenePose actual,
+                                                     final int count) {
         for (var i = 0; i < count; i++) {
             for (final var property : AnimationChannel.Property.values()) {
                 if (property.getTargetType() == AnimationChannel.TargetType.MATERIAL) {

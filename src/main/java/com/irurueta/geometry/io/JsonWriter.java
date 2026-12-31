@@ -45,7 +45,8 @@ import org.apache.commons.codec.binary.Base64;
  * temporary file is needed. Version 1 is the original format.
  * <p>
  * Version 2 also stores the scene given with {@link #setScene(Scene)}, with the node, skin, joint palette, influences and
- * morph targets of each chunk. Version 1 ignores it. Without a scene, none of that is written.
+ * morph targets of each chunk. Version 1 cannot hold it: it reports what the scene has as lost and writes the rest pose,
+ * with the transformation of the node of each chunk as its transform. Without a scene, none of that is written.
  */
 public class JsonWriter extends GeometryWriter {
 
@@ -465,6 +466,16 @@ public class JsonWriter extends GeometryWriter {
     boolean processRemoteTexture(final Texture texture, final String url, final String id) throws IOException {
         writeTexture(texture, url, id, null);
         return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Only version 2 of the format stores the scene.
+     */
+    @Override
+    boolean holdsScene() {
+        return version == VERSION_2;
     }
 
     /**
