@@ -200,6 +200,21 @@ final class USDAPrim {
     }
 
     /**
+     * Gets an array of tokens of the prim or of the nearest ancestor that declares it, as the bindings of UsdSkel are
+     * inherited.
+     *
+     * @param attribute name of the attribute.
+     * @return texts, or null if none declares it.
+     */
+    List<String> inheritedTokens(final String attribute) {
+        final var result = tokens(attribute);
+        if (result != null || parent == null) {
+            return result;
+        }
+        return parent.inheritedTokens(attribute);
+    }
+
+    /**
      * Gets the default value of a numeric array held in the heap.
      *
      * @param attribute name of the attribute.

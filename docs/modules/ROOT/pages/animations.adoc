@@ -304,8 +304,8 @@ With animated reading enabled, a chunk of `GLTFReader` is different from the fla
 
 `COLLADAReader` gives its chunks in the same way, with the `bind_shape_matrix` of a controller applied to the vertices,
 and with the skins and morph targets of its controllers
-(xref:format-collada.adoc#_animated_reading[animated reading of COLLADA]). `USDZReader` does so too, with
-`skel:geomBindTransform` applied to skinned chunks (xref:format-usdz.adoc#_animated_reading[animated reading of USD]).
+(xref:format-collada.adoc#_animated_reading[animated reading of COLLADA]). `USDZReader` does so too, but with
+`skel:geomBindTransform` in the inverse bind matrices of the skin instead of applied to the vertices (xref:format-usdz.adoc#_animated_reading[animated reading of USD]).
 
 `applyTransform()` transforms the data and clears the node, because the vertices are no longer in the space of the node.
 It also removes the <<_morph_targets,morph targets>> and the skin of the chunk.

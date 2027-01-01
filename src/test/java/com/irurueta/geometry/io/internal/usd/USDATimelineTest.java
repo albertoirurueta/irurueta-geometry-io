@@ -65,6 +65,16 @@ class USDATimelineTest {
     private static final double LATEST = 101.0;
 
     /**
+     * Time code after all the samples.
+     */
+    private static final double AFTER_SAMPLES = 200.0;
+
+    /**
+     * Time code before all the samples.
+     */
+    private static final double BEFORE_SAMPLES = 1.0;
+
+    /**
      * Tolerance.
      */
     private static final double TOLERANCE = 1e-12;
@@ -141,6 +151,32 @@ class USDATimelineTest {
 
         assertEquals(EARLIEST, timeline.start());
         assertEquals(END, timeline.end());
+    }
+
+    /**
+     * A declared start after all the samples is also the end, instead of failing.
+     *
+     * @throws GeometryDataException if reading the samples fails.
+     */
+    @Test
+    void of_whenOnlyStartDeclaredAfterSamples_endsAtStart() throws GeometryDataException {
+        final var timeline = of(null, null, AFTER_SAMPLES, null, EARLIEST, LATEST);
+
+        assertEquals(AFTER_SAMPLES, timeline.start());
+        assertEquals(AFTER_SAMPLES, timeline.end());
+    }
+
+    /**
+     * A declared end before all the samples is also the start, instead of failing.
+     *
+     * @throws GeometryDataException if reading the samples fails.
+     */
+    @Test
+    void of_whenOnlyEndDeclaredBeforeSamples_startsAtEnd() throws GeometryDataException {
+        final var timeline = of(null, null, null, BEFORE_SAMPLES, EARLIEST, LATEST);
+
+        assertEquals(BEFORE_SAMPLES, timeline.start());
+        assertEquals(BEFORE_SAMPLES, timeline.end());
     }
 
     /**

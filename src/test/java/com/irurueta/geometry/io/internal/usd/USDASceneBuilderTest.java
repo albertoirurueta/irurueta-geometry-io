@@ -348,13 +348,12 @@ class USDASceneBuilderTest {
                 """))) {
             assertArrayEquals(new int[]{1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0},
                     joints(model.getBinding(0), 3 * INFLUENCES));
-            assertNull(model.getBinding(0).geomBindTransform());
         }
     }
 
     /**
      * Meshes of the same skeleton share its skin unless a point has no weight, which needs the node of the mesh as one
-     * more joint with the inverse of the geometry bind transform.
+     * more joint with the identity as inverse bind matrix, while the other joints have the geometry bind transform.
      *
      * @throws Exception never happens.
      */
@@ -379,9 +378,84 @@ class USDASceneBuilderTest {
             assertEquals(node(scene, "free").getIndex(), own.getJoint(2));
             final var inverse = new double[MATRIX_VALUES];
             own.getInverseBindMatrix(2, inverse, 0);
-            assertEquals(-BIND_X, inverse[TRANSLATION_X], TOLERANCE);
-            assertEquals(BIND_X, model.getBinding(2).geomBindTransform()[TRANSLATION_X], TOLERANCE);
+            assertEquals(0.0, inverse[TRANSLATION_X], TOLERANCE);
+            own.getInverseBindMatrix(0, inverse, 0);
+            assertEquals(BIND_X, inverse[TRANSLATION_X], TOLERANCE);
             assertEquals(2, joints(model.getBinding(2), 3 * INFLUENCES)[INFLUENCES]);
+        }
+    }
+
+    /**
+     * The geometry bind transform is part of the skin, so meshes of the same skeleton share the skin only when they
+     * have the same one.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenGeometryBindTransformsDiffer_givesOneSkinForEach() throws Exception {
+        final var bound = SKINNED_MESH.replace("uniform token[] skel:joints",
+                "matrix4d primvars:skel:geomBindTransform = "
+                        + "((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (5, 0, 0, 1))\n"
+                        + "uniform token[] skel:joints");
+
+        try (final var model = build(skinned("", SKINNED_MESH + bound.replace("\"mesh\"", "\"first\"")
+                + bound.replace("\"mesh\"", "\"second\"")))) {
+            assertEquals(2, model.getScene().getSkins().size());
+            final var skin = model.getBinding(1).deformation().skin();
+            assertNotSame(model.getBinding(0).deformation().skin(), skin);
+            assertSame(skin, model.getBinding(2).deformation().skin());
+            final var inverse = new double[MATRIX_VALUES];
+            skin.getInverseBindMatrix(1, inverse, 0);
+            assertEquals(BIND_X, inverse[TRANSLATION_X], TOLERANCE);
+            assertEquals(-1.0, inverse[TRANSLATION_Y], TOLERANCE);
+        }
+    }
+
+    /**
+     * The joints of a mesh can be declared by one of its ancestors.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenJointsAreDeclaredByAnAncestor_mapsInfluences() throws Exception {
+        final var mesh = SKINNED_MESH.replace("uniform token[] skel:joints = [\"a\", \"a/b\"]", "");
+
+        try (final var model = build(skinned("", """
+                    def Scope "group"
+                    {
+                        uniform token[] skel:joints = ["a/b", "a"]
+                """ + mesh + "    }\n"))) {
+            assertArrayEquals(new int[]{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                    joints(model.getBinding(0), 3 * INFLUENCES));
+        }
+    }
+
+    /**
+     * The weights of the blend shapes of a mesh follow the animation of its skeleton, not the one that the mesh
+     * inherits from another prim.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenMeshInheritsAnotherAnimation_usesThatOfItsSkeleton() throws Exception {
+        final var text = skinned("""
+                        uniform token[] blendShapes = ["smile"]
+                        float[] blendShapeWeights.timeSamples = {10: [1], 30: [1]}
+                """, """
+                    def SkelAnimation "other"
+                    {
+                        uniform token[] blendShapes = ["smile"]
+                        float[] blendShapeWeights.timeSamples = {10: [0.25], 30: [0.75]}
+                    }
+                """ + MORPHED_MESH).replace("def Skeleton \"skeleton\"\n    {",
+                "def Skeleton \"skeleton\"\n    {\n        rel skel:animationSource = </root/other>");
+
+        try (final var model = build(text)) {
+            final var scene = model.getScene();
+            final var weights = new float[BLEND_SHAPES];
+            pose(scene, 1.0).getMorphWeights(node(scene, "mesh").getIndex(), weights, 0);
+
+            assertArrayEquals(new float[]{0.5f, 0.0f, 0.0f}, weights, (float) TOLERANCE);
         }
     }
 
@@ -477,7 +551,6 @@ class USDASceneBuilderTest {
             final var deformation = model.getBinding(0).deformation();
 
             assertNull(deformation.skin());
-            assertNull(model.getBinding(0).geomBindTransform());
             assertEquals(BLEND_SHAPES, deformation.targets().size());
             assertEquals("smile", deformation.targets().getFirst().name());
             assertNotNull(deformation.targets().getFirst().normals());
@@ -649,7 +722,6 @@ class USDASceneBuilderTest {
             final var binding = model.getBinding(0);
             assertEquals(points.getIndex(), binding.node());
             assertNull(binding.deformation());
-            assertNull(binding.geomBindTransform());
         }
     }
 

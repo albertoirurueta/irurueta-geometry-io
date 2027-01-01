@@ -2429,7 +2429,7 @@ class USDASceneReaderTest {
     @Test
     void read_whenTimesAreWrong_failsOnlyWithAnimation() throws Exception {
         for (final var metadata : List.of("timeCodesPerSecond = \"a\"", "framesPerSecond = 0",
-                "startTimeCode = \"a\"", "endTimeCode = 1", "startTimeCode = 100")) {
+                "startTimeCode = \"a\"", "startTimeCode = 5\n    endTimeCode = 1")) {
             final var text = "#usda 1.0\n(\n    " + metadata + "\n)\ndef Xform \"Root\"\n{\n" + SAMPLED_TRANSLATION
                     + MESH + END;
 

@@ -256,13 +256,11 @@ public final class USDAModel implements AutoCloseable {
     /**
      * How a primitive belongs to the scene.
      *
-     * @param node              node of its prim in the scene.
-     * @param deformation       skin and blend shapes that deform it, or null if nothing does. Its files are deleted by
-     *                          {@link USDAModel#close()}.
-     * @param geomBindTransform 4x4 matrix in column-major order to be applied to the positions, normals and offsets of a
-     *                          skinned primitive, or null if it is the identity or the primitive is not skinned.
+     * @param node        node of its prim in the scene.
+     * @param deformation skin and blend shapes that deform it, or null if nothing does. Its files are deleted by
+     *                    {@link USDAModel#close()}.
      */
-    public record Binding(int node, StagedDeformation deformation, double[] geomBindTransform) {
+    public record Binding(int node, StagedDeformation deformation) {
     }
 
     /**

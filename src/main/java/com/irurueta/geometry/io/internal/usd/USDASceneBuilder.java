@@ -34,7 +34,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.DoubleStream;
-import java.util.stream.IntStream;
 
 /**
  * Builds the {@link Scene} of a layer that {@link USDASceneReader} read with animation, and keeps it in its
@@ -444,7 +443,7 @@ public final class USDASceneBuilder {
     private USDAModel.Binding bind(final USDAPrim prim) throws IOException, GeometryDataException {
         final var node = nodes.get(prim);
         if (!isDeformable(prim)) {
-            return new USDAModel.Binding(node, null, null);
+            return new USDAModel.Binding(node, null);
         }
         final var path = prim.skeleton();
         final var rig = path != null ? rigs.get(target(prim, path, USDAPrim.Type.SKELETON)) : null;
@@ -452,26 +451,22 @@ public final class USDASceneBuilder {
 
         SceneSkin skin = null;
         StagedDeformation.Influences influences = null;
-        double[] bindTransform = null;
         if (rig != null && prim.influences() != null) {
             final var staged = USDAInfluences.stage(prim.path(), model.getStaging(), prim.influences(), points,
                     rig.skeleton.size(), jointMap(prim, rig.skeleton), structure.influencesPerVertex());
             model.addResource(staged::close);
             influences = staged.influences();
-            bindTransform = prim.geomBindTransform();
             skin = skinOf(prim, rig, staged.usesAdditionalJoint());
-            if (Arrays.equals(bindTransform, IDENTITY_MATRIX)) {
-                bindTransform = null;
-            }
         }
         final var targets = targetsOf(prim, rig, points);
         final var deformation = skin == null && targets.isEmpty() ? null
                 : new StagedDeformation(skin, influences, targets);
-        return new USDAModel.Binding(node, deformation, bindTransform);
+        return new USDAModel.Binding(node, deformation);
     }
 
     /**
-     * Gets the joint of the skeleton of each joint of the {@code skel:joints} of a mesh.
+     * Gets the joint of the skeleton of each joint of the {@code skel:joints} of a mesh, or of its nearest ancestor that
+     * declares them.
      *
      * @param prim     geometry prim.
      * @param skeleton skeleton that it is bound to.
@@ -479,7 +474,7 @@ public final class USDASceneBuilder {
      * @throws GeometryDataException if a joint does not exist.
      */
     private static int[] jointMap(final USDAPrim prim, final USDASkeleton skeleton) throws GeometryDataException {
-        final var joints = prim.tokens(USDFormat.ATTR_SKEL_JOINTS);
+        final var joints = prim.inheritedTokens(USDFormat.ATTR_SKEL_JOINTS);
         if (joints == null) {
             return null;
         }
@@ -494,20 +489,29 @@ public final class USDASceneBuilder {
     }
 
     /**
-     * Gets the skin of a mesh, which is shared by the meshes of a skeleton unless they need the additional joint: that
-     * of the node of the mesh, which the vertices without weights follow.
+     * Gets the skin of a mesh. The geometry bind transform of the mesh is part of the inverse bind matrices, so the
+     * data of the mesh stays in its own space. The meshes of a skeleton with the same geometry bind transform share
+     * the skin unless they need the additional joint: that of the node of the mesh, which the vertices without weights
+     * follow.
      *
      * @param prim       geometry prim.
      * @param rig        skeleton that it is bound to.
      * @param additional true if the additional joint is needed.
      * @return the skin, already in the scene.
-     * @throws GeometryDataException if there are too many joints or the geometry bind transform is needed and has no
-     *                               inverse.
+     * @throws GeometryDataException if there are too many joints or the geometry bind transform has no inverse.
      */
     private SceneSkin skinOf(final USDAPrim prim, final Rig rig, final boolean additional)
             throws GeometryDataException {
-        if (!additional && rig.skin != null) {
-            return rig.skin;
+        final var declared = prim.geomBindTransform();
+        final var geometry = declared == null || Arrays.equals(declared, IDENTITY_MATRIX) ? null : declared;
+        final var key = Arrays.toString(geometry);
+        final var shared = additional ? null : rig.skins.get(key);
+        if (shared != null) {
+            return shared;
+        }
+        final var product = new double[Transform4x4.MATRIX_LENGTH];
+        if (geometry != null && !Transform4x4.invert(geometry, 0, product, 0)) {
+            throw prim.error(USDFormat.PRIMVAR_GEOM_BIND_TRANSFORM + " has no inverse");
         }
         final var joints = rig.skeleton.size();
         final var count = additional ? joints + 1 : joints;
@@ -517,20 +521,25 @@ public final class USDASceneBuilder {
         }
         final var skinNodes = Arrays.copyOf(rig.jointNodes, count);
         final var inverseBind = new double[count * Transform4x4.MATRIX_LENGTH];
-        IntStream.range(0, joints).forEach(joint -> rig.skeleton.copyInverseBindTransform(joint, inverseBind,
-                joint * Transform4x4.MATRIX_LENGTH));
-        if (additional) {
-            skinNodes[joints] = nodes.get(prim);
-            final var bindTransform = prim.geomBindTransform() != null ? prim.geomBindTransform() : IDENTITY_MATRIX;
-            if (!Transform4x4.invert(bindTransform, 0, inverseBind, joints * Transform4x4.MATRIX_LENGTH)) {
-                throw prim.error(USDFormat.PRIMVAR_GEOM_BIND_TRANSFORM + " has no inverse");
+        for (var joint = 0; joint < joints; joint++) {
+            final var offset = joint * Transform4x4.MATRIX_LENGTH;
+            rig.skeleton.copyInverseBindTransform(joint, inverseBind, offset);
+            if (geometry != null) {
+                Transform4x4.multiply(inverseBind, offset, geometry, 0, product, 0);
+                System.arraycopy(product, 0, inverseBind, offset, Transform4x4.MATRIX_LENGTH);
             }
+        }
+        if (additional) {
+            // a vertex without weights stays where the node of its mesh puts it
+            skinNodes[joints] = nodes.get(prim);
+            System.arraycopy(IDENTITY_MATRIX, 0, inverseBind, joints * Transform4x4.MATRIX_LENGTH,
+                    Transform4x4.MATRIX_LENGTH);
         }
         final var skeletonPrim = prims.get(prim.skeleton());
         final var result = new SceneSkin(skeletonPrim.name(), skinNodes, inverseBind, nodes.get(skeletonPrim));
         scene.addSkin(result);
         if (!additional) {
-            rig.skin = result;
+            rig.skins.put(key, result);
         }
         return result;
     }
@@ -587,10 +596,12 @@ public final class USDASceneBuilder {
             throws GeometryDataException {
         final var node = nodes.get(prim);
         scene.setNodeMorphWeights(node, new double[names.size()]);
-        final var path = prim.animationSource();
-        var source = rig != null ? rig.animation : null;
-        if (path != null) {
-            source = target(prim, path, USDAPrim.Type.SKEL_ANIMATION);
+        // the animation is bound to the skeleton, so that of the mesh is only used without one
+        USDAPrim source = null;
+        if (rig != null) {
+            source = rig.animation;
+        } else if (prim.animationSource() != null) {
+            source = target(prim, prim.animationSource(), USDAPrim.Type.SKEL_ANIMATION);
         }
         final var curve = source != null ? animationOf(source).weights(names) : null;
         if (curve != null) {
@@ -746,9 +757,10 @@ public final class USDASceneBuilder {
         private final USDAPrim animation;
 
         /**
-         * Skin shared by the meshes that do not need the additional joint, or null if there is none yet.
+         * Skin shared by the meshes that do not need the additional joint, by the text of their geometry bind
+         * transform.
          */
-        private SceneSkin skin;
+        private final Map<String, SceneSkin> skins = new HashMap<>();
 
         /**
          * Constructor.

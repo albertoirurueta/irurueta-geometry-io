@@ -17,6 +17,7 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.Transform4x4;
 import com.irurueta.geometry.io.internal.core.GeometryFormatDetector;
 import com.irurueta.geometry.io.internal.usd.USDASceneReader;
 import java.io.File;
@@ -198,9 +199,19 @@ class USDZReaderTest {
     private static final double SKINNED_DURATION = 1.0;
 
     /**
-     * Positions of the skinned mesh in the space of its mesh once the geometry bind transform has been applied.
+     * Positions in the scene of the skinned mesh when it is translated as its geometry bind transform does.
      */
-    private static final float[] BOUND_POSITIONS = {3, 0, 0, 4, 0, 0, 3, 1, 0};
+    private static final float[] PLACED_POSITIONS = {3, 0, 5, 4, 0, 5, 3, 1, 5};
+
+    /**
+     * Translation in X of the geometry bind transform of the skinned mesh.
+     */
+    private static final double GEOMETRY_BIND_X = 3.0;
+
+    /**
+     * Position in a matrix in column-major order of the translation in X.
+     */
+    private static final int MATRIX_TRANSLATION_X = 12;
 
     /**
      * Positions of the triangle of a mesh.
@@ -2003,7 +2014,7 @@ class USDZReaderTest {
         assertEquals(SKINNED_CHUNKS, readAll(reader).size());
         final var scene = reader.getScene();
         assertEquals(SKINNED_DURATION, scene.getAnimations().getFirst().getDuration(), DELTA);
-        assertEquals(1, scene.getSkins().size());
+        assertEquals(2, scene.getSkins().size());
 
         reader.setAnimationEnabled(false);
         assertNull(reader.getScene());
@@ -2065,8 +2076,8 @@ class USDZReaderTest {
     }
 
     /**
-     * Checks that skinned prims have the geometry bind transform applied, and their skin, influences and morph targets,
-     * whether they are meshes, points or lines.
+     * Checks that skinned prims keep the coordinates of their mesh, with the geometry bind transform in their skin, and
+     * have their influences and morph targets, whether they are meshes, points or lines.
      *
      * @throws Exception if something fails.
      */
@@ -2079,8 +2090,11 @@ class USDZReaderTest {
 
             final var scene = reader.getScene();
             final var mesh = chunks.getFirst();
-            assertArrayEquals(BOUND_POSITIONS, mesh.getVerticesCoordinatesData(), DELTA);
+            assertArrayEquals(TRIANGLE_POSITIONS, mesh.getVerticesCoordinatesData(), DELTA);
             assertSame(scene.getSkins().getFirst(), mesh.getSkin());
+            final var inverseBind = new double[Transform4x4.MATRIX_LENGTH];
+            mesh.getSkin().getInverseBindMatrix(0, inverseBind, 0);
+            assertEquals(GEOMETRY_BIND_X, inverseBind[MATRIX_TRANSLATION_X], DELTA);
             assertSame(scene.getMaterials().getFirst(), mesh.getMaterial());
             assertEquals(ROOT_HEIGHT, translationOf(mesh, 2), DELTA);
             assertEquals(TRIANGLE_VERTICES * DataChunk.DEFAULT_INFLUENCES_PER_VERTEX,
@@ -2123,6 +2137,34 @@ class USDZReaderTest {
     }
 
     /**
+     * Checks that a skinned mesh with a geometry bind transform and its own transform is where a static reading puts
+     * it, both when its rest pose is skinned and when a writer that cannot keep skins flattens the chunk with the
+     * transform of its node.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenSkinnedMeshHasItsOwnTransform_isPlacedAsInStaticReading() throws Exception {
+        final var file = layer("placed.usda", SKINNED_LAYER.replace("matrix4d primvars:skel:geomBindTransform",
+                "double3 xformOp:translate = (3, 0, 0)\nuniform token[] xformOpOrder = [\"xformOp:translate\"]\n"
+                        + "matrix4d primvars:skel:geomBindTransform"));
+        final float[] expected;
+        try (final var reader = new USDZReader(file)) {
+            expected = readAll(reader).getFirst().getVerticesCoordinatesData();
+        }
+
+        try (final var reader = new USDZReader(file)) {
+            reader.setAnimationEnabled(true);
+            final var mesh = readAll(reader).getFirst();
+
+            assertArrayEquals(PLACED_POSITIONS, expected, DELTA);
+            assertArrayEquals(expected, worldOf(mesh, new ScenePose(reader.getScene())).positions(), DELTA);
+            mesh.applyTransform();
+            assertArrayEquals(expected, mesh.getVerticesCoordinatesData(), DELTA);
+        }
+    }
+
+    /**
      * Checks that a package is read with animation as a plain layer is.
      *
      * @throws Exception if something fails.
@@ -2136,7 +2178,7 @@ class USDZReaderTest {
 
             assertEquals(SKINNED_CHUNKS, chunks.size());
             assertNotNull(reader.getScene());
-            assertArrayEquals(BOUND_POSITIONS, chunks.getFirst().getVerticesCoordinatesData(), DELTA);
+            assertArrayEquals(TRIANGLE_POSITIONS, chunks.getFirst().getVerticesCoordinatesData(), DELTA);
         }
     }
 

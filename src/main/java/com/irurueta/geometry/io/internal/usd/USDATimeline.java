@@ -65,7 +65,8 @@ final class USDATimeline {
      * Creates the times of a layer.
      * <p>
      * A layer without samples gives the earliest sample as positive infinity and the latest one as negative infinity.
-     * Then a start that is not declared is 0, and an end that is not declared is the start.
+     * Then a start that is not declared is 0, and an end that is not declared is the start. When only one of them is
+     * declared and all the samples are beyond it, the other one is the declared one, so the animation has no duration.
      *
      * @param timeCodesPerSecond declared {@code timeCodesPerSecond}, or null.
      * @param framesPerSecond    declared {@code framesPerSecond}, or null.
@@ -98,6 +99,13 @@ final class USDATimeline {
         var end = sampled ? latest : start;
         if (endTimeCode != null) {
             end = endTimeCode;
+            if (startTimeCode == null) {
+                // the samples are all after the declared end
+                start = Math.min(start, end);
+            }
+        } else {
+            // the samples are all before the declared start
+            end = Math.max(end, start);
         }
         if (!Double.isFinite(start) || !Double.isFinite(end)) {
             throw errors.apply("The start and end time codes must be finite: " + start + " and " + end);

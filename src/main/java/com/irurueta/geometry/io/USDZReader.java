@@ -19,7 +19,6 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.Transform4x4;
 import com.irurueta.geometry.io.internal.core.AnimationSettings;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
-import com.irurueta.geometry.io.internal.core.DeformedChunkTransformer;
 import com.irurueta.geometry.io.internal.core.ImageSize;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
 import com.irurueta.geometry.io.internal.core.StagedDeformation;
@@ -89,8 +88,8 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * <li>The cameras and the materials that the chunks share.</li>
  * <li>The joints of each {@code Skeleton}, as nodes under its node, and a skin for each skinned mesh. A mesh is skinned
  * when it is inside a {@code SkelRoot}, has joint influences and is bound to a skeleton. Its
- * {@code skel:geomBindTransform} is applied to the chunk, and a vertex without a positive weight follows the node of its
- * mesh.</li>
+ * {@code skel:geomBindTransform} is part of the inverse bind matrices of its skin, so the chunk keeps the coordinates
+ * of the mesh, and a vertex without a positive weight follows the node of its mesh.</li>
  * <li>The blend shapes of those meshes, as morph targets with position and normal deltas.</li>
  * </ul>
  * In-between blend shapes, samples of attributes that are not used and of other inputs of {@code UsdPreviewSurface} and
@@ -908,21 +907,14 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
 
         /**
          * Makes a chunk of an animated reading refer to the node of its prim, with the global rest matrix of that node
-         * as transform. The data stays in the space of the mesh, apart from the geometry bind transform of a skinned
-         * prim.
+         * as transform. The data stays in the space of the mesh, also for a skinned prim: its geometry bind transform
+         * is in the skin. So a writer that cannot keep the skin places the chunk as a static reading does.
          *
          * @param chunk   chunk without transform.
          * @param binding binding of its prim to the scene.
          * @throws GeometryDataException if a matrix is not a transformation.
          */
         private void attach(final DataChunk chunk, final USDAModel.Binding binding) throws GeometryDataException {
-            final var bindTransform = binding.geomBindTransform();
-            final var transform = bindTransform != null ? GLTFScene.transformOf(bindTransform) : null;
-            if (transform != null) {
-                chunk.setTransform(transform);
-                DeformedChunkTransformer.apply(chunk, bindTransform);
-            }
-            // applying a transform removes the node, so it is set afterwards
             chunk.setNode(model.getScene().getNode(binding.node()));
             chunk.setTransform(globalTransformOf(binding.node()));
         }

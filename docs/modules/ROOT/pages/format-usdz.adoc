@@ -317,7 +317,8 @@ The scene has:
 
 USD time codes become seconds: `(timeCode - start) / rate`. The rate is `timeCodesPerSecond`, else `framesPerSecond`, else
 24. The start is `startTimeCode`, or the earliest sample if it is not declared, and the end is `endTimeCode`, or the latest
-sample. Samples outside that range are kept, so that interpolation at its ends is right: their keyframe times are negative
+sample. When only one of them is declared and all the samples are beyond it, the other one is the declared one. Samples
+outside that range are kept, so that interpolation at its ends is right: their keyframe times are negative
 or beyond the duration. A layer cannot say how it is interpolated (it is a setting of the USD stage), so the default of USD
 is used: linear for numbers, spherical for quaternions and held for tokens. `GLTFWriter` starts animations at time 0, so
 a sample before `startTimeCode` is not held at negative times after a conversion to glTF.
@@ -369,11 +370,13 @@ flowchart LR
 * A mesh is *skinned* when it is inside a `SkelRoot`, has `primvars:skel:jointIndices` and `jointWeights` (`vertex`, or
   `constant` for a rigid mesh) and is bound to a skeleton (`skel:skeleton` and `skel:animationSource` are inherited). A mesh
   bound to a skeleton outside a `SkelRoot` is read as rigid.
-* `skel:joints` of a mesh maps its influences to the joints of the skeleton. Joints are nodes, children of the node of the
+* `skel:joints` of a mesh, or of its nearest ancestor that declares it, maps its influences to the joints of the skeleton.
+  The weights of its blend shapes follow the animation of its skeleton. Joints are nodes, children of the node of the
   `Skeleton`; their rest transforms are `restTransforms`, or those that `bindTransforms` give.
-* `skel:geomBindTransform` is applied to the chunk (positions, normals and blend shape offsets). The skinned position is
+* `skel:geomBindTransform` is part of the inverse bind matrices of the skin, so the chunk keeps the coordinates of its
+  mesh and a writer that cannot keep skins places it as a static reading does. The skinned position is
   `skeletonNode * jointChain * inverse(bindTransform) * geomBindTransform * point`, so the transform of the mesh is not
-  used.
+  used. Meshes of a skeleton share the skin when they have the same `skel:geomBindTransform`.
 * A vertex without a positive weight follows the node of its mesh, through one more joint.
 * Blend shapes (`skel:blendShapeTargets`) become `MorphTarget`s with position and normal deltas, with rest weights 0.
   In-between shapes are skipped.
