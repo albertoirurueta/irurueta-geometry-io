@@ -35,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -256,6 +257,133 @@ class USDASceneReaderTest {
      * Identifier of the third image.
      */
     private static final int ID_C = 9;
+
+    /**
+     * Number of joint influences for each point of animated readings.
+     */
+    private static final int INFLUENCES = 4;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Identity matrix as it is written in a layer.
+     */
+    private static final String IDENTITY = "((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))";
+
+    /**
+     * Translation in X of the earliest sample.
+     */
+    private static final double FIRST_X = 1.0;
+
+    /**
+     * Translation in X of the latest sample.
+     */
+    private static final double LAST_X = 3.0;
+
+    /**
+     * Translation in X of a default value.
+     */
+    private static final double DEFAULT_X = 7.0;
+
+    /**
+     * Position of the translation in X in a column-major matrix.
+     */
+    private static final int TRANSLATION_X = 12;
+
+    /**
+     * Declared time codes per second.
+     */
+    private static final double TIME_CODES_PER_SECOND = 10.0;
+
+    /**
+     * Declared frames per second.
+     */
+    private static final double FRAMES_PER_SECOND = 30.0;
+
+    /**
+     * Time codes per second of a layer that declares none.
+     */
+    private static final double DEFAULT_RATE = 24.0;
+
+    /**
+     * Declared start time code.
+     */
+    private static final double START_TIME_CODE = 2.0;
+
+    /**
+     * Declared end time code.
+     */
+    private static final double END_TIME_CODE = 50.0;
+
+    /**
+     * Time code of the earliest sample of the animated layers.
+     */
+    private static final double EARLIEST = 4.0;
+
+    /**
+     * Time code of the latest sample of the animated layers.
+     */
+    private static final double LATEST = 8.0;
+
+    /**
+     * Focal length of the earliest sample.
+     */
+    private static final double FOCAL_LENGTH = 20.0;
+
+    /**
+     * Operation of a translation with samples and without default value.
+     */
+    private static final String SAMPLED_TRANSLATION = """
+                double3 xformOp:translate.timeSamples = {8: (3, 0, 0), 4: (1, 0, 0)}
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            """;
+
+    /**
+     * Surface whose inputs have samples and no default values.
+     */
+    private static final String SAMPLED_INPUTS = """
+                        color3f inputs:diffuseColor.timeSamples = {8: (1, 1, 1), 4: (0.5, 0.25, 0.125)}
+                        float inputs:opacity.timeSamples = {4: 0.75, 8: 1}
+                        color3f inputs:emissiveColor.timeSamples = {4: (0.2, 0.4, 0.6)}
+                        float inputs:roughness.timeSamples = {8: 0.9, 4: 0.6}
+            """;
+
+    /**
+     * Skinned mesh bound to a skeleton, inside a skeleton root.
+     */
+    private static final String SKINNED = """
+                def SkelRoot "r"
+                {
+                    rel skel:skeleton = </Root/r/s>
+                    def Mesh "m"
+                    {
+                        int[] faceVertexCounts = [3]
+                        int[] faceVertexIndices = [0, 1, 2]
+                        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                        int[] primvars:skel:jointIndices = [0, 1, 0, 1, 0, 1] (
+                            elementSize = 2
+                            interpolation = "vertex"
+                        )
+                        float[] primvars:skel:jointWeights = [1, 0, 0.5, 0.5, 0, 1] (
+                            elementSize = 2
+                            interpolation = "vertex"
+                        )
+                    }
+                }
+            """;
+
+    /**
+     * Vertical aperture of a camera that does not declare it.
+     */
+    private static final double CAMERA_APERTURE = 15.2908;
+
+    /**
+     * Translation in X of the geometry bind transform.
+     */
+    private static final double DEFAULT_GEOM_BIND_X = 5.0;
 
     /**
      * Model that the test reads, closed after it.
@@ -1604,6 +1732,818 @@ class USDASceneReaderTest {
     }
 
     /**
+     * An animated reading needs a positive number of influences, and a static one does not use it.
+     */
+    @Test
+    void constructor_whenInfluencesAreNotPositive_failsOnlyWithAnimation() {
+        assertThrows(IllegalArgumentException.class, () -> new USDASceneReader(true, 0));
+        assertNotNull(new USDASceneReader(false, 0));
+    }
+
+    /**
+     * A skeleton root is a container in both readings.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenSkelRoot_readsItsMeshesInBothReadings() throws Exception {
+        final var text = START + "    def SkelRoot \"r\"\n    {\n" + MESH + "    }\n" + END;
+
+        model = read(text);
+        try (final var animated = animated(text)) {
+            assertEquals("/Root/r/m", model.getPrimitives().getFirst().path());
+            assertEquals("/Root/r/m", animated.getPrimitives().getFirst().path());
+            assertEquals(USDAPrim.Type.SKEL_ROOT, primAt(animated, "/Root/r").type());
+            assertTrue(primAt(animated, "/Root/r/m").isInSkelRoot());
+            assertFalse(primAt(animated, "/Root").isInSkelRoot());
+        }
+    }
+
+    /**
+     * A static reading skips cameras, skeletons, animations and blend shapes, whatever they hold.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenStaticReadingOfAnimationPrims_skipsThem() throws Exception {
+        model = read(START + MESH + """
+                    def Camera "c"
+                    {
+                        float focalLength.timeSamples = {0: None}
+                        def Mesh "hidden"
+                        {
+                            point3f[] points.timeSamples = {0: [(0, 0, 0)]}
+                        }
+                    }
+                    def Skeleton "s"
+                    {
+                        uniform token[] joints.timeSamples = {0: ["a"]}
+                    }
+                    def SkelAnimation "a"
+                    {
+                        float3[] translations.timeSamples = {0: [(inf, 0, 0)]}
+                    }
+                    def BlendShape "b"
+                    {
+                        uniform vector3f[] offsets = [(1, 0)]
+                    }
+                """ + END);
+
+        assertEquals(1, model.getPrimitives().size());
+        assertNull(model.getStructure());
+    }
+
+    /**
+     * An animated reading keeps the prims of the scene with their hierarchy and names, and gives the primitives of a
+     * static one.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimatedReading_keepsPrimsInOrder() throws Exception {
+        final var text = START + """
+                    def Camera "c" (
+                        displayName = "Main camera"
+                    )
+                    {
+                        def Mesh "inCamera"
+                        {
+                            point3f[] points = [(0, 0, 0)]
+                        }
+                    }
+                    def Skeleton "s"
+                    {
+                        def Mesh "inSkeleton"
+                        {
+                            point3f[] points = [(0, 0, 0)]
+                        }
+                        def Material "material"
+                        {
+                        }
+                        def Xform "x"
+                        {
+                            def Camera "other"
+                            {
+                            }
+                        }
+                        def SkelAnimation "a"
+                        {
+                        }
+                    }
+                    def Mesh "empty"
+                    {
+                    }
+                """ + MESH + END;
+
+        model = read(text);
+        try (final var animated = animated(text)) {
+            final var structure = animated.getStructure();
+            assertEquals(List.of("/Root", "/Root/c", "/Root/s", "/Root/s/x", "/Root/s/x/other", "/Root/s/a",
+                    "/Root/empty", "/Root/m"), structure.prims().stream().map(USDAPrim::path).toList());
+            assertEquals(INFLUENCES, structure.influencesPerVertex());
+            assertEquals(model.getPrimitives().size(), animated.getPrimitives().size());
+            final var camera = primAt(animated, "/Root/c");
+            assertEquals("Main camera", camera.name());
+            assertEquals(USDAPrim.Type.CAMERA, camera.type());
+            assertSame(primAt(animated, "/Root"), camera.parent());
+            assertNotNull(camera.camera());
+            assertEquals(USDAPrim.Type.SKELETON, primAt(animated, "/Root/s").type());
+            assertEquals(USDAPrim.Type.SKEL_ANIMATION, primAt(animated, "/Root/s/a").type());
+            assertEquals(-1, primAt(animated, "/Root/empty").primitive());
+            assertEquals(0, primAt(animated, "/Root/m").primitive());
+            assertNull(primAt(animated, "/Root/m").camera());
+        }
+    }
+
+    /**
+     * A layer without animation gives the same model in both readings.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenLayerWithoutAnimation_givesTheSameModel() throws Exception {
+        final var text = START + MESH_WITH_MATERIAL
+                + material("            color3f inputs:diffuseColor = (0.5, 0.25, 0.125)\n", "") + END;
+
+        model = read(text);
+        try (final var animated = animated(text)) {
+            final var expected = model.getPrimitives().getFirst();
+            final var actual = animated.getPrimitives().getFirst();
+            assertEquals(expected, actual);
+            assertEquals(model.getMaterials().keySet(), animated.getMaterials().keySet());
+            assertTrue(animated.getStructure().materials().isEmpty());
+            assertEquals(0.0, animated.getStructure().timeline().duration(), 0.0);
+        }
+    }
+
+    /**
+     * A static reading uses the earliest sample of a transform without default value.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenTransformSamplesWithoutDefault_usesEarliestSample() throws Exception {
+        model = read(START + SAMPLED_TRANSLATION + MESH + END);
+
+        assertEquals(FIRST_X, model.getPrimitives().getFirst().transform()[TRANSLATION_X], TOLERANCE);
+    }
+
+    /**
+     * The default value of a transform wins over its samples, which animate it.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenTransformHasDefaultAndSamples_usesDefaultAndKeepsSamples() throws Exception {
+        final var text = START + "    double3 xformOp:translate = (7, 0, 0)\n" + SAMPLED_TRANSLATION + MESH + END;
+
+        model = read(text);
+        try (final var animated = animated(text)) {
+            assertEquals(DEFAULT_X, model.getPrimitives().getFirst().transform()[TRANSLATION_X], TOLERANCE);
+            assertEquals(DEFAULT_X, animated.getPrimitives().getFirst().transform()[TRANSLATION_X], TOLERANCE);
+            final var structure = animated.getStructure();
+            final var curves = primAt(animated, "/Root").transform().animate(structure.timeline()).curves();
+            assertEquals(1, curves.size());
+            assertArrayEquals(new double[]{FIRST_X, 0.0, 0.0, LAST_X, 0.0, 0.0}, curves.getFirst().curve().values(),
+                    TOLERANCE);
+        }
+    }
+
+    /**
+     * A static reading does not check the samples that it does not use, and an animated one does.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenLaterSampleIsNotFinite_failsOnlyWithAnimation() throws Exception {
+        final var text = START + """
+                    double3 xformOp:translate.timeSamples = {0: (1, 0, 0), 1: (inf, 0, 0)}
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                """ + MESH + END;
+
+        model = read(text);
+
+        assertEquals(FIRST_X, model.getPrimitives().getFirst().transform()[TRANSLATION_X], TOLERANCE);
+        final var message = animatedFailure(text);
+        assertTrue(message.contains("not finite"));
+        assertTrue(message.contains("/Root"));
+        assertTrue(message.contains("Line "));
+    }
+
+    /**
+     * A transform whose earliest sample is blocked or which has no samples is the identity.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenEarliestSampleIsBlockedOrMissing_hasNoTranslation() throws Exception {
+        final var order = "    uniform token[] xformOpOrder = [\"xformOp:translate\"]\n";
+
+        model = read(START + "    double3 xformOp:translate.timeSamples = {0: None, 1: (1, 0, 0)}\n" + order + MESH
+                + END);
+        try (final var other = read(START + "    double3 xformOp:translate.timeSamples = {}\n" + order + MESH
+                + END)) {
+            assertEquals(0.0, model.getPrimitives().getFirst().transform()[TRANSLATION_X], 0.0);
+            assertEquals(0.0, other.getPrimitives().getFirst().transform()[TRANSLATION_X], 0.0);
+        }
+    }
+
+    /**
+     * The double side is the earliest sample if there is no default value.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenDoubleSidedIsSampled_usesDefaultOrEarliestSample() throws Exception {
+        model = read(meshWith("uniform bool doubleSided.timeSamples = {5: 0, 1: 1}\n"));
+        try (final var other = animated(meshWith("uniform bool doubleSided = 0\n"
+                + "uniform bool doubleSided.timeSamples = {1: 1}\n"));
+             final var tokens = read(meshWith("uniform bool doubleSided.timeSamples = {1: true}\n"));
+             final var empty = read(meshWith("uniform bool doubleSided.timeSamples = {}\n"))) {
+            assertTrue(model.getPrimitives().getFirst().doubleSided());
+            assertFalse(other.getPrimitives().getFirst().doubleSided());
+            assertTrue(tokens.getPrimitives().getFirst().doubleSided());
+            assertFalse(empty.getPrimitives().getFirst().doubleSided());
+        }
+    }
+
+    /**
+     * A static reading uses the earliest sample of the inputs without default value.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenInputSamplesWithoutDefault_usesEarliestSample() throws Exception {
+        model = read(START + MESH_WITH_MATERIAL + material(SAMPLED_INPUTS, "") + END);
+
+        final var material = model.getMaterials().get(MATERIAL_PATH);
+        assertEquals(BASE_RED, material.getBaseColorRed(), 0.0f);
+        assertEquals(BASE_GREEN, material.getBaseColorGreen(), 0.0f);
+        assertEquals(BASE_BLUE, material.getBaseColorBlue(), 0.0f);
+        assertEquals(BASE_ALPHA, material.getBaseColorAlpha(), 0.0f);
+        assertEquals(AlphaMode.BLEND, material.getAlphaMode());
+        assertEquals(EMISSIVE_RED, material.getEmissiveColorRed(), 0.0f);
+        assertEquals(ROUGHNESS, material.getRoughnessFactor(), 0.0f);
+    }
+
+    /**
+     * An animated reading gives the colours that each material animates.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimatedSurfaceColors_keepsTheirSamples() throws Exception {
+        final var text = START + MESH_WITH_MATERIAL + material(SAMPLED_INPUTS, "") + END;
+
+        try (final var animated = animated(text)) {
+            final var colors = animated.getStructure().materials().get(MATERIAL_PATH);
+            assertEquals(2, colors.baseColor().size());
+            assertEquals(2, colors.opacity().size());
+            assertEquals(1, colors.emissiveColor().size());
+            assertEquals(BASE_RED, animated.getMaterials().get(MATERIAL_PATH).getBaseColorRed(), 0.0f);
+            assertEquals(ROUGHNESS, animated.getMaterials().get(MATERIAL_PATH).getRoughnessFactor(), 0.0f);
+        }
+    }
+
+    /**
+     * An input that reads a texture or a primvar is not animated.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimatedInputReadsAnotherShader_doesNotAnimateIt() throws Exception {
+        final var inputs = """
+                            color3f inputs:diffuseColor.timeSamples = {0: (1, 0, 0), 1: (0, 1, 0)}
+                            color3f inputs:diffuseColor.connect = </Root/Material/Reader.outputs:result>
+                            float inputs:opacity = 1
+                """;
+        final var shader = """
+                        def Shader "Reader"
+                        {
+                            uniform token info:id = "UsdPrimvarReader_float3"
+                            float inputs:other.timeSamples = {0: 1}
+                            float outputs:custom.timeSamples = {0: 1}
+                        }
+                """;
+
+        try (final var animated = animated(START + MESH_WITH_MATERIAL + material(inputs, shader) + END)) {
+            assertTrue(animated.getStructure().materials().isEmpty());
+        }
+    }
+
+    /**
+     * A material without preview surface animates nothing.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenMaterialWithoutSurfaceHasSamples_doesNotAnimateIt() throws Exception {
+        try (final var animated = animated(START + MESH_WITH_MATERIAL + """
+                    def Material "Material"
+                    {
+                        float inputs:x.timeSamples = {0: 1}
+                    }
+                """ + END)) {
+            assertTrue(animated.getStructure().materials().isEmpty());
+        }
+    }
+
+    /**
+     * Samples of a colour with a wrong number of values fail with animation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenColorSamplesHaveWrongSize_failsOnlyWithAnimation() throws Exception {
+        final var text = START + MESH_WITH_MATERIAL
+                + material("            float2 inputs:diffuseColor.timeSamples = {0: (1, 1)}\n", "") + END;
+
+        model = read(text);
+
+        assertTrue(animatedFailure(text).contains("diffuseColor"));
+    }
+
+    /**
+     * Visibility samples are kept by an animated reading and skipped by a static one.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenVisibilityIsSampled_keepsItOnlyWithAnimation() throws Exception {
+        final var text = meshWith("token visibility = \"inherited\"\n"
+                + "token visibility.timeSamples = {0: \"invisible\", 1: None}\n");
+
+        model = read(text);
+        try (final var animated = animated(text)) {
+            assertEquals(1, model.getPrimitives().size());
+            final var mesh = primAt(animated, "/Root/m");
+            assertEquals("inherited", mesh.value("visibility"));
+            assertEquals("invisible", mesh.samples("visibility").tokenAt(0));
+            assertTrue(mesh.samples("visibility").isBlocked(1));
+            assertNull(primAt(animated, "/Root").samples("visibility"));
+        }
+    }
+
+    /**
+     * The attributes of a camera are given to it, default values and samples.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimatedCamera_keepsItsAttributes() throws Exception {
+        try (final var animated = animated(START + """
+                    def Camera "c"
+                    {
+                        token projection = "perspective"
+                        float focalLength.timeSamples = {0: 20, 24: 40}
+                        float2 clippingRange = (1, 10)
+                        float fStop.timeSamples = {0: None}
+                        float[] extra = [1]
+                    }
+                """ + END)) {
+            final var camera = primAt(animated, "/Root/c").camera();
+            final var timeline = animated.getStructure().timeline();
+
+            assertEquals(2.0 * Math.atan(CAMERA_APERTURE / (2.0 * FOCAL_LENGTH)),
+                    camera.camera("c").getVerticalFieldOfView(), TOLERANCE);
+            assertEquals(1, camera.curves(timeline).size());
+            assertEquals(1.0, timeline.duration(), TOLERANCE);
+        }
+    }
+
+    /**
+     * A blocked sample of a camera fails when the camera is asked for, not while the layer is read.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenCameraSampleIsBlocked_failsWhenTheCameraIsUsed() throws Exception {
+        final var text = START + "    def Camera \"c\"\n    {\n        float focalLength.timeSamples = {0: None}\n"
+                + "    }\n" + END;
+
+        model = read(text);
+        try (final var animated = animated(text)) {
+            final var camera = primAt(animated, "/Root/c").camera();
+            final var exception = assertThrows(GeometryDataException.class, () -> camera.camera("c"));
+            assertTrue(exception.getMessage().startsWith("Prim /Root/c: "));
+        }
+    }
+
+    /**
+     * Skeletons and skeletal animations keep their arrays in the heap.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimatedSkeleton_keepsItsArrays() throws Exception {
+        try (final var animated = animated(START + """
+                    def Skeleton "s"
+                    {
+                        uniform token[] joints = ["a", "a/b"]
+                        uniform matrix4d[] bindTransforms = [""" + IDENTITY + ", " + IDENTITY + """
+                ]
+                        uniform matrix4d[] restTransforms = [""" + IDENTITY + ", " + IDENTITY + """
+                ]
+                        uniform float[] other = [1]
+                        uniform float other.timeSamples = {0: 1}
+                    }
+                    def SkelAnimation "a"
+                    {
+                        uniform token[] joints = ["a/b"]
+                        uniform token[] blendShapes = ["smile"]
+                        float3[] translations = [(1, 2, 3)]
+                        quatf[] rotations.timeSamples = {0: [(1, 0, 0, 0)], 1: [(0, 1, 0, 0)]}
+                        half3[] scales = None
+                        half3[] scales.timeSamples = {2: [(1, 1, 1)]}
+                        float[] blendShapeWeights.timeSamples = {}
+                        float[] other = [1]
+                        float other.timeSamples = {0: 1}
+                    }
+                """ + END)) {
+            final var skeleton = primAt(animated, "/Root/s");
+            final var animation = primAt(animated, "/Root/a");
+
+            assertEquals(List.of("a", "a/b"), skeleton.tokens("joints"));
+            assertEquals(2 * MATRIX_VALUES, skeleton.numbers("bindTransforms").length);
+            assertEquals(2 * MATRIX_VALUES, skeleton.numbers("restTransforms").length);
+            assertNull(skeleton.numbers("other"));
+            assertEquals(List.of("a/b"), animation.tokens("joints"));
+            assertEquals(List.of("smile"), animation.tokens("blendShapes"));
+            assertArrayEquals(new double[]{1.0, 2.0, 3.0}, animation.numbers("translations"), 0.0);
+            assertNull(animation.samples("translations"));
+            assertEquals(2, animation.samples("rotations").size());
+            assertEquals(1, animation.samples("scales").size());
+            assertNull(animation.samples("blendShapeWeights"));
+            assertNull(animation.numbers("other"));
+        }
+    }
+
+    /**
+     * Fractional numbers of an array of an animation are kept.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimationArrayHasFractions_keepsThem() throws Exception {
+        final var text = START + "    def SkelAnimation \"a\"\n    {\n"
+                + "        float3[] translations = [(1.5, 2.5, 3.5)]\n    }\n" + END;
+
+        try (final var animated = animated(text)) {
+            assertArrayEquals(new double[]{1.5, 2.5, 3.5},
+                    primAt(animated, "/Root/a").numbers("translations"), 0.0);
+        }
+    }
+
+    /**
+     * A value of an array of an animation that is not finite fails with its prim.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimationArrayIsNotFinite_failsOnlyWithAnimation() throws Exception {
+        final var text = START + "    def SkelAnimation \"a\"\n    {\n        float3[] translations = [(inf, 0, 0)]\n"
+                + "    }\n" + END;
+
+        model = read(text);
+
+        assertTrue(animatedFailure(text).contains("/Root/a"));
+    }
+
+    /**
+     * The arrays of blend shapes are staged.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimatedBlendShapes_stagesTheirArrays() throws Exception {
+        try (final var animated = animated(START + """
+                    def Mesh "m"
+                    {
+                        int[] faceVertexCounts = [3]
+                        int[] faceVertexIndices = [0, 1, 2]
+                        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                        uniform token[] skel:blendShapes = ["smile", "frown"]
+                        rel skel:blendShapeTargets = [</Root/m/smile>, </Root/m/frown>]
+                        def BlendShape "smile"
+                        {
+                            uniform vector3f[] offsets = [(1, 0, 0)]
+                            uniform vector3f[] normalOffsets = [(0, 1, 0)]
+                            uniform uint[] pointIndices = [2]
+                            uniform float[] other = [1]
+                        }
+                        def BlendShape "frown"
+                        {
+                            uniform int[] pointIndices = [1]
+                        }
+                    }
+                """ + END)) {
+            final var mesh = primAt(animated, "/Root/m");
+            final var smile = primAt(animated, "/Root/m/smile");
+
+            assertEquals(List.of("smile", "frown"), mesh.tokens("skel:blendShapes"));
+            assertEquals(List.of("/Root/m/smile", "/Root/m/frown"), mesh.tokens("skel:blendShapeTargets"));
+            assertEquals(USDAPrim.Type.BLEND_SHAPE, smile.type());
+            model = animated;
+            assertArrayEquals(new float[]{1.0f, 0.0f, 0.0f}, floats(smile.stagedArray("offsets")), 0.0f);
+            assertArrayEquals(new float[]{0.0f, 1.0f, 0.0f}, floats(smile.stagedArray("normalOffsets")), 0.0f);
+            assertArrayEquals(new int[]{2}, ints(smile.stagedArray("pointIndices")));
+            assertArrayEquals(new int[]{1}, ints(primAt(animated, "/Root/m/frown").stagedArray("pointIndices")));
+            assertNull(smile.stagedArray("other"));
+            model = null;
+        }
+    }
+
+    /**
+     * The influences of a mesh are staged with their interpolation and element size, and the skeleton and the
+     * animation are inherited.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimatedBinding_readsItAndStagesInfluences() throws Exception {
+        model = animated(START + """
+                    def SkelRoot "r"
+                    {
+                        rel skel:skeleton = </Root/r/s>
+                        rel skel:animationSource = </Root/r/a>
+                        def Mesh "m"
+                        {
+                            int[] faceVertexCounts = [3]
+                            int[] faceVertexIndices = [0, 1, 2]
+                            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                            uniform token[] skel:joints = ["a"]
+                            matrix4d primvars:skel:geomBindTransform = (
+                                (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (5, 0, 0, 1))
+                            int[] primvars:skel:jointIndices = [0, 1] (
+                                elementSize = 2
+                            )
+                            float[] primvars:skel:jointWeights = [0.25, 0.75] (
+                                elementSize = 2
+                            )
+                            float[] primvars:skel:other = [1, 2, 3]
+                        }
+                        def Scope "unbound"
+                        {
+                            rel skel:skeleton = None
+                            rel skel:animationSource = </Root/r/b>
+                        }
+                    }
+                """ + END);
+
+        final var mesh = primAt(model, "/Root/r/m");
+        final var influences = mesh.influences();
+        assertEquals("/Root/r/s", mesh.skeleton());
+        assertEquals("/Root/r/a", mesh.animationSource());
+        assertNull(primAt(model, "/Root/r/unbound").skeleton());
+        assertEquals("/Root/r/b", primAt(model, "/Root/r/unbound").animationSource());
+        assertNull(primAt(model, "/Root").skeleton());
+        assertEquals(List.of("a"), mesh.tokens("skel:joints"));
+        assertEquals(DEFAULT_GEOM_BIND_X, mesh.geomBindTransform()[TRANSLATION_X], TOLERANCE);
+        assertEquals(2, influences.elementSize());
+        assertEquals(USDAModel.Interpolation.CONSTANT, influences.indices().interpolation());
+        assertEquals(USDAModel.Interpolation.CONSTANT, influences.weights().interpolation());
+        assertArrayEquals(new int[]{0, 1}, ints(influences.indices()));
+        assertArrayEquals(new float[]{0.25f, 0.75f}, floats(influences.weights()), 0.0f);
+        assertTrue(model.getPrimitives().getFirst().attributes().isEmpty());
+    }
+
+    /**
+     * Primvars of influences never are extra attributes, and a static reading does not use them.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenInfluencePrimvarsOfOneValue_areNotAttributes() throws Exception {
+        final var text = meshWith("""
+                float[] primvars:skel:jointWeights = [1, 1, 1] (
+                    interpolation = "vertex"
+                )
+                int[] primvars:skel:jointIndices = [0, 0, 0] (
+                    interpolation = "vertex"
+                )
+                int[] primvars:skel:jointIndices:indices.timeSamples = {0: [0]}
+                """);
+        final var staticOnly = meshWith("float[] primvars:skel:jointWeights = [1, 1, 1]\n"
+                + "int[] primvars:skel:jointWeights:indices = [0, 0, 0]\n");
+
+        model = read(staticOnly);
+        try (final var other = read(text)) {
+            assertTrue(model.getPrimitives().getFirst().attributes().isEmpty());
+            assertTrue(other.getPrimitives().getFirst().attributes().isEmpty());
+        }
+        assertTrue(animatedFailure(staticOnly).contains("Indexed joint influences"));
+    }
+
+    /**
+     * Wrong influences and geometry bind transforms fail only with animation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenBindingIsInvalid_failsOnlyWithAnimation() throws Exception {
+        final var weights = "float[] primvars:skel:jointWeights = [1]\n";
+        final var indices = "int[] primvars:skel:jointIndices = [0]\n";
+        final var cases = Map.of(
+                weights, "primvars:skel:jointIndices",
+                indices, "primvars:skel:jointWeights",
+                indices + "float[] primvars:skel:jointWeights = [1, 0] (\n elementSize = 2\n)\n", "element sizes",
+                "int[] primvars:skel:jointIndices = [0] (\n elementSize = 0\n)\n" + weights, "elementSize",
+                "int[] primvars:skel:jointIndices = [0] (\n elementSize = \"a\"\n)\n" + weights, "elementSize",
+                indices + "float[] primvars:skel:jointWeights = [1] (\n interpolation = \"x\"\n)\n", "interpolation",
+                "float[] primvars:skel:jointIndices = [0]\n" + weights, "int[]",
+                "matrix4d primvars:skel:geomBindTransform = ((1, 0), (0, 1))\n", "geomBindTransform",
+                "matrix4d primvars:skel:geomBindTransform = \"x\"\n", "geomBindTransform");
+
+        for (final var entry : cases.entrySet()) {
+            final var text = meshWith(entry.getKey());
+            try (final var read = read(text)) {
+                assertNull(read.getStructure());
+            }
+            final var message = animatedFailure(text);
+            assertTrue(message.contains(entry.getValue()), message);
+            assertTrue(message.contains("/Root/m"), message);
+        }
+    }
+
+    /**
+     * Dual quaternion skinning, which can be inherited, fails for a skinned mesh with animation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenDualQuaternionSkinning_failsOnlyWithAnimation() throws Exception {
+        final var method = "uniform token skel:skinningMethod = \"dualQuaternion\"\n";
+        final var own = START + SKINNED.replace("def Mesh \"m\"\n        {\n", "def Mesh \"m\"\n        {\n" + method)
+                + END;
+        final var inherited = START + SKINNED.replace("rel skel:skeleton", method + "rel skel:skeleton") + END;
+
+        model = read(own);
+
+        assertTrue(animatedFailure(own).contains("dualQuaternion"));
+        assertTrue(animatedFailure(inherited).contains("/Root/r/m"));
+        assertEquals("", animatedFailure(START + SKINNED.replace("rel skel:skeleton", "rel other") + END));
+        assertEquals("", animatedFailure(meshWith(method)));
+        assertEquals("", animatedFailure(START + SKINNED.replace("rel skel:skeleton",
+                "uniform token skel:skinningMethod = \"classicLinear\"\n rel skel:skeleton") + END));
+    }
+
+    /**
+     * The times of the layer are those that it declares, else those of its samples.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenTimesAreDeclaredOrNot_givesTheTimeline() throws Exception {
+        final var declared = """
+                #usda 1.0
+                (
+                    timeCodesPerSecond = 10
+                    framesPerSecond = 30
+                    startTimeCode = 2
+                    endTimeCode = 50
+                )
+                def Xform "Root"
+                {
+                """ + SAMPLED_TRANSLATION + END;
+        final var frames = "#usda 1.0\n(\n    framesPerSecond = 30\n)\ndef Xform \"Root\"\n{\n" + SAMPLED_TRANSLATION
+                + END;
+
+        try (final var first = animated(declared); final var second = animated(frames);
+             final var third = animated(START + SAMPLED_TRANSLATION + END)) {
+            final var timeline = first.getStructure().timeline();
+            assertEquals(TIME_CODES_PER_SECOND, timeline.rate(), 0.0);
+            assertEquals(START_TIME_CODE, timeline.start(), 0.0);
+            assertEquals(END_TIME_CODE, timeline.end(), 0.0);
+            assertEquals(FRAMES_PER_SECOND, second.getStructure().timeline().rate(), 0.0);
+            assertEquals(DEFAULT_RATE, third.getStructure().timeline().rate(), 0.0);
+            assertEquals(EARLIEST, third.getStructure().timeline().start(), 0.0);
+            assertEquals(LATEST, third.getStructure().timeline().end(), 0.0);
+        }
+    }
+
+    /**
+     * Wrong times only fail with animation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenTimesAreWrong_failsOnlyWithAnimation() throws Exception {
+        for (final var metadata : List.of("timeCodesPerSecond = \"a\"", "framesPerSecond = 0",
+                "startTimeCode = \"a\"", "startTimeCode = 5\n    endTimeCode = 1")) {
+            final var text = "#usda 1.0\n(\n    " + metadata + "\n)\ndef Xform \"Root\"\n{\n" + SAMPLED_TRANSLATION
+                    + MESH + END;
+
+            try (final var read = read(text)) {
+                assertEquals(1, read.getPrimitives().size());
+            }
+            assertFalse(animatedFailure(text).isEmpty(), metadata);
+        }
+    }
+
+    /**
+     * Time samples of points, normals, topology, primvars and the order of the transform fail in both readings.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenSamplesAreNotSupported_failsInBothReadings() throws Exception {
+        for (final var line : List.of("point3f[] points.timeSamples = {}",
+                "normal3f[] normals.timeSamples = {}", "normal3f[] primvars:normals.timeSamples = {}",
+                "int[] faceVertexCounts.timeSamples = {}", "int[] faceVertexIndices.timeSamples = {}",
+                "int[] curveVertexCounts.timeSamples = {}", "uniform token orientation.timeSamples = {}",
+                "uniform token type.timeSamples = {}", "texCoord2f[] primvars:st.timeSamples = {}",
+                "color3f[] primvars:displayColor.timeSamples = {}", "float[] primvars:custom.timeSamples = {}",
+                "int[] primvars:st:indices.timeSamples = {}", "uniform token[] xformOpOrder.timeSamples = {}")) {
+            assertTrue(failure(meshWith(line + "\n")).contains("timeSamples"), line);
+            assertTrue(animatedFailure(meshWith(line + "\n")).contains("timeSamples"), line);
+        }
+        for (final var line : List.of("int[] indices.timeSamples = {}", "uniform token elementType.timeSamples = {}",
+                "uniform token familyName.timeSamples = {}")) {
+            final var text = meshWith("def GeomSubset \"g\"\n{\n" + line + "\n}\n");
+            assertTrue(failure(text).contains("timeSamples"), line);
+        }
+        assertTrue(failure(START + MESH_WITH_MATERIAL
+                + material("            uniform token info:id.timeSamples = {}\n", "") + END)
+                .contains("timeSamples"));
+    }
+
+    /**
+     * Time samples that only matter to animation fail only with it.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenAnimationSamplesAreNotSupported_failsOnlyWithAnimation() throws Exception {
+        final var texts = new ArrayList<String>();
+        for (final var line : List.of("float[] primvars:skel:jointWeights.timeSamples = {}",
+                "int[] primvars:skel:jointIndices.timeSamples = {}",
+                "matrix4d primvars:skel:geomBindTransform.timeSamples = {}",
+                "uniform token[] skel:joints.timeSamples = {}")) {
+            texts.add(meshWith(line + "\n"));
+        }
+        texts.add(prim("Xform", "token skel:skinningMethod.timeSamples = {}"));
+        texts.add(prim("Skeleton", "uniform token[] joints.timeSamples = {}"));
+        texts.add(prim("Skeleton", "uniform matrix4d[] restTransforms.timeSamples = {}"));
+        texts.add(prim("SkelAnimation", "uniform token[] joints.timeSamples = {}"));
+        texts.add(prim("SkelAnimation", "uniform token[] blendShapes.timeSamples = {}"));
+        texts.add(prim("BlendShape", "uniform vector3f[] offsets.timeSamples = {}"));
+        texts.add(prim("BlendShape", "uniform uint[] pointIndices.timeSamples = {}"));
+
+        for (final var text : texts) {
+            try (final var read = read(text)) {
+                assertNull(read.getStructure());
+            }
+            assertTrue(animatedFailure(text).contains("timeSamples"), text);
+        }
+    }
+
+    /**
+     * Time samples of attributes that the reader does not use are skipped in both readings.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenSamplesAreNotUsed_skipsThem() throws Exception {
+        final var text = START + """
+                    def Mesh "m"
+                    {
+                        int[] faceVertexCounts = [3]
+                        int[] faceVertexIndices = [0, 1, 2]
+                        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                        float3[] extent.timeSamples = {0: [(0, 0, 0), (1, 1, 0)], 1: None}
+                        token purpose.timeSamples = {0: "render"}
+                        custom float note.timeSamples = {0: 1}
+                        int[] holeIndices.timeSamples = {0: [0]}
+                        int[] primvars:ids.timeSamples = {0: [0]}
+                        uniform token subdivisionScheme.timeSamples = {0: "none"}
+                        def GeomSubset "g"
+                        {
+                            float other.timeSamples = {0: 1}
+                        }
+                    }
+                    def Camera "c"
+                    {
+                        float3[] extent.timeSamples = {0: [(0, 0, 0)]}
+                    }
+                    def Material "material"
+                    {
+                        float inputs:x.timeSamples = {0: 1}
+                    }
+                    over "o"
+                    {
+                        point3f[] points.timeSamples = {0: [(0, 0, 0)]}
+                    }
+                """ + END;
+
+        model = read(text);
+        try (final var animated = animated(text)) {
+            assertEquals(1, model.getPrimitives().size());
+            assertEquals(1, animated.getPrimitives().size());
+            assertEquals(0.0, animated.getStructure().timeline().duration(), 0.0);
+        }
+    }
+
+    /**
      * Creates a triangle with translucent colours.
      *
      * @return chunk.
@@ -1809,6 +2749,47 @@ class USDASceneReaderTest {
                     + matrix[XYZ * MATRIX + row];
         }
         return result;
+    }
+
+    /**
+     * Reads a layer with what animates it.
+     *
+     * @param text text of the layer.
+     * @return the model.
+     * @throws Exception if the layer cannot be read.
+     */
+    private static USDAModel animated(final String text) throws Exception {
+        return new USDASceneReader(true, INFLUENCES)
+                .read(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /**
+     * Reads a layer with what animates it and expects it to fail.
+     *
+     * @param text text of the layer.
+     * @return message of the exception, or an empty text if it was read.
+     */
+    private static String animatedFailure(final String text) {
+        try (final var read = animated(text)) {
+            assertNotNull(read);
+            return "";
+        } catch (final GeometryDataException e) {
+            return e.getMessage();
+        } catch (final Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Gets a prim of an animated reading.
+     *
+     * @param read model of the reading.
+     * @param path path of the prim.
+     * @return the prim.
+     */
+    private static USDAPrim primAt(final USDAModel read, final String path) {
+        return read.getStructure().prims().stream().filter(prim -> prim.path().equals(path)).findFirst()
+                .orElseThrow();
     }
 
     /**

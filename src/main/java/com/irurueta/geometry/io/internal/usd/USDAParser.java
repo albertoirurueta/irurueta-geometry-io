@@ -35,13 +35,18 @@ import java.util.regex.Pattern;
  * are built in memory, with a limit on the number of elements of an array. The handler can skip the arrays that are not
  * numeric, which are then read without being stored and have no limit.
  * <p>
+ * The time samples of an attribute ({@code .timeSamples}) are given to the {@link TimeSampleSink} of the handler, one
+ * sample after another. The values of numeric types are streamed as those of numeric arrays.
+ * <p>
  * Values given to the handler are {@code null} ({@code None} or no value), {@link Long} (integer numbers),
  * {@link Double}, {@link String} (strings, tokens and other identifiers), {@link AssetPath}, {@link PrimPath},
  * {@link List} (tuples and arrays) and {@link Map} (dictionaries).
  * <p>
  * Well formed text that is not recognised is skipped, except for the constructs that change what the layer means and
- * are not supported: {@code .timeSamples}, {@code variantSet}, {@code references}, {@code payload}, {@code inherits},
- * {@code specializes}, {@code subLayers} and variants, which raise a {@link GeometryDataException} that names them.
+ * are not supported: {@code variantSet}, {@code references}, {@code payload}, {@code inherits}, {@code specializes},
+ * {@code subLayers} and variants, which raise a {@link GeometryDataException} that names them. So do the time samples
+ * of an attribute that the handler does not accept, and those of a relationship. Which attributes are accepted,
+ * skipped and rejected is decided by the handler (see {@link USDASceneReader}).
  */
 final class USDAParser {
 
@@ -59,6 +64,12 @@ final class USDAParser {
      * Maximum depth of nested values (tuples, arrays and dictionaries).
      */
     static final int MAX_VALUE_DEPTH = 32;
+
+    /**
+     * Receiver that a handler returns to skip the time samples of an attribute. They are read without being stored, so
+     * their arrays have no limit of elements, but their text must be well formed.
+     */
+    static final TimeSampleSink SKIPPED_SAMPLES = new SkippedTimeSampleSink();
 
     /**
      * Suffix of the property that holds the connections of an attribute.
@@ -369,7 +380,7 @@ final class USDAParser {
         var name = expectIdentifier("the name of the relationship");
         final var dot = name.lastIndexOf('.');
         if (dot >= 0) {
-            checkSuffix(name.substring(dot + 1));
+            checkSuffix(name.substring(dot + 1), name.substring(0, dot));
             name = name.substring(0, dot);
         }
         final var targets = new ArrayList<String>();
@@ -397,8 +408,16 @@ final class USDAParser {
         final var dot = name.lastIndexOf('.');
         if (dot >= 0) {
             final var suffix = name.substring(dot + 1);
-            checkSuffix(suffix);
-            parseConnection(name.substring(0, dot));
+            final var attribute = name.substring(0, dot);
+            if (TIME_SAMPLES_SUFFIX.equals(suffix)) {
+                final var sink = handler.timeSamples(type, attribute, uniform);
+                if (sink != null) {
+                    parseTimeSamples(type, sink);
+                    return;
+                }
+            }
+            checkSuffix(suffix, attribute);
+            parseConnection(attribute);
             return;
         }
 
@@ -432,6 +451,76 @@ final class USDAParser {
     }
 
     /**
+     * Parses the dictionary of time samples of an attribute, and the metadata after it.
+     *
+     * @param type type of the attribute, with {@code []} for arrays.
+     * @param sink receiver of the samples.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed or a time is not finite.
+     */
+    private void parseTimeSamples(final String type, final TimeSampleSink sink)
+            throws IOException, GeometryDataException {
+        expectPunctuation('=');
+        expectPunctuation('{');
+        final var array = type.endsWith(ARRAY_SUFFIX);
+        final var numeric = isNumeric(type);
+        while (!isPunctuation('}')) {
+            if (tokenizer.peek() != USDATokenizer.Token.NUMBER) {
+                throw unexpected("a time or '}'");
+            }
+            final var time = tokenizer.getDoubleValue();
+            if (!Double.isFinite(time)) {
+                throw tokenizer.errorAtToken("The time of a sample is not a finite number");
+            }
+            tokenizer.consume();
+            expectPunctuation(':');
+            sink.begin(time);
+            if (numeric) {
+                parseNumericSample(array, sink);
+            } else if (sink == SKIPPED_SAMPLES) {
+                skipValue(0);
+            } else {
+                sink.value(parseValue(0));
+            }
+            sink.endSample();
+            if (!isPunctuation('}')) {
+                expectPunctuation(',');
+            }
+        }
+        tokenizer.consume();
+        final var metadata = isPunctuation('(') ? parseMetadata() : new LinkedHashMap<String, Object>();
+        sink.end(metadata);
+    }
+
+    /**
+     * Parses the value of a sample of a numeric type, streaming its numbers.
+     *
+     * @param array true if the type is an array.
+     * @param sink  receiver of the value.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void parseNumericSample(final boolean array, final TimeSampleSink sink)
+            throws IOException, GeometryDataException {
+        final var kind = tokenizer.peek();
+        if (kind == USDATokenizer.Token.IDENTIFIER && NONE.equals(tokenizer.getText())) {
+            tokenizer.consume();
+            sink.value(null);
+        } else if (array) {
+            if (!isPunctuation('[')) {
+                throw unexpected("'[' or " + NONE);
+            }
+            streamArray(sink, 0);
+        } else if (isPunctuation('(')) {
+            streamArray(sink, 1);
+        } else if (kind == USDATokenizer.Token.NUMBER) {
+            streamNumber(sink);
+        } else {
+            throw unexpected("a number, a tuple or " + NONE);
+        }
+    }
+
+    /**
      * Parses the targets of a connection.
      *
      * @param name name of the attribute.
@@ -455,12 +544,13 @@ final class USDAParser {
     /**
      * Checks the suffix of a property name.
      *
-     * @param suffix text after the dot.
+     * @param suffix   text after the dot.
+     * @param property name of the property without the suffix, which is used in error messages.
      * @throws GeometryDataException if it is not {@code connect}.
      */
-    private void checkSuffix(final String suffix) throws GeometryDataException {
+    private void checkSuffix(final String suffix, final String property) throws GeometryDataException {
         if (TIME_SAMPLES_SUFFIX.equals(suffix)) {
-            throw tokenizer.errorAtToken(UNSUPPORTED_CONSTRUCT + TIME_SAMPLES_SUFFIX);
+            throw tokenizer.errorAtToken(UNSUPPORTED_CONSTRUCT + TIME_SAMPLES_SUFFIX + " of " + property);
         }
         if (!CONNECT_SUFFIX.equals(suffix)) {
             throw tokenizer.errorAtToken("Unsupported property suffix: ." + suffix);
@@ -689,14 +779,7 @@ final class USDAParser {
         while (true) {
             final var kind = tokenizer.peek();
             if (kind == USDATokenizer.Token.NUMBER) {
-                if (sink != null) {
-                    if (tokenizer.isInteger()) {
-                        sink.integer(tokenizer.getLongValue());
-                    } else {
-                        sink.number(tokenizer.getDoubleValue());
-                    }
-                }
-                tokenizer.consume();
+                streamNumber(sink);
             } else if (kind == USDATokenizer.Token.PUNCTUATION && tokenizer.getPunctuation() == close) {
                 tokenizer.consume();
                 return;
@@ -708,6 +791,23 @@ final class USDAParser {
                 throw unexpected("a number or " + QUOTE + close + QUOTE);
             }
         }
+    }
+
+    /**
+     * Gives the current number to a sink and consumes it.
+     *
+     * @param sink sink, or null to skip the number.
+     * @throws GeometryDataException if the sink does not accept it.
+     */
+    private void streamNumber(final ArraySink sink) throws GeometryDataException {
+        if (sink != null) {
+            if (tokenizer.isInteger()) {
+                sink.integer(tokenizer.getLongValue());
+            } else {
+                sink.number(tokenizer.getDoubleValue());
+            }
+        }
+        tokenizer.consume();
     }
 
     /**
@@ -806,7 +906,8 @@ final class USDAParser {
      * @return true if they are.
      */
     private static boolean isNumeric(final String type) {
-        return NUMERIC_TYPE.matcher(type.substring(0, type.length() - ARRAY_SUFFIX.length())).matches();
+        final var length = type.endsWith(ARRAY_SUFFIX) ? type.length() - ARRAY_SUFFIX.length() : type.length();
+        return NUMERIC_TYPE.matcher(type.substring(0, length)).matches();
     }
 
     /**
@@ -853,6 +954,40 @@ final class USDAParser {
          * @throws GeometryDataException if the array is not acceptable.
          */
         void end(Map<String, Object> metadata) throws GeometryDataException;
+    }
+
+    /**
+     * Receiver of the time samples of an attribute, one after another and in the order of the text.
+     * <p>
+     * Each sample starts with {@link #begin} and ends with {@link #endSample}. The numbers of a sample of a numeric
+     * type (a scalar, a tuple or an array) arrive flattened through {@link #integer} and {@link #number}. Any other
+     * sample, and a blocked one, arrives through {@link #value}. {@link #end} is called once after the last sample.
+     */
+    interface TimeSampleSink extends ArraySink {
+
+        /**
+         * Called when a sample starts.
+         *
+         * @param time time code of the sample, which is finite.
+         * @throws GeometryDataException if the sample is not acceptable.
+         */
+        void begin(double time) throws GeometryDataException;
+
+        /**
+         * Receives a sample that is not made of numbers: a token, a string or another value, or {@code null} for
+         * {@code None}.
+         *
+         * @param value value.
+         * @throws GeometryDataException if the value is not acceptable.
+         */
+        void value(Object value) throws GeometryDataException;
+
+        /**
+         * Called when a sample ends.
+         *
+         * @throws GeometryDataException if the sample is not acceptable.
+         */
+        void endSample() throws GeometryDataException;
     }
 
     /**
@@ -906,6 +1041,21 @@ final class USDAParser {
         ArraySink arrayAttribute(String type, String name, boolean uniform) throws GeometryDataException;
 
         /**
+         * Called when the time samples of an attribute start.
+         *
+         * @param type    type, with {@code []} for arrays.
+         * @param name    name of the attribute, without {@code .timeSamples}.
+         * @param uniform true if it is declared {@code uniform}.
+         * @return receiver of the samples, {@link #SKIPPED_SAMPLES} to skip them, or null if they are not supported.
+         * By default it is null.
+         * @throws GeometryDataException if they are not acceptable.
+         */
+        default TimeSampleSink timeSamples(final String type, final String name, final boolean uniform)
+                throws GeometryDataException {
+            return null;
+        }
+
+        /**
          * Tells whether an array that is not numeric is skipped. A skipped array is read without being stored, so it
          * has no limit of elements, and {@link #attribute} is not called for it.
          *
@@ -942,5 +1092,65 @@ final class USDAParser {
          * @throws GeometryDataException if it is not acceptable.
          */
         void endPrim() throws GeometryDataException;
+    }
+
+    /**
+     * Receiver that ignores the samples.
+     */
+    private static final class SkippedTimeSampleSink implements TimeSampleSink {
+
+        /**
+         * {@inheritDoc}
+         * The data is ignored.
+         */
+        @Override
+        public void begin(final double time) {
+            // ignored
+        }
+
+        /**
+         * {@inheritDoc}
+         * The data is ignored.
+         */
+        @Override
+        public void integer(final long value) {
+            // ignored
+        }
+
+        /**
+         * {@inheritDoc}
+         * The data is ignored.
+         */
+        @Override
+        public void number(final double value) {
+            // ignored
+        }
+
+        /**
+         * {@inheritDoc}
+         * The data is ignored.
+         */
+        @Override
+        public void value(final Object value) {
+            // ignored
+        }
+
+        /**
+         * {@inheritDoc}
+         * The data is ignored.
+         */
+        @Override
+        public void endSample() {
+            // ignored
+        }
+
+        /**
+         * {@inheritDoc}
+         * The data is ignored.
+         */
+        @Override
+        public void end(final Map<String, Object> metadata) {
+            // ignored
+        }
     }
 }

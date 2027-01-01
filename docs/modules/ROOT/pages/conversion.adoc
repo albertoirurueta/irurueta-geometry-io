@@ -434,14 +434,14 @@ Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and 
 applies them to the coordinates, so `TRANSFORMS` is not reported either. `GLTFReader` applies the transforms of the nodes to
 the data, so its chunks have none. 3MF holds them as the `transform` of the component or item when it is affine, finite and has a
 positive determinant, and otherwise `ThreeMFWriter` applies them to the coordinates, so `TRANSFORMS` is not reported either;
-`ThreeMFReader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZReader` applies the translate, scale, rotate, orient and transform operations of each prim and of its ancestors (up to `!resetXformStack!`), so its chunks have none. `OFFWriter` and `VTKWriter` apply them to the coordinates, and `COLLADAReader` (by default), `DXFReader` and `X3DReader` apply those of the scene, so their chunks have none. With animated reading, `COLLADAReader` keeps the global matrix of the node as the transform of the chunk, as `GLTFReader` does. The readers of XYZ, PCD, LAS and E57 return chunks without a transform (E57 applies the pose of each scan), and their writers add the origin of the source reader back to the coordinates.
+`ThreeMFReader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZReader` applies the translate, scale, rotate, orient and transform operations of each prim and of its ancestors (up to `!resetXformStack!`), so its chunks have none (in a static reading). `OFFWriter` and `VTKWriter` apply them to the coordinates, and `COLLADAReader` (by default), `DXFReader` and `X3DReader` apply those of the scene, so their chunks have none. With animated reading, `COLLADAReader` keeps the global matrix of the node as the transform of the chunk, as `GLTFReader` does. The readers of XYZ, PCD, LAS and E57 return chunks without a transform (E57 applies the pose of each scan), and their writers add the origin of the source reader back to the coordinates.
 
 == Scenes, skins and morph targets
 
 The scene of a source (nodes, skins, cameras, animations, animated colours and visibility), and the node, skin, joints,
 joint palette and morph targets of its chunks, are only converted when the writer is given the scene with
 `GeometryWriter.setScene`, with animated reading enabled in the source reader (`GLTFReader`, `COLLADAReader`,
-`BinaryReader` or `JsonReader`, see xref:animations.adoc[]). Without `setScene`, every writer gives the same bytes and the
+`USDZReader`, `BinaryReader` or `JsonReader`, see xref:animations.adoc[]). Without `setScene`, every writer gives the same bytes and the
 same report as before, also for an animated reader.
 
 === What each output keeps of an animated scene
@@ -1268,8 +1268,8 @@ The report only covers what reaches the writer. A conversion also loses data tha
 
 * Polygons are already triangulated by `OBJReader`, `PLYReader` and `USDZReader`.
 * `USDZReader` does not return subdivision (a mesh is its control mesh), `holeIndices`, faces with fewer than 3 corners,
-  material bindings inherited from an ancestor or non-standard primvars whose `elementSize` is not 1, and it rejects time samples and
-  composition arcs (see xref:format-usdz.adoc#_limits_of_the_reader[limits of the reader]).
+  material bindings inherited from an ancestor or non-standard primvars whose `elementSize` is not 1, and it rejects time samples of
+  geometry and composition arcs (see xref:format-usdz.adoc#_limits_of_the_reader[limits of the reader]).
 * OBJ smoothing groups (`s`) are not read.
 * OBJ lines and points, PLY edges, OBJ names and PLY face colours need the settings of the reader
   (`linesAndPointsEnabled`, `edgesEnabled`, `splitByNameEnabled`, `faceColorsEnabled`). Without them the data is not read

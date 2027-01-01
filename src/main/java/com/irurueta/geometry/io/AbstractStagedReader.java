@@ -17,6 +17,7 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.internal.core.DeformedChunkTransformer;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
 import com.irurueta.geometry.io.internal.core.StagedScene;
@@ -56,16 +57,6 @@ abstract class AbstractStagedReader extends GeometryReader {
      * Minimum change of progress that is notified while reading.
      */
     private static final float PROGRESS_STEP = 0.005f;
-
-    /**
-     * Number of components of a vector.
-     */
-    private static final int XYZ = 3;
-
-    /**
-     * Number of rows of a matrix of a transformation.
-     */
-    private static final int MATRIX_ROWS = 4;
 
     /**
      * Last progress notified while reading. Progress never goes back.
@@ -471,7 +462,7 @@ abstract class AbstractStagedReader extends GeometryReader {
                     if (instance.deformation() == null) {
                         chunk.applyTransform();
                     } else {
-                        applyTransformKeepingDeformation(chunk, instance.transform());
+                        DeformedChunkTransformer.apply(chunk, instance.transform());
                     }
                 }
             }
@@ -490,54 +481,6 @@ abstract class AbstractStagedReader extends GeometryReader {
                 notifyReturned(completedUnits);
             }
             return chunk;
-        }
-
-        /**
-         * Applies the transform of a deformed chunk, which would remove its skin, joints and targets, and sets them
-         * again. The deltas of the targets are vectors, so only the linear part of the transform applies to them.
-         *
-         * @param chunk  chunk whose transform is set.
-         * @param matrix the same transform, 16 values in column-major order.
-         */
-        private static void applyTransformKeepingDeformation(final DataChunk chunk, final double[] matrix) {
-            final var skin = chunk.getSkin();
-            final var joints = chunk.getJointIndicesData();
-            final var weights = chunk.getJointWeightsData();
-            final var palette = chunk.getJointPalette();
-            final var targets = chunk.getMorphTargets();
-            chunk.applyTransform();
-            chunk.setSkin(skin);
-            chunk.setJointIndicesData(joints);
-            chunk.setJointWeightsData(weights);
-            chunk.setJointPalette(palette);
-            for (final var target : targets) {
-                transformVectors(target.getPositionDeltas(), matrix);
-            }
-            chunk.setMorphTargets(targets);
-        }
-
-        /**
-         * Multiplies vectors by the linear part of an affine matrix.
-         *
-         * @param vectors 3 values for each vector, which are replaced.
-         * @param matrix  16 values in column-major order.
-         */
-        private static void transformVectors(final float[] vectors, final double[] matrix) {
-            // homogeneous scale of the matrix, which is 1 for the usual affine ones
-            final var w = matrix[Transform4x4.MATRIX_LENGTH - 1];
-            final var source = new double[XYZ];
-            for (var i = 0; i < vectors.length; i += XYZ) {
-                for (var k = 0; k < XYZ; k++) {
-                    source[k] = vectors[i + k];
-                }
-                for (var row = 0; row < XYZ; row++) {
-                    var value = 0.0;
-                    for (var column = 0; column < XYZ; column++) {
-                        value += matrix[column * MATRIX_ROWS + row] * source[column];
-                    }
-                    vectors[i + row] = (float) (value / w);
-                }
-            }
         }
 
         /**

@@ -71,6 +71,11 @@ class IndexedChunkBuilderTest {
     private static final int MIXED_CORNER_INTS = 3;
 
     /**
+     * Number of integers of the corners of a mesh with positions and normals.
+     */
+    private static final int NORMAL_CORNER_INTS = 2;
+
+    /**
      * Memory limit of the staging blocks.
      */
     private static final long LIMIT = 1L << LIMIT_SHIFT;
@@ -822,6 +827,64 @@ class IndexedChunkBuilderTest {
     }
 
     /**
+     * Checks that the normal deltas of targets are read by position, so vertices split by their normals share them,
+     * that they are deltas also for targets with positions, and that targets without normals do not change.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenTargetsHaveNormals_readsNormalDeltasForEveryVertexOfEachPosition() throws Exception {
+        try (var scene = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, NORMAL_CORNER_INTS);
+            stager.useNormals(NORMAL_SLOT);
+            addPositions(stager);
+            stager.addNormal(0, 0, 1);
+            stager.addNormal(0, 1, 0);
+            stager.addPolygon("k", new int[]{0, 0, 1, 0, 2, 0}, TRIANGLE_CORNERS);
+            stager.addPolygon("k", new int[]{0, 1, 2, 0, 3, 0}, TRIANGLE_CORNERS);
+            final var mesh = stager.endMesh();
+            scene.own(mesh);
+            final var values = new float[]{1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0};
+            final var normals = new float[]{0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4};
+            final var relative = withNormals(scene, target(scene, true, values), normals);
+            final var absolute = withNormals(scene, target(scene, false, values), normals);
+            final var plain = target(scene, true, values);
+            final var deformation = new StagedDeformation(null, null, List.of(relative, absolute, plain));
+
+            final var targets = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES, deformation,
+                    AnimatableReader.UNLIMITED_JOINTS).next().getMorphTargets();
+
+            // vertices 0 and 3 are the same position with different normals
+            final var expected = new float[]{0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 1, 0, 0, 4};
+            assertArrayEquals(expected, targets.getFirst().getNormalDeltas());
+            assertArrayEquals(expected, targets.get(1).getNormalDeltas());
+            assertNull(targets.get(2).getNormalDeltas());
+            assertArrayEquals(new float[]{1, 0, 0, 2, 0, 0, 3, 0, 0, 1, 0, 0, 4, 0, 0},
+                    targets.get(2).getPositionDeltas());
+        }
+    }
+
+    /**
+     * Checks that the normal deltas of targets are ignored if the mesh has no normals.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenTargetHasNormalsButMeshDoesNot_hasNoNormalDeltas() throws Exception {
+        try (var scene = new StagedScene(); var mesh = square()) {
+            final var values = new float[]{1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0};
+            final var deformation = new StagedDeformation(null, null,
+                    List.of(withNormals(scene, target(scene, true, values), values)));
+
+            final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES, deformation,
+                    AnimatableReader.UNLIMITED_JOINTS).next();
+
+            assertNull(chunk.getMorphTargets().getFirst().getNormalDeltas());
+            assertArrayEquals(values, chunk.getMorphTargets().getFirst().getPositionDeltas());
+        }
+    }
+
+    /**
      * Checks that float colors without opacities have 3 components, and second texture coordinates are set.
      *
      * @throws IOException           if the test fails.
@@ -1049,6 +1112,23 @@ class IndexedChunkBuilderTest {
         final var array = new StagedMesh.StagedArray(StagedMesh.ArrayKind.POSITIONS, null, floats(owner, values), 0L,
                 values.length / XYZ, XYZ, StagedMesh.BY_VERTEX);
         return new StagedDeformation.Target(TARGET_NAME, DEFAULT_WEIGHT, array, relative);
+    }
+
+    /**
+     * Adds normal deltas to a target.
+     *
+     * @param owner   scene that deletes the files.
+     * @param target  target without normals.
+     * @param normals 3 values for each position.
+     * @return target with normals.
+     * @throws IOException if something fails.
+     */
+    private static StagedDeformation.Target withNormals(final StagedScene owner, final StagedDeformation.Target target,
+                                                        final float[] normals) throws IOException {
+        final var array = new StagedMesh.StagedArray(StagedMesh.ArrayKind.NORMALS, null, floats(owner, normals), 0L,
+                normals.length / XYZ, XYZ, StagedMesh.BY_VERTEX);
+        return new StagedDeformation.Target(target.name(), target.defaultWeight(), target.positions(),
+                target.relative(), array);
     }
 
     /**

@@ -81,3 +81,5 @@ They are not part of the Khronos sample models. They were written for these test
 | `authored-required-extension.gltf` | The same triangle, with `EXT_mesh_gpu_instancing` as a required extension |
 | `authored-unknown-interpolation.gltf` | The same triangle, with the unknown interpolation `CATMULLROMSPLINE` |
 | `authored-static-scene.gltf` | The scene of `usd/authored-static-scene.usda`, with Y up and meters, to compare both readers. Its data is in the file |
+| `authored-animated-nodes.gltf` | The scene of `usd/authored-animated-nodes.usda`, animated nodes, with Y up and meters. Its data is in the file |
+| `authored-skeleton.gltf` | The scene of `usd/authored-skeleton.usda`, a skinned mesh, with Y up and meters. Its data is in the file |

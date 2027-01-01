@@ -1,13 +1,13 @@
 = USD, USDA, USDC and USDZ Format
-:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads static USDA files of the writer and of other tools, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
-:keywords: USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender, GeomSubset, xformOpOrder, indexed primvars, faceVarying, leftHanded
+:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads USDA files of the writer and of other tools, also with their animation and UsdSkel, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
+:keywords: USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender, GeomSubset, xformOpOrder, indexed primvars, faceVarying, leftHanded, AnimatableReader, time samples, UsdSkel, SkelRoot, blend shapes, skinning
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 USDZ is the format that the Apple AR stack takes directly (AR Quick Look, RealityKit, Reality Composer and Preview). It is an
 uncompressed ZIP package whose first file is a USD layer. `USDZWriter` re-encodes a mesh as a USD layer, in the text encoding
-(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZReader` reads static USDA layers,
-those of the writer and those of other tools. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
+(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZReader` reads USDA layers,
+those of the writer and those of other tools, as static scenes or with their <<_animated_reading,animation>>. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
 encoding was written from the OpenUSD sources and checked with the tools listed in <<_checks_with_external_tools>>.
 
 Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
@@ -186,8 +186,8 @@ See xref:conversion.adoc[] for the lost features of every conversion, and `setSt
 
 == Reading a USD file
 
-`USDZReader` reads a static USDA layer, written by `USDZWriter` or by another tool, as a plain `.usda` file or as the root
-layer of a `.usdz` package.
+`USDZReader` reads a USDA layer, written by `USDZWriter` or by another tool, as a plain `.usda` file or as the root
+layer of a `.usdz` package. By default it is read as static; see <<_animated_reading>> for its animation.
 
 [source,java]
 ----
@@ -214,15 +214,15 @@ returned as stored, whatever the unit.
 
 `read()` parses the layer and stages the data that grows with the geometry in temporary files (it can be written in any
 order and faces can refer to any vertex, with no quadratic time), and each `next()` returns a chunk of a prim, in the order of
-the layer, with the transforms of its ancestors applied, so chunks have no transform. A prim with material subsets gives one
+the layer. In a static reading the transforms of its ancestors are applied, so chunks have no transform. A prim with material subsets gives one
 or more chunks for each material. Chunks have at most `maxVerticesInChunk` vertices. Colours are linear float colours, with
 4 components when the prim has `displayOpacity`. The temporary files and the ZIP are released at the end, after a failure,
 in `close()` and in `abandonReading()`, and `read()` works again afterwards.
 
 === Geometry
 
-* `Mesh`, `Points` and linear `BasisCurves` prims (of segments) are read, inside `Xform`, `Scope` and typeless prims.
-  Prims of other types, with their descendants, and `over` and `class` prims are skipped.
+* `Mesh`, `Points` and linear `BasisCurves` prims (of segments) are read, inside `Xform`, `Scope`, `SkelRoot` and typeless
+  prims. Prims of other types, with their descendants, and `over` and `class` prims are skipped.
 * Faces can have any number of corners, and are triangulated. Faces with fewer than 3 corners are skipped.
 * `orientation = "leftHanded"` meshes are returned right-handed: the order of the corners is reversed, and normals are not
   changed. A mirroring transform also flips the winding, as for any other source.
@@ -274,13 +274,180 @@ its faces (`elementType = "face"`, the default, and `familyName = "materialBind"
 in several subsets gets the one of the *first* in the order of the layer, and a face in none gets the material of the mesh.
 Other subsets are ignored.
 
+=== Animated reading
+
+`USDZReader` is an `AnimatableReader` (see xref:animations.adoc[]) for text layers, plain or inside a USDZ package. It is
+disabled by default. Enable it before `read()`, and the scene is available as soon as `read()` returns:
+
+[source,java]
+----
+final var reader = new USDZReader(new File("character.usdz"));
+reader.setAnimationEnabled(true);          // throws LockedException while reading
+reader.setInfluencesPerVertex(4);          // the default
+reader.setMaxJointsInChunk(64);            // unlimited by default
+reader.setMaxVerticesInChunk(65535);
+
+final var iterator = reader.read();
+final var scene = reader.getScene();       // null when animated reading is disabled or after a failure
+final var pose = new ScenePose(scene);
+if (!scene.getAnimations().isEmpty()) {    // a layer without anything animated has no animation
+    new AnimationSampler(scene, scene.getAnimations().get(0)).sample(1.0, pose);
+}
+while (iterator.hasNext()) {
+    final var chunk = iterator.next();     // chunk.getNode(), chunk.getSkin(), chunk.getMorphTargets()...
+}
+reader.close();                            // the scene is kept
+----
+
+Prims are not flattened then: each chunk keeps the data of its mesh, refers to the node of its prim and has the global
+matrix of that node in the rest pose as transform. A skinned chunk is deformed with `ChunkSkinner` or with the joint
+matrices of the pose, and its node matrix is not applied (xref:animations.adoc#_skinned_meshes[skinned meshes]).
+
+The scene has:
+
+* a node for each `Xform`, `Scope`, `SkelRoot`, `Skeleton`, `Camera`, geometry and typeless prim, named as its display
+  name or its name. A prim with `!resetXformStack!` is a root node, with the visibility of its ancestors folded into its
+  own;
+* the joints of each `Skeleton`, as nodes under its node;
+* the cameras and the materials that the chunks share;
+* the skins and morph targets of the skinned meshes;
+* one `Animation`, if anything is animated, whose duration is that of the layer.
+
+==== Time
+
+USD time codes become seconds: `(timeCode - start) / rate`. The rate is `timeCodesPerSecond`, else `framesPerSecond`, else
+24. The start is `startTimeCode`, or the earliest sample if it is not declared, and the end is `endTimeCode`, or the latest
+sample. When only one of them is declared and all the samples are beyond it, the other one is the declared one. Samples
+outside that range are kept, so that interpolation at its ends is right: their keyframe times are negative
+or beyond the duration. A layer cannot say how it is interpolated (it is a setting of the USD stage), so the default of USD
+is used: linear for numbers, spherical for quaternions and held for tokens. `GLTFWriter` starts animations at time 0, so
+a sample before `startTimeCode` is not held at negative times after a conversion to glTF.
+
+==== What is read
+
+[cols="2,3", options="header"]
+|===
+| Time samples of | Become
+
+| `translate`, `scale`, rotations of one or three axes, `orient` and `transform` operations, inverted translations and
+rotations included
+| Channels of the node. With the plain order translate, orient, scale (any can be missing) an animated `orient` gives
+`TRANSLATION`, `ROTATION` and `SCALE`; other transforms are lists of operations. A rotation of three axes becomes three
+operations, so that angles are interpolated as in USD.
+
+| `visibility`
+| A `STEP` channel of `VISIBILITY`: `invisible` is 0, `inherited` and a blocked sample are 1.
+
+| `focalLength`, `horizontalAperture`, `verticalAperture` and `clippingRange` of a `Camera`
+| Field of view (with the aspect ratio), or half width and height of an orthographic camera, `NEAR` and `FAR`.
+
+| `diffuseColor`, `opacity` and `emissiveColor` of a `UsdPreviewSurface`
+| `BASE_COLOR` (the opacity is its alpha) and `EMISSIVE_COLOR`. An input that reads a texture or a primvar is not animated.
+
+| `translations`, `rotations`, `scales` and `blendShapeWeights` of a `SkelAnimation`
+| Channels of the joints and morph weights. Constant values are channels of one keyframe.
+|===
+
+Cameras look along -Z with Y up. A perspective camera has the vertical field of view and the aspect ratio that its focal
+length and apertures give, and an orthographic one a half width of `horizontalAperture / 20` units. The fallbacks are those
+of USD: focal length 50, apertures 20.955 and 15.2908 and clipping range 1 to 1000000.
+
+A linear channel cannot represent two things, which are *resampled* with extra keyframes until the error is at most 1e-6
+radians: the field of view of a linear `focalLength` or aperture, and an animated `orient` that is not in the plain order.
+Reading fails if that needs more than 1048576 keyframes.
+
+==== UsdSkel
+
+[mermaid]
+....
+flowchart LR
+    R["SkelRoot"] --> M["Mesh with skel influences"]
+    M -->|"skel:skeleton"| S["Skeleton<br/>joints as nodes, a skin"]
+    S -->|"skel:animationSource"| A["SkelAnimation<br/>joint channels, weights"]
+    M -->|"skel:blendShapes"| B["BlendShape<br/>morph targets"]
+....
+
+* A mesh is *skinned* when it is inside a `SkelRoot`, has `primvars:skel:jointIndices` and `jointWeights` (`vertex`, or
+  `constant` for a rigid mesh) and is bound to a skeleton (`skel:skeleton` and `skel:animationSource` are inherited). A mesh
+  bound to a skeleton outside a `SkelRoot` is read as rigid.
+* `skel:joints` of a mesh, or of its nearest ancestor that declares it, maps its influences to the joints of the skeleton.
+  The weights of its blend shapes follow the animation of its skeleton. Joints are nodes, children of the node of the
+  `Skeleton`; their rest transforms are `restTransforms`, or those that `bindTransforms` give.
+* `skel:geomBindTransform` is part of the inverse bind matrices of the skin, so the chunk keeps the coordinates of its
+  mesh and a writer that cannot keep skins places it as a static reading does. The skinned position is
+  `skeletonNode * jointChain * inverse(bindTransform) * geomBindTransform * point`, so the transform of the mesh is not
+  used. Meshes of a skeleton share the skin when they have the same `skel:geomBindTransform`.
+* A vertex without a positive weight follows the node of its mesh, through one more joint.
+* Blend shapes (`skel:blendShapeTargets`) become `MorphTarget`s with position and normal deltas, with rest weights 0.
+  In-between shapes are skipped.
+* The limits of influences per vertex, joints per chunk and vertices per chunk apply as in glTF and COLLADA. A skin has at
+  most `SceneSkin.MAX_JOINTS` (65536) joints, and all skins together at most 1048576.
+
+==== Skipped and rejected
+
+Skipped, without an error: samples of attributes that the reader does not use (`extent`, `purpose` and custom ones), of
+other inputs of `UsdPreviewSurface` and of textures, meshes bound to a skeleton outside a `SkelRoot` (read as rigid) and
+in-between blend shapes.
+
+A `GeometryDataException` that names the prim is thrown for:
+
+* time samples of points, normals, topology, primvars, `skel:` influences or `xformOpOrder` (with and without animation);
+* a blocked sample (`None`) of an animated value that is read;
+* an animated inverted `scale` or `transform`, because its inverse is not linear;
+* `dualQuaternion` skinning;
+* a camera with an aperture offset or whose projection changes;
+* a joint that does not exist, a repeated joint, a bind transform without inverse, and counts that do not match.
+
+Problems that only matter to animation (skeleton, cameras, blend shapes, time codes) never make a static reading fail.
+
+==== Static reading of animated files
+
+A static reading (the default) of a layer with time samples reads it as static: the default value of each attribute, or its
+earliest sample if it has no default. Meshes of a `SkelRoot` are returned *undeformed*, as `COLLADAReader` returns the bind
+shape. Skeletons, blend shapes and cameras are not read.
+
+IMPORTANT: Previous versions rejected time samples and skipped everything inside a `SkelRoot`, so a static reading of an
+animated or skinned layer now returns chunks where it failed or returned none.
+
+==== Memory and speed
+
+Positions, influences and offsets are kept in temporary files, so the heap does not grow with the mesh; the scene (nodes,
+keyframes and joints) is held in the heap. Measured with JDK 21 and `-Xmx200m` on an Apple silicon Mac (10 cores, 32 GB),
+on generated skinned layers with 128 joints, 4 influences for each vertex and 3 blend shapes with `pointIndices` over all
+points, with position and normal offsets. `random` has the faces and the `pointIndices` permuted:
+
+[cols="3,1,1,1,1", options="header"]
+|===
+| File | Face order | Static (s) | Animated (s) | Animated, joint limit 64 (s)
+
+| 2.25 million points, 4.5 million triangles (554 MB) | in order | 2.5 | 3.9 | 4.4
+| 4.5 million points, 9 million triangles (1.1 GB) | in order | 5.9 | 7.6 | 9.1
+| 2.25 million points, 4.5 million triangles (554 MB) | random | 6.2 | 23 to 25 | 152
+| 4.5 million points, 9 million triangles (1.1 GB) | random | 11.8 | 58 to 61 | 329
+|===
+
+The sum of the peaks of the heap pools stayed under 320 MB and did not grow with the mesh. With the faces in order, time is
+linear. With the faces in random order it grows a little faster than linearly (2.3 times for twice the size), because the
+points of a chunk are spread over more pages of the temporary files.
+
+[WARNING]
+====
+With a limit of joints and faces in random order, the 9 million triangles gave 414612 chunks of at most 117 vertices and
+took about 6 times as long. Reorder such a mesh, so that neighbouring faces are together, before using a limit of joints.
+====
+
+Static readings are not slower than before: a layer of 2.30 GB written by `USDZWriter` (25 million vertices, 50 million
+triangles) took 9.0 to 9.3 s against 9.1 to 10.5 s before, with equal chunks.
+
 === Limits of the reader
 
-The reader is not a general USD reader. It reads static scenes, and fails with a `GeometryDataException` that names what is
-not supported, on:
+The reader is not a general USD reader. It only reads text layers, and fails with a `GeometryDataException` that names what
+is not supported, on:
 
 * USDC layers (a file with the crate magic is detected, `isValidFile()` is false and `read()` says that USDC cannot be read);
-* references, payloads, variants and the other composition arcs, time samples, animation and skinning;
+* references, payloads, variants and the other composition arcs;
+* time samples of points, normals, topology, primvars, `skel:` influences or `xformOpOrder`, and what
+  <<_skipped_and_rejected>> lists for an animated reading;
 * curves that are not linear, or whose segments have more than two points;
 * textures that read a primvar other than `st` and `st1`;
 * a mesh that needs more than 32 indices for each corner (many indexed `faceVarying` or `uniform` primvars).
@@ -292,7 +459,7 @@ Silently ignored, or read differently from a full USD runtime:
 * subdivision, so subdivision surfaces come out as their control mesh;
 * names of materials, because `Material` has no name.
 
-Reading USDC, composition and animation are follow-ups.
+Reading USDC and composition are follow-ups.
 
 == Sizes and limits
 
@@ -316,7 +483,8 @@ Reading USDC, composition and animation are follow-ups.
 
 * *Writing*: animation, skinning, cameras, lights, subdivision surfaces, `GeomSubset`, variants, composition arcs (references,
   payloads), a real LZ4 compressor (the blocks are literals), ZIP64 packages, and names of materials.
-* *Reading*: USDC, composition, time samples and animation; see <<_limits_of_the_reader>>.
+* *Reading*: USDC, composition, time samples of geometry, in-between blend shapes, `dualQuaternion` skinning and lights; see
+  <<_limits_of_the_reader>>.
 
 == Checks with external tools
 
@@ -357,7 +525,7 @@ for (final var feature : writer.getLostFeatures()) {
     System.out.println("Not stored in the USDZ file: " + feature);
 }
 
-// Convert a USDA layer (or a USDA package) to another format
+// Convert a USDA layer (or a USDA package) to another format, as a static scene
 final var obj = new OBJWriter(new USDZReader(new File("scan.usda")), new File("scan.obj"));
 obj.write();
 

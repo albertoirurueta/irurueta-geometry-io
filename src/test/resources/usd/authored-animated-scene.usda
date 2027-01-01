@@ -1,0 +1,121 @@
+#usda 1.0
+(
+    doc = "Written by hand for the tests: animated transform operations, visibility, a camera and a material."
+    defaultPrim = "root"
+    metersPerUnit = 0.01
+    upAxis = "Y"
+    startTimeCode = 10
+    endTimeCode = 30
+    timeCodesPerSecond = 5
+)
+
+def Xform "root"
+{
+    def Xform "spinner"
+    {
+        double3 xformOp:translate = (0, 0, 7)
+        double3 xformOp:translate.timeSamples = {
+            15: (0, 0, 0),
+            20: (10, 0, 0),
+            30: (10, 20, 0),
+        }
+        float xformOp:rotateZ.timeSamples = {
+            15: 0,
+            25: 90,
+        }
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Mesh "panel" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            float3[] extent = [(1, 0, 0), (2, 1, 0)]
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(1, 0, 0), (2, 0, 0), (1, 1, 0)]
+            uniform token subdivisionScheme = "none"
+            rel material:binding = </root/materials/pulse>
+        }
+    }
+
+    def Xform "blinker"
+    {
+        token visibility.timeSamples = {
+            10: "inherited",
+            15: "invisible",
+            25: "inherited",
+        }
+
+        def Mesh "lamp"
+        {
+            float3[] extent = [(0, 0, 0), (1, 1, 0)]
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+
+    def Xform "early"
+    {
+        double3 xformOp:translate.timeSamples = {
+            5: (0, 0, 0),
+            15: (10, 0, 0),
+        }
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Mesh "marker"
+        {
+            float3[] extent = [(0, 0, 0), (1, 1, 0)]
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+
+    def Camera "camera"
+    {
+        float2 clippingRange.timeSamples = {
+            10: (1, 100),
+            30: (3, 500),
+        }
+        float focalLength.timeSamples = {
+            15: 10,
+            25: 30,
+        }
+        float horizontalAperture = 30
+        float verticalAperture = 20
+        double3 xformOp:translate.timeSamples = {
+            10: (0, 0, 10),
+            30: (0, 0, 30),
+        }
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Scope "materials"
+    {
+        def Material "pulse"
+        {
+            token outputs:surface.connect = </root/materials/pulse/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.timeSamples = {
+                    15: (1, 0, 0),
+                    25: (0, 1, 0),
+                }
+                color3f inputs:emissiveColor.timeSamples = {
+                    20: (0, 0, 0),
+                    30: (0, 0, 1),
+                }
+                float inputs:opacity.timeSamples = {
+                    10: 1,
+                    30: 0.5,
+                }
+                token outputs:surface
+            }
+        }
+    }
+}

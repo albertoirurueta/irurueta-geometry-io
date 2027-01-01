@@ -47,7 +47,8 @@ import java.util.function.Function;
  * <p>
  * A {@link StagedDeformation} adds joint influences and morph targets to the vertices. They depend only on the position
  * of a vertex, whose index is already the first integer of its tuple, so they are not part of the tuple: they cannot
- * split vertices, and they follow them when they are shared, repeated or divided between chunks. With a limit of
+ * split vertices, and they follow them when they are shared, repeated or divided between chunks. The normal deltas of a
+ * target are only read when the mesh has normals. With a limit of
  * joints, a chunk also ends when the joints of the next primitive do not fit in its {@link JointPalette}.
  *
  * @param <K> type of the key of the groups of the mesh.
@@ -449,6 +450,9 @@ public final class IndexedChunkBuilder<K> {
         }
         for (final var target : deformation.targets()) {
             target.positions().staging().openFileAccess();
+            if (mesh.getNormals() != null && target.normals() != null) {
+                target.normals().staging().openFileAccess();
+            }
         }
     }
 
@@ -868,7 +872,9 @@ public final class IndexedChunkBuilder<K> {
                     deltas[i] -= base[i];
                 }
             }
-            result.add(new MorphTarget(target.name(), target.defaultWeight(), deltas, null));
+            final var normalDeltas = mesh.getNormals() != null && target.normals() != null
+                    ? readFloats(target.normals(), elements, XYZ_COMPONENTS) : null;
+            result.add(new MorphTarget(target.name(), target.defaultWeight(), deltas, normalDeltas));
         }
         chunk.setMorphTargets(result);
     }
