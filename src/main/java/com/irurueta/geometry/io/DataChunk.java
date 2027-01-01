@@ -218,6 +218,11 @@ public class DataChunk {
     private List<MorphTarget> morphTargets = List.of();
 
     /**
+     * Vertex animation of the vertices, or null.
+     */
+    private VertexAnimationBinding vertexAnimation;
+
+    /**
      * Default Constructor.
      */
     public DataChunk() {
@@ -1033,6 +1038,36 @@ public class DataChunk {
     }
 
     /**
+     * Returns the vertex animation of the vertices of this chunk. It is null by default. The vertices, the normals and
+     * the bounding box of the chunk are those that it has without the animation, in the space of the mesh, so an
+     * animated shape can exceed the box.
+     *
+     * @return link to the vertex animation, or null.
+     */
+    public VertexAnimationBinding getVertexAnimation() {
+        return vertexAnimation;
+    }
+
+    /**
+     * Sets the vertex animation of the vertices of this chunk. The binding must have one element per vertex of this
+     * chunk. The bounding box of the chunk is not changed.
+     *
+     * @param newVertexAnimation link to the vertex animation, or null for none.
+     */
+    public void setVertexAnimation(final VertexAnimationBinding newVertexAnimation) {
+        vertexAnimation = newVertexAnimation;
+    }
+
+    /**
+     * Indicates if the chunk has a vertex animation.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isVertexAnimationAvailable() {
+        return vertexAnimation != null;
+    }
+
+    /**
      * Applies the node transformation to the data of this chunk, for readers
      * that flatten a hierarchy. Coordinates and normals are transformed in
      * place (arrays are modified, not replaced), the bounding box is computed
@@ -1047,8 +1082,8 @@ public class DataChunk {
      * the vertices are no longer in the space of the node. For the same reason the
      * skin, the joint indices, the joint weights and the joint palette are always removed: the
      * matrices of the skin start at the space of the mesh. The number of
-     * influences per vertex is kept. The morph targets are also always removed,
-     * because their deltas are in the space of the mesh.
+     * influences per vertex is kept. The morph targets and the vertex animation
+     * are also always removed, because their values are in the space of the mesh.
      */
     public void applyTransform() {
         node = null;
@@ -1057,6 +1092,7 @@ public class DataChunk {
         jointWeights = null;
         jointPalette = null;
         morphTargets = List.of();
+        vertexAnimation = null;
         if (transform == null) {
             return;
         }
@@ -1085,7 +1121,7 @@ public class DataChunk {
      * is returned. Otherwise a new chunk shares the arrays that the transformation does not change and has copies of
      * those that {@link #applyTransform()} modifies: coordinates, normals, indices and, for triangles without
      * indices, every per-vertex array. The new chunk has no node, skin, joint indices, joint weights, joint
-     * palette or morph targets, while this chunk keeps its own.
+     * palette, morph targets or vertex animation, while this chunk keeps its own.
      *
      * @return this chunk if it has no transform, or a new chunk with the transform applied.
      */
@@ -1125,8 +1161,8 @@ public class DataChunk {
 
     /**
      * Gets a copy of this chunk that does not refer to a scene, without modifying this one. The copy has no node,
-     * skin, joint indices, joint weights, joint palette or morph targets, and shares every other array with this
-     * chunk. The number of influences per vertex is kept.
+     * skin, joint indices, joint weights, joint palette, morph targets or vertex animation, and shares every other
+     * array with this chunk. The number of influences per vertex is kept.
      *
      * @param newTransform transform of the copy, or null for none.
      * @return a new chunk.

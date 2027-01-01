@@ -23,6 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.irurueta.geometry.Transform4x4;
 import java.util.ArrayList;
@@ -176,6 +181,11 @@ class SceneTest {
      * Index of the node with operations of the builder with operations.
      */
     private static final int OPERATIONS_NODE = 0;
+
+    /**
+     * Number of times that a scene is closed.
+     */
+    private static final int CLOSE_COUNT = 2;
 
     /**
      * The builder returns consecutive indices.
@@ -1205,6 +1215,128 @@ class SceneTest {
     }
 
     /**
+     * Vertex animations are returned with the indices of their order of addition, in a list that cannot be changed.
+     */
+    @Test
+    void getVertexAnimations_whenAdded_returnsThemInOrder() {
+        final var first = createVertexAnimation(createFrames());
+        final var second = createVertexAnimation(createFrames());
+        final var builder = new Scene.Builder();
+
+        assertEquals(0, builder.addVertexAnimation(first));
+        assertEquals(1, builder.addVertexAnimation(second));
+        final var animations = builder.build().getVertexAnimations();
+
+        assertEquals(List.of(first, second), animations);
+        assertThrows(UnsupportedOperationException.class, () -> animations.add(first));
+    }
+
+    /**
+     * A null vertex animation is rejected and nothing is added.
+     */
+    @Test
+    void addVertexAnimation_whenNull_throwsIllegalArgumentException() {
+        final var builder = new Scene.Builder();
+
+        assertThrows(IllegalArgumentException.class, () -> builder.addVertexAnimation(null));
+        assertEquals(List.of(), builder.build().getVertexAnimations());
+    }
+
+    /**
+     * Closing the scene closes every vertex animation, and the getters still work.
+     */
+    @Test
+    void close_whenVertexAnimations_closesAllOfThem() {
+        final var firstFrames = createFrames();
+        final var secondFrames = createFrames();
+        final var builder = new Scene.Builder();
+        builder.addVertexAnimation(createVertexAnimation(firstFrames));
+        builder.addVertexAnimation(createVertexAnimation(secondFrames));
+        final var scene = builder.build();
+
+        scene.close();
+
+        verify(firstFrames).close();
+        verify(secondFrames).close();
+        assertEquals(CLOSE_COUNT, scene.getVertexAnimations().size());
+        assertEquals(1, scene.getVertexAnimations().get(0).getPositionFrameCount());
+    }
+
+    /**
+     * A scene can be closed twice, as its frames allow it.
+     */
+    @Test
+    void close_whenCalledTwice_doesNotFail() {
+        final var frames = createFrames();
+        final var builder = new Scene.Builder();
+        builder.addVertexAnimation(createVertexAnimation(frames));
+        final var scene = builder.build();
+
+        scene.close();
+        scene.close();
+
+        verify(frames, times(CLOSE_COUNT)).close();
+    }
+
+    /**
+     * Closing a scene without vertex animations changes nothing.
+     */
+    @Test
+    void close_whenNoVertexAnimations_keepsScene() {
+        final var scene = createScene();
+
+        scene.close();
+
+        assertEquals(List.of(), scene.getVertexAnimations());
+        assertEquals(NODE_COUNT, scene.getNodeCount());
+    }
+
+    /**
+     * A failure closing a vertex animation does not stop closing the others, and it is thrown afterwards with the
+     * later failures as suppressed ones.
+     */
+    @Test
+    void close_whenSomeFramesFail_closesAllAndThrowsFirstFailure() {
+        final var firstFailure = new IllegalStateException();
+        final var secondFailure = new IllegalStateException();
+        final var firstFrames = createFrames();
+        final var secondFrames = createFrames();
+        final var lastFrames = createFrames();
+        doThrow(firstFailure).when(firstFrames).close();
+        doThrow(secondFailure).when(secondFrames).close();
+        final var builder = new Scene.Builder();
+        builder.addVertexAnimation(createVertexAnimation(firstFrames));
+        builder.addVertexAnimation(createVertexAnimation(secondFrames));
+        builder.addVertexAnimation(createVertexAnimation(lastFrames));
+        final var scene = builder.build();
+
+        final var failure = assertThrows(IllegalStateException.class, scene::close);
+
+        assertSame(firstFailure, failure);
+        assertArrayEquals(new Throwable[]{secondFailure}, failure.getSuppressed());
+        verify(lastFrames).close();
+    }
+
+    /**
+     * The same failure thrown twice is not suppressed by itself.
+     */
+    @Test
+    void close_whenSameFailureIsRepeated_throwsIt() {
+        final var expected = new IllegalStateException();
+        final var frames = createFrames();
+        doThrow(expected).when(frames).close();
+        final var builder = new Scene.Builder();
+        builder.addVertexAnimation(createVertexAnimation(frames));
+        builder.addVertexAnimation(createVertexAnimation(frames));
+        final var scene = builder.build();
+
+        final var failure = assertThrows(IllegalStateException.class, scene::close);
+
+        assertSame(expected, failure);
+        assertEquals(0, failure.getSuppressed().length);
+    }
+
+    /**
      * Creates a builder with one node, one material, a perspective camera (index 0) and an orthographic one
      * (index 1). There is nothing with index 2.
      *
@@ -1376,5 +1508,27 @@ class SceneTest {
     private static Animation createPartialMorphAnimation(final int node, final int first, final int count) {
         return new Animation(null, List.of(AnimationChannel.step(AnimationTarget.ofMorphWeights(node, first, count),
                 new double[]{KEYFRAME_TIME}, new double[count])));
+    }
+
+    /**
+     * Creates mocked frames of one frame of one element.
+     *
+     * @return the frames.
+     */
+    private static VertexFrames createFrames() {
+        final var frames = mock(VertexFrames.class);
+        when(frames.getFrameCount()).thenReturn(1);
+        when(frames.getElementCount()).thenReturn(1L);
+        return frames;
+    }
+
+    /**
+     * Creates a vertex animation of positions with one frame.
+     *
+     * @param frames frames of the positions.
+     * @return the vertex animation.
+     */
+    private static VertexAnimation createVertexAnimation(final VertexFrames frames) {
+        return new VertexAnimation(null, new double[]{KEYFRAME_TIME}, frames, null, null);
     }
 }

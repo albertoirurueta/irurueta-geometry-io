@@ -33,6 +33,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import com.irurueta.geometry.io.VertexAnimation;
+import com.irurueta.geometry.io.VertexFrames;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,6 +46,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for {@link GLTFAnimationWriter}.
@@ -391,6 +394,25 @@ class GLTFAnimationWriterTest {
         assertEquals(1, result.animations().size());
         assertFalse(materials.getMaterials().getFirst().contains("BLEND"));
         assertEquals(EnumSet.of(GeometryFeature.ANIMATIONS), lost);
+    }
+
+    /**
+     * Checks that an animation without channels of a scene with vertex animations is left out without reporting it.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenAnimationHasNoChannelsAndSceneHasVertexAnimations_leavesItOutWithoutReport() throws Exception {
+        final var frames = mock(VertexFrames.class);
+        when(frames.getFrameCount()).thenReturn(1);
+        final var builder = builder();
+        builder.addVertexAnimation(new VertexAnimation(null, new double[]{0.0}, frames, null, null));
+        builder.addAnimation(new Animation("empty", List.of(), 1.0));
+
+        final var result = write(builder.build());
+
+        assertTrue(result.animations().isEmpty());
+        assertTrue(lost.isEmpty());
     }
 
     /**

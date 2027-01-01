@@ -207,7 +207,8 @@ public final class GLTFAnimationWriter {
     }
 
     /**
-     * Writes the animations of the scene.
+     * Writes the animations of the scene. An animation without channels is left out, and it is only reported as lost
+     * if the scene has no vertex animations, whose duration it gives otherwise.
      *
      * @param lost set where {@link GeometryFeature#ANIMATIONS} is added for what is changed or left out and
      *             {@link GeometryFeature#MORPH_TARGETS} for weights of nodes without morphed meshes.
@@ -218,6 +219,11 @@ public final class GLTFAnimationWriter {
     public Result write(final Set<GeometryFeature> lost) throws IOException {
         final var result = new ArrayList<String>();
         for (final var animation : scene.getAnimations()) {
+            // without channels it only gives the duration of the vertex animations, which are reported by the writer,
+            // and a valid glTF animation needs channels
+            if (animation.getChannels().isEmpty() && !scene.getVertexAnimations().isEmpty()) {
+                continue;
+            }
             final var entries = convert(animation, lost);
             if (entries.isEmpty()) {
                 lost.add(GeometryFeature.ANIMATIONS);

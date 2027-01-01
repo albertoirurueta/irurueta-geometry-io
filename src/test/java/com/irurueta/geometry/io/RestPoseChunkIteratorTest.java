@@ -301,6 +301,45 @@ class RestPoseChunkIteratorTest {
     }
 
     /**
+     * Checks that a chunk with a vertex animation and without node loses it, keeps its transform and reports it.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenVertexAnimatedWithoutNode_removesItKeepsTransformAndReports() throws Exception {
+        final var animation = VertexAnimationSamples.animation();
+        final var chunk = VertexAnimationSamples.bind(chunk(), animation);
+        final var transform = transform(CHUNK_TRANSLATION, 0.0);
+        chunk.setTransform(transform);
+
+        final var result = iterator(chunk).next();
+
+        assertNull(result.getVertexAnimation());
+        assertSame(transform, result.getTransform());
+        assertSame(chunk.getVerticesCoordinatesData(), result.getVerticesCoordinatesData());
+        assertTrue(chunk.isVertexAnimationAvailable());
+        verify(writer).reportLost(GeometryFeature.VERTEX_ANIMATIONS);
+        verify(writer, never()).reportLost(GeometryFeature.MORPH_TARGETS);
+    }
+
+    /**
+     * Checks that a chunk with node and vertex animation is placed and loses it.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenVertexAnimatedWithNode_removesItAndReports() throws Exception {
+        final var chunk = VertexAnimationSamples.bind(chunk(), VertexAnimationSamples.animation());
+        chunk.setNode(scene.getNode(CHILD_NODE));
+
+        final var result = iterator(chunk).next();
+
+        assertNull(result.getVertexAnimation());
+        assertNull(result.getNode());
+        verify(writer).reportLost(GeometryFeature.VERTEX_ANIMATIONS);
+    }
+
+    /**
      * Creates an iterator of one chunk.
      *
      * @param chunk chunk of the source.

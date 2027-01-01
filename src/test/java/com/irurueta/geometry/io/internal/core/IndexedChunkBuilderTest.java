@@ -22,6 +22,8 @@ import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.VertexAnimation;
+import com.irurueta.geometry.io.VertexFrames;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.ArrayList;
@@ -39,6 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Tests for {@link IndexedChunkBuilder}.
@@ -74,6 +78,21 @@ class IndexedChunkBuilderTest {
      * Number of integers of the corners of a mesh with positions and normals.
      */
     private static final int NORMAL_CORNER_INTS = 2;
+
+    /**
+     * Number of normals of the square with a normal for each corner.
+     */
+    private static final int CORNER_NORMALS = 6;
+
+    /**
+     * Number of frames of the vertex animations of tests.
+     */
+    private static final int FRAMES = 2;
+
+    /**
+     * Times of the frames of the vertex animations of tests.
+     */
+    private static final double[] FRAME_TIMES = {0.0, 1.0};
 
     /**
      * Memory limit of the staging blocks.
@@ -1019,6 +1038,243 @@ class IndexedChunkBuilderTest {
     }
 
     /**
+     * Checks that with normals of each vertex, the elements of positions and normals are the positions of the mesh.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimatedNormalsByVertex_bindsPositionsAndNormals() throws Exception {
+        try (var mesh = normalSquare(StagedMesh.BY_VERTEX, SQUARE_VERTICES, new int[]{0, 1, 2},
+                new int[]{0, 2, 3})) {
+            final var animation = animation(SQUARE_VERTICES, SQUARE_VERTICES);
+
+            final var chunk = animatedChunks(mesh, animation, GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+            final var binding = chunk.getVertexAnimation();
+            assertSame(animation, binding.getAnimation());
+            assertArrayEquals(new int[]{0, 1, 2, 3}, binding.getPositionElements());
+            assertArrayEquals(new int[]{0, 1, 2, 3}, binding.getNormalElements());
+        }
+    }
+
+    /**
+     * Checks that with normals of each corner, the split vertices share their position and have their own normal.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimatedNormalsByCorner_splitVerticesSharePositionElements() throws Exception {
+        try (var mesh = normalSquare(NORMAL_SLOT, CORNER_NORMALS, new int[]{0, 0, 1, 1, 2, 2},
+                new int[]{0, 3, 2, 4, 3, 5})) {
+            final var chunk = animatedChunks(mesh, animation(SQUARE_VERTICES, CORNER_NORMALS),
+                    GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+            assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3},
+                    chunk.getVertexAnimation().getPositionElements());
+            assertArrayEquals(new int[]{0, 1, 2, 3, 4, 5}, chunk.getVertexAnimation().getNormalElements());
+        }
+    }
+
+    /**
+     * Checks that with normals of each face, the elements of normals are the faces of the vertices.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimatedNormalsByFace_bindsTheFaceOfEachVertex() throws Exception {
+        try (var mesh = normalSquare(NORMAL_SLOT, 2, new int[]{0, 0, 1, 0, 2, 0}, new int[]{0, 1, 2, 1, 3, 1})) {
+            final var chunk = animatedChunks(mesh, animation(SQUARE_VERTICES, 2),
+                    GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+            assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3},
+                    chunk.getVertexAnimation().getPositionElements());
+            assertArrayEquals(new int[]{0, 0, 0, 1, 1, 1}, chunk.getVertexAnimation().getNormalElements());
+        }
+    }
+
+    /**
+     * Checks that a constant normal gives its element to every vertex.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimatedNormalIsConstant_bindsTheFirstElement() throws Exception {
+        try (var scene = new StagedScene(); var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            addPositions(stager);
+            stager.borrowNormals(floats(scene, new float[]{0, 0, 1}), 0, 1, StagedMesh.CONSTANT);
+            stager.addPolygon("k", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
+            stager.addPolygon("k", new int[]{0, 2, 3}, TRIANGLE_CORNERS);
+            try (var mesh = stager.endMesh()) {
+                final var chunk = animatedChunks(mesh, animation(SQUARE_VERTICES, 1),
+                        GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+                assertArrayEquals(new int[]{0, 1, 2, 3}, chunk.getVertexAnimation().getPositionElements());
+                assertArrayEquals(new int[]{0, 0, 0, 0}, chunk.getVertexAnimation().getNormalElements());
+            }
+        }
+    }
+
+    /**
+     * Checks that an animation of positions only binds no normals, even if the mesh has normals.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenOnlyPositionsAreAnimated_bindsNoNormals() throws Exception {
+        try (var mesh = normalSquare(StagedMesh.BY_VERTEX, SQUARE_VERTICES, new int[]{0, 1, 2},
+                new int[]{0, 2, 3})) {
+            final var chunk = animatedChunks(mesh, animation(SQUARE_VERTICES, 0),
+                    GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+            assertArrayEquals(new int[]{0, 1, 2, 3}, chunk.getVertexAnimation().getPositionElements());
+            assertNull(chunk.getVertexAnimation().getNormalElements());
+        }
+    }
+
+    /**
+     * Checks that an animation of normals only binds no positions.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenOnlyNormalsAreAnimated_bindsNoPositions() throws Exception {
+        try (var mesh = normalSquare(StagedMesh.BY_VERTEX, SQUARE_VERTICES, new int[]{0, 1, 2},
+                new int[]{0, 2, 3})) {
+            final var chunk = animatedChunks(mesh, animation(0, SQUARE_VERTICES),
+                    GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+            assertNull(chunk.getVertexAnimation().getPositionElements());
+            assertArrayEquals(new int[]{0, 1, 2, 3}, chunk.getVertexAnimation().getNormalElements());
+        }
+    }
+
+    /**
+     * Checks that every point has its own position, also when points share it.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimatedPoints_bindsThePositionOfEachPoint() throws Exception {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            addPositions(stager);
+            stager.addPoint("k", new int[]{2});
+            stager.addPoint("k", new int[]{0});
+            stager.addPoint("k", new int[]{2});
+            try (var mesh = stager.endMesh()) {
+                final var chunk = animatedChunks(mesh, animation(SQUARE_VERTICES, 0),
+                        GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+                assertArrayEquals(new int[]{2, 0, 2}, chunk.getVertexAnimation().getPositionElements());
+            }
+        }
+    }
+
+    /**
+     * Checks that the vertices of lines are bound to their positions.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimatedLines_bindsThePositionOfEachVertex() throws Exception {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            addPositions(stager);
+            stager.addLine("k", new int[]{3, 1});
+            stager.addLine("k", new int[]{1, 2});
+            try (var mesh = stager.endMesh()) {
+                final var chunk = animatedChunks(mesh, animation(SQUARE_VERTICES, 0),
+                        GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+                assertArrayEquals(new int[]{3, 1, 2}, chunk.getVertexAnimation().getPositionElements());
+            }
+        }
+    }
+
+    /**
+     * Checks that each chunk of a divided mesh has the binding of its own vertices.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimatedMeshIsDivided_eachChunkHasItsOwnBinding() throws Exception {
+        try (var mesh = normalSquare(NORMAL_SLOT, 2, new int[]{0, 0, 1, 0, 2, 0}, new int[]{0, 1, 2, 1, 3, 1})) {
+            final var chunks = animatedChunks(mesh, animation(SQUARE_VERTICES, 2), LIMIT_THREE);
+
+            assertEquals(2, chunks.size());
+            assertArrayEquals(new int[]{0, 1, 2}, chunks.getFirst().getVertexAnimation().getPositionElements());
+            assertArrayEquals(new int[]{0, 0, 0}, chunks.getFirst().getVertexAnimation().getNormalElements());
+            assertArrayEquals(new int[]{0, 2, 3}, chunks.get(1).getVertexAnimation().getPositionElements());
+            assertArrayEquals(new int[]{1, 1, 1}, chunks.get(1).getVertexAnimation().getNormalElements());
+        }
+    }
+
+    /**
+     * Checks that vertices at the same place that are different points keep their own element.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenDifferentPointsAreAtTheSamePlace_keepTheirOwnElements() throws Exception {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, 1);
+            addPositions(stager);
+            addPositions(stager);
+            stager.addPolygon("k", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
+            stager.addPolygon("k", new int[]{4, 6, 7}, TRIANGLE_CORNERS);
+            try (var mesh = stager.endMesh()) {
+                final var chunk = animatedChunks(mesh, animation(2 * SQUARE_VERTICES, 0),
+                        GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+                assertArrayEquals(new int[]{0, 1, 2, 4, 6, 7},
+                        chunk.getVertexAnimation().getPositionElements());
+            }
+        }
+    }
+
+    /**
+     * Checks that a vertex animation does not change the rest of the chunk, and that without one there is no binding.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimated_restOfTheChunkDoesNotChange() throws Exception {
+        try (var mesh = normalSquare(NORMAL_SLOT, 2, new int[]{0, 0, 1, 0, 2, 0}, new int[]{0, 1, 2, 1, 3, 1})) {
+            final var expected = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
+            final var plain = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES,
+                    new StagedDeformation(null, null, null), AnimatableReader.UNLIMITED_JOINTS).next();
+
+            final var chunk = animatedChunks(mesh, animation(SQUARE_VERTICES, 2),
+                    GeometryReader.UNLIMITED_VERTICES).getFirst();
+
+            assertNull(expected.getVertexAnimation());
+            assertNull(plain.getVertexAnimation());
+            assertArrayEquals(expected.getVerticesCoordinatesData(), chunk.getVerticesCoordinatesData());
+            assertArrayEquals(expected.getNormalsData(), chunk.getNormalsData());
+            assertArrayEquals(expected.getIndicesData(), chunk.getIndicesData());
+            assertTrue(chunk.getMorphTargets().isEmpty());
+            assertNull(chunk.getSkin());
+        }
+    }
+
+    /**
+     * Checks that animated normals are rejected for a mesh without normals.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void constructor_whenAnimatedNormalsAndMeshHasNone_throwsIllegalArgumentException() throws Exception {
+        try (var mesh = square()) {
+            final var deformation = new StagedDeformation(null, null, null,
+                    animation(SQUARE_VERTICES, SQUARE_VERTICES));
+
+            assertThrows(IllegalArgumentException.class, () -> new IndexedChunkBuilder<>(mesh, null,
+                    GeometryReader.UNLIMITED_VERTICES, deformation, AnimatableReader.UNLIMITED_JOINTS));
+        }
+    }
+
+    /**
      * Creates a mesh of a square made of two triangles that share an edge.
      *
      * @return staged mesh.
@@ -1200,5 +1456,73 @@ class IndexedChunkBuilderTest {
             System.arraycopy(values, 0, result, v * values.length, values.length);
         }
         return result;
+    }
+
+    /**
+     * Creates a mesh of a square made of two triangles with normals.
+     *
+     * @param slot    where the index of the normal of a corner is.
+     * @param normals number of normals.
+     * @param first   integers of the corners of the first triangle.
+     * @param second  integers of the corners of the second triangle.
+     * @return staged mesh.
+     * @throws IOException           if something fails.
+     * @throws GeometryDataException if something fails.
+     */
+    private static StagedMesh<String> normalSquare(final int slot, final int normals, final int[] first,
+                                                   final int[] second) throws IOException, GeometryDataException {
+        try (var stager = new MeshStager<String>(LIMIT)) {
+            stager.beginMesh(NAME, first.length / TRIANGLE_CORNERS);
+            stager.useNormals(slot);
+            addPositions(stager);
+            for (var i = 0; i < normals; i++) {
+                stager.addNormal(0, 0, 1);
+            }
+            stager.addPolygon("k", first, TRIANGLE_CORNERS);
+            stager.addPolygon("k", second, TRIANGLE_CORNERS);
+            return stager.endMesh();
+        }
+    }
+
+    /**
+     * Creates a vertex animation.
+     *
+     * @param points  number of points of the frames of the positions, or 0 if they are not animated.
+     * @param normals number of normals of the frames of the normals, or 0 if they are not animated.
+     * @return vertex animation.
+     */
+    private static VertexAnimation animation(final int points, final int normals) {
+        return new VertexAnimation(NAME, points > 0 ? FRAME_TIMES : null, points > 0 ? frames(points) : null,
+                normals > 0 ? FRAME_TIMES : null, normals > 0 ? frames(normals) : null);
+    }
+
+    /**
+     * Creates the frames of a vertex animation, whose values are not read by the builder.
+     *
+     * @param elements number of elements of each frame.
+     * @return mocked frames in memory.
+     */
+    private static VertexFrames frames(final long elements) {
+        final var frames = mock(VertexFrames.class);
+        when(frames.getFrameCount()).thenReturn(FRAMES);
+        when(frames.getElementCount()).thenReturn(elements);
+        when(frames.isInMemory()).thenReturn(true);
+        return frames;
+    }
+
+    /**
+     * Gets all the chunks of a mesh with a vertex animation.
+     *
+     * @param mesh        mesh.
+     * @param animation   vertex animation.
+     * @param maxVertices maximum number of vertices of a chunk.
+     * @return chunks.
+     * @throws IOException           if something fails.
+     * @throws GeometryDataException if something fails.
+     */
+    private static List<DataChunk> animatedChunks(final StagedMesh<String> mesh, final VertexAnimation animation,
+                                                  final int maxVertices) throws IOException, GeometryDataException {
+        return chunksOf(new IndexedChunkBuilder<>(mesh, null, maxVertices,
+                new StagedDeformation(null, null, null, animation), AnimatableReader.UNLIMITED_JOINTS));
     }
 }

@@ -414,6 +414,19 @@ public abstract class GeometryWriter {
     }
 
     /**
+     * Reports that the vertex animation of a chunk is lost, if there is a scene and the chunk has one, which the scene
+     * may not have declared. No output format holds them.
+     *
+     * @param chunk chunk about to be written.
+     * @throws LostDataException if this writer is strict.
+     */
+    final void reportLostVertexAnimation(final DataChunk chunk) throws LostDataException {
+        if (scene != null && chunk.isVertexAnimationAvailable()) {
+            reportLost(GeometryFeature.VERTEX_ANIMATIONS);
+        }
+    }
+
+    /**
      * Reports that a feature is lost from a callback that cannot throw. If this writer is strict, the failure is kept
      * pending until {@link #throwPendingLoss()} is called.
      *
@@ -512,8 +525,14 @@ public abstract class GeometryWriter {
             if (!holdsCameras() && sourceHasCameras()) {
                 reportLost(GeometryFeature.CAMERAS);
             }
-            if (scene != null && !holdsScene()) {
-                reportLostScene();
+            if (scene != null) {
+                if (!holdsScene()) {
+                    reportLostScene();
+                }
+                // no output format holds them, not even those that hold scenes
+                if (!scene.getVertexAnimations().isEmpty()) {
+                    reportLost(GeometryFeature.VERTEX_ANIMATIONS);
+                }
             }
 
             operation.run();

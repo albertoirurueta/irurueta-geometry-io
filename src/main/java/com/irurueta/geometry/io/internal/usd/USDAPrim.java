@@ -88,6 +88,16 @@ final class USDAPrim {
     private double[] geomBindTransform;
 
     /**
+     * Frames of the points.
+     */
+    private List<USDAModel.Frame> pointFrames = List.of();
+
+    /**
+     * Frames of the normals.
+     */
+    private List<USDAModel.Frame> normalFrames = List.of();
+
+    /**
      * Position of the primitive of the prim in those of the model, or -1 if it has none.
      */
     private int primitive = -1;
@@ -282,6 +292,34 @@ final class USDAPrim {
     }
 
     /**
+     * Gets the frames of the points of a geometry prim. Each one has as many elements as the points of its primitive.
+     *
+     * @return frames in strictly ascending order of time, empty if the points have no time samples.
+     */
+    List<USDAModel.Frame> pointFrames() {
+        return pointFrames;
+    }
+
+    /**
+     * Gets the frames of the normals of a geometry prim. Each one has as many elements as the normals of its primitive.
+     *
+     * @return frames in strictly ascending order of time, empty if the normals have no time samples or
+     * {@code primvars:normals} wins over them.
+     */
+    List<USDAModel.Frame> normalFrames() {
+        return normalFrames;
+    }
+
+    /**
+     * Tells whether the points or the normals have frames.
+     *
+     * @return true if they do.
+     */
+    boolean hasFrames() {
+        return !pointFrames.isEmpty() || !normalFrames.isEmpty();
+    }
+
+    /**
      * Gets the primitive of a geometry prim.
      *
      * @return position in {@link USDAModel#getPrimitives()}, or -1 if the prim has none.
@@ -335,6 +373,24 @@ final class USDAPrim {
      */
     void setGeomBindTransform(final double[] matrix) {
         geomBindTransform = matrix;
+    }
+
+    /**
+     * Sets the frames of the points.
+     *
+     * @param frames frames in the order of their times.
+     */
+    void setPointFrames(final List<USDAModel.Frame> frames) {
+        pointFrames = List.copyOf(frames);
+    }
+
+    /**
+     * Sets the frames of the normals.
+     *
+     * @param frames frames in the order of their times.
+     */
+    void setNormalFrames(final List<USDAModel.Frame> frames) {
+        normalFrames = List.copyOf(frames);
     }
 
     /**

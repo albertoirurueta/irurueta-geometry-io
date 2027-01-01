@@ -2057,6 +2057,45 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that the vertex animation of a chunk is reported once when there is a scene.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void reportLostVertexAnimation_whenSceneAndAnimatedChunks_reportsOnce() throws Exception {
+        final var animation = VertexAnimationSamples.animation();
+        final var chunk = VertexAnimationSamples.bind(VertexAnimationSamples.triangle(), animation);
+        final var objWriter = new OBJWriter(mock(GeometryReader.class), new ByteArrayOutputStream());
+        final var writerListener = mock(GeometryWriterListener.class);
+        objWriter.setListener(writerListener);
+        objWriter.setScene(new Scene.Builder().build());
+
+        objWriter.reportLostVertexAnimation(chunk);
+        objWriter.reportLostVertexAnimation(chunk);
+
+        assertEquals(EnumSet.of(GeometryFeature.VERTEX_ANIMATIONS), objWriter.getLostFeatures());
+        verify(writerListener).onFeatureLost(objWriter, GeometryFeature.VERTEX_ANIMATIONS);
+    }
+
+    /**
+     * Checks that nothing is reported without scene or for a chunk without vertex animation.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void reportLostVertexAnimation_whenNoSceneOrNoAnimation_reportsNothing() throws Exception {
+        final var animated = VertexAnimationSamples.bind(VertexAnimationSamples.triangle(),
+                VertexAnimationSamples.animation());
+        final var objWriter = new OBJWriter(mock(GeometryReader.class), new ByteArrayOutputStream());
+
+        objWriter.reportLostVertexAnimation(animated);
+        objWriter.setScene(new Scene.Builder().build());
+        objWriter.reportLostVertexAnimation(VertexAnimationSamples.triangle());
+
+        assertTrue(objWriter.getLostFeatures().isEmpty());
+    }
+
+    /**
      * Creates a material with a diffuse texture.
      *
      * @return new material.

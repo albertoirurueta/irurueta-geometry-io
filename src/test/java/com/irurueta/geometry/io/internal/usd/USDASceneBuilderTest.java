@@ -17,14 +17,21 @@ package com.irurueta.geometry.io.internal.usd;
 
 import com.irurueta.geometry.io.AnimationChannel;
 import com.irurueta.geometry.io.AnimationSampler;
+import com.irurueta.geometry.io.ChunkVertexAnimator;
+import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.SceneNode;
 import com.irurueta.geometry.io.ScenePose;
+import com.irurueta.geometry.io.VertexAnimation;
+import com.irurueta.geometry.io.VertexAnimationBinding;
+import com.irurueta.geometry.io.internal.core.VertexFrameStore;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -42,6 +49,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Tests for {@link USDASceneBuilder}.
  */
 class USDASceneBuilderTest {
+
+    /**
+     * Number of coordinates of the three points of a triangle.
+     */
+    private static final int TRIANGLE_VALUES = 9;
+
+    /**
+     * Seconds of the first position sample.
+     */
+    private static final double FIRST_SECONDS = 0.5;
 
     /**
      * Number of channels of an animated joint.
@@ -242,6 +259,53 @@ class USDASceneBuilderTest {
                 }
             }
             """;
+
+    /**
+     * Bytes of two frames of the points of a triangle and two of its normals.
+     */
+    private static final long POINTS_AND_NORMALS_BYTES = 144L;
+
+    /**
+     * Bytes of two frames of the points of a triangle.
+     */
+    private static final long TWO_FRAMES_BYTES = 72L;
+
+    /**
+     * Limit that holds the first and third of the animations of {@link #THREE_ANIMATIONS}, whose sizes are 72, 108 and
+     * 36 bytes, but not the second one.
+     */
+    private static final long SOME_FIT_BYTES = 110L;
+
+    /**
+     * Number of elements that do not fit in an array.
+     */
+    private static final long TOO_MANY_ELEMENTS = Integer.MAX_VALUE / 3;
+
+    /**
+     * Time in seconds of the second sample, at time code 25.
+     */
+    private static final double SECOND_SECONDS = 1.5;
+
+    /**
+     * Samples of the points of a triangle that moves 2 units in Z, at time codes 15 and 25.
+     */
+    private static final String POINT_SAMPLES = "point3f[] points.timeSamples = {"
+            + "15: [(0, 0, 0), (1, 0, 0), (0, 1, 0)], 25: [(0, 0, 2), (1, 0, 2), (0, 1, 2)]}";
+
+    /**
+     * Samples of the normals of a triangle.
+     */
+    private static final String NORMAL_SAMPLES = "normal3f[] normals.timeSamples = {"
+            + "10: [(0, 0, 1), (0, 0, 1), (0, 0, 1)], 30: [(0, 1, 0), (0, 1, 0), (0, 1, 0)]}";
+
+    /**
+     * Three meshes whose points are animated with two, three and one frames.
+     */
+    private static final String THREE_ANIMATIONS = animatedMesh("first", POINT_SAMPLES)
+            + animatedMesh("second", "point3f[] points.timeSamples = {"
+            + "10: [(0, 0, 0), (1, 0, 0), (0, 1, 0)], 20: [(0, 0, 1), (1, 0, 1), (0, 1, 1)], "
+            + "30: [(0, 0, 2), (1, 0, 2), (0, 1, 2)]}")
+            + animatedMesh("third", "point3f[] points.timeSamples = {10: [(0, 0, 3), (1, 0, 3), (0, 1, 3)]}");
 
     /**
      * The joints of a skeleton are nodes under its node, which its animation animates; those that it does not name keep
@@ -960,6 +1024,238 @@ class USDASceneBuilderTest {
     }
 
     /**
+     * A vertex animation whose size is the limit of memory is held in the heap, and the file of the frames is deleted.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenLimitIsTheSize_holdsAnimationInMemoryAndDeletesFrames() throws Exception {
+        final var before = temporaryFiles().size();
+        try (final var model = read(HEADER + animatedMesh("mesh", POINT_SAMPLES + "\n" + NORMAL_SAMPLES))) {
+            assertEquals(before + 2, temporaryFiles().size());
+
+            USDASceneBuilder.build(model, POINTS_AND_NORMALS_BYTES, VertexFrameStore.PAGE_SIZE);
+
+            final var animation = model.getScene().getVertexAnimations().getFirst();
+            assertTrue(animation.isInMemory());
+            assertEquals(before + 1, temporaryFiles().size());
+            assertSame(animation, model.getBinding(0).deformation().animation());
+            assertNull(model.getBinding(0).deformation().skin());
+            assertTrue(model.getBinding(0).deformation().targets().isEmpty());
+        }
+        assertEquals(before, temporaryFiles().size());
+    }
+
+    /**
+     * A vertex animation larger than the limit of memory stays in the file of the frames, which the scene owns: closing
+     * the model keeps it and closing the scene deletes it.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenLimitIsOneByteLess_leavesAnimationInFileUntilSceneIsClosed() throws Exception {
+        final var before = temporaryFiles().size();
+        final var model = read(HEADER + animatedMesh("mesh", POINT_SAMPLES + "\n" + NORMAL_SAMPLES));
+        try (model) {
+            USDASceneBuilder.build(model, POINTS_AND_NORMALS_BYTES - 1, VertexFrameStore.PAGE_SIZE);
+
+            assertFalse(model.getScene().getVertexAnimations().getFirst().isInMemory());
+        }
+        assertEquals(before + 1, temporaryFiles().size());
+
+        model.getScene().close();
+
+        assertEquals(before, temporaryFiles().size());
+    }
+
+    /**
+     * With a limit of 0 every vertex animation is read from the file.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenLimitIsZero_leavesAllAnimationsInFile() throws Exception {
+        try (final var model = read(HEADER + THREE_ANIMATIONS)) {
+            USDASceneBuilder.build(model, 0L, VertexFrameStore.PAGE_SIZE);
+
+            try (final var scene = model.getScene()) {
+                assertEquals(List.of(false, false, false),
+                        scene.getVertexAnimations().stream().map(VertexAnimation::isInMemory).toList());
+            }
+        }
+    }
+
+    /**
+     * Animations are held in the heap while they fit in what is left of the limit, and the frames of all of them are
+     * the same wherever they are.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenOnlySomeAnimationsFit_holdsThoseAndKeepsTheirFrames() throws Exception {
+        try (final var model = read(HEADER + THREE_ANIMATIONS)) {
+            USDASceneBuilder.build(model, SOME_FIT_BYTES, VertexFrameStore.PAGE_SIZE);
+
+            try (final var scene = model.getScene()) {
+                final var animations = scene.getVertexAnimations();
+                assertEquals(List.of(true, false, true),
+                        animations.stream().map(VertexAnimation::isInMemory).toList());
+                assertArrayEquals(new float[]{0.0f, 0.0f, 2.0f, 1.0f, 0.0f, 2.0f, 0.0f, 1.0f, 2.0f},
+                        positions(animations.get(0), SECOND_SECONDS));
+                assertArrayEquals(new float[]{0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f},
+                        positions(animations.get(1), 1.0));
+                assertArrayEquals(new float[]{0.0f, 0.0f, 3.0f, 1.0f, 0.0f, 3.0f, 0.0f, 1.0f, 3.0f},
+                        positions(animations.get(2), 0.0));
+            }
+        }
+    }
+
+    /**
+     * Each animation is named as its node and its times are in seconds from the start of the layer, whose animation
+     * has no channels and the duration of the layer.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenOnlyVerticesAreAnimated_givesSecondsAndAnimationWithoutChannels() throws Exception {
+        try (final var model = build(HEADER + animatedMesh("mesh", POINT_SAMPLES + "\n" + NORMAL_SAMPLES))) {
+            final var scene = model.getScene();
+            final var animation = scene.getVertexAnimations().getFirst();
+
+            assertEquals("mesh", animation.getName());
+            assertEquals(2, animation.getPositionFrameCount());
+            assertEquals(FIRST_SECONDS, animation.getPositionTime(0), TOLERANCE);
+            assertEquals(SECOND_SECONDS, animation.getPositionTime(1), TOLERANCE);
+            assertEquals(0.0, animation.getNormalTime(0), TOLERANCE);
+            assertEquals(DURATION, animation.getNormalTime(1), TOLERANCE);
+            assertEquals(1, scene.getAnimations().size());
+            assertTrue(scene.getAnimations().getFirst().getChannels().isEmpty());
+            assertEquals(DURATION, scene.getAnimations().getFirst().getDuration(), TOLERANCE);
+        }
+    }
+
+    /**
+     * A mesh of a skeleton root without skin nor blend shapes can have a vertex animation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenAnimatedMeshOfSkeletonRootIsRigid_givesVertexAnimation() throws Exception {
+        try (final var model = build(skinned("", animatedMesh("mesh", POINT_SAMPLES)))) {
+            assertSame(model.getScene().getVertexAnimations().getFirst(),
+                    model.getBinding(0).deformation().animation());
+        }
+    }
+
+    /**
+     * A skinned mesh cannot have a vertex animation, and no temporary file is left, also when the frames had been
+     * handed over to a store.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenSkinnedMeshHasVertexAnimation_throwsGeometryDataException() throws Exception {
+        final var text = skinned("", SKINNED_MESH.replace("uniform token[] skel:joints",
+                POINT_SAMPLES + "\n        uniform token[] skel:joints"));
+
+        for (final var limit : new long[]{0L, TWO_FRAMES_BYTES}) {
+            final var message = vertexFailure(text, limit);
+
+            assertTrue(message.contains("/root/mesh"), message);
+            assertTrue(message.contains("skin or blend shapes"), message);
+        }
+    }
+
+    /**
+     * A mesh with blend shapes cannot have a vertex animation, and no temporary file is left.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenMorphedMeshHasVertexAnimation_throwsGeometryDataException() throws Exception {
+        final var text = skinned("", MORPHED_MESH.replace("uniform token[] skel:blendShapes",
+                POINT_SAMPLES + "\n        uniform token[] skel:blendShapes"));
+
+        final var message = vertexFailure(text, 0L);
+
+        assertTrue(message.contains("/root/mesh"), message);
+        assertTrue(message.contains("skin or blend shapes"), message);
+    }
+
+    /**
+     * Time codes that are different but give the same seconds are rejected.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenTimeCodesGiveTheSameSeconds_throwsGeometryDataException() throws Exception {
+        final var header = HEADER.replace("startTimeCode = 10", "startTimeCode = -100");
+        final var samples = "{1: [(0, 0, 0), (1, 0, 0), (0, 1, 0)], "
+                + "1.0000000000000002: [(0, 0, 1), (1, 0, 1), (0, 1, 1)]}";
+
+        for (final var attribute : List.of("point3f[] points", "normal3f[] normals")) {
+            final var message = vertexFailure(header + animatedMesh("mesh", attribute + ".timeSamples = " + samples),
+                    0L);
+
+            assertTrue(message.contains("/mesh"), message);
+            assertTrue(message.contains("finite and increasing in seconds"), message);
+        }
+    }
+
+    /**
+     * A negative limit of memory and a cache smaller than a page are not valid.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenLimitOrCacheAreWrong_throwsIllegalArgumentException() throws Exception {
+        final var before = temporaryFiles().size();
+        try (final var model = read(HEADER + animatedMesh("mesh", POINT_SAMPLES))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> USDASceneBuilder.build(model, -1L, VertexFrameStore.PAGE_SIZE));
+            assertThrows(IllegalArgumentException.class,
+                    () -> USDASceneBuilder.build(model, 0L, VertexFrameStore.PAGE_SIZE - 1L));
+            assertNull(model.getScene());
+        }
+        assertEquals(before, temporaryFiles().size());
+    }
+
+    /**
+     * The frames of a model are used once, so its scene cannot be built again.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void build_whenFramesHaveBeenUsed_throwsIllegalStateException() throws Exception {
+        try (final var model = build(HEADER + animatedMesh("mesh", POINT_SAMPLES))) {
+            assertThrows(IllegalStateException.class, () -> USDASceneBuilder.build(model));
+        }
+    }
+
+    /**
+     * The memory of an animation is 12 bytes for each element of each frame of its points and normals.
+     */
+    @Test
+    void memoryOf_whenFramesFitInArrays_givesTheirBytes() {
+        final var points = List.of(new USDAModel.Frame(0.0, 0L, 3L), new USDAModel.Frame(1.0, 36L, 3L));
+        final var normals = List.of(new USDAModel.Frame(0.0, 72L, 3L), new USDAModel.Frame(1.0, 108L, 3L));
+
+        assertEquals(POINTS_AND_NORMALS_BYTES, USDASceneBuilder.memoryOf(points, normals));
+        assertEquals(TWO_FRAMES_BYTES, USDASceneBuilder.memoryOf(List.of(), normals));
+    }
+
+    /**
+     * A frame with more values than an array can have cannot be held in the heap.
+     */
+    @Test
+    void memoryOf_whenAFrameDoesNotFitInAnArray_givesMinusOne() {
+        final var frames = List.of(new USDAModel.Frame(0.0, 0L, TOO_MANY_ELEMENTS));
+
+        assertEquals(-1L, USDASceneBuilder.memoryOf(frames, List.of()));
+        assertEquals(-1L, USDASceneBuilder.memoryOf(List.of(), frames));
+    }
+
+    /**
      * Gives a layer with a skeleton root, which has a skeleton with the joints {@code a} and {@code a/b}, one unit
      * apart in Y, and an animation.
      *
@@ -985,6 +1281,76 @@ class USDASceneBuilderTest {
                 %s
                 }
                 """, IDENTITY, ABOVE, animation, meshes);
+    }
+
+    /**
+     * Gives a triangle mesh with normals and some animated attributes.
+     *
+     * @param name    name of the mesh.
+     * @param samples lines with the time samples.
+     * @return text of the mesh.
+     */
+    private static String animatedMesh(final String name, final String samples) {
+        return String.format("""
+                    def Mesh "%s"
+                    {
+                        int[] faceVertexCounts = [3]
+                        int[] faceVertexIndices = [0, 1, 2]
+                        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1)]
+                        %s
+                    }
+                """, name, samples);
+    }
+
+    /**
+     * Gets the positions of the points of a triangle at a time.
+     *
+     * @param animation animation of the positions of three points.
+     * @param time      time in seconds.
+     * @return the positions.
+     */
+    private static float[] positions(final VertexAnimation animation, final double time) {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[TRIANGLE_VALUES]);
+        chunk.setVertexAnimation(new VertexAnimationBinding(animation, new int[]{0, 1, 2},
+                animation.getNormalFrameCount() > 0 ? new int[]{0, 1, 2} : null));
+        final var result = new float[TRIANGLE_VALUES];
+        new ChunkVertexAnimator().animate(chunk, time, result, 0, null, 0);
+        return result;
+    }
+
+    /**
+     * Builds the scene of a layer that is expected to fail, and checks that no temporary file is left.
+     *
+     * @param text  text of the layer.
+     * @param limit limit of memory of the vertex animations.
+     * @return message of the failure.
+     * @throws Exception if the layer cannot be read.
+     */
+    private static String vertexFailure(final String text, final long limit) throws Exception {
+        final var before = temporaryFiles().size();
+        final String message;
+        try (final var model = read(text)) {
+            message = assertThrows(GeometryDataException.class,
+                    () -> USDASceneBuilder.build(model, limit, VertexFrameStore.PAGE_SIZE)).getMessage();
+            assertNull(model.getScene());
+        }
+        assertEquals(before, temporaryFiles().size());
+        return message;
+    }
+
+    /**
+     * Gets the temporary files of the staged data that exist.
+     *
+     * @return names of the files.
+     * @throws IOException if the folder cannot be listed.
+     */
+    private static List<String> temporaryFiles() throws IOException {
+        try (final var files = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {
+            return files.map(path -> path.getFileName().toString())
+                    .filter(name -> name.startsWith("irurueta-json-")).toList();
+        }
     }
 
     /**

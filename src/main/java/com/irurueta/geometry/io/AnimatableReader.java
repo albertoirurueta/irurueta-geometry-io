@@ -59,6 +59,14 @@ package com.irurueta.geometry.io;
  * with its number of vertices times its number of targets. Which attributes of a target are read, and which errors
  * there are, is documented by each reader.
  * <p>
+ * Only {@link USDZReader} gives vertex animations, which have the positions and normals of the vertices of a mesh at
+ * each of their frames (see {@link Scene#getVertexAnimations()} and {@link DataChunk#getVertexAnimation()}). The
+ * vertices, normals and bounding box of a chunk are then those that the file gives without time, or its first frame. A
+ * {@link ChunkVertexAnimator} computes the chunk at a time in the CPU: a skinning or morphing shader cannot do it,
+ * because each frame has its own values for every vertex. Their frames can be in the heap or in a temporary file, so
+ * the application has to {@linkplain Scene#close() close} a scene that has them; a reader never closes a scene that it
+ * has returned.
+ * <p>
  * A renderer that skins on the GPU can only hold a fixed number of joint matrices for each draw call, so the joints
  * that a chunk uses can be limited with {@link #setMaxJointsInChunk(int)}. There is no limit by default, and then
  * chunks have no joint palette and their joint indices are joints of the skin. With a limit, every skinned chunk has a
@@ -84,7 +92,8 @@ public interface AnimatableReader {
     boolean isAnimationEnabled();
 
     /**
-     * Enables or disables animated reading. Disabling it also discards the scene of the last reading.
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading, without closing
+     * it.
      *
      * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
      * @throws LockedException if a reading is in progress.
@@ -95,7 +104,8 @@ public interface AnimatableReader {
      * Gets the scene of the file. It is null until {@link GeometryReader#read()} returns, and when animated reading is
      * not enabled. Because {@code read()} returns the iterator of the chunks, the scene is available before the first
      * chunk. It is kept after the reading ends and after the reader is closed, until the next call to {@code read()}.
-     * A call to {@code read()} that fails leaves it null.
+     * A call to {@code read()} that fails leaves it null. A scene with vertex animations has to be closed by the
+     * application (see {@link Scene#close()}).
      *
      * @return scene of the last file that has been read, or null.
      */

@@ -1,13 +1,13 @@
 = Scene Hierarchy and Animation
-:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationTarget, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, morph targets with a vertex shader or ChunkMorpher, and a complete Java example.
-:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, COLLADAReader, USDZReader, USD time samples, UsdSkel, AnimationTarget, opacity, horizontal field of view, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS, morph targets, blend shapes, MorphTarget, morph weights, ChunkMorpher, GL_MAX_VERTEX_ATTRIBS
+:description: How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationTarget, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, morph targets with a vertex shader or ChunkMorpher, vertex animations in memory or from disk with ChunkVertexAnimator, and a complete Java example.
+:keywords: irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, COLLADAReader, USDZReader, USD time samples, UsdSkel, AnimationTarget, opacity, horizontal field of view, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS, morph targets, blend shapes, MorphTarget, morph weights, ChunkMorpher, GL_MAX_VERTEX_ATTRIBS, vertex animation, point cache, VertexAnimation, ChunkVertexAnimator, setMaxVertexAnimationMemory, setVertexAnimationCacheSize
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
 A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials,
-the skins, the morph targets and the animations of the file. `GLTFReader`, `COLLADAReader` and `USDZReader` (text
+the skins, the morph targets, the vertex animations and the animations of the file. `GLTFReader`, `COLLADAReader` and `USDZReader` (text
 layers only) do, see
 xref:format-gltf.adoc[], xref:format-collada.adoc[] and xref:format-usdz.adoc#_animated_reading[USD], and so do `BinaryReader` and `JsonReader` with the files of the
 library that were written with a scene, see <<_storing_a_scene>>.
@@ -38,6 +38,10 @@ joint weights and, with a limit of joints, its joint palette.
 | Gives each chunk with the deltas of its morph targets and, in the pose, the weights of each node. It can apply them on
 the CPU (`ChunkMorpher`).
 | Adds the weighted deltas to the base shape, before skinning, see <<_morph_targets>>.
+
+| Gives the positions and normals of a chunk with a vertex animation at a time (`ChunkVertexAnimator`), from frames in
+the heap or on disk.
+| Uploads them to a dynamic buffer in each frame and closes the scene, see <<_vertex_animations>>.
 
 | Computes the global matrix and the normal matrix of every node, the view and projection matrices of the cameras, and
 the current colours and visibility (`ScenePose`).
@@ -100,6 +104,28 @@ classDiagram
         getMaterials() List
         getMaterialIndex(Material) int
         getSkins() List
+        getVertexAnimations() List
+        close()
+    }
+    class VertexAnimation {
+        getName() String
+        getPositionFrameCount() int
+        getPositionTime(int) double
+        getNormalFrameCount() int
+        isInMemory() boolean
+    }
+    class VertexAnimationBinding {
+        getAnimation() VertexAnimation
+        getPositionElements() int[]
+        getNormalElements() int[]
+    }
+    class VertexFrames {
+        &lt;&lt;interface&gt;&gt;
+        read(int, int[], int[], float[])
+    }
+    class ChunkVertexAnimator {
+        setInterpolation(Interpolation)
+        animate(DataChunk, double, float[], int, float[], int)
     }
     class SceneSkin {
         getName() String
@@ -190,6 +216,7 @@ classDiagram
         getJointPalette() int[]
         getJointCount() int
         getMorphTargets() List
+        getVertexAnimation() VertexAnimationBinding
     }
     class ChunkSkinner {
         skin(DataChunk, ScenePose, float[], int, float[], int)
@@ -222,12 +249,19 @@ classDiagram
     DataChunk "1" --> "0..*" MorphTarget
     ChunkMorpher ..> DataChunk : reads
     ChunkMorpher ..> ScenePose : reads
+    Scene "1" --> "0..*" VertexAnimation
+    VertexAnimation "1" --> "1..2" VertexFrames
+    DataChunk "1" --> "0..1" VertexAnimationBinding
+    VertexAnimationBinding "0..*" --> "1" VertexAnimation
+    ChunkVertexAnimator ..> DataChunk : reads
 ....
 
 == Scene and nodes
 
 A `Scene` is immutable and can be shared by several threads. It is held in the heap: its size grows with the number of
-nodes, joints of skins and morph weights, not with the number of vertices or faces, which are still read in chunks.
+nodes, joints of skins and morph weights, not with the number of vertices or faces, which are still read in chunks. The
+exception are the frames of <<_vertex_animations,vertex animations>>, which are held in the heap only up to a limit; a
+scene that has them must be closed.
 
 * Nodes are numbered from 0 to `getNodeCount() - 1`, and *a parent always has a lower index than its children*.
   `getNodes()` gives them all and `getRootNodes()` those without a parent.
@@ -860,6 +894,182 @@ A static reading does not change. Reading the targets costs most with faces in r
 longer; that reading also completes with `-Xmx128m` (peak heap 123 MB). Each row of the random order and of the animated
 reading is a single run, and the static reading in order is 3 runs. The speed of morphing on the CPU, the writing of files
 and the disk used by temporary files were not measured, nor other numbers of targets.
+
+== Vertex animations
+
+A vertex animation gives the position of every point of a mesh, and optionally its normal, at each of a list of frames. It
+is what a cloth or fluid simulation or a cached deformation produces, which neither bones nor morph targets describe.
+`USDZReader` reads them from the time samples of `points` and `normals` of USD
+(xref:format-usdz.adoc#_vertex_animations[what is read]), and it is the only reader that does. With animated reading
+disabled they are ignored, and chunks have the default values, or those of the earliest sample.
+
+=== Types
+
+[cols="2,3", options="header"]
+|===
+| Type | Content
+
+| `VertexAnimation`
+| A name, the times in seconds of the frames of positions and those of normals (either can be missing, not both) and
+`isInMemory()`, true only if all its frames are held in the heap. `Scene.getVertexAnimations()` gives those of a scene.
+
+| `VertexAnimationBinding`
+| `DataChunk.getVertexAnimation()` (`isVertexAnimationAvailable()`): the animation of the chunk, the point of the mesh of
+each of its vertices (`getPositionElements()`) and, if normals are animated, the normal of each one
+(`getNormalElements()`).
+
+| `VertexFrames`
+| Where the values of the frames come from. Applications that build scenes by code implement it to provide their own.
+
+| `ChunkVertexAnimator`
+| Computes the positions and normals of a chunk at a time, on the CPU.
+|===
+
+Frames are kept *once for each mesh*, in the order of its points, and each chunk only has the numbers of its points. So
+frames are not repeated by the vertices that a mesh repeats, and the pieces of a mesh divided into several chunks have no
+gaps at any time.
+
+The chunk has the positions of the default value of `points`, or of the earliest sample, and their bounding box. A
+deformed mesh can go out of that box, so do not use it to cull an animated chunk. Positions and normals computed at a time
+are in the *space of the mesh*, so the matrix of the node still applies to them.
+
+=== The loop of a renderer
+
+Create one dynamic buffer (`GL_DYNAMIC_DRAW`) for the positions, and another for the normals, of each animated chunk.
+For each frame, compute them and upload them with `glBufferSubData`:
+
+[source,java]
+----
+reader.setAnimationEnabled(true);
+final var iterator = reader.read();
+try (final var scene = reader.getScene()) {                 // closes the vertex animations when playing ends
+    final var chunks = new ArrayList<DataChunk>();
+    while (iterator.hasNext()) {
+        chunks.add(iterator.next());
+    }
+    final var animator = new ChunkVertexAnimator();          // one for each thread
+    animator.setInterpolation(AnimationChannel.Interpolation.LINEAR);   // the default, or STEP
+    final var duration = scene.getAnimations().get(0).getDuration();
+    var positions = new float[0];
+    var normals = new float[0];
+
+    while (playing()) {
+        final var time = PlaybackMode.LOOP.toAnimationTime(elapsedSeconds(), duration);
+        for (final var chunk : chunks) {
+            if (!chunk.isVertexAnimationAvailable()) {
+                continue;                                    // upload its data only once
+            }
+            final var length = chunk.getVerticesCoordinatesData().length;
+            if (positions.length < length) {
+                positions = new float[length];
+                normals = new float[length];
+            }
+            final var hasNormals = chunk.getNormalsData() != null;
+            animator.animate(chunk, time, positions, 0, hasNormals ? normals : null, 0);
+            upload(chunk, positions, hasNormals ? normals : null);
+        }
+        draw();                                              // with the matrix of the node of each chunk
+    }
+}
+----
+
+Here `playing`, `elapsedSeconds`, `upload` and `draw` are of the application.
+
+* Times before the first frame give the first one, and after the last one the last one.
+* `LINEAR`, the default as in USD, interpolates two frames, and normalises interpolated normals. `STEP` holds the earlier
+  frame. The choice is made when evaluating because in USD it is a setting of the stage, not of the file.
+* Normals are not computed: if only the points are animated, the normals of the chunk are copied as they are.
+* A chunk without a vertex animation gives a copy of its data.
+* `animate` checks its arguments before writing anything, and its only allocation is a buffer that grows. Reading the
+  frames from disk can allocate.
+
+*A skinning shader cannot do this.* A skinned or morphed mesh is a small set of base data and a few numbers that change in
+each frame. A vertex animation has a new position for every point in every frame, which is as much data as the mesh for
+each frame, possibly more than the GPU or the heap can hold. So the positions are computed on the CPU and uploaded.
+
+=== Memory limit and cache
+
+Frames are held in the heap while they fit in a limit, and are otherwise read from a temporary file through a cache. Both
+give *exactly the same results*.
+
+[source,java]
+----
+reader.setMaxVertexAnimationMemory(512L * 1024 * 1024);   // 0 to always read from disk
+reader.setVertexAnimationCacheSize(128L * 1024 * 1024);   // at least USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE
+----
+
+* Each point, and each normal, takes 12 bytes in each frame. An animation of 1 million points with normals and 30 frames
+  takes 720 MB.
+* The limit is for *all the vertex animations of a scene*, by default a quarter of `Runtime.maxMemory()`. Animations are
+  held in the order of the file while they fit in what is left of it. `VertexAnimation.isInMemory()` says which ones are.
+* The cache is shared by the animations on disk, by default a sixteenth of `Runtime.maxMemory()` and at least one page of
+  65532 bytes. It is not part of the limit, and its memory is only taken as it is used.
+* The cache has pages of the file, not whole frames, so it works when a frame is larger than the cache. When it can hold
+  more frames than the two being interpolated, a miss also loads the same page of the next ones (after the last one, the
+  first one, for loops).
+
+*Choose the cache* so that it holds at least the two frames in use of all the animations on disk: `2 * 12 * (points +
+normals)` bytes, 48 MB for 1 million points with normals. A smaller cache works, and in a mesh whose neighbouring faces
+are together costs little. With *faces in random order* it costs a lot: the points of each chunk are spread over the
+whole frame, so every chunk reads every page of the two frames again, and the time of a frame grows with the *square* of
+the size of the mesh.
+
+An I/O error while reading frames from disk is an `UncheckedIOException`, so a renderer that plays from memory needs no
+`catch`.
+
+=== Closing the scene
+
+A scene with vertex animations must be closed: `Scene` is `AutoCloseable`.
+
+* `close()` ends the use of its vertex animations, *in memory or not*, so that an application behaves the same in both
+  cases: evaluating them afterwards is an `IllegalStateException`. It deletes the temporary file. The rest of the scene
+  still works, and closing twice does nothing.
+* A reader never closes a scene that it has returned: not in `close()`, in the next `read()` or in
+  `setAnimationEnabled(false)`. Closing the reader does not stop playing. A `read()` that fails closes what it was
+  building.
+* The temporary file is also marked to be deleted when the JVM exits, for a scene that is never closed.
+* Scenes built by the same `Scene.Builder` share their vertex animations, so closing one closes them for all.
+* Writers do not store vertex animations: they report `VERTEX_ANIMATIONS` as lost and write the positions of the chunks
+  (xref:conversion.adoc#_features_of_a_scene[features of a scene]). `ChunkSimplifier`, `applyTransform()` and
+  `withTransformApplied()` remove them from chunks.
+
+A scene and its chunks can be shared by several threads, each with its own `ChunkVertexAnimator`.
+
+=== Memory and speed of vertex animations
+
+Measured with JDK 21 on an Apple silicon Mac (10 cores, 32 GB) on generated USDA grids with points and vertex normals in
+30 frames, and chunks of at most 65535 vertices. `random` has the faces permuted, which repeats about 4 times more vertices
+in the chunks. Reading and keeping no chunks, with `-Xmx200m`, completed for all of them (peak heap 13 to 47 MB):
+
+[cols="3,1,1,2", options="header"]
+|===
+| Mesh and layer | Chunks / vertices | Reading (s) | Heap to keep all chunks
+
+| 1 million points, in order, 1.2 GB | 16 / 1.0 million | 5 to 10 | 84 MB
+| 1 million points, random, 1.2 GB | 60 / 3.9 million | 10 to 11 | 207 MB
+| 2 million points, in order, 2.5 GB | 31 / 2.0 million | 10 to 19 | 161 MB
+| 2 million points, random, 2.5 GB | 121 / 7.9 million | 21 to 24 | 412 MB
+|===
+
+Keeping the chunks is what a renderer that uploads them and evaluates them in each frame does, and it is their memory, not
+that of the frames, that does not fit in 200 MB for the random meshes. Median time in milliseconds to evaluate all the
+chunks at one time, halfway between two frames, playing forwards and jumping to random times (the two were alike), with a
+heap of 2 GB (8 GB in memory) and the temporary file in the file cache of the system:
+
+[cols="3,1,1,1,1", options="header"]
+|===
+| Frames | 1 M in order | 1 M random | 2 M in order | 2 M random
+
+| In memory | 8 | 80 | 18 | 184
+| Disk, cache of one page (64 KB) | 14 | 250 | 34 | 810 to 900
+| Disk, cache of 12.5 MB | 17 | 280 | 34 | 955
+| Disk, cache of 100 MB | 13 to 19 | 105 | 32 | 262
+| Disk, cache of 512 MB | 14 | 108 | 28 to 45 | 270
+|===
+
+With faces in order, and with a cache that holds two frames, doubling the points about doubles the time. With faces in
+random order and a smaller cache it multiplies it by more than 3, as explained above. With `-Xmx200m` and the 2 million
+point mesh in order, whose chunks leave little free heap, a frame took 63 to 84 ms instead of 34 ms.
 
 == Animations and channels
 
@@ -1513,7 +1723,7 @@ each channel was last evaluated and a pose computes its matrices lazily, so use 
 
 Memory::
 The scene, its animations and the poses are held in the heap. Keyframes take about twice their size in `double` values,
-whatever the size of the chunks. A pose holds 42 `double` values, two `int` and three `boolean` for each node, 2 `double`
+whatever the size of the chunks. The frames of vertex animations are limited as said in <<_memory_limit_and_cache>>. A pose holds 42 `double` values, two `int` and three `boolean` for each node, 2 `double`
 values for each morph target of each node, 6 `double`
 values for each camera and 17 `double` values and 6 `boolean` for each material, and the scene keeps the rest colours and
 opacities of each material, plus 32 `double` values to compute joint matrices. The scene keeps 16 `double` values for each joint of each
@@ -1625,6 +1835,22 @@ do not. There is no COLLADA writer.
 | `ChunkMorpher`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ChunkMorpher.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ChunkMorpher.html[Javadoc]
+
+| `VertexAnimation`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/VertexAnimation.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/VertexAnimation.html[Javadoc]
+
+| `VertexAnimationBinding`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/VertexAnimationBinding.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/VertexAnimationBinding.html[Javadoc]
+
+| `VertexFrames`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/VertexFrames.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/VertexFrames.html[Javadoc]
+
+| `ChunkVertexAnimator`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ChunkVertexAnimator.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ChunkVertexAnimator.html[Javadoc]
 
 | `DataChunk`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]

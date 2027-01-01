@@ -52,6 +52,10 @@ import java.util.List;
  * shape, so the error of a morphed shape can be larger, and details that only a target gives to a flat area of the base
  * shape can be lost.
  * <p>
+ * <b>Vertex animations.</b> Simplified chunks lose their vertex animation, because their vertices are not points of the
+ * animated mesh any more. The surface is the one of the coordinates of the chunks. Chunks that are not simplified, such
+ * as those of points or lines, are returned as they are and keep it.
+ * <p>
  * <b>Stop conditions.</b> At least one of the target ratio, the target number of triangles, the maximum error or the
  * maximum relative error must be set. When both targets are set, the one resulting in the larger number of triangles
  * applies. When both maximum errors are set, the smaller distance applies. When targets and errors are set, the

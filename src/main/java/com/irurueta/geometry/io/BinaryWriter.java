@@ -354,6 +354,7 @@ public class BinaryWriter extends GeometryWriter {
      */
     private void reportLostFeatures(final DataChunk chunk) throws LostDataException, IOException {
         throwPendingLoss();
+        reportLostVertexAnimation(chunk);
         final var lossy = version == VERSION_2 ? LOST_IN_VERSION_2 : LOST_IN_VERSION_3;
         for (final var feature : GeometryFeatures.of(chunk)) {
             if (lossy.contains(feature)) {

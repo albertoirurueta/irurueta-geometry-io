@@ -126,6 +126,7 @@ classDiagram
         float[] jointWeights
         int[] jointPalette
         List~MorphTarget~ morphTargets
+        VertexAnimationBinding vertexAnimation
     }
     class MorphTarget {
         String name
@@ -244,6 +245,11 @@ xref:animations.adoc#_joint_palettes[joint palettes].
 xref:animations.adoc#_morph_targets[morph targets].
 | `GLTFReader`, `COLLADAReader`, `USDZReader`, `BinaryReader` and `JsonReader` with animated reading (`targets`).
 
+| `getVertexAnimation()`
+| `VertexAnimationBinding` of the chunk, `null` if not available (`isVertexAnimationAvailable()`), see
+xref:animations.adoc#_vertex_animations[vertex animations].
+| `USDZReader` with animated reading.
+
 | `getMinX()` ... `getMaxZ()`
 | Local bounding box of the vertices (of the bind shape for a skinned chunk, and of the base shape for a morphed one).
 | All readers.
@@ -282,7 +288,7 @@ object you give it. A reader that flattens a hierarchy calls `applyTransform()`,
 * sets the normals to `null` if the transformation is degenerate;
 * clears the transform. The data is not changed when there is no transform;
 * always clears the node (`getNode()`), because the vertices are no longer in its space, and for the same reason removes
-  the skin, the joint indices, the joint weights, the joint palette and the morph targets.
+  the skin, the joint indices, the joint weights, the joint palette, the morph targets and the vertex animation.
 
 The bounding boxes that writers store for the whole file (the global box of binary v3, and the `minCorner` and
 `maxCorner` of JSON) use the eight transformed corners of the box of a chunk that has a transform.
@@ -505,5 +511,5 @@ N_s = \frac{2}{r^4} - 2
   read and write each supported format; xref:format-json.adoc[] — how to write and read JSON (version 2 by default); xref:format-gltf.adoc[] — how to write and read glTF (`.glb`, `.gltf`); xref:format-3mf.adoc[] — how to write and read 3MF (`.3mf`); xref:format-3ds.adoc[] — how to read 3DS (`.3ds`); xref:format-off.adoc[], xref:format-vtk.adoc[], xref:format-collada.adoc[], xref:format-dxf.adoc[], xref:format-x3d.adoc[] and xref:format-splats.adoc[] — how to read OFF, VTK, COLLADA, DXF, VRML and X3D and Gaussian splats, and write OFF, VTK, `.splat` and SPZ; xref:format-usdz.adoc[] — how to write USDZ, USDA and USDC and read static USDA files; xref:format-xyz.adoc[], xref:format-pcd.adoc[], xref:format-las.adoc[] and xref:format-e57.adoc[] — how to read and write point clouds.
 * xref:conversion.adoc[] — what each conversion keeps and loses, and how writers report lost data.
 * xref:simplification.adoc[] — how to reduce the number of triangles of a mesh, on its own or while converting.
-* xref:animations.adoc[] — how to keep the node hierarchy of a glTF, COLLADA or USD file, play and blend its animations, use its cameras, material colours and node visibility, deform skinned and morphed meshes, and draw them in a renderer.
+* xref:animations.adoc[] — how to keep the node hierarchy of a glTF, COLLADA or USD file, play and blend its animations, use its cameras, material colours and node visibility, deform skinned and morphed meshes, play vertex animations, and draw them in a renderer.
 * xref:reference.adoc[] — links to the reports generated for this project's build.

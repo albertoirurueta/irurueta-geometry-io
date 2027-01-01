@@ -20,17 +20,20 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.Transform4x4;
 import com.irurueta.geometry.io.internal.core.GeometryFormatDetector;
 import com.irurueta.geometry.io.internal.usd.USDASceneReader;
+import com.irurueta.statistics.UniformRandomizer;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
 import java.util.regex.Matcher;
@@ -42,12 +45,16 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -57,6 +64,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -736,6 +744,260 @@ class USDZReaderTest {
      * Position of the translation in Z of a column-major matrix.
      */
     private static final int TRANSLATION_Z = 14;
+
+    /**
+     * Animated layer with a mesh whose points are only given by samples, out of order, and whose normals have a
+     * default value.
+     */
+    private static final String VERTEX_ANIMATED_LAYER = """
+            #usda 1.0
+            (
+                timeCodesPerSecond = 10
+            )
+
+            def Mesh "mesh"
+            {
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0, 1, 2]
+                point3f[] points.timeSamples = {10: [(0, 0, 3), (2, 0, 3), (0, 2, 3)],
+                        0: [(0, 0, 1), (1, 0, 1), (0, 1, 1)]}
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1)]
+            }
+            """;
+
+    /**
+     * Layer with a mesh whose points have a default value and samples.
+     */
+    private static final String DEFAULT_AND_SAMPLES_LAYER = """
+            #usda 1.0
+
+            def Mesh "mesh"
+            {
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0, 1, 2]
+                point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                point3f[] points.timeSamples = {0: [(0, 0, 5), (1, 0, 5), (0, 1, 5)]}
+            }
+            """;
+
+    /**
+     * Mesh with animated points and no face that can be drawn, so that a layer with it alone gives no chunk.
+     */
+    private static final String ANIMATED_WITHOUT_TRIANGLES = """
+            #usda 1.0
+
+            def Mesh "mesh"
+            {
+                int[] faceVertexCounts = [2]
+                int[] faceVertexIndices = [0, 1]
+                point3f[] points.timeSamples = {0: [(0, 0, 0), (1, 0, 0)], 10: [(0, 0, 1), (1, 0, 1)]}
+            }
+            """;
+
+    /**
+     * Time in seconds between the two frames of the layer with a vertex animation.
+     */
+    private static final double MIDDLE_TIME = 0.5;
+
+    /**
+     * Positions of the first frame of the layer with a vertex animation.
+     */
+    private static final float[] FIRST_FRAME = {0, 0, 1, 1, 0, 1, 0, 1, 1};
+
+    /**
+     * Positions between the two frames of the layer with a vertex animation.
+     */
+    private static final float[] MIDDLE_FRAME = {0, 0, 2, 1.5f, 0, 2, 0, 1.5f, 2};
+
+    /**
+     * Height in Z of the only sample of the layer with default points.
+     */
+    private static final float SAMPLE_HEIGHT = 5.0f;
+
+    /**
+     * Number of parts of the maximum heap of which one is the default limit of memory of vertex animations.
+     */
+    private static final int MEMORY_HEAP_DIVISOR = 4;
+
+    /**
+     * Number of parts of the maximum heap of which one is the default size of the cache of vertex animations.
+     */
+    private static final int CACHE_HEAP_DIVISOR = 16;
+
+    /**
+     * Animated layer written by hand with a quad and a triangle, whose points and normals by corner are animated at
+     * their own times, from time code 12 at 30 codes per second, under a translated node.
+     */
+    private static final String AUTHORED_VERTEX_ANIMATION_FILE = "usd/authored-vertex-animation.usda";
+
+    /**
+     * Point of each corner of the faces of the authored vertex animation.
+     */
+    private static final int[] AUTHORED_CORNER_POINTS = {0, 1, 2, 3, 1, 4, 2};
+
+    /**
+     * Times in seconds at which the authored vertex animation is evaluated: before, at and between its samples, and
+     * after them. Points have samples at 0, 1 and 2 seconds, and normals at 0.5 and 1.5.
+     */
+    private static final double[] AUTHORED_TIMES = {-1.0, 0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 5.0};
+
+    /**
+     * Points of the authored vertex animation at 0 seconds.
+     */
+    private static final float[] AUTHORED_POINTS_0 = {0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0, 4, 1, 0};
+
+    /**
+     * Points of the authored vertex animation at 0.25 seconds, interpolated linearly.
+     */
+    private static final float[] AUTHORED_POINTS_QUARTER =
+            {0, 0, 0.25f, 2, 0, 0.5f, 2, 2, 0.75f, 0, 2, 1, 4, 1, 1.25f};
+
+    /**
+     * Points of the authored vertex animation at 0.5 seconds, interpolated linearly.
+     */
+    private static final float[] AUTHORED_POINTS_HALF = {0, 0, 0.5f, 2, 0, 1, 2, 2, 1.5f, 0, 2, 2, 4, 1, 2.5f};
+
+    /**
+     * Points of the authored vertex animation at 1 second.
+     */
+    private static final float[] AUTHORED_POINTS_1 = {0, 0, 1, 2, 0, 2, 2, 2, 3, 0, 2, 4, 4, 1, 5};
+
+    /**
+     * Points of the authored vertex animation at 1.5 seconds, interpolated linearly.
+     */
+    private static final float[] AUTHORED_POINTS_ONE_AND_HALF = {0, 0, 0, 3, 0, 2, 3, 3, 3, 0, 3, 2, 6, 1, 1};
+
+    /**
+     * Points of the authored vertex animation at 2 seconds.
+     */
+    private static final float[] AUTHORED_POINTS_2 = {0, 0, -1, 4, 0, 2, 4, 4, 3, 0, 4, 0, 8, 1, -3};
+
+    /**
+     * Normals of the corners of the authored vertex animation at 0.5 seconds.
+     */
+    private static final float[] AUTHORED_NORMALS_FIRST =
+            {0, 0, 1, 1, 0, 0, 0, 1, 0, 0.6f, 0, 0.8f, 0, 0.6f, 0.8f, 0.8f, 0, 0.6f, 0, 0.8f, 0.6f};
+
+    /**
+     * Normals of the corners of the authored vertex animation at 1 second, interpolated linearly and normalised.
+     */
+    private static final float[] AUTHORED_NORMALS_MIDDLE = {0.70710677f, 0, 0.70710677f, 0.70710677f, 0.70710677f, 0,
+            0, 0.70710677f, 0.70710677f, 0.31622777f, 0, 0.9486833f, 0, 0.31622777f, 0.9486833f,
+            0.9486833f, 0, 0.31622777f, 0, 0.9486833f, 0.31622777f};
+
+    /**
+     * Normals of the corners of the authored vertex animation at 1.5 seconds.
+     */
+    private static final float[] AUTHORED_NORMALS_LAST =
+            {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0};
+
+    /**
+     * Points of the authored vertex animation at each of {@link #AUTHORED_TIMES}, interpolated linearly.
+     */
+    private static final float[][] AUTHORED_LINEAR_POINTS = {AUTHORED_POINTS_0, AUTHORED_POINTS_0,
+            AUTHORED_POINTS_QUARTER, AUTHORED_POINTS_HALF, AUTHORED_POINTS_1, AUTHORED_POINTS_ONE_AND_HALF,
+            AUTHORED_POINTS_2, AUTHORED_POINTS_2};
+
+    /**
+     * Points of the authored vertex animation at each of {@link #AUTHORED_TIMES}, holding each sample.
+     */
+    private static final float[][] AUTHORED_HELD_POINTS = {AUTHORED_POINTS_0, AUTHORED_POINTS_0, AUTHORED_POINTS_0,
+            AUTHORED_POINTS_0, AUTHORED_POINTS_1, AUTHORED_POINTS_1, AUTHORED_POINTS_2, AUTHORED_POINTS_2};
+
+    /**
+     * Normals of the authored vertex animation at each of {@link #AUTHORED_TIMES}, interpolated linearly.
+     */
+    private static final float[][] AUTHORED_LINEAR_NORMALS = {AUTHORED_NORMALS_FIRST, AUTHORED_NORMALS_FIRST,
+            AUTHORED_NORMALS_FIRST, AUTHORED_NORMALS_FIRST, AUTHORED_NORMALS_MIDDLE, AUTHORED_NORMALS_LAST,
+            AUTHORED_NORMALS_LAST, AUTHORED_NORMALS_LAST};
+
+    /**
+     * Normals of the authored vertex animation at each of {@link #AUTHORED_TIMES}, holding each sample.
+     */
+    private static final float[][] AUTHORED_HELD_NORMALS = {AUTHORED_NORMALS_FIRST, AUTHORED_NORMALS_FIRST,
+            AUTHORED_NORMALS_FIRST, AUTHORED_NORMALS_FIRST, AUTHORED_NORMALS_FIRST, AUTHORED_NORMALS_LAST,
+            AUTHORED_NORMALS_LAST, AUTHORED_NORMALS_LAST};
+
+    /**
+     * Duration in seconds of the authored vertex animation.
+     */
+    private static final double AUTHORED_DURATION = 2.0;
+
+    /**
+     * Translation in X of the node of the authored vertex animation at 1 second.
+     */
+    private static final float AUTHORED_MIDDLE_TRANSLATION = 5.0f;
+
+    /**
+     * Largest X of the authored vertex animation at rest.
+     */
+    private static final float AUTHORED_REST_MAX_X = 4.0f;
+
+    /**
+     * Seed of the random values.
+     */
+    private static final long SEED = 102L;
+
+    /**
+     * Number of points of each side of the grid that is played from memory and from disk. Each frame takes more than a
+     * page of the cache.
+     */
+    private static final int WAVE_SIDE = 100;
+
+    /**
+     * Number of frames of the grid that is played from memory and from disk.
+     */
+    private static final int WAVE_FRAMES = 8;
+
+    /**
+     * Maximum number of vertices of the chunks of that grid.
+     */
+    private static final int WAVE_CHUNK_VERTICES = 3000;
+
+    /**
+     * Number of points after which the values of that grid repeat, which differ between consecutive frames.
+     */
+    private static final int WAVE_PERIOD = 13;
+
+    /**
+     * Number of bytes of a point or a normal of a frame.
+     */
+    private static final int ELEMENT_BYTES = 12;
+
+    /**
+     * Number of frames that a cache that holds some frames has room for.
+     */
+    private static final int CACHED_FRAMES = 4;
+
+    /**
+     * Size of a cache that holds every frame.
+     */
+    private static final long WHOLE_CACHE = 16L * 1024L * 1024L;
+
+    /**
+     * Number of times at which animations are played forwards, in a loop and at random.
+     */
+    private static final int PLAYED_TIMES = 40;
+
+    /**
+     * Number of points of each side of a grid with more vertices than a chunk of 16-bit indices holds.
+     */
+    private static final int LARGE_SIDE = 300;
+
+    /**
+     * Number of frames of the large grid, one per second.
+     */
+    private static final int LARGE_FRAMES = 3;
+
+    /**
+     * Number of different speeds of the columns of the large grid.
+     */
+    private static final int LARGE_SPEEDS = 5;
+
+    /**
+     * Times in seconds at which the large grid is evaluated.
+     */
+    private static final double[] LARGE_TIMES = {0.0, 0.5, 1.25, 2.0, 3.0};
 
     /**
      * Folder for the files that tests create.
@@ -2526,9 +2788,9 @@ class USDZReaderTest {
 
         final var points = "point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]";
         assertUnsupported(points, points + "\npoint3f[] points.timeSamples = {0: [(0, 0, 0)]}",
-                "/root/mesh", "points");
+                "/root/mesh", "'points' has a sample with 1 elements");
         assertUnsupported("normal3f[] normals =", "normal3f[] normals.timeSamples = {0: [(0, 0, 1)]}\n"
-                + "normal3f[] normals =", "/root/mesh", "normals");
+                + "normal3f[] normals =", "/root/mesh", "'normals' has a sample with 1 elements");
         assertUnsupported("int[] faceVertexCounts =", "int[] faceVertexCounts.timeSamples = {0: [3]}\n"
                 + "int[] faceVertexCounts =", "/root/mesh", "faceVertexCounts");
         assertUnsupported("int[] faceVertexIndices =", "int[] faceVertexIndices.timeSamples = {0: [0, 1, 2]}\n"
@@ -2622,6 +2884,860 @@ class USDZReaderTest {
                 }
             }
         }
+    }
+
+    /**
+     * Checks that the default limit of memory and size of the cache of vertex animations depend on the heap.
+     */
+    @Test
+    void constructor_whenCreated_hasVertexAnimationSettingsOfTheHeap() {
+        final var reader = new USDZReader();
+
+        final var heap = Runtime.getRuntime().maxMemory();
+        assertEquals(heap / MEMORY_HEAP_DIVISOR, reader.getMaxVertexAnimationMemory());
+        assertEquals(Math.max(USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE, heap / CACHE_HEAP_DIVISOR),
+                reader.getVertexAnimationCacheSize());
+    }
+
+    /**
+     * Checks that a limit of memory of zero or more is kept.
+     *
+     * @param limit limit of memory.
+     * @throws LockedException never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(longs = {0L, 1L, Long.MAX_VALUE})
+    void setMaxVertexAnimationMemory_whenValid_isKept(final long limit) throws LockedException {
+        final var reader = new USDZReader();
+
+        reader.setMaxVertexAnimationMemory(limit);
+
+        assertEquals(limit, reader.getMaxVertexAnimationMemory());
+    }
+
+    /**
+     * Checks that a negative limit of memory is rejected.
+     */
+    @Test
+    void setMaxVertexAnimationMemory_whenNegative_throwsIllegalArgumentException() {
+        final var reader = new USDZReader();
+        final var limit = reader.getMaxVertexAnimationMemory();
+
+        assertThrows(IllegalArgumentException.class, () -> reader.setMaxVertexAnimationMemory(-1L));
+
+        assertEquals(limit, reader.getMaxVertexAnimationMemory());
+    }
+
+    /**
+     * Checks that a cache of one page or more is kept.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void setVertexAnimationCacheSize_whenAtLeastOnePage_isKept() throws LockedException {
+        final var reader = new USDZReader();
+
+        reader.setVertexAnimationCacheSize(USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE);
+
+        assertEquals(USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE, reader.getVertexAnimationCacheSize());
+    }
+
+    /**
+     * Checks that a cache smaller than a page is rejected.
+     */
+    @Test
+    void setVertexAnimationCacheSize_whenSmallerThanPage_throwsIllegalArgumentException() {
+        final var reader = new USDZReader();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> reader.setVertexAnimationCacheSize(USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE - 1));
+    }
+
+    /**
+     * Checks that the limit of memory of vertex animations cannot change while reading.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void setMaxVertexAnimationMemory_whenReading_throwsLockedException() throws Exception {
+        try (var reader = new USDZReader(layer("locked.usda", START + HAND_TRIANGLE))) {
+            reader.read();
+
+            assertThrows(LockedException.class, () -> reader.setMaxVertexAnimationMemory(0L));
+        }
+    }
+
+    /**
+     * Checks that the size of the cache of vertex animations cannot change while reading.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void setVertexAnimationCacheSize_whenReading_throwsLockedException() throws Exception {
+        try (var reader = new USDZReader(layer("locked.usda", START + HAND_TRIANGLE))) {
+            reader.read();
+
+            assertThrows(LockedException.class,
+                    () -> reader.setVertexAnimationCacheSize(USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE));
+        }
+    }
+
+    /**
+     * Checks that a static reading of points that only have samples gives the earliest one, with its bounding box.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenStaticReadingOfSampledPoints_givesEarliestSample() throws Exception {
+        try (var reader = new USDZReader(layer("sampled.usda", VERTEX_ANIMATED_LAYER))) {
+            final var chunk = readAll(reader).getFirst();
+
+            assertArrayEquals(FIRST_FRAME, chunk.getVerticesCoordinatesData(), DELTA);
+            assertEquals(1.0f, chunk.getMinZ(), DELTA);
+            assertEquals(1.0f, chunk.getMaxZ(), DELTA);
+            assertNull(chunk.getVertexAnimation());
+            assertNull(reader.getScene());
+        }
+    }
+
+    /**
+     * Checks that the chunks of points with a default value are at it, in both readings.
+     *
+     * @param animated true for an animated reading.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenPointsHaveDefaultAndSamples_givesDefault(final boolean animated) throws Exception {
+        try (var reader = new USDZReader(layer("default.usda", DEFAULT_AND_SAMPLES_LAYER))) {
+            reader.setAnimationEnabled(animated);
+
+            final var chunk = readAll(reader).getFirst();
+
+            assertArrayEquals(TRIANGLE_POSITIONS, chunk.getVerticesCoordinatesData(), DELTA);
+            assertEquals(0.0f, chunk.getMaxZ(), DELTA);
+            if (animated) {
+                try (var scene = reader.getScene()) {
+                    assertEquals(SAMPLE_HEIGHT, animatedPositions(chunk, 0.0)[2], DELTA);
+                    assertEquals(1, scene.getVertexAnimations().size());
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that an animation within the limit of memory is held in the heap and leaves no temporary file.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimationFitsInMemory_keepsNoTemporaryFile() throws Exception {
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(layer("memory.usda", VERTEX_ANIMATED_LAYER))) {
+            reader.setAnimationEnabled(true);
+
+            final var chunk = readAll(reader).getFirst();
+
+            assertEquals(before, temporaryFiles());
+            try (var scene = reader.getScene()) {
+                assertTrue(scene.getVertexAnimations().getFirst().isInMemory());
+                assertArrayEquals(FIRST_FRAME, chunk.getVerticesCoordinatesData(), DELTA);
+                assertEquals(1.0f, chunk.getMaxZ(), DELTA);
+                assertArrayEquals(MIDDLE_FRAME, animatedPositions(chunk, MIDDLE_TIME), DELTA);
+            }
+        }
+    }
+
+    /**
+     * Checks that an animation of a package over the limit of memory is played from a file until the scene is closed.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAnimationOfPackageIsOverLimit_playsFromFileUntilSceneIsClosed() throws Exception {
+        final var before = temporaryFiles();
+        final DataChunk chunk;
+        final Scene scene;
+
+        try (var reader = new USDZReader(zip("animated.usdz", "animated.usda", VERTEX_ANIMATED_LAYER))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+            reader.setVertexAnimationCacheSize(USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE);
+
+            chunk = readAll(reader).getFirst();
+            scene = reader.getScene();
+        }
+
+        assertFalse(scene.getVertexAnimations().getFirst().isInMemory());
+        assertEquals(before.size() + 1, temporaryFiles().size());
+        assertArrayEquals(MIDDLE_FRAME, animatedPositions(chunk, MIDDLE_TIME), DELTA);
+
+        scene.close();
+
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that reading again does not close the scene that has been returned.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenSceneWasReturned_doesNotCloseIt() throws Exception {
+        try (var reader = new USDZReader(layer("again.usda", VERTEX_ANIMATED_LAYER))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+            final var chunk = readAll(reader).getFirst();
+            try (var first = reader.getScene()) {
+                readAll(reader);
+
+                try (var second = reader.getScene()) {
+                    assertNotSame(first, second);
+                    assertArrayEquals(MIDDLE_FRAME, animatedPositions(chunk, MIDDLE_TIME), DELTA);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that disabling animated reading does not close the scene that has been returned.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void setAnimationEnabled_whenDisabled_doesNotCloseReturnedScene() throws Exception {
+        try (var reader = new USDZReader(layer("disabled.usda", VERTEX_ANIMATED_LAYER))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+            final var chunk = readAll(reader).getFirst();
+            try (var scene = reader.getScene()) {
+                reader.setAnimationEnabled(false);
+
+                assertNull(reader.getScene());
+                assertArrayEquals(MIDDLE_FRAME, animatedPositions(chunk, MIDDLE_TIME), DELTA);
+                assertFalse(scene.getVertexAnimations().isEmpty());
+            }
+        }
+    }
+
+    /**
+     * Checks that abandoning a reading and closing the reader do not close the scene that has been returned.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void abandonReading_whenSceneWasReturned_doesNotCloseIt() throws Exception {
+        final var before = temporaryFiles();
+        final var reader = new USDZReader(layer("abandoned.usda", VERTEX_ANIMATED_LAYER));
+        reader.setAnimationEnabled(true);
+        reader.setMaxVertexAnimationMemory(0L);
+        final var chunk = reader.read().next();
+        try (var scene = reader.getScene()) {
+            reader.abandonReading();
+            reader.close();
+
+            assertArrayEquals(MIDDLE_FRAME, animatedPositions(chunk, MIDDLE_TIME), DELTA);
+            assertFalse(scene.getVertexAnimations().isEmpty());
+        }
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that a failure reading a chunk does not close the scene that has been returned.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenChunkFails_doesNotCloseReturnedScene() throws Exception {
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(layer("small.usda", VERTEX_ANIMATED_LAYER))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+            reader.setMaxVerticesInChunk(TRIANGLE_VERTICES - 1);
+            final var iterator = reader.read();
+            try (var scene = reader.getScene()) {
+                assertThrows(GeometryDataException.class, iterator::next);
+
+                assertFalse(reader.hasTemporaryFiles());
+                assertSame(scene, reader.getScene());
+                assertEquals(before.size() + 1, temporaryFiles().size());
+            }
+        }
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that a listener that rejects an image after the scene has been built leaves no temporary file.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenImageIsRejected_closesSceneBeingBuilt() throws Exception {
+        final var listener = mock(USDZReaderListener.class);
+        doReturn(tempDir.resolve("received.jpg").toFile()).when(listener)
+                .onTextureReceived(any(), anyInt(), anyInt(), anyInt());
+
+        assertFailureClosesScene(listener, GeometryDataException.class);
+    }
+
+    /**
+     * Checks that an exception or an error of a listener after the scene has been built leaves no temporary file.
+     *
+     * @param type type of what is thrown.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(classes = {IllegalStateException.class, OutOfMemoryError.class})
+    void read_whenListenerThrows_closesSceneBeingBuilt(final Class<? extends Throwable> type) throws Exception {
+        final var listener = mock(USDZReaderListener.class);
+        doThrow(type).when(listener).onTextureReceived(any(), anyInt(), anyInt(), anyInt());
+
+        assertFailureClosesScene(listener, type);
+    }
+
+    /**
+     * Checks that a failure when a file without chunks ends leaves neither a scene nor temporary files.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenEndOfFileWithoutChunksFails_closesScene() throws Exception {
+        final var listener = mock(GeometryReaderListener.class);
+        doThrow(IllegalStateException.class).when(listener).onReadEnd(any());
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(layer("empty.usda", ANIMATED_WITHOUT_TRIANGLES), listener)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+
+            assertThrows(IllegalStateException.class, reader::read);
+
+            assertNull(reader.getScene());
+            assertEquals(before, temporaryFiles());
+        }
+    }
+
+    /**
+     * Checks that a vertex animation that cannot be built fails naming its prim and leaves nothing behind.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void read_whenMeshHasVertexAnimationAndSkin_failsAndLeavesNoFiles() throws Exception {
+        final var points = "point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]";
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(layer("both.usda", SUPPORTED_LAYER.replaceFirst(Pattern.quote(points),
+                Matcher.quoteReplacement(points + "\npoint3f[] points.timeSamples = "
+                        + "{0: [(0, 0, 0), (1, 0, 0), (0, 1, 0)]}"))))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+
+            final var e = assertThrows(GeometryDataException.class, reader::read);
+
+            assertTrue(e.getMessage().contains("/root/mesh"), e.getMessage());
+            assertTrue(e.getMessage().contains("vertex animation"), e.getMessage());
+            assertNull(reader.getScene());
+            assertFalse(reader.isLocked());
+            assertFalse(reader.hasTemporaryFiles());
+            assertEquals(before, temporaryFiles());
+        }
+    }
+
+    /**
+     * Checks that the authored vertex animation gives the positions and normals computed by hand at, between and
+     * outside its samples, interpolating them linearly, both from memory and from disk.
+     *
+     * @param fromDisk true to play it from disk.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenAuthoredVertexAnimationIsLinear_givesValuesComputedByHand(final boolean fromDisk)
+            throws Exception {
+        assertAuthoredValues(fromDisk, AnimationChannel.Interpolation.LINEAR, AUTHORED_LINEAR_POINTS,
+                AUTHORED_LINEAR_NORMALS);
+    }
+
+    /**
+     * Checks that the authored vertex animation gives the positions and normals computed by hand at, between and
+     * outside its samples, holding each sample, both from memory and from disk.
+     *
+     * @param fromDisk true to play it from disk.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenAuthoredVertexAnimationIsHeld_givesValuesComputedByHand(final boolean fromDisk) throws Exception {
+        assertAuthoredValues(fromDisk, AnimationChannel.Interpolation.STEP, AUTHORED_HELD_POINTS,
+                AUTHORED_HELD_NORMALS);
+    }
+
+    /**
+     * Checks that the node of the authored vertex animation is animated too, over the duration of the layer, and that
+     * the positions of the chunk stay in the space of its mesh.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenAuthoredVertexAnimationHasAnimatedNode_keepsBothAnimations() throws Exception {
+        try (var reader = new USDZReader(TestFiles.get(AUTHORED_VERTEX_ANIMATION_FILE))) {
+            reader.setAnimationEnabled(true);
+
+            final var chunk = readAll(reader).getFirst();
+
+            try (var scene = reader.getScene()) {
+                assertEquals(AUTHORED_DURATION, scene.getAnimations().getFirst().getDuration(), DELTA);
+                final var matrix = new float[MATRIX_VALUES];
+                sampled(scene, 1.0).getGlobalMatrix(chunk.getNode().getIndex(), matrix, 0);
+                assertEquals(AUTHORED_MIDDLE_TRANSLATION, matrix[TRIANGLE_VERTICES * COLUMN], DELTA);
+                assertEquals(0.0f, chunk.getMinX(), DELTA);
+                assertEquals(AUTHORED_REST_MAX_X, chunk.getMaxX(), DELTA);
+            }
+        }
+    }
+
+    /**
+     * Checks that with the default limit every vertex animation is held in memory and no temporary file exists while
+     * it plays, so that nothing can be read from disk.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenDefaultLimit_playsFromMemoryWithoutTemporaryFiles() throws Exception {
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(TestFiles.get(AUTHORED_VERTEX_ANIMATION_FILE))) {
+            reader.setAnimationEnabled(true);
+
+            final var chunks = readAll(reader);
+
+            try (var scene = reader.getScene()) {
+                assertFalse(scene.getVertexAnimations().isEmpty());
+                assertTrue(scene.getVertexAnimations().stream().allMatch(VertexAnimation::isInMemory));
+                assertEquals(before, temporaryFiles());
+                for (final var time : AUTHORED_TIMES) {
+                    played(chunks, time);
+
+                    assertEquals(before, temporaryFiles());
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that an animation over the limit of memory gives exactly the results of the reading in memory, playing
+     * forwards, in a loop and at random times, before and after closing the reader, with a cache that holds every
+     * frame, some of them or only one page.
+     *
+     * @param cacheSize size of the cache in bytes.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(longs = {WHOLE_CACHE,
+            2L * CACHED_FRAMES * ELEMENT_BYTES * WAVE_SIDE * WAVE_SIDE,
+            USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE})
+    void next_whenAnimationIsPlayedFromDisk_givesSameResultsAsFromMemory(final long cacheSize) throws Exception {
+        final var file = layer("wave.usda", waveLayer());
+        final var totalBytes = 2L * WAVE_FRAMES * ELEMENT_BYTES * WAVE_SIDE * WAVE_SIDE;
+
+        try (var memoryReader = new USDZReader(file); var diskReader = new USDZReader(file)) {
+            memoryReader.setAnimationEnabled(true);
+            memoryReader.setMaxVerticesInChunk(WAVE_CHUNK_VERTICES);
+            memoryReader.setMaxVertexAnimationMemory(totalBytes);
+            diskReader.setAnimationEnabled(true);
+            diskReader.setMaxVerticesInChunk(WAVE_CHUNK_VERTICES);
+            diskReader.setMaxVertexAnimationMemory(totalBytes - 1);
+            diskReader.setVertexAnimationCacheSize(cacheSize);
+            final var expected = readAll(memoryReader);
+            final var chunks = readAll(diskReader);
+
+            try (var memory = memoryReader.getScene(); var disk = diskReader.getScene()) {
+                assertTrue(memory.getVertexAnimations().getFirst().isInMemory());
+                assertFalse(disk.getVertexAnimations().getFirst().isInMemory());
+                assertTrue(expected.size() > 1);
+                assertEquals(expected.size(), chunks.size());
+                final var duration = memory.getAnimations().getFirst().getDuration();
+
+                assertSamePlayback(expected, chunks, duration);
+                diskReader.close();
+                assertSamePlayback(expected, chunks, duration);
+            }
+        }
+    }
+
+    /**
+     * Checks that the temporary file of a reading that is abandoned exists until its scene is closed.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void close_whenSceneOfAbandonedReading_deletesTemporaryFile() throws Exception {
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(TestFiles.get(AUTHORED_VERTEX_ANIMATION_FILE))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+            reader.read();
+            final var scene = reader.getScene();
+
+            reader.abandonReading();
+
+            assertEquals(before.size() + 1, temporaryFiles().size());
+            scene.close();
+            assertEquals(before, temporaryFiles());
+        }
+    }
+
+    /**
+     * Checks that each scene keeps its own temporary file until it is closed, also after the reader has read another
+     * file.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void close_whenReaderReadAnotherFile_deletesOnlyFileOfClosedScene() throws Exception {
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(TestFiles.get(AUTHORED_VERTEX_ANIMATION_FILE))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+            final var chunk = readAll(reader).getFirst();
+            final var first = reader.getScene();
+            final var expected = animatedPositions(chunk, 1.0);
+
+            reader.setFile(layer("other.usda", VERTEX_ANIMATED_LAYER));
+            readAll(reader);
+            final var second = reader.getScene();
+
+            assertEquals(before.size() + 2, temporaryFiles().size());
+            second.close();
+            assertEquals(before.size() + 1, temporaryFiles().size());
+            assertArrayEquals(expected, animatedPositions(chunk, 1.0));
+            first.close();
+            assertEquals(before, temporaryFiles());
+        }
+    }
+
+    /**
+     * Checks that a failed reading of another file leaves the temporary file of the previous scene, which is deleted
+     * when that scene is closed.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void close_whenAnotherReadingFailed_deletesTemporaryFileOfPreviousScene() throws Exception {
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(TestFiles.get(AUTHORED_VERTEX_ANIMATION_FILE))) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+            readAll(reader);
+            final var scene = reader.getScene();
+
+            reader.setFile(layer("broken.usda", VERTEX_ANIMATED_LAYER + "def Mesh \"broken\" {"));
+            assertThrows(GeometryDataException.class, reader::read);
+
+            assertNull(reader.getScene());
+            assertEquals(before.size() + 1, temporaryFiles().size());
+            scene.close();
+            assertEquals(before, temporaryFiles());
+        }
+    }
+
+    /**
+     * Checks that a mesh of more vertices than 16-bit indices can address gives several chunks with no gaps: every
+     * point is in some chunk and every vertex of a point is at the expected position, so all vertices of a point are at
+     * the same position, at several times, from memory and from disk, with faces in order and in random order.
+     *
+     * @param randomFaces true to write the faces in random order.
+     * @param fromDisk    true to play the animation from disk.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void next_whenAnimatedMeshNeedsSeveralChunks_movesEveryVertexOfEveryPoint(
+            final boolean randomFaces, final boolean fromDisk) throws Exception {
+        final var points = LARGE_SIDE * LARGE_SIDE;
+
+        try (var reader = new USDZReader(layer("large.usda", largeLayer(randomFaces)))) {
+            reader.setAnimationEnabled(true);
+            if (fromDisk) {
+                reader.setMaxVertexAnimationMemory(0L);
+            }
+
+            final var chunks = readAll(reader);
+
+            try (var scene = reader.getScene()) {
+                assertEquals(!fromDisk, scene.getVertexAnimations().getFirst().isInMemory());
+                assertTrue(chunks.size() > 1);
+                final var found = new BitSet(points);
+                var triangles = 0;
+                var vertices = 0;
+                for (final var chunk : chunks) {
+                    final var rest = chunk.getVerticesCoordinatesData();
+                    assertTrue(rest.length / TRIANGLE_VERTICES <= GeometryReader.DEFAULT_MAX_VERTICES_IN_CHUNK);
+                    triangles += chunk.getIndicesData().length / TRIANGLE_VERTICES;
+                    vertices += rest.length / TRIANGLE_VERTICES;
+                    for (var v = 0; v < rest.length; v += TRIANGLE_VERTICES) {
+                        found.set((int) rest[v + 1] * LARGE_SIDE + (int) rest[v]);
+                    }
+                    for (final var time : LARGE_TIMES) {
+                        assertLargeGrid(rest, animatedPositions(chunk, time), time);
+                    }
+                }
+                assertEquals(points, found.cardinality());
+                assertEquals(2 * (LARGE_SIDE - 1) * (LARGE_SIDE - 1), triangles);
+                assertTrue(vertices > points);
+            }
+        }
+    }
+
+    /**
+     * Checks that a reading that a listener makes fail while images are delivered, which is after the scene has been
+     * built, deletes the file of the frames.
+     *
+     * @param listener listener that makes the reading fail.
+     * @param type     type of what is thrown.
+     * @throws Exception if the files cannot be written.
+     */
+    private void assertFailureClosesScene(final USDZReaderListener listener, final Class<? extends Throwable> type)
+            throws Exception {
+        final var file = textured("textured.usda", "image.jpg");
+        Files.writeString(file.toPath(), """
+                def Mesh "animated"
+                {
+                    int[] faceVertexCounts = [3]
+                    int[] faceVertexIndices = [0, 1, 2]
+                    point3f[] points.timeSamples = {0: [(0, 0, 0), (1, 0, 0), (0, 1, 0)]}
+                }
+                """, StandardOpenOption.APPEND);
+        Files.copy(TestFiles.get("obj/" + JPEG_IMAGE).toPath(), tempDir.resolve("image.jpg"));
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(file, listener)) {
+            reader.setAnimationEnabled(true);
+            reader.setMaxVertexAnimationMemory(0L);
+
+            assertThrows(type, reader::read);
+
+            assertNull(reader.getScene());
+            assertFalse(reader.hasTemporaryFiles());
+            assertEquals(before, temporaryFiles());
+        }
+    }
+
+    /**
+     * Gets the positions of a chunk with a vertex animation at a time.
+     *
+     * @param chunk chunk of a triangle.
+     * @param time  time in seconds.
+     * @return positions.
+     */
+    private static float[] animatedPositions(final DataChunk chunk, final double time) {
+        final var result = new float[chunk.getVerticesCoordinatesData().length];
+        new ChunkVertexAnimator().animate(chunk, time, result, 0, null, 0);
+        return result;
+    }
+
+    /**
+     * Checks the positions and normals of the authored vertex animation at each of {@link #AUTHORED_TIMES}. Each vertex
+     * is a corner of a face, which is identified by its normal at the first sample.
+     *
+     * @param fromDisk      true to play it from disk.
+     * @param interpolation interpolation between samples.
+     * @param points        expected points at each time.
+     * @param normals       expected normals of the corners at each time.
+     * @throws Exception if something fails.
+     */
+    private static void assertAuthoredValues(final boolean fromDisk,
+                                             final AnimationChannel.Interpolation interpolation,
+                                             final float[][] points, final float[][] normals) throws Exception {
+        try (var reader = new USDZReader(TestFiles.get(AUTHORED_VERTEX_ANIMATION_FILE))) {
+            reader.setAnimationEnabled(true);
+            if (fromDisk) {
+                reader.setMaxVertexAnimationMemory(0L);
+            }
+
+            final var chunks = readAll(reader);
+
+            try (var scene = reader.getScene()) {
+                assertEquals(!fromDisk, scene.getVertexAnimations().getFirst().isInMemory());
+                assertEquals(1, chunks.size());
+                final var chunk = chunks.getFirst();
+                final var restNormals = chunk.getNormalsData();
+                final var corners = IntStream.range(0, restNormals.length / TRIANGLE_VERTICES)
+                        .map(v -> nearest(AUTHORED_NORMALS_FIRST, tuple(restNormals, v, TRIANGLE_VERTICES)))
+                        .toArray();
+                assertArrayEquals(IntStream.range(0, AUTHORED_CORNER_POINTS.length).toArray(),
+                        Arrays.stream(corners).sorted().toArray());
+
+                final var animator = new ChunkVertexAnimator();
+                animator.setInterpolation(interpolation);
+                final var positions = new float[restNormals.length];
+                final var normalsResult = new float[restNormals.length];
+                for (var t = 0; t < AUTHORED_TIMES.length; t++) {
+                    animator.animate(chunk, AUTHORED_TIMES[t], positions, 0, normalsResult, 0);
+                    for (var v = 0; v < corners.length; v++) {
+                        final var message = "time " + AUTHORED_TIMES[t] + ", corner " + corners[v];
+                        assertArrayEquals(tuple(points[t], AUTHORED_CORNER_POINTS[corners[v]], TRIANGLE_VERTICES),
+                                tuple(positions, v, TRIANGLE_VERTICES), DELTA, message);
+                        assertArrayEquals(tuple(normals[t], corners[v], TRIANGLE_VERTICES),
+                                tuple(normalsResult, v, TRIANGLE_VERTICES), DELTA, message);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Gets the positions and normals of some chunks at a time.
+     *
+     * @param chunks chunks.
+     * @param time   time in seconds.
+     * @return positions and then normals of each chunk.
+     */
+    private static List<float[]> played(final List<DataChunk> chunks, final double time) {
+        final var animator = new ChunkVertexAnimator();
+        final var result = new ArrayList<float[]>();
+        for (final var chunk : chunks) {
+            final var positions = new float[chunk.getVerticesCoordinatesData().length];
+            final var normals = new float[positions.length];
+            animator.animate(chunk, time, positions, 0, normals, 0);
+            result.add(positions);
+            result.add(normals);
+        }
+        return result;
+    }
+
+    /**
+     * Checks that two readings give exactly the same values playing forwards, in a loop and at random times.
+     *
+     * @param expected chunks of one reading.
+     * @param actual   chunks of the other one.
+     * @param duration duration of the animation.
+     */
+    private static void assertSamePlayback(final List<DataChunk> expected, final List<DataChunk> actual,
+                                           final double duration) {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var times = new ArrayList<Double>();
+        for (var i = 0; i <= PLAYED_TIMES; i++) {
+            times.add(i * duration / PLAYED_TIMES);
+        }
+        for (var i = 0; i <= PLAYED_TIMES; i++) {
+            times.add(PlaybackMode.LOOP.toAnimationTime(i * 3.0 * duration / PLAYED_TIMES, duration));
+        }
+        for (var i = 0; i < PLAYED_TIMES; i++) {
+            times.add(randomizer.nextDouble(-1.0, duration + 1.0));
+        }
+
+        for (final var time : times) {
+            final var values = played(expected, time);
+            final var others = played(actual, time);
+            for (var i = 0; i < values.size(); i++) {
+                assertArrayEquals(values.get(i), others.get(i), "time " + time);
+            }
+        }
+    }
+
+    /**
+     * Writes a layer with a grid whose points and normals are different at every frame, one per second.
+     *
+     * @return text of the layer.
+     */
+    private static String waveLayer() {
+        final var text = new StringBuilder("#usda 1.0\n(\n    timeCodesPerSecond = 1\n)\ndef Mesh \"wave\"\n{\n");
+        appendGridFaces(text, WAVE_SIDE, false);
+        text.append("point3f[] points.timeSamples = {\n");
+        for (var frame = 0; frame < WAVE_FRAMES; frame++) {
+            text.append(frame).append(": [");
+            for (var point = 0; point < WAVE_SIDE * WAVE_SIDE; point++) {
+                text.append('(').append(point % WAVE_SIDE).append(", ").append(point / WAVE_SIDE).append(", ")
+                        .append((point + frame) % WAVE_PERIOD / (float) WAVE_PERIOD).append("), ");
+            }
+            text.append("],\n");
+        }
+        text.append("}\nnormal3f[] normals.timeSamples = {\n");
+        for (var frame = 0; frame < WAVE_FRAMES; frame++) {
+            text.append(frame).append(": [");
+            for (var point = 0; point < WAVE_SIDE * WAVE_SIDE; point++) {
+                final var angle = (point + frame) % WAVE_PERIOD / (double) WAVE_PERIOD;
+                text.append('(').append((float) Math.sin(angle)).append(", 0, ").append((float) Math.cos(angle))
+                        .append("), ");
+            }
+            text.append("],\n");
+        }
+        return text.append("}\n}\n").toString();
+    }
+
+    /**
+     * Writes a layer with a large grid of quads whose points rise at a speed that depends on their column, with one
+     * frame per second.
+     *
+     * @param randomFaces true to write the faces in random order.
+     * @return text of the layer.
+     */
+    private static String largeLayer(final boolean randomFaces) {
+        final var text = new StringBuilder("#usda 1.0\n(\n    timeCodesPerSecond = 1\n)\ndef Mesh \"grid\"\n{\n");
+        appendGridFaces(text, LARGE_SIDE, randomFaces);
+        text.append("point3f[] points.timeSamples = {\n");
+        for (var frame = 0; frame < LARGE_FRAMES; frame++) {
+            text.append(frame).append(": [");
+            for (var point = 0; point < LARGE_SIDE * LARGE_SIDE; point++) {
+                final var column = point % LARGE_SIDE;
+                text.append('(').append(column).append(", ").append(point / LARGE_SIDE).append(", ")
+                        .append(frame * (column % LARGE_SPEEDS + 1)).append("), ");
+            }
+            text.append("],\n");
+        }
+        return text.append("}\n}\n").toString();
+    }
+
+    /**
+     * Appends the faces of a grid of quads.
+     *
+     * @param text        layer being written.
+     * @param side        number of points of each side.
+     * @param randomFaces true to write the faces in random order.
+     */
+    private static void appendGridFaces(final StringBuilder text, final int side, final boolean randomFaces) {
+        final var faces = IntStream.range(0, (side - 1) * (side - 1)).toArray();
+        if (randomFaces) {
+            final var randomizer = new UniformRandomizer(new Random(SEED));
+            for (var i = faces.length - 1; i > 0; i--) {
+                final var other = randomizer.nextInt(0, i + 1);
+                final var face = faces[i];
+                faces[i] = faces[other];
+                faces[other] = face;
+            }
+        }
+        text.append("int[] faceVertexCounts = [");
+        text.append("4, ".repeat(faces.length));
+        text.append("]\nint[] faceVertexIndices = [");
+        for (final var face : faces) {
+            final var first = face / (side - 1) * side + face % (side - 1);
+            text.append(first).append(", ").append(first + 1).append(", ").append(first + side + 1).append(", ")
+                    .append(first + side).append(", ");
+        }
+        text.append("]\n");
+    }
+
+    /**
+     * Checks the positions of a chunk of the large grid at a time.
+     *
+     * @param rest      positions of its vertices at the first frame, which identify their points.
+     * @param positions positions at the time.
+     * @param time      time in seconds.
+     */
+    private static void assertLargeGrid(final float[] rest, final float[] positions, final double time) {
+        final var expected = rest.clone();
+        final var clamped = Math.min(time, LARGE_FRAMES - 1.0);
+        for (var v = 0; v < expected.length; v += TRIANGLE_VERTICES) {
+            expected[v + 2] = (float) (clamped * ((int) rest[v] % LARGE_SPEEDS + 1));
+        }
+        assertArrayEquals(expected, positions, "time " + time);
     }
 
     /**

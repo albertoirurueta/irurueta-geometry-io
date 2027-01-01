@@ -25,7 +25,7 @@ import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Hierarchy of the nodes of a 3D file, with its animations, cameras, materials and skins.
+ * Hierarchy of the nodes of a 3D file, with its animations, cameras, materials, skins and vertex animations.
  * <p>
  * Nodes are numbered from 0 to {@link #getNodeCount()} - 1, and a parent always has a lower index than its children,
  * so that all the nodes can be processed after their parents in a single pass over their indices. The depth of the
@@ -47,10 +47,19 @@ import java.util.function.IntUnaryOperator;
  * morph weights, and with the number of keyframes of its animations, but not with the number of vertices or faces of
  * the file, which are still read in chunks.
  * <p>
- * Instances are created with a {@link Builder} and are immutable, hence they can be shared by several threads, except
- * that the materials that {@link #getMaterials()} returns must not be changed while other threads read them.
+ * The frames of vertex animations are not part of that memory: their {@link VertexFrames} keep them in the heap or
+ * elsewhere, such as in a temporary file.
+ * <p>
+ * The scene owns its vertex animations, so whoever has it, which is the application once a reader has returned it,
+ * must call {@link #close()} when it does not need them anymore. Closing it ends the use of every vertex animation, in
+ * memory or not, so their frames cannot be read afterwards. Everything else, including the getters of the scene and of
+ * its vertex animations, still works. A scene without vertex animations does not need to be closed.
+ * <p>
+ * Instances are created with a {@link Builder} and are immutable, apart from being closed, hence they can be shared by
+ * several threads, except that the materials that {@link #getMaterials()} returns must not be changed while other
+ * threads read them.
  */
-public final class Scene {
+public final class Scene implements AutoCloseable {
 
     /**
      * Parent index of a root node.
@@ -163,6 +172,11 @@ public final class Scene {
     private final List<SceneSkin> skins;
 
     /**
+     * Unmodifiable list of vertex animations, in order of addition.
+     */
+    private final List<VertexAnimation> vertexAnimations;
+
+    /**
      * Rest colours of the materials, {@link #MATERIAL_COLOR_VALUES} values per material.
      */
     private final double[] restColors;
@@ -186,12 +200,14 @@ public final class Scene {
      * Constructor.
      *
      * @param data    data of the nodes sorted by index, where each parent precedes its children.
-     * @param builder builder that has the animations, cameras, materials and skins, whose collections are copied.
+     * @param builder builder that has the animations, cameras, materials, skins and vertex animations, whose
+     *                collections are copied.
      */
     private Scene(final List<NodeData> data, final Builder builder) {
         animations = List.copyOf(builder.animations);
         cameras = List.copyOf(builder.cameras);
         skins = List.copyOf(builder.skins);
+        vertexAnimations = List.copyOf(builder.vertexAnimations);
         materials = List.copyOf(builder.materials);
         materialIndices = new IdentityHashMap<>(builder.materialIndices);
         restColors = new double[materials.size() * MATERIAL_COLOR_VALUES];
@@ -302,6 +318,15 @@ public final class Scene {
     }
 
     /**
+     * Gets the vertex animations.
+     *
+     * @return unmodifiable list of vertex animations in order of addition.
+     */
+    public List<VertexAnimation> getVertexAnimations() {
+        return vertexAnimations;
+    }
+
+    /**
      * Gets the index of a material, which is compared by identity. It takes constant time.
      *
      * @param material material to look for.
@@ -310,6 +335,32 @@ public final class Scene {
     public int getMaterialIndex(final Material material) {
         final var index = materialIndices.get(material);
         return index == null ? NO_MATERIAL : index;
+    }
+
+    /**
+     * Closes every vertex animation, which releases their frames. Calling it more than once has no effect. It does
+     * nothing else: a scene without vertex animations is not changed.
+     *
+     * @throws RuntimeException if closing some frames fails, such as an
+     *                          {@link java.io.UncheckedIOException}. All the other vertex animations are closed anyway.
+     */
+    @Override
+    public void close() {
+        RuntimeException failure = null;
+        for (final var vertexAnimation : vertexAnimations) {
+            try {
+                vertexAnimation.close();
+            } catch (final RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else if (failure != e) {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     /**
@@ -515,10 +566,13 @@ public final class Scene {
     /**
      * Builds a {@link Scene} by adding its nodes, each one after its parent, its cameras, its materials, its skins,
      * each one after the nodes of its joints and of its skeleton root, and its animations, each one after the nodes,
-     * materials and cameras that it animates and after the morph weights of those nodes are set.
+     * materials and cameras that it animates and after the morph weights of those nodes are set. Vertex animations
+     * can be added at any time.
      * <p>
      * A builder is not safe for several threads. It can still be used after {@link #build()}, which does not change
      * the scenes already built.
+     * Those scenes share the vertex animations added before, so closing one of them closes the vertex animations of the
+     * others.
      */
     public static final class Builder {
 
@@ -551,6 +605,11 @@ public final class Scene {
          * Skins added so far, in order of addition.
          */
         private final List<SceneSkin> skins = new ArrayList<>();
+
+        /**
+         * Vertex animations added so far, in order of addition.
+         */
+        private final List<VertexAnimation> vertexAnimations = new ArrayList<>();
 
         /**
          * Adds a node.
@@ -662,6 +721,22 @@ public final class Scene {
         }
 
         /**
+         * Adds a vertex animation, which the scene closes when it is closed.
+         *
+         * @param vertexAnimation the vertex animation.
+         * @return index of the new vertex animation.
+         * @throws IllegalArgumentException if the vertex animation is null.
+         */
+        public int addVertexAnimation(final VertexAnimation vertexAnimation) {
+            if (vertexAnimation == null) {
+                throw new IllegalArgumentException("vertexAnimation must not be null");
+            }
+            final var index = vertexAnimations.size();
+            vertexAnimations.add(vertexAnimation);
+            return index;
+        }
+
+        /**
          * Sets the camera of a node.
          *
          * @param node   index of the node.
@@ -720,7 +795,7 @@ public final class Scene {
         }
 
         /**
-         * Builds a scene with the nodes, cameras, materials, skins and animations added so far.
+         * Builds a scene with the nodes, cameras, materials, skins, animations and vertex animations added so far.
          *
          * @return a new scene.
          */

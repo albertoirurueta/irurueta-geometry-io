@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
  * numeric, which are then read without being stored and have no limit.
  * <p>
  * The time samples of an attribute ({@code .timeSamples}) are given to the {@link TimeSampleSink} of the handler, one
- * sample after another. The values of numeric types are streamed as those of numeric arrays.
+ * sample after another. The values of numeric types are streamed as those of numeric arrays, so a sample of any size,
+ * such as a frame of the points of a mesh, is never kept in memory by this parser.
  * <p>
  * Values given to the handler are {@code null} ({@code None} or no value), {@link Long} (integer numbers),
  * {@link Double}, {@link String} (strings, tokens and other identifiers), {@link AssetPath}, {@link PrimPath},
