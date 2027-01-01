@@ -86,12 +86,6 @@ class StagedVertexFramesTest {
     private static final long ALLOCATION_TOLERANCE = 1024L;
 
     /**
-     * Bytes that a runtime may allocate to read a page of a file: the JetBrains runtime wraps the array of the page
-     * in a buffer.
-     */
-    private static final long ALLOCATION_PER_PAGE = 64L;
-
-    /**
      * Number of rounds of reads in which allocated memory is measured. The first ones may include the memory of the
      * compilation of the code.
      */
@@ -234,8 +228,8 @@ class StagedVertexFramesTest {
     }
 
     /**
-     * Once the pages exist, reading does not allocate memory for the elements, even if pages are replaced, apart from
-     * what the runtime needs to read each page.
+     * Once the pages exist, reading does not allocate memory, even if pages are replaced and read again from the
+     * file.
      *
      * @throws IOException if the staging cannot be written.
      */
@@ -256,7 +250,8 @@ class StagedVertexFramesTest {
                     frames.read(i % FRAMES, elements, order, result);
                 }
                 final var allocated = bean.getCurrentThreadAllocatedBytes() - before;
-                excess = Math.min(excess, allocated - (store.getReadCount() - pages) * ALLOCATION_PER_PAGE);
+                assertTrue(store.getReadCount() > pages);
+                excess = Math.min(excess, allocated);
             }
 
             assertTrue(excess < ALLOCATION_TOLERANCE, "allocated " + excess);

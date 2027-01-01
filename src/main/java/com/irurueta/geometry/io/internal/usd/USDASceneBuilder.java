@@ -204,20 +204,6 @@ public final class USDASceneBuilder {
     }
 
     /**
-     * Builds the scene of a model, which {@link USDAModel#getScene()} gives afterwards, holding in the heap every
-     * vertex animation whose frames fit in arrays. Temporary files of the deformations belong to the model, which must
-     * be closed, also when this method fails. A scene with vertex animations has to be closed.
-     *
-     * @param model model of an animated reading.
-     * @throws IllegalStateException if the model was read without animation, or its frames have already been used.
-     * @throws IOException           if the temporary files cannot be read or written.
-     * @throws GeometryDataException if a prim cannot be turned into a part of the scene.
-     */
-    public static void build(final USDAModel model) throws IOException, GeometryDataException {
-        build(model, Long.MAX_VALUE, VertexFrameStore.PAGE_SIZE);
-    }
-
-    /**
      * Builds the scene of a model, which {@link USDAModel#getScene()} gives afterwards, with a limit to the memory of
      * its vertex animations.
      * <p>
@@ -247,6 +233,20 @@ public final class USDASceneBuilder {
                     + " bytes");
         }
         new USDASceneBuilder(model, MAX_SKIN_JOINTS, maxVertexAnimationMemory, vertexAnimationCacheSize).run();
+    }
+
+    /**
+     * Builds the scene of a model, which {@link USDAModel#getScene()} gives afterwards, holding in the heap every
+     * vertex animation whose frames fit in arrays. Temporary files of the deformations belong to the model, which must
+     * be closed, also when this method fails. A scene with vertex animations has to be closed.
+     *
+     * @param model model of an animated reading.
+     * @throws IllegalStateException if the model was read without animation, or its frames have already been used.
+     * @throws IOException           if the temporary files cannot be read or written.
+     * @throws GeometryDataException if a prim cannot be turned into a part of the scene.
+     */
+    static void build(final USDAModel model) throws IOException, GeometryDataException {
+        build(model, Long.MAX_VALUE, VertexFrameStore.PAGE_SIZE);
     }
 
     /**

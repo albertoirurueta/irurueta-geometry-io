@@ -981,7 +981,8 @@ Here `playing`, `elapsedSeconds`, `upload` and `draw` are of the application.
 * Normals are not computed: if only the points are animated, the normals of the chunk are copied as they are.
 * A chunk without a vertex animation gives a copy of its data.
 * `animate` checks its arguments before writing anything, and its only allocation is a buffer that grows. Reading the
-  frames from disk can allocate.
+  frames allocates nothing, in memory or from disk, once the pages of the cache exist. An interrupted thread can still
+  play from disk, and stays interrupted.
 
 *A skinning shader cannot do this.* A skinned or morphed mesh is a small set of base data and a few numbers that change in
 each frame. A vertex animation has a new position for every point in every frame, which is as much data as the mesh for
@@ -1028,6 +1029,9 @@ A scene with vertex animations must be closed: `Scene` is `AutoCloseable`.
   `setAnimationEnabled(false)`. Closing the reader does not stop playing. A `read()` that fails closes what it was
   building.
 * The temporary file is also marked to be deleted when the JVM exits, for a scene that is never closed.
+* A writer with a scene (`GeometryWriter.setScene`) reads the source again, which makes the reader build another scene.
+  The writer closes that one when it ends, so `reader.getScene()` cannot play vertex animations afterwards. The scene
+  that was given to the writer is never closed by it, and without `setScene` the writer closes nothing.
 * Scenes built by the same `Scene.Builder` share their vertex animations, so closing one closes them for all.
 * Writers do not store vertex animations: they report `VERTEX_ANIMATIONS` as lost and write the positions of the chunks
   (xref:conversion.adoc#_features_of_a_scene[features of a scene]). `ChunkSimplifier`, `applyTransform()` and

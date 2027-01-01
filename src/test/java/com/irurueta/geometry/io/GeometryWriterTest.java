@@ -2096,6 +2096,123 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that the scene that the reader builds while writing is closed when a scene was set, and that neither the
+     * scene that was set nor the one that the reader had before are.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void runWriting_whenSceneIsSetAndReaderBuildsAnother_closesOnlyTheBuiltOne() throws Exception {
+        final var setFrames = frames();
+        final var previousFrames = frames();
+        final var builtFrames = frames();
+        final var previous = sceneOf(previousFrames);
+        final var built = sceneOf(builtFrames);
+        final var sourceReader = animatableReader(previous);
+        final var objWriter = new OBJWriter(sourceReader, new ByteArrayOutputStream());
+        objWriter.setScene(sceneOf(setFrames));
+
+        objWriter.runWriting(() -> when(((AnimatableReader) sourceReader).getScene()).thenReturn(built));
+
+        verify(builtFrames).close();
+        verify(setFrames, never()).close();
+        verify(previousFrames, never()).close();
+    }
+
+    /**
+     * Checks that the scene of the reader is not closed when writing did not build another one, also if writing fails.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void runWriting_whenReaderKeepsItsScene_doesNotCloseIt() throws Exception {
+        final var previousFrames = frames();
+        final var sourceReader = animatableReader(sceneOf(previousFrames));
+        final var objWriter = new OBJWriter(sourceReader, new ByteArrayOutputStream());
+        objWriter.setScene(new Scene.Builder().build());
+
+        assertThrows(IOException.class, () -> objWriter.runWriting(() -> {
+            throw new IOException();
+        }));
+
+        verify(previousFrames, never()).close();
+    }
+
+    /**
+     * Checks that the scene that the reader builds while writing is kept open without a scene set, as it is the only
+     * one that the application can get.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void runWriting_whenNoSceneIsSet_doesNotCloseSceneOfReader() throws Exception {
+        final var builtFrames = frames();
+        final var built = sceneOf(builtFrames);
+        final var sourceReader = animatableReader(null);
+        final var objWriter = new OBJWriter(sourceReader, new ByteArrayOutputStream());
+
+        objWriter.runWriting(() -> when(((AnimatableReader) sourceReader).getScene()).thenReturn(built));
+
+        verify(builtFrames, never()).close();
+    }
+
+    /**
+     * Checks that a failure when closing the scene that the reader built does not make writing fail.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void runWriting_whenClosingBuiltSceneFails_ignoresIt() throws Exception {
+        final var builtFrames = frames();
+        doThrow(new IllegalStateException()).when(builtFrames).close();
+        final var built = sceneOf(builtFrames);
+        final var sourceReader = animatableReader(null);
+        final var objWriter = new OBJWriter(sourceReader, new ByteArrayOutputStream());
+        objWriter.setScene(new Scene.Builder().build());
+
+        assertDoesNotThrow(() -> objWriter.runWriting(
+                () -> when(((AnimatableReader) sourceReader).getScene()).thenReturn(built)));
+
+        verify(builtFrames).close();
+        assertFalse(objWriter.isLocked());
+    }
+
+    /**
+     * Creates frames of one frame whose closing can be verified.
+     *
+     * @return mocked frames.
+     */
+    private static VertexFrames frames() {
+        final var result = mock(VertexFrames.class);
+        when(result.getFrameCount()).thenReturn(1);
+        return result;
+    }
+
+    /**
+     * Creates a scene with a vertex animation of some frames.
+     *
+     * @param frames frames of the positions.
+     * @return a new scene.
+     */
+    private static Scene sceneOf(final VertexFrames frames) {
+        final var builder = new Scene.Builder();
+        builder.addVertexAnimation(new VertexAnimation(null, new double[]{0.0}, frames, null, null));
+        return builder.build();
+    }
+
+    /**
+     * Creates a mocked reader that is animatable and has a scene.
+     *
+     * @param scene scene of the reader, or null.
+     * @return the reader.
+     */
+    private static GeometryReader animatableReader(final Scene scene) {
+        final var result = mock(GeometryReader.class, withSettings().extraInterfaces(AnimatableReader.class));
+        when(((AnimatableReader) result).getScene()).thenReturn(scene);
+        return result;
+    }
+
+    /**
      * Creates a material with a diffuse texture.
      *
      * @return new material.

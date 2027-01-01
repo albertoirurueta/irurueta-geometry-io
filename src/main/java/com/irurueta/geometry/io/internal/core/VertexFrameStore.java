@@ -17,11 +17,13 @@ package com.irurueta.geometry.io.internal.core;
 
 import java.io.EOFException;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.ClosedByInterruptException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 
 /**
@@ -35,7 +37,10 @@ import java.util.Arrays;
  * <p>
  * Pages have {@link #PAGE_SIZE} bytes, a multiple of the 12 bytes of an element, so no element is in two pages if
  * frames start at a multiple of 12. Page buffers are created when first needed, never more than the size of the cache
- * allows, and reused, replacing the least recently used one. Reading does not create objects once they exist. When the
+ * allows, and reused, replacing the least recently used one. Reading does not create objects once they exist, also when
+ * a page is loaded: the file is read through a {@link FileChannel}, as reading a {@code RandomAccessFile} allocates
+ * memory in each call. A channel is closed when the thread that reads it is interrupted, so it is then opened again and
+ * the page is read, and the thread stays interrupted: an interrupted thread can still play. When the
  * cache can hold {@code n} whole frames of all the animations, with {@code n} of 3 or more, a miss also loads the page
  * of the same element of the next {@code min(4, n - 2)} frames of the animation, wrapping to the first one. Each
  * access to a page is synchronized, so the store can be used by several threads.
@@ -90,9 +95,14 @@ public final class VertexFrameStore implements AutoCloseable {
     private final ChunkStaging staging;
 
     /**
-     * The file, open for reading.
+     * Path of the file.
      */
-    private final RandomAccessFile file;
+    private final Path path;
+
+    /**
+     * The file, open for reading. It is opened again if an interruption closes it.
+     */
+    private FileChannel file;
 
     /**
      * Size of the cache in bytes, rounded down to whole pages.
@@ -191,17 +201,17 @@ public final class VertexFrameStore implements AutoCloseable {
             throw new IllegalArgumentException("the cache must have at least " + PAGE_SIZE + " bytes");
         }
         staging.end();
-        final var path = staging.getPath();
+        path = staging.getPath();
         if (path == null) {
             throw new IllegalArgumentException("the staging has no file");
         }
         this.staging = staging;
-        file = new RandomAccessFile(path.toFile(), "r");
+        file = FileChannel.open(path, StandardOpenOption.READ);
         path.toFile().deleteOnExit();
         capacity = cacheSize / PAGE_SIZE * PAGE_SIZE;
 
         // no more slots than pages of the file are ever needed
-        final var filePages = (file.length() + PAGE_SIZE - 1) / PAGE_SIZE;
+        final var filePages = (file.size() + PAGE_SIZE - 1) / PAGE_SIZE;
         final var maxSlots = (int) Math.max(1L, Math.min(MAX_PAGES, Math.min(cacheSize / PAGE_SIZE, filePages)));
         hashBits = Math.max(1, Integer.SIZE - Integer.numberOfLeadingZeros(maxSlots - 1));
         buckets = new int[1 << hashBits];
@@ -411,17 +421,9 @@ public final class VertexFrameStore implements AutoCloseable {
         }
 
         // the slot has no page until it has been read, so a failure leaves nothing wrong in the cache
-        final var data = buffers[slot].array();
-        var length = 0;
+        final int length;
         try {
-            file.seek(page * PAGE_SIZE);
-            while (length < PAGE_SIZE) {
-                final var read = file.read(data, length, PAGE_SIZE - length);
-                if (read < 0) {
-                    break;
-                }
-                length += read;
-            }
+            length = readPage(page * PAGE_SIZE, buffers[slot]);
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -432,6 +434,40 @@ public final class VertexFrameStore implements AutoCloseable {
         chain[slot] = buckets[bucket];
         buckets[bucket] = slot;
         return slot;
+    }
+
+    /**
+     * Reads a page of the file without creating objects. If the thread is interrupted, which closes the channel, the
+     * file is opened again and the page is read, and the thread is left interrupted.
+     *
+     * @param position position of the page in the file.
+     * @param buffer   buffer of the page.
+     * @return number of bytes read, which is less than a page at the end of the file.
+     * @throws IOException if the file cannot be read or opened again.
+     */
+    private int readPage(final long position, final ByteBuffer buffer) throws IOException {
+        var interrupted = false;
+        try {
+            while (true) {
+                try {
+                    buffer.clear();
+                    while (buffer.hasRemaining()) {
+                        if (file.read(buffer, position + buffer.position()) < 0) {
+                            break;
+                        }
+                    }
+                    return buffer.position();
+                } catch (final ClosedByInterruptException e) {
+                    // clears the interruption, which would close the new channel too
+                    interrupted |= Thread.interrupted();
+                    file = FileChannel.open(path, StandardOpenOption.READ);
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     /**

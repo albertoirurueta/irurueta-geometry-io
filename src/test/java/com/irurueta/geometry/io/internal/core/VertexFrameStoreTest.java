@@ -91,6 +91,11 @@ class VertexFrameStoreTest {
     private static final int LOOPS = 3;
 
     /**
+     * Number of pages read by the test of an interrupted thread.
+     */
+    private static final long INTERRUPTED_TEST_READS = 3L;
+
+    /**
      * Number of pages of the cache of the test of the hash table.
      */
     private static final int SHARED_PAGES = 4;
@@ -183,6 +188,31 @@ class VertexFrameStoreTest {
         second.close();
 
         assertFalse(Files.exists(path));
+    }
+
+    /**
+     * An interrupted thread still reads pages and stays interrupted, and the store can be read afterwards.
+     *
+     * @throws IOException if the staging cannot be written.
+     */
+    @Test
+    void copy_whenThreadIsInterrupted_readsPagesAndStaysInterrupted() throws IOException {
+        try (final var store = new VertexFrameStore(write(FRAMES), VertexFrameStore.PAGE_SIZE)) {
+            final var frames = new StagedVertexFrames(store, PAGE_ELEMENTS, offsets(FRAMES));
+            final boolean interrupted;
+            try {
+                Thread.currentThread().interrupt();
+                read(frames, 0);
+                read(frames, 1);
+            } finally {
+                // also clears the interruption, which must not reach the rest of the tests
+                interrupted = Thread.interrupted();
+            }
+
+            assertTrue(interrupted);
+            read(frames, 2);
+            assertEquals(INTERRUPTED_TEST_READS, store.getReadCount());
+        }
     }
 
     /**
