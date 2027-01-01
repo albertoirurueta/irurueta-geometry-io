@@ -24,7 +24,13 @@ import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.NodeTransform;
 import com.irurueta.geometry.io.Scene;
 import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.VertexAnimation;
+import com.irurueta.geometry.io.VertexFrames;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.HeapVertexFrames;
 import com.irurueta.geometry.io.internal.core.StagedDeformation;
+import com.irurueta.geometry.io.internal.core.StagedVertexFrames;
+import com.irurueta.geometry.io.internal.core.VertexFrameStore;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -48,6 +54,12 @@ import java.util.stream.DoubleStream;
  * geometry prim inside a {@code SkelRoot} is skinned if it has joint influences and is bound to a skeleton, and it has
  * the morph targets of its blend shapes. Outside a {@code SkelRoot} it is rigid. The influences and offsets are staged
  * in temporary files.
+ * <p>
+ * A geometry prim with time samples of its points or normals has a {@link VertexAnimation}, named as its node. The
+ * animations are held in the heap, in the order of the layer, while the sum of their sizes (12 bytes for each element
+ * of each frame) fits in a limit and each of their frames fits in an array. The others are read from the file of the
+ * frames through a cache, which is deleted when the scene is closed. A layer whose only animations are those of
+ * vertices has an {@link Animation} without channels, which gives its duration.
  */
 public final class USDASceneBuilder {
 
@@ -55,6 +67,16 @@ public final class USDASceneBuilder {
      * Maximum number of joints of all the skins of a scene.
      */
     static final int MAX_SKIN_JOINTS = 1048576;
+
+    /**
+     * Largest length of an array.
+     */
+    private static final int MAX_ARRAY_LENGTH = Integer.MAX_VALUE - 8;
+
+    /**
+     * Number of components of a point or a normal.
+     */
+    private static final int COMPONENTS = 3;
 
     /**
      * Value of {@code visibility} that hides a prim and its descendants.
@@ -136,6 +158,26 @@ public final class USDASceneBuilder {
     private final int maxSkinJoints;
 
     /**
+     * Largest number of bytes of the frames of all the vertex animations that are held in the heap.
+     */
+    private final long maxVertexAnimationMemory;
+
+    /**
+     * Largest size in bytes of the cache of the frames that are not held in the heap.
+     */
+    private final long vertexAnimationCacheSize;
+
+    /**
+     * Vertex animation of each prim that has one.
+     */
+    private final Map<USDAPrim, VertexAnimation> vertexAnimations = new IdentityHashMap<>();
+
+    /**
+     * Store of the frames that are not held in the heap, or null if there are none.
+     */
+    private VertexFrameStore store;
+
+    /**
      * Number of joints of the skins of the scene.
      */
     private long skinJoints;
@@ -143,11 +185,16 @@ public final class USDASceneBuilder {
     /**
      * Constructor.
      *
-     * @param model         model of an animated reading.
-     * @param maxSkinJoints maximum number of joints of all the skins.
+     * @param model                    model of an animated reading.
+     * @param maxSkinJoints            maximum number of joints of all the skins.
+     * @param maxVertexAnimationMemory largest number of bytes of the frames held in the heap.
+     * @param vertexAnimationCacheSize largest size in bytes of the cache of the other frames.
      */
-    private USDASceneBuilder(final USDAModel model, final int maxSkinJoints) {
+    private USDASceneBuilder(final USDAModel model, final int maxSkinJoints, final long maxVertexAnimationMemory,
+                             final long vertexAnimationCacheSize) {
         this.maxSkinJoints = maxSkinJoints;
+        this.maxVertexAnimationMemory = maxVertexAnimationMemory;
+        this.vertexAnimationCacheSize = vertexAnimationCacheSize;
         this.model = model;
         structure = model.getStructure();
         if (structure == null) {
@@ -157,16 +204,49 @@ public final class USDASceneBuilder {
     }
 
     /**
-     * Builds the scene of a model, which {@link USDAModel#getScene()} gives afterwards. Temporary files of the
-     * deformations belong to the model, which must be closed, also when this method fails.
+     * Builds the scene of a model, which {@link USDAModel#getScene()} gives afterwards, with a limit to the memory of
+     * its vertex animations.
+     * <p>
+     * Temporary files of the deformations belong to the model, which must be closed, also when this method fails. The
+     * file of the frames that are not held in the heap belongs to the vertex animations of the scene instead: closing
+     * the model does not delete it, closing the scene does. So a caller that does not keep the scene, for instance
+     * because something else fails afterwards, has to close it. If this method fails, the model has no scene and
+     * nothing of it has to be closed apart from the model.
+     *
+     * @param model                    model of an animated reading.
+     * @param maxVertexAnimationMemory largest number of bytes of the frames of all the vertex animations that are held
+     *                                 in the heap, 0 to read all of them from the file.
+     * @param vertexAnimationCacheSize largest size in bytes of the cache of the frames that are read from the file, of
+     *                                 at least {@link VertexFrameStore#PAGE_SIZE}.
+     * @throws IllegalArgumentException if the limit of memory is negative or the cache is smaller than a page.
+     * @throws IllegalStateException    if the model was read without animation, or its frames have already been used.
+     * @throws IOException              if the temporary files cannot be read or written.
+     * @throws GeometryDataException    if a prim cannot be turned into a part of the scene.
+     */
+    public static void build(final USDAModel model, final long maxVertexAnimationMemory,
+                             final long vertexAnimationCacheSize) throws IOException, GeometryDataException {
+        if (maxVertexAnimationMemory < 0) {
+            throw new IllegalArgumentException("the limit of memory must not be negative");
+        }
+        if (vertexAnimationCacheSize < VertexFrameStore.PAGE_SIZE) {
+            throw new IllegalArgumentException("the cache must have at least " + VertexFrameStore.PAGE_SIZE
+                    + " bytes");
+        }
+        new USDASceneBuilder(model, MAX_SKIN_JOINTS, maxVertexAnimationMemory, vertexAnimationCacheSize).run();
+    }
+
+    /**
+     * Builds the scene of a model, which {@link USDAModel#getScene()} gives afterwards, holding in the heap every
+     * vertex animation whose frames fit in arrays. Temporary files of the deformations belong to the model, which must
+     * be closed, also when this method fails. A scene with vertex animations has to be closed.
      *
      * @param model model of an animated reading.
-     * @throws IllegalStateException if the model was read without animation.
+     * @throws IllegalStateException if the model was read without animation, or its frames have already been used.
      * @throws IOException           if the temporary files cannot be read or written.
      * @throws GeometryDataException if a prim cannot be turned into a part of the scene.
      */
-    public static void build(final USDAModel model) throws IOException, GeometryDataException {
-        build(model, MAX_SKIN_JOINTS);
+    static void build(final USDAModel model) throws IOException, GeometryDataException {
+        build(model, Long.MAX_VALUE, VertexFrameStore.PAGE_SIZE);
     }
 
     /**
@@ -178,34 +258,211 @@ public final class USDASceneBuilder {
      * @throws GeometryDataException if a prim cannot be turned into a part of the scene.
      */
     static void build(final USDAModel model, final int maxSkinJoints) throws IOException, GeometryDataException {
-        new USDASceneBuilder(model, maxSkinJoints).run();
+        new USDASceneBuilder(model, maxSkinJoints, Long.MAX_VALUE, VertexFrameStore.PAGE_SIZE).run();
     }
 
     /**
-     * Builds the scene.
+     * Gets the memory that the frames of a vertex animation take in the heap.
+     *
+     * @param points  frames of the points, which have the same number of elements, or empty.
+     * @param normals frames of the normals, which have the same number of elements, or empty.
+     * @return number of bytes, or -1 if a frame does not fit in an array.
+     * @throws ArithmeticException if the number of bytes does not fit in a {@code long}.
+     */
+    static long memoryOf(final List<USDAModel.Frame> points, final List<USDAModel.Frame> normals) {
+        var result = 0L;
+        for (final var frames : List.of(points, normals)) {
+            if (!frames.isEmpty()) {
+                final var elements = frames.getFirst().elements();
+                if (elements > MAX_ARRAY_LENGTH / COMPONENTS) {
+                    return -1L;
+                }
+                final var frameBytes = Math.multiplyExact(elements, (long) COMPONENTS * Float.BYTES);
+                result = Math.addExact(result, Math.multiplyExact(frameBytes, (long) frames.size()));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Builds the scene. The file of the frames that has been handed over is deleted if it fails.
      *
      * @throws IOException           if the temporary files cannot be read or written.
      * @throws GeometryDataException if a prim cannot be turned into a part of the scene.
      */
     private void run() throws IOException, GeometryDataException {
-        for (final var prim : structure.prims()) {
-            prims.put(prim.path(), prim);
-            if (prim.type() != USDAPrim.Type.SKEL_ANIMATION && prim.type() != USDAPrim.Type.BLEND_SHAPE) {
-                addNode(prim);
+        var built = false;
+        try {
+            for (final var prim : structure.prims()) {
+                prims.put(prim.path(), prim);
+                if (prim.type() != USDAPrim.Type.SKEL_ANIMATION && prim.type() != USDAPrim.Type.BLEND_SHAPE) {
+                    addNode(prim);
+                }
+            }
+            addSkeletons();
+            addVertexAnimations();
+            final var bindings = new USDAModel.Binding[model.getPrimitives().size()];
+            for (final var prim : structure.prims()) {
+                if (prim.primitive() >= 0) {
+                    bindings[prim.primitive()] = bind(prim);
+                }
+            }
+            addMaterials();
+            if (!channels.isEmpty() || !vertexAnimations.isEmpty()) {
+                scene.addAnimation(new Animation(null, channels, timeline.duration()));
+            }
+            model.setScene(scene.build(), Arrays.asList(bindings));
+            built = true;
+        } finally {
+            if (!built && store != null) {
+                store.close();
             }
         }
-        addSkeletons();
-        final var bindings = new USDAModel.Binding[model.getPrimitives().size()];
-        for (final var prim : structure.prims()) {
-            if (prim.primitive() >= 0) {
-                bindings[prim.primitive()] = bind(prim);
+    }
+
+    /**
+     * Adds to the scene the vertex animation of each prim with frames, in the order of the layer. The file of the
+     * frames is deleted if all of them are held in the heap, and otherwise handed over to a store.
+     *
+     * @throws IllegalStateException if the file of the frames has already been used.
+     * @throws IOException           if the file of the frames cannot be read.
+     * @throws GeometryDataException if the times of some frames are wrong.
+     */
+    private void addVertexAnimations() throws IOException, GeometryDataException {
+        final var animated = structure.prims().stream().filter(USDAPrim::hasFrames).toList();
+        final var staging = model.getFrames();
+        if (!animated.isEmpty() && staging == null) {
+            throw new IllegalStateException("the frames of the layer have already been used");
+        }
+
+        // everything is checked and decided before loading any frame
+        final var positionTimes = new ArrayList<double[]>(animated.size());
+        final var normalTimes = new ArrayList<double[]>(animated.size());
+        final var inMemory = new boolean[animated.size()];
+        var left = maxVertexAnimationMemory;
+        var onDisk = false;
+        for (var i = 0; i < inMemory.length; i++) {
+            final var prim = animated.get(i);
+            positionTimes.add(secondsOf(prim, USDFormat.ATTR_POINTS, prim.pointFrames()));
+            normalTimes.add(secondsOf(prim, USDFormat.ATTR_NORMALS, prim.normalFrames()));
+            final var size = memoryOf(prim.pointFrames(), prim.normalFrames());
+            inMemory[i] = size >= 0 && size <= left;
+            if (inMemory[i]) {
+                left -= size;
+            } else {
+                onDisk = true;
             }
         }
-        addMaterials();
-        if (!channels.isEmpty()) {
-            scene.addAnimation(new Animation(null, channels, timeline.duration()));
+
+        final var positions = new VertexFrames[inMemory.length];
+        final var normals = new VertexFrames[inMemory.length];
+        loadFrames(staging, animated, inMemory, positions, normals);
+        if (onDisk) {
+            // the model keeps the file until the store has it
+            store = new VertexFrameStore(staging, vertexAnimationCacheSize);
+            model.takeFrames();
+            for (var i = 0; i < inMemory.length; i++) {
+                if (!inMemory[i]) {
+                    positions[i] = stagedFrames(animated.get(i).pointFrames());
+                    normals[i] = stagedFrames(animated.get(i).normalFrames());
+                }
+            }
+        } else if (staging != null) {
+            model.takeFrames().close();
         }
-        model.setScene(scene.build(), Arrays.asList(bindings));
+
+        for (var i = 0; i < inMemory.length; i++) {
+            final var prim = animated.get(i);
+            final var animation = new VertexAnimation(prim.name(), positionTimes.get(i), positions[i],
+                    normalTimes.get(i), normals[i]);
+            scene.addVertexAnimation(animation);
+            vertexAnimations.put(prim, animation);
+        }
+    }
+
+    /**
+     * Loads in the heap the frames of the animations that are held in it.
+     *
+     * @param staging   file of the frames, or null if no prim has them.
+     * @param animated  prims with frames.
+     * @param inMemory  whether the frames of each prim are held in the heap.
+     * @param positions receives the frames of the points of each of those prims.
+     * @param normals   receives the frames of the normals of each of those prims.
+     * @throws IOException           if the file cannot be read.
+     * @throws GeometryDataException if the file ends before a frame.
+     */
+    private static void loadFrames(final ChunkStaging staging, final List<USDAPrim> animated,
+                                   final boolean[] inMemory, final VertexFrames[] positions,
+                                   final VertexFrames[] normals) throws IOException, GeometryDataException {
+        for (var i = 0; i < inMemory.length; i++) {
+            if (inMemory[i]) {
+                staging.openFileAccess();
+                try {
+                    positions[i] = heapFrames(staging, animated.get(i).pointFrames());
+                    normals[i] = heapFrames(staging, animated.get(i).normalFrames());
+                } finally {
+                    staging.closeFileAccess();
+                }
+            }
+        }
+    }
+
+    /**
+     * Gets the times in seconds of some frames.
+     *
+     * @param prim      prim of the frames.
+     * @param attribute name of the attribute of the frames.
+     * @param frames    frames, in ascending order of time code.
+     * @return the times, or null if there are no frames.
+     * @throws GeometryDataException if the times are not finite and strictly ascending in seconds, which very close
+     *                               time codes might not be.
+     */
+    private double[] secondsOf(final USDAPrim prim, final String attribute, final List<USDAModel.Frame> frames)
+            throws GeometryDataException {
+        if (frames.isEmpty()) {
+            return null;
+        }
+        final var result = new double[frames.size()];
+        for (var i = 0; i < result.length; i++) {
+            result[i] = timeline.seconds(frames.get(i).time());
+            if (!Double.isFinite(result[i]) || i > 0 && result[i] <= result[i - 1]) {
+                throw prim.error(attribute + " has times that are not finite and increasing in seconds");
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Loads some frames in the heap, using the file access of their staging, which must be open.
+     *
+     * @param staging file of the frames.
+     * @param frames  frames, which fit in arrays.
+     * @return the frames, or null if there are none.
+     * @throws IOException           if the file cannot be read.
+     * @throws GeometryDataException if the file ends before a frame.
+     */
+    private static VertexFrames heapFrames(final ChunkStaging staging, final List<USDAModel.Frame> frames)
+            throws IOException, GeometryDataException {
+        if (frames.isEmpty()) {
+            return null;
+        }
+        final var values = new float[frames.size()][];
+        for (var i = 0; i < values.length; i++) {
+            final var frame = frames.get(i);
+            values[i] = staging.readFloats(frame.offset(), Math.toIntExact(frame.elements() * COMPONENTS));
+        }
+        return new HeapVertexFrames(values);
+    }
+
+    /**
+     * Gets the frames that the store reads.
+     *
+     * @param frames frames.
+     * @return the frames, or null if there are none.
+     */
+    private VertexFrames stagedFrames(final List<USDAModel.Frame> frames) {
+        return frames.isEmpty() ? null : new StagedVertexFrames(store, frames.getFirst().elements(),
+                frames.stream().mapToLong(USDAModel.Frame::offset).toArray());
     }
 
     /**
@@ -433,17 +690,20 @@ public final class USDASceneBuilder {
     }
 
     /**
-     * Gets the binding of the primitive of a geometry prim, with its skin and morph targets.
+     * Gets the binding of the primitive of a geometry prim, with its skin and morph targets, or its vertex animation.
      *
      * @param prim geometry prim.
      * @return the binding.
      * @throws IOException           if the temporary files cannot be read or written.
-     * @throws GeometryDataException if the skin or the blend shapes are wrong.
+     * @throws GeometryDataException if the skin or the blend shapes are wrong, or the prim has any of them and also a
+     *                               vertex animation.
      */
     private USDAModel.Binding bind(final USDAPrim prim) throws IOException, GeometryDataException {
         final var node = nodes.get(prim);
+        final var animation = vertexAnimations.get(prim);
         if (!isDeformable(prim)) {
-            return new USDAModel.Binding(node, null);
+            return new USDAModel.Binding(node, animation == null ? null
+                    : new StagedDeformation(null, null, null, animation));
         }
         final var path = prim.skeleton();
         final var rig = path != null ? rigs.get(target(prim, path, USDAPrim.Type.SKELETON)) : null;
@@ -459,8 +719,12 @@ public final class USDASceneBuilder {
             skin = skinOf(prim, rig, staged.usesAdditionalJoint());
         }
         final var targets = targetsOf(prim, rig, points);
-        final var deformation = skin == null && targets.isEmpty() ? null
-                : new StagedDeformation(skin, influences, targets);
+        final var deformed = skin != null || !targets.isEmpty();
+        if (deformed && animation != null) {
+            throw prim.error("A mesh with a vertex animation cannot have a skin or blend shapes");
+        }
+        final var deformation = !deformed && animation == null ? null
+                : new StagedDeformation(skin, influences, targets, animation);
         return new USDAModel.Binding(node, deformation);
     }
 

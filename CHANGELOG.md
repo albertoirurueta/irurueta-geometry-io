@@ -9,10 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Vertex animations: `USDZReader` reads, with animated reading, the time samples of `points` and `normals` as
+  `VertexAnimation` (new types `VertexAnimation`, `VertexAnimationBinding`, `VertexFrames` and `ChunkVertexAnimator`),
+  held in the heap up to a limit and otherwise played from a temporary file through a cache of bounded size. `Scene` is
+  now `AutoCloseable`, writers report `VERTEX_ANIMATIONS`, and the public API only grows. No new dependency.
 - USD animation and UsdSkel: `USDZReader` is an `AnimatableReader` for text layers (also inside USDZ). With animated
   reading enabled it gives the node hierarchy, the time samples of transforms, cameras, visibility and material colours,
   and the skeletons and blend shapes of UsdSkel as skins and morph targets, with the limits of influences, joints and
-  vertices. Time samples of geometry, `dualQuaternion` skinning and a few other constructs are rejected, and in-between
+  vertices. Time samples of topology and primvars, `dualQuaternion` skinning and a few other constructs are rejected, and in-between
   blend shapes are skipped. No new dependency.
 - `USDZReader` reads static USDA files of other tools, not only the subset of `USDZWriter`: faces of any size
   (triangulated), every primvar interpolation, indexed primvars, `leftHanded` meshes, the translate, scale, rotate, orient
@@ -251,7 +255,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - A static reading of a USDA layer with time samples reads the default values, or the earliest samples, instead of
-  failing (samples of geometry still fail), and meshes inside a `SkelRoot` are returned undeformed instead of being
+  failing (samples of topology and primvars still fail), and meshes inside a `SkelRoot` are returned undeformed instead of being
   skipped.
 - Faster reading with less garbage, with no change of results or public API. The OBJ, ASCII PLY, ASCII STL and XYZ
   readers parse the text in reused buffers without creating strings; binary PLY uses a map of primitives and reuses face

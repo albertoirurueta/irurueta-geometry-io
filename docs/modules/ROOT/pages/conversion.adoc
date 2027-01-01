@@ -488,7 +488,10 @@ They are only reported when a scene was set.
 | The scene has cameras. The cameras of photographs are `CAMERAS` (see <<_structure_from_motion_sources>>).
 
 | `VERTEX_ANIMATIONS`
-| Never yet: the model has no vertex animations.
+| The scene has vertex animations, or a chunk has one. No writer stores them, not even those that hold scenes: chunks are
+written with their positions and normals. A writer that does not hold scenes also reports `ANIMATIONS` for a file whose
+only animation is of vertices (so a strict one fails on it first). `GLTFWriter` leaves out its animation without
+channels.
 |===
 
 What the scene has is reported before anything is written, so a strict writer fails at once.
@@ -1269,7 +1272,7 @@ The report only covers what reaches the writer. A conversion also loses data tha
 * Polygons are already triangulated by `OBJReader`, `PLYReader` and `USDZReader`.
 * `USDZReader` does not return subdivision (a mesh is its control mesh), `holeIndices`, faces with fewer than 3 corners,
   material bindings inherited from an ancestor or non-standard primvars whose `elementSize` is not 1, and it rejects time samples of
-  geometry and composition arcs (see xref:format-usdz.adoc#_limits_of_the_reader[limits of the reader]).
+  topology and primvars and composition arcs (see xref:format-usdz.adoc#_limits_of_the_reader[limits of the reader]).
 * OBJ smoothing groups (`s`) are not read.
 * OBJ lines and points, PLY edges, OBJ names and PLY face colours need the settings of the reader
   (`linesAndPointsEnabled`, `edgesEnabled`, `splitByNameEnabled`, `faceColorsEnabled`). Without them the data is not read

@@ -512,6 +512,7 @@ public class JsonWriter extends GeometryWriter {
                         reportLost(feature);
                     }
                 }
+                reportLostVertexAnimation(chunk);
                 v2Writer.writeChunk(chunk);
             }
             v2Writer.finish();

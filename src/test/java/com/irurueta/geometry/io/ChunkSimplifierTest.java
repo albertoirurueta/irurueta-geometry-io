@@ -840,6 +840,40 @@ class ChunkSimplifierTest {
     }
 
     /**
+     * Checks that simplified chunks lose their vertex animation.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void simplify_whenChunkHasVertexAnimation_givesSimplifiedChunkWithoutIt() throws Exception {
+        final var chunk = VertexAnimationSamples.bind(grid(0.0f, 1.0f), VertexAnimationSamples.animation());
+
+        final var result = ratioSimplifier().simplify(List.of(chunk));
+
+        assertNull(result.getFirst().getVertexAnimation());
+        assertTrue(triangles(result.getFirst()) < triangles(chunk));
+        assertTrue(chunk.isVertexAnimationAvailable());
+    }
+
+    /**
+     * Checks that chunks that are not simplified keep their vertex animation.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void simplify_whenChunkOfPointsHasVertexAnimation_keepsIt() throws Exception {
+        final var chunk = VertexAnimationSamples.bind(VertexAnimationSamples.triangle(),
+                VertexAnimationSamples.animation());
+        chunk.setIndicesData(null);
+        chunk.setPrimitiveType(PrimitiveType.POINTS);
+
+        final var result = ratioSimplifier().simplify(List.of(chunk));
+
+        assertSame(chunk, result.getFirst());
+        assertTrue(result.getFirst().isVertexAnimationAvailable());
+    }
+
+    /**
      * Creates a simplifier with the target ratio of the tests.
      *
      * @return a new simplifier.

@@ -25,9 +25,9 @@ import java.io.IOException;
  * Iterator of the chunks of a source as they are in the rest pose of a scene, for writers whose output cannot hold the
  * scene.
  * <p>
- * A chunk with a node is given without node, skin, joints and morph targets, and with the global rest matrix of its
+ * A chunk with a node is given without node, skin, joints, morph targets and vertex animation, and with the global rest matrix of its
  * node in the scene as transform, which is the placement that a static reading of the source has. Joint matrices and
- * morph weights are not applied. A chunk without node keeps its transform. The chunks of the source are never modified,
+ * morph weights are not applied, and vertex animations are not evaluated. A chunk without node keeps its transform. The chunks of the source are never modified,
  * and their arrays are shared with the returned ones, so only one chunk is held at a time.
  */
 class RestPoseChunkIterator implements DataChunkIterator {
@@ -81,6 +81,7 @@ class RestPoseChunkIterator implements DataChunkIterator {
         final var skinned = chunk.getSkin() != null || chunk.getJointIndicesData() != null
                 || chunk.getJointWeightsData() != null || chunk.getJointPalette() != null;
         final var morphed = chunk.areMorphTargetsAvailable();
+        final var animated = chunk.isVertexAnimationAvailable();
         // the scene may not have declared what its chunks have
         if (skinned) {
             writer.reportLost(GeometryFeature.SKINNING);
@@ -88,11 +89,14 @@ class RestPoseChunkIterator implements DataChunkIterator {
         if (morphed) {
             writer.reportLost(GeometryFeature.MORPH_TARGETS);
         }
+        if (animated) {
+            writer.reportLost(GeometryFeature.VERTEX_ANIMATIONS);
+        }
 
         if (chunk.getNode() != null) {
             return chunk.withoutSceneReferences(restTransform(chunk));
         }
-        return skinned || morphed ? chunk.withoutSceneReferences(chunk.getTransform()) : chunk;
+        return skinned || morphed || animated ? chunk.withoutSceneReferences(chunk.getTransform()) : chunk;
     }
 
     /**

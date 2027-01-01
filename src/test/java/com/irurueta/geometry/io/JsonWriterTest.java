@@ -1992,6 +1992,79 @@ class JsonWriterTest {
     }
 
     /**
+     * Checks that the vertex animations of a scene are reported once and the rest pose is written.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenSceneHasVertexAnimations_reportsThemOnceAndWritesRestPose() throws Exception {
+        final var animation = VertexAnimationSamples.animation();
+        final var scene = VertexAnimationSamples.scene(animation);
+        final var chunks = List.of(VertexAnimationSamples.bind(VertexAnimationSamples.triangle(), animation),
+                VertexAnimationSamples.bind(VertexAnimationSamples.triangle(), animation));
+        final var output = new ByteArrayOutputStream();
+        final var writerListener = mock(GeometryWriterListener.class);
+        final var vertexWriter = new JsonWriter(SceneTestSources.source(null, chunks), output);
+        vertexWriter.setListener(writerListener);
+        vertexWriter.setScene(scene);
+
+        vertexWriter.write();
+
+        assertEquals(EnumSet.of(GeometryFeature.VERTEX_ANIMATIONS), vertexWriter.getLostFeatures());
+        verify(writerListener).onFeatureLost(vertexWriter, GeometryFeature.VERTEX_ANIMATIONS);
+        final var file = Files.write(tempDir.resolve("vertex.json"), output.toByteArray()).toFile();
+        try (var vertexReader = new JsonReader(file)) {
+            vertexReader.setAnimationEnabled(true);
+            final var iterator = vertexReader.read();
+            while (iterator.hasNext()) {
+                assertArrayEquals(chunks.getFirst().getVerticesCoordinatesData(),
+                        iterator.next().getVerticesCoordinatesData());
+            }
+            final var stored = vertexReader.getScene();
+            assertEquals(1, stored.getAnimations().size());
+            assertTrue(stored.getAnimations().getFirst().getChannels().isEmpty());
+            assertEquals(VertexAnimationSamples.DURATION, stored.getAnimations().getFirst().getDuration());
+        }
+    }
+
+    /**
+     * Checks that the vertex animation of a chunk that the scene did not declare is reported.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenSceneDidNotDeclareVertexAnimation_reportsIt() throws Exception {
+        final var chunk = VertexAnimationSamples.bind(VertexAnimationSamples.triangle(),
+                VertexAnimationSamples.animation());
+        final var output = new ByteArrayOutputStream();
+        final var vertexWriter = new JsonWriter(SceneTestSources.source(null, List.of(chunk)), output);
+        vertexWriter.setScene(new Scene.Builder().build());
+
+        vertexWriter.write();
+
+        assertEquals(EnumSet.of(GeometryFeature.VERTEX_ANIMATIONS), vertexWriter.getLostFeatures());
+    }
+
+    /**
+     * Checks that a strict writer fails if the scene has vertex animations.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenStrictAndSceneHasVertexAnimations_throwsLostDataException() throws Exception {
+        final var scene = VertexAnimationSamples.scene(VertexAnimationSamples.animation());
+        final var chunk = VertexAnimationSamples.triangle();
+        final var output = new ByteArrayOutputStream();
+        final var vertexWriter = new JsonWriter(SceneTestSources.source(null, List.of(chunk)), output);
+        vertexWriter.setScene(scene);
+        vertexWriter.setStrict(true);
+
+        final var exception = assertThrows(LostDataException.class, vertexWriter::write);
+
+        assertEquals(GeometryFeature.VERTEX_ANIMATIONS, exception.getFeature());
+    }
+
+    /**
      * Writes chunks as version 2 through a mocked reader.
      *
      * @param base64 true to write arrays as base64.

@@ -134,6 +134,11 @@ with `setScene` write the skin of simplified chunks (see xref:animations.adoc#_s
 writer with a scene simplifies the chunks of the xref:conversion.adoc#_the_rest_pose[rest pose], which have no skin. To
 keep it, call `simplify` on the chunks of an animated reading instead of `setSimplifier`.
 
+=== Chunks with a vertex animation
+
+A simplified chunk loses its xref:animations.adoc#_vertex_animations[vertex animation], because its vertices are no longer
+points of the mesh. Animate the chunks before simplifying, or do not simplify them.
+
 === Morphed chunks
 
 A chunk with morph targets (xref:animations.adoc#_morph_targets[morph targets]) keeps them, with the same names, default

@@ -32,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for {@link DataChunk}.
@@ -1373,6 +1375,113 @@ class DataChunkTest {
     }
 
     /**
+     * Verifies that a new chunk has no vertex animation.
+     */
+    @Test
+    void constructor_whenDefault_hasNoVertexAnimation() {
+        final var chunk = new DataChunk();
+
+        assertNull(chunk.getVertexAnimation());
+        assertFalse(chunk.isVertexAnimationAvailable());
+    }
+
+    /**
+     * Verifies that the binding is kept by reference.
+     */
+    @Test
+    void setVertexAnimation_whenSet_keepsReferenceAndIsAvailable() {
+        final var chunk = new DataChunk();
+        final var binding = mockBinding();
+
+        chunk.setVertexAnimation(binding);
+
+        assertSame(binding, chunk.getVertexAnimation());
+        assertTrue(chunk.isVertexAnimationAvailable());
+    }
+
+    /**
+     * Verifies that null removes the binding.
+     */
+    @Test
+    void setVertexAnimation_whenNull_removesBinding() {
+        final var chunk = animatedChunk();
+
+        chunk.setVertexAnimation(null);
+
+        assertFalse(chunk.isVertexAnimationAvailable());
+    }
+
+    /**
+     * Verifies that applying a transform removes the vertex animation.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenVertexAnimationAndTransform_removesBinding() throws AlgebraException {
+        final var chunk = animatedChunk();
+        chunk.setTransform(reflection());
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isVertexAnimationAvailable());
+    }
+
+    /**
+     * Verifies that the vertex animation is removed also without a transform.
+     */
+    @Test
+    void applyTransform_whenVertexAnimationWithoutTransform_removesBinding() {
+        final var chunk = animatedChunk();
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isVertexAnimationAvailable());
+    }
+
+    /**
+     * Verifies that the transformed copy has no vertex animation and the original keeps it.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void withTransformApplied_whenVertexAnimationAndTransform_returnsCopyWithoutBinding() throws AlgebraException {
+        final var chunk = animatedChunk();
+        final var binding = chunk.getVertexAnimation();
+        chunk.setTransform(reflection());
+
+        final var result = chunk.withTransformApplied();
+
+        assertFalse(result.isVertexAnimationAvailable());
+        assertSame(binding, chunk.getVertexAnimation());
+    }
+
+    /**
+     * Verifies that without a transform the same chunk keeps its vertex animation.
+     */
+    @Test
+    void withTransformApplied_whenVertexAnimationWithoutTransform_returnsSameChunkWithBinding() {
+        final var chunk = animatedChunk();
+
+        final var result = chunk.withTransformApplied();
+
+        assertSame(chunk, result);
+        assertTrue(result.isVertexAnimationAvailable());
+    }
+
+    /**
+     * Verifies that the copy without references to the scene has no vertex animation and the original keeps it.
+     */
+    @Test
+    void withoutSceneReferences_whenVertexAnimation_returnsCopyWithoutBinding() {
+        final var chunk = animatedChunk();
+
+        final var result = chunk.withoutSceneReferences(null);
+
+        assertFalse(result.isVertexAnimationAvailable());
+        assertTrue(chunk.isVertexAnimationAvailable());
+    }
+
+    /**
      * Creates a morph target without deltas.
      *
      * @return a new morph target.
@@ -1389,6 +1498,29 @@ class DataChunkTest {
     private static DataChunk morphedChunk() {
         final var chunk = triangleChunk();
         chunk.setMorphTargets(List.of(morphTarget()));
+        return chunk;
+    }
+
+    /**
+     * Creates a binding to a vertex animation.
+     *
+     * @return a new binding.
+     */
+    private static VertexAnimationBinding mockBinding() {
+        final var frames = mock(VertexFrames.class);
+        when(frames.getFrameCount()).thenReturn(1);
+        return new VertexAnimationBinding(new VertexAnimation(null, new double[1], frames, null, null),
+                new int[0], null);
+    }
+
+    /**
+     * Creates a triangle chunk with a vertex animation.
+     *
+     * @return a new chunk.
+     */
+    private static DataChunk animatedChunk() {
+        final var chunk = triangleChunk();
+        chunk.setVertexAnimation(mockBinding());
         return chunk;
     }
 

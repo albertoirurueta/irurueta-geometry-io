@@ -148,6 +148,12 @@ public enum GeometryFeature {
     /**
      * Animations of the vertices of a scene. It is only reported when a scene was set with
      * {@link GeometryWriter#setScene(Scene)}.
+     * <p>
+     * No output format holds them, so every writer reports it, including those that hold scenes, when the scene or a
+     * written chunk has one. The chunks are written with their own coordinates and normals, without being animated. An
+     * {@link Animation} without channels of such a scene is still stored by {@link BinaryWriter} and
+     * {@link JsonWriter}, while {@link GLTFWriter} leaves it out. Chunks simplified by a {@link ChunkSimplifier} no
+     * longer have them.
      */
     VERTEX_ANIMATIONS
 }

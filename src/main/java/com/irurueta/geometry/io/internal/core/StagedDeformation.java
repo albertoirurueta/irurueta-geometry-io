@@ -16,20 +16,27 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.VertexAnimation;
 import com.irurueta.geometry.io.internal.core.StagedMesh.StagedArray;
 import java.util.List;
 
 /**
- * What deforms an instance of a mesh of a {@link StagedScene}: a skin, morph targets or both. Its data is in temporary
- * files and it is indexed by position, so it applies to every vertex that uses a position, whatever the other data of
- * the vertex is. The files are not owned by this description: they are owned by the {@link StagedScene}.
+ * What deforms an instance of a mesh of a {@link StagedScene}: a skin, morph targets or both, or a vertex animation.
+ * The data of skins and morph targets is in temporary files and it is indexed by position, so it applies to every vertex
+ * that uses a position, whatever the other data of the vertex is. The files are not owned by this description: they are
+ * owned by the {@link StagedScene}. The frames of a vertex animation are indexed by position and, for normals, by
+ * element of the normals of the mesh; the animation is not owned by this description either.
  *
  * @param skin       skin of the instance, or {@code null} if it is not skinned.
  * @param influences joints and weights of each position, or {@code null} if it is not skinned. It is present exactly
  *                   when there is a skin.
  * @param targets    morph targets, in the order of the weights of the node. {@code null} means none. It is copied.
+ * @param animation  vertex animation of the mesh, or {@code null} if it has none. The elements of its positions are the
+ *                   positions of the mesh and those of its normals are the normals of the mesh, which must have normals
+ *                   if they are animated.
  */
-public record StagedDeformation(SceneSkin skin, Influences influences, List<Target> targets) {
+public record StagedDeformation(SceneSkin skin, Influences influences, List<Target> targets,
+                                VertexAnimation animation) {
 
     /**
      * Constructor.
@@ -42,6 +49,19 @@ public record StagedDeformation(SceneSkin skin, Influences influences, List<Targ
             throw new IllegalArgumentException("a skin and its influences go together");
         }
         targets = targets != null ? List.copyOf(targets) : List.of();
+    }
+
+    /**
+     * Constructor of a deformation without vertex animation.
+     *
+     * @param skin       skin of the instance, or {@code null} if it is not skinned.
+     * @param influences joints and weights of each position, or {@code null} if it is not skinned.
+     * @param targets    morph targets, or {@code null} for none.
+     * @throws IllegalArgumentException if there is a skin without influences, or influences without a skin.
+     * @throws NullPointerException     if a target is {@code null}.
+     */
+    public StagedDeformation(final SceneSkin skin, final Influences influences, final List<Target> targets) {
+        this(skin, influences, targets, null);
     }
 
     /**

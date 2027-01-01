@@ -33,11 +33,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -267,6 +273,74 @@ class USDASceneReaderTest {
      * Number of values of a matrix.
      */
     private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Faces of a triangle whose points are given by each test.
+     */
+    private static final String TRIANGLE_TOPOLOGY = """
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            """;
+
+    /**
+     * Points of the first sample, as written in a layer.
+     */
+    private static final String FIRST_POINTS = "[(0, 0, 0), (1, 0, 0), (0, 1, 0)]";
+
+    /**
+     * Points of the second sample, as written in a layer.
+     */
+    private static final String SECOND_POINTS = "[(0, 0, 1), (1, 0, 1), (0, 1, 1)]";
+
+    /**
+     * Points of the third sample, as written in a layer.
+     */
+    private static final String THIRD_POINTS = "[(0, 0, 2), (1, 0, 2), (0, 1, 2)]";
+
+    /**
+     * Points of a default value, as written in a layer.
+     */
+    private static final String DEFAULT_POINTS = "[(0, 0, 7), (1, 0, 7), (0, 1, 7)]";
+
+    /**
+     * Values of {@link #FIRST_POINTS}.
+     */
+    private static final float[] FIRST_VALUES = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+
+    /**
+     * Values of {@link #SECOND_POINTS}.
+     */
+    private static final float[] SECOND_VALUES = {0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f};
+
+    /**
+     * Values of {@link #THIRD_POINTS}.
+     */
+    private static final float[] THIRD_VALUES = {0.0f, 0.0f, 2.0f, 1.0f, 0.0f, 2.0f, 0.0f, 1.0f, 2.0f};
+
+    /**
+     * Values of {@link #DEFAULT_POINTS}.
+     */
+    private static final float[] DEFAULT_VALUES = {0.0f, 0.0f, 7.0f, 1.0f, 0.0f, 7.0f, 0.0f, 1.0f, 7.0f};
+
+    /**
+     * Number of bytes of an element of a frame.
+     */
+    private static final int ELEMENT_BYTES = 12;
+
+    /**
+     * Path of the mesh of the tests of samples.
+     */
+    private static final String SAMPLED_PATH = "/Root/m";
+
+    /**
+     * Time code of the third sample.
+     */
+    private static final double THIRD_TIME = 2.0;
+
+    /**
+     * Time code that is one second after zero with the default time codes per second.
+     */
+    private static final double ONE_SECOND_TIME = 24.0;
 
     /**
      * Identity matrix as it is written in a layer.
@@ -1339,7 +1413,7 @@ class USDASceneReaderTest {
         final var samples = failure(START + """
                     def Mesh "m"
                     {
-                        point3f[] points.timeSamples = {0: [(0, 0, 0)]}
+                        int[] faceVertexCounts.timeSamples = {0: [3]}
                     }
                 """ + END);
         final var variants = failure(START + """
@@ -2441,14 +2515,13 @@ class USDASceneReaderTest {
     }
 
     /**
-     * Time samples of points, normals, topology, primvars and the order of the transform fail in both readings.
+     * Time samples of topology, primvars and the order of the transform fail in both readings.
      *
      * @throws Exception never happens.
      */
     @Test
     void read_whenSamplesAreNotSupported_failsInBothReadings() throws Exception {
-        for (final var line : List.of("point3f[] points.timeSamples = {}",
-                "normal3f[] normals.timeSamples = {}", "normal3f[] primvars:normals.timeSamples = {}",
+        for (final var line : List.of("normal3f[] primvars:normals.timeSamples = {}",
                 "int[] faceVertexCounts.timeSamples = {}", "int[] faceVertexIndices.timeSamples = {}",
                 "int[] curveVertexCounts.timeSamples = {}", "uniform token orientation.timeSamples = {}",
                 "uniform token type.timeSamples = {}", "texCoord2f[] primvars:st.timeSamples = {}",
@@ -2541,6 +2614,315 @@ class USDASceneReaderTest {
             assertEquals(1, animated.getPrimitives().size());
             assertEquals(0.0, animated.getStructure().timeline().duration(), 0.0);
         }
+    }
+
+    /**
+     * Without default value, the earliest sample is the value of the points in both readings, whatever the order of
+     * the samples, and an animated reading keeps the frames by their time, with the last sample of a repeated one.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenUnsortedPointSamplesWithoutDefault_usesEarliestAndKeepsFrames() throws Exception {
+        final var text = triangle("point3f[] points.timeSamples = {2: " + FIRST_POINTS + ", 1: " + SECOND_POINTS
+                + ", -0.0: " + THIRD_POINTS + ", 2: " + DEFAULT_POINTS + ", 0: " + SECOND_POINTS + "}\n");
+
+        model = read(text);
+        assertArrayEquals(SECOND_VALUES, floats(model.getPrimitives().getFirst().points()));
+        assertNull(model.getFrames());
+
+        try (final var animated = animated(text)) {
+            final var frames = primAt(animated, SAMPLED_PATH).pointFrames();
+            assertEquals(List.of(0.0, 1.0, THIRD_TIME), frames.stream().map(USDAModel.Frame::time).toList());
+            assertArrayEquals(SECOND_VALUES, frame(animated, frames.get(0)));
+            assertArrayEquals(SECOND_VALUES, frame(animated, frames.get(1)));
+            assertArrayEquals(DEFAULT_VALUES, frame(animated, frames.get(2)));
+            assertTrue(frames.stream().allMatch(frame -> frame.offset() % ELEMENT_BYTES == 0));
+            assertTrue(primAt(animated, SAMPLED_PATH).normalFrames().isEmpty());
+        }
+    }
+
+    /**
+     * The default value wins over the samples in both readings, before or after them.
+     *
+     * @param defaultFirst true if the default value comes before the samples.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void read_whenPointsHaveDefaultAndSamples_usesDefault(final boolean defaultFirst) throws Exception {
+        final var value = "point3f[] points = " + DEFAULT_POINTS + "\n";
+        final var samples = "point3f[] points.timeSamples = {0: " + FIRST_POINTS + ", 1: " + SECOND_POINTS + "}\n";
+        final var text = triangle(defaultFirst ? value + samples : samples + value);
+
+        model = read(text);
+        assertArrayEquals(DEFAULT_VALUES, floats(model.getPrimitives().getFirst().points()));
+
+        try (final var animated = animated(text)) {
+            animated.getStaging().openFileAccess();
+            final var points = animated.getPrimitives().getFirst().points();
+            assertArrayEquals(DEFAULT_VALUES,
+                    animated.getStaging().readFloats(points.offset(), (int) points.count()));
+            final var frames = primAt(animated, SAMPLED_PATH).pointFrames();
+            assertArrayEquals(FIRST_VALUES, frame(animated, frames.get(0)));
+            assertArrayEquals(SECOND_VALUES, frame(animated, frames.get(1)));
+        }
+    }
+
+    /**
+     * A static reading stages no sample after a default value, and only the earliest one of sorted samples without it.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenStaticReadingOfSamples_stagesNothingElse() throws Exception {
+        final var value = "point3f[] points = " + FIRST_POINTS + "\n";
+        final var samples = "point3f[] points.timeSamples = {0: " + FIRST_POINTS + ", 1: " + SECOND_POINTS + "}\n";
+
+        try (final var plain = read(triangle(value));
+             final var withDefault = read(triangle(value + samples));
+             final var withoutDefault = read(triangle(samples))) {
+            final var size = Files.size(plain.getStaging().getPath());
+            assertEquals(size, Files.size(withDefault.getStaging().getPath()));
+            assertEquals(size, Files.size(withoutDefault.getStaging().getPath()));
+        }
+    }
+
+    /**
+     * The interpolation of normals can be declared without a value, or after the samples.
+     *
+     * @param interpolation interpolation.
+     * @param elements      number of normals that it needs in a triangle.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @CsvSource({"vertex,3", "faceVarying,3", "uniform,1", "constant,1"})
+    void read_whenNormalSamplesDeclareInterpolation_keepsIt(final String interpolation, final int elements)
+            throws Exception {
+        final var array = "[" + String.join(", ", Collections.nCopies(elements, "(0, 0, 1)")) + "]";
+        final var metadata = " (interpolation = \"" + interpolation + "\")";
+        final var samples = "normal3f[] normals.timeSamples = {0: " + array + ", 1: " + array + "}";
+        final var points = "point3f[] points = " + FIRST_POINTS + "\n";
+        final var expected = USDAModel.Interpolation.valueOf(
+                "faceVarying".equals(interpolation) ? "FACE_VARYING" : interpolation.toUpperCase(Locale.ROOT));
+
+        for (final var lines : List.of("normal3f[] normals" + metadata + "\n" + samples,
+                samples + metadata,
+                "normal3f[] normals = " + array + "\n" + samples + metadata,
+                samples + "\nnormal3f[] normals = " + array + metadata)) {
+            final var text = triangle(points + lines + "\n");
+            try (final var read = read(text); final var animated = animated(text)) {
+                assertEquals(expected, read.getPrimitives().getFirst().normals().interpolation(), lines);
+                assertEquals(expected, animated.getPrimitives().getFirst().normals().interpolation(), lines);
+                final var frames = primAt(animated, SAMPLED_PATH).normalFrames();
+                assertEquals(2, frames.size(), lines);
+                assertEquals(elements, frames.getFirst().elements(), lines);
+            }
+        }
+    }
+
+    /**
+     * Normals that only declare a value with samples have one normal for each point.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenNormalSamplesDeclareNothing_areByVertex() throws Exception {
+        model = read(triangle("point3f[] points = " + FIRST_POINTS + "\nnormal3f[] normals.timeSamples = {1: "
+                + SECOND_POINTS + ", 0: " + THIRD_POINTS + "}\n"));
+
+        final var normals = model.getPrimitives().getFirst().normals();
+
+        assertEquals(USDAModel.Interpolation.VERTEX, normals.interpolation());
+        assertArrayEquals(THIRD_VALUES, floats(normals));
+    }
+
+    /**
+     * {@code primvars:normals} wins over the samples of {@code normals}, whatever is wrong with them, and the frames of
+     * points stay aligned.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenPrimvarNormals_ignoresNormalSamples() throws Exception {
+        final var text = triangle("normal3f[] normals.timeSamples = {0: [(1, 0)], 1: None}\n"
+                + "point3f[] points.timeSamples = {0: " + FIRST_POINTS + "}\n"
+                + "normal3f[] primvars:normals = " + SECOND_POINTS + " (interpolation = \"vertex\")\n");
+
+        model = read(text);
+        assertArrayEquals(SECOND_VALUES, floats(model.getPrimitives().getFirst().normals()));
+
+        try (final var animated = animated(text)) {
+            final var prim = primAt(animated, SAMPLED_PATH);
+            assertTrue(prim.normalFrames().isEmpty());
+            assertEquals(0, prim.pointFrames().getFirst().offset() % ELEMENT_BYTES);
+            assertArrayEquals(FIRST_VALUES, frame(animated, prim.pointFrames().getFirst()));
+        }
+    }
+
+    /**
+     * An animated reading fails on any sample that cannot be a frame, naming the prim and the attribute.
+     */
+    @Test
+    void read_whenSampleIsNotAFrame_failsWithAnimation() {
+        final var points = "point3f[] points = " + FIRST_POINTS + "\n";
+        final var errors = Map.of(
+                points + "point3f[] points.timeSamples = {0: [(0, 0, 0)]}", "1 elements",
+                "point3f[] points.timeSamples = {0: " + FIRST_POINTS + ", 1: []}", "0 elements",
+                "point3f[] points.timeSamples = {0: [], 1: " + FIRST_POINTS + "}", "3 elements",
+                points + "point3f[] points.timeSamples = {0: None}", "blocked",
+                "point3f[] points.timeSamples = {0: None}", "blocked",
+                points + "point3f[] points.timeSamples = {0: [(0, 0)]}", "whole elements",
+                points + "point3f[] points.timeSamples = {0: [(inf, 0, 0)]}", "not finite",
+                points + "float2[] points.timeSamples = {}", "components",
+                points + "normal3f[] normals = " + FIRST_POINTS + "\nnormal3f[] normals.timeSamples = {0: []}",
+                "0 elements",
+                points + "normal3f[] normals.timeSamples = {0: " + FIRST_POINTS + "} (interpolation = \"wrong\")",
+                "unknown interpolation");
+
+        errors.forEach((lines, error) -> {
+            final var message = animatedFailure(triangle(lines + "\n"));
+            assertTrue(message.contains(SAMPLED_PATH), message);
+            assertTrue(message.contains(error), message);
+        });
+    }
+
+    /**
+     * A static reading ignores the errors of the samples that it does not use.
+     */
+    @Test
+    void read_whenUnusedSampleIsNotValid_staticReadingSucceeds() {
+        final var points = "point3f[] points = " + FIRST_POINTS + "\n";
+        final var bad = "point3f[] points.timeSamples = {0: [(inf, 0)], 1: None}\n";
+
+        for (final var lines : List.of(points + bad, bad + points,
+                points + "float2[] points.timeSamples = {0: [(0, 0)]}\n",
+                "point3f[] points.timeSamples = {0: " + FIRST_POINTS + ", 1: [(inf, 0)], 2: None, 3: []}\n",
+                "point3f[] points.timeSamples = {1: [(inf, 0)], 0: " + FIRST_POINTS + "}\n",
+                points + "normal3f[] normals.timeSamples = {0: None}\n")) {
+            assertEquals("", failure(triangle(lines)), lines);
+        }
+    }
+
+    /**
+     * A static reading fails if the sample that it uses is not valid, and a blocked one gives no value.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenEarliestSampleIsNotValid_staticReadingFails() throws Exception {
+        assertTrue(failure(triangle("point3f[] points.timeSamples = {1: " + FIRST_POINTS + ", 0: [(0, 0)]}\n"))
+                .contains("whole elements"));
+        assertTrue(failure(triangle("point3f[] points.timeSamples = {0: [(inf, 0, 0)]}\n")).contains("not finite"));
+        assertTrue(failure(triangle("float2[] points.timeSamples = {}\n")).contains("components"));
+        assertTrue(failure(triangle("point3f[] points.timeSamples = {0: None, 1: " + FIRST_POINTS + "}\n"))
+                .contains("Missing points"));
+
+        model = read(triangle("point3f[] points = " + FIRST_POINTS
+                + "\nnormal3f[] normals.timeSamples = {0: None}\n"));
+
+        assertNull(model.getPrimitives().getFirst().normals());
+    }
+
+    /**
+     * Empty dictionaries count as no samples.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenSamplesAreEmpty_keepsNoFrames() throws Exception {
+        try (final var animated = animated(triangle("point3f[] points = " + FIRST_POINTS
+                + "\npoint3f[] points.timeSamples = {}\nnormal3f[] normals.timeSamples = {}\n"))) {
+            assertNull(animated.getFrames());
+            assertNull(animated.getPrimitives().getFirst().normals());
+            assertTrue(primAt(animated, SAMPLED_PATH).pointFrames().isEmpty());
+        }
+        assertTrue(failure(triangle("point3f[] points.timeSamples = {}\n")).contains("Missing points"));
+    }
+
+    /**
+     * Points and curves have frames too, and the times of the samples give the duration of the animation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenPointsAndCurvesHaveSamples_keepsFrames() throws Exception {
+        final var text = START + """
+                    def Points "p"
+                    {
+                        point3f[] points.timeSamples = {0: [(0, 0, 0)], 24: [(1, 0, 0)]}
+                    }
+                    def BasisCurves "c"
+                    {
+                        uniform token type = "linear"
+                        int[] curveVertexCounts = [2]
+                        point3f[] points.timeSamples = {0: [(0, 0, 0), (1, 0, 0)], 24: [(0, 0, 1), (1, 0, 1)]}
+                    }
+                """ + END;
+
+        try (final var animated = animated(text)) {
+            assertEquals(ONE_SECOND_TIME, primAt(animated, "/Root/p").pointFrames().getLast().time(), 0.0);
+            assertEquals(2, primAt(animated, "/Root/c").pointFrames().size());
+            assertEquals(1.0, animated.getStructure().timeline().duration(), TOLERANCE);
+        }
+    }
+
+    /**
+     * Closing the model deletes the temporary file of the frames.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void close_whenModelHasFrames_deletesTemporaryFiles() throws Exception {
+        final var animated = animated(triangle("point3f[] points.timeSamples = {0: " + FIRST_POINTS + "}\n"));
+        final var path = animated.getFrames().getPath();
+        assertTrue(Files.exists(path));
+
+        animated.close();
+
+        assertFalse(Files.exists(path));
+        assertNull(animated.getFrames());
+    }
+
+    /**
+     * The file of the frames that have been handed over is not deleted by closing the model.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void close_whenFramesAreTaken_keepsTheirFile() throws Exception {
+        final var animated = animated(triangle("point3f[] points.timeSamples = {0: " + FIRST_POINTS + "}\n"));
+        final var frames = animated.takeFrames();
+        final var path = frames.getPath();
+        try {
+            assertNull(animated.takeFrames());
+
+            animated.close();
+
+            assertTrue(Files.exists(path));
+        } finally {
+            frames.close();
+        }
+        assertFalse(Files.exists(path));
+    }
+
+    /**
+     * A reading that fails leaves no temporary file, and neither does one without frames to keep.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenReadingWithSamplesFails_deletesTemporaryFiles() throws Exception {
+        final var before = temporaryFiles();
+        final var samples = "point3f[] points.timeSamples = {0: " + FIRST_POINTS + ", 1: []}\n";
+
+        animatedFailure(triangle(samples));
+        animatedFailure(triangle("point3f[] points.timeSamples = {0: " + FIRST_POINTS + "}\n")
+                + "def Broken {");
+        animated(triangle("point3f[] points.timeSamples = {}\n" + "point3f[] points = " + FIRST_POINTS + "\n"))
+                .close();
+
+        assertEquals(before, temporaryFiles());
     }
 
     /**
@@ -2653,6 +3035,47 @@ class USDASceneReaderTest {
                         int[] faceVertexIndices = [0, 1, 2]
                         point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
                 """ + lines + "    }\n" + END;
+    }
+
+    /**
+     * Creates a layer with a mesh of a triangle without points.
+     *
+     * @param lines lines of the points and other attributes of the mesh.
+     * @return text of the layer.
+     */
+    private static String triangle(final String lines) {
+        return START + "    def Mesh \"m\"\n    {\n" + TRIANGLE_TOPOLOGY + lines + "    }\n" + END;
+    }
+
+    /**
+     * Reads the values of a frame.
+     *
+     * @param read  model of an animated reading.
+     * @param frame frame.
+     * @return the values.
+     * @throws Exception if the staging cannot be read.
+     */
+    private static float[] frame(final USDAModel read, final USDAModel.Frame frame) throws Exception {
+        final var frames = read.getFrames();
+        frames.openFileAccess();
+        try {
+            return frames.readFloats(frame.offset(), (int) frame.elements() * XYZ);
+        } finally {
+            frames.closeFileAccess();
+        }
+    }
+
+    /**
+     * Gets the temporary files of the staged data that exist.
+     *
+     * @return names of the files.
+     * @throws IOException if the folder cannot be listed.
+     */
+    private static List<String> temporaryFiles() throws IOException {
+        try (final var files = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {
+            return files.map(path -> path.getFileName().toString())
+                    .filter(name -> name.startsWith("irurueta-json-")).sorted().toList();
+        }
     }
 
     /**

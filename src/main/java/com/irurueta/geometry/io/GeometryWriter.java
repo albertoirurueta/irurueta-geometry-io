@@ -264,7 +264,10 @@ public abstract class GeometryWriter {
      * are written. A chunk that has skinning or morph data that the scene did not declare reports it too.
      * <p>
      * {@link #write()} reads the source itself, so the scene must be obtained before with another reading of the same
-     * source. The reader of this writer must have animated reading enabled for its chunks to be linked to the nodes of
+     * source. That reading of {@link #write()} makes the reader build another scene, which this writer closes when
+     * writing ends, so that its vertex animations do not keep their frames: afterwards the scene that
+     * {@link AnimatableReader#getScene()} gives cannot play vertex animations, while the scene that is set here is
+     * never closed by this writer. The reader of this writer must have animated reading enabled for its chunks to be linked to the nodes of
      * the scene, otherwise chunks are written without node next to the scene.
      * <p>
      * The node and the skin of each chunk are looked up by identity in the scene that is set here. When they are not
@@ -414,6 +417,19 @@ public abstract class GeometryWriter {
     }
 
     /**
+     * Reports that the vertex animation of a chunk is lost, if there is a scene and the chunk has one, which the scene
+     * may not have declared. No output format holds them.
+     *
+     * @param chunk chunk about to be written.
+     * @throws LostDataException if this writer is strict.
+     */
+    final void reportLostVertexAnimation(final DataChunk chunk) throws LostDataException {
+        if (scene != null && chunk.isVertexAnimationAvailable()) {
+            reportLost(GeometryFeature.VERTEX_ANIMATIONS);
+        }
+    }
+
+    /**
      * Reports that a feature is lost from a callback that cannot throw. If this writer is strict, the failure is kept
      * pending until {@link #throwPendingLoss()} is called.
      *
@@ -495,6 +511,7 @@ public abstract class GeometryWriter {
 
         locked = true;
         var readerUsed = false;
+        final var previousSourceScene = sourceScene();
         try {
             lostFeatures.clear();
             pendingLoss = null;
@@ -512,8 +529,14 @@ public abstract class GeometryWriter {
             if (!holdsCameras() && sourceHasCameras()) {
                 reportLost(GeometryFeature.CAMERAS);
             }
-            if (scene != null && !holdsScene()) {
-                reportLostScene();
+            if (scene != null) {
+                if (!holdsScene()) {
+                    reportLostScene();
+                }
+                // no output format holds them, not even those that hold scenes
+                if (!scene.getVertexAnimations().isEmpty()) {
+                    reportLost(GeometryFeature.VERTEX_ANIMATIONS);
+                }
             }
 
             operation.run();
@@ -534,6 +557,7 @@ public abstract class GeometryWriter {
                 // a failure leaves the iterator unfinished, which would keep the reader locked
                 reader.abandonReading();
             }
+            closeSceneBuiltByWriting(previousSourceScene);
             locked = false;
         }
     }
@@ -673,6 +697,35 @@ public abstract class GeometryWriter {
             return !sfmReader.getCameras().isEmpty();
         } catch (final IOException | GeometryDataException e) {
             return false;
+        }
+    }
+
+    /**
+     * Gets the scene that the reader has built, if it is an animatable reader.
+     *
+     * @return current scene of the reader, or null.
+     */
+    private Scene sourceScene() {
+        return reader instanceof final AnimatableReader animatable ? animatable.getScene() : null;
+    }
+
+    /**
+     * Closes the scene that the reader has built while writing, when a scene was set: writing reads the source again,
+     * which builds another scene that nobody else has, whose vertex animations would keep their frames in the heap or
+     * in a temporary file. Without a scene set nothing is closed, as the scene of the reader is then the only one that
+     * the application can get.
+     *
+     * @param previousSourceScene scene that the reader had before writing, which belongs to the application, or null.
+     */
+    private void closeSceneBuiltByWriting(final Scene previousSourceScene) {
+        final var built = sourceScene();
+        if (scene == null || built == null || built == scene || built == previousSourceScene) {
+            return;
+        }
+        try {
+            built.close();
+        } catch (final RuntimeException ignored) {
+            // best effort: the result of writing is what has to be reported
         }
     }
 

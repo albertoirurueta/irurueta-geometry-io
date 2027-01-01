@@ -37,7 +37,10 @@ import java.util.Objects;
  * <p>
  * Materials are small, so they are built in memory: {@link #getMaterials()} has one {@link Material} for each
  * {@code Material} prim that a geometry prim uses, shared by all of its prims, and {@link #getNetworks()} keeps the
- * shader networks they were built from. Instances own the temporary file, which is deleted by {@link #close()}.
+ * shader networks they were built from.
+ * <p>
+ * An animated reading also writes the time samples of points and normals in the temporary file of a second staging.
+ * Instances own the temporary files, which are deleted by {@link #close()}.
  */
 public final class USDAModel implements AutoCloseable {
 
@@ -75,6 +78,11 @@ public final class USDAModel implements AutoCloseable {
      * Staging with the arrays.
      */
     private final ChunkStaging staging;
+
+    /**
+     * Staging with the frames of points and normals, or null if there are none or it has been handed over.
+     */
+    private ChunkStaging frames;
 
     /**
      * What an animated reading keeps to build the scene, or null for a static one.
@@ -121,13 +129,18 @@ public final class USDAModel implements AutoCloseable {
     }
 
     /**
-     * Deletes the temporary file with the arrays, and those of the deformations of the scene.
+     * Deletes the temporary file with the arrays, that of the frames unless it has been handed over, and those of the
+     * deformations of the scene.
      */
     @Override
     public void close() {
         resources.forEach(Runnable::run);
         resources.clear();
         staging.close();
+        if (frames != null) {
+            frames.close();
+            frames = null;
+        }
     }
 
     /**
@@ -216,6 +229,27 @@ public final class USDAModel implements AutoCloseable {
     }
 
     /**
+     * Gets the staging that holds the frames of the points and normals of an animated reading, which has been finished.
+     *
+     * @return the staging, or null if no prim has frames or it has been handed over.
+     */
+    ChunkStaging getFrames() {
+        return frames;
+    }
+
+    /**
+     * Hands over the staging of the frames, so that {@link #close()} no longer deletes its file: the caller has to
+     * close it.
+     *
+     * @return the staging, or null if no prim has frames or it had already been handed over.
+     */
+    ChunkStaging takeFrames() {
+        final var result = frames;
+        frames = null;
+        return result;
+    }
+
+    /**
      * Gets what an animated reading keeps to build the scene.
      *
      * @return structure of the layer, or null if it was read as static.
@@ -231,6 +265,15 @@ public final class USDAModel implements AutoCloseable {
      */
     void setStructure(final USDAStructure newStructure) {
         structure = newStructure;
+    }
+
+    /**
+     * Sets the staging of the frames, which is then owned by the model.
+     *
+     * @param newFrames finished staging.
+     */
+    void setFrames(final ChunkStaging newFrames) {
+        frames = newFrames;
     }
 
     /**
@@ -334,6 +377,17 @@ public final class USDAModel implements AutoCloseable {
         long elements() {
             return count / components;
         }
+    }
+
+    /**
+     * A time sample of the points or normals of a prim, whose values are in the staging of the frames: x, y and z of
+     * each element, as little-endian floats.
+     *
+     * @param time     time code of the sample, which is finite.
+     * @param offset   position in bytes of the first value, a multiple of the size of an element.
+     * @param elements number of elements.
+     */
+    record Frame(double time, long offset, long elements) {
     }
 
     /**

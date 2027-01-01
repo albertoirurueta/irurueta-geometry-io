@@ -637,6 +637,7 @@ public class GLTFWriter extends GeometryWriter {
             if (listener != null) {
                 listener.onChunkAvailable(this, chunk);
             }
+            reportLostVertexAnimation(chunk);
 
             // so that no more textures are written
             ignoreTextureValidation = true;

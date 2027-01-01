@@ -159,9 +159,9 @@ with `UsdPreviewSurface` materials, and the unit and the up axis (`Y` by default
 4 GiB (write a plain `.usdc` instead). `USDZReader` reads
 USDA files, those of the writer and those of other tools (polygons, any primvar interpolation, indexed primvars, transform
 operations and material subsets), but not USDC or composition arcs. It is an `AnimatableReader`: with
-`setAnimationEnabled(true)` it also gives the time samples of transforms, cameras, visibility and material colours, and
-UsdSkel skeletons and blend shapes. The files pass `usdchecker --arkit --strict`; opening them
-in AR Quick Look has not been verified.
+`setAnimationEnabled(true)` it also gives the time samples of transforms, cameras, visibility and material colours,
+UsdSkel skeletons and blend shapes, and vertex animations (time samples of points and normals), played from memory or
+from disk. The files pass `usdchecker --arkit --strict`; opening them in AR Quick Look has not been verified.
 
 ```java
 final var writer = new USDZWriter(GeometryReader.create(new File("input.ply")), new File("output.usdz"));

@@ -38,6 +38,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
@@ -60,8 +61,12 @@ import java.util.stream.Stream;
  * more than what a chunk can be built from has a {@linkplain USDAModel.Primitive#topology() topology}. Primvars other
  * than the standard ones are ignored if their {@code elementSize} is not 1 or if they are constant and have several
  * elements. {@code normal3f[] primvars:normals} wins over {@code normals}. Arrays that are not numeric are skipped,
- * except {@code xformOpOrder}. Subdivision surfaces are read as their control mesh: {@code subdivisionScheme} is not
- * used. {@code holeIndices} are not used either, and a material bound to an ancestor of a prim is not inherited.
+ * except {@code xformOpOrder}. The time samples of {@code points} and {@code normals} are read too: an animated reading
+ * stages all of them in a second {@link ChunkStaging}, and both readings use the earliest one as the value of an
+ * attribute without default value. An animated reading fails if a sample that it uses is blocked or has a number of
+ * elements that differs from that of the value of its attribute. Subdivision surfaces are read as their control mesh:
+ * {@code subdivisionScheme} is not used. {@code holeIndices} are not used either, and a material bound to an ancestor of
+ * a prim is not inherited.
  * <p>
  * {@code Xform}, {@code Scope} and typeless prims are traversed, and the transform of each of them, given by
  * {@link USDATransform}, is composed with the one of its ancestors with
@@ -71,8 +76,8 @@ import java.util.stream.Stream;
  * subsets are bound to into {@link Material}s, one for each network, shared by its prims.
  * <p>
  * The {@code SkelRoot} prim is a container too. Of the time samples, a reading that is not animated only uses the
- * earliest one of the attributes without default value: transform operations, {@code doubleSided} and the inputs of
- * shaders. Those of the other attributes are skipped, except the ones of points, normals, topology, primvars and
+ * earliest one of the attributes without default value: points, normals, transform operations, {@code doubleSided} and
+ * the inputs of shaders. Those of the other attributes are skipped, except the ones of topology, primvars and
  * {@code xformOpOrder}, which are not supported. {@code Camera}, {@code Skeleton}, {@code SkelAnimation} and
  * {@code BlendShape} prims are skipped.
  * <p>
@@ -81,7 +86,10 @@ import java.util.stream.Stream;
  * binding of UsdSkel and the times of the layer. Arrays of influences and blend shapes are staged, and influences never
  * are extra attributes. Geometry inside a prim that a static reading skips is skipped too, so both give the same
  * primitives. {@code dualQuaternion} skinning is not supported. {@code USDZReader} reads with animation when it is
- * enabled, and then builds the scene with {@link USDASceneBuilder}.
+ * enabled, and then builds the scene with {@link USDASceneBuilder}, which makes a vertex animation of each prim with
+ * samples of points or normals. A vertex animation gives the values of every vertex at each frame, so a skinning shader
+ * cannot play it, and it cannot be combined with a skin or blend shapes. The scene owns the frames and must be closed by
+ * whoever receives it.
  * <p>
  * The reader fails with a {@link GeometryDataException} that tells the path of the prim and the line, and that names
  * what is wrong or not supported, on: USDC layers, arrays whose length does not match their interpolation, unknown
@@ -170,6 +178,11 @@ public final class USDASceneReader implements USDAParser.Handler {
     private static final String MESSAGE_SEPARATOR = ": ";
 
     /**
+     * Text between the name of an array and its interpolation, when it is unknown.
+     */
+    private static final String UNKNOWN_INTERPOLATION = "' has the unknown interpolation ";
+
+    /**
      * Value of a boolean attribute that is true.
      */
     private static final String TRUE = "true";
@@ -235,11 +248,11 @@ public final class USDASceneReader implements USDAParser.Handler {
     private static final int MATRIX_VALUES = 16;
 
     /**
-     * Attributes of geometry that give its topology and its positions, whose time samples are not supported.
+     * Attributes of geometry that give its topology, whose time samples are not supported.
      */
-    private static final Set<String> GEOMETRY_ATTRIBUTES = Set.of(USDFormat.ATTR_POINTS, USDFormat.ATTR_NORMALS,
-            USDFormat.ATTR_FACE_VERTEX_COUNTS, USDFormat.ATTR_FACE_VERTEX_INDICES,
-            USDFormat.ATTR_CURVE_VERTEX_COUNTS, USDFormat.ATTR_ORIENTATION, USDFormat.ATTR_CURVE_TYPE);
+    private static final Set<String> TOPOLOGY_ATTRIBUTES = Set.of(USDFormat.ATTR_FACE_VERTEX_COUNTS,
+            USDFormat.ATTR_FACE_VERTEX_INDICES, USDFormat.ATTR_CURVE_VERTEX_COUNTS, USDFormat.ATTR_ORIENTATION,
+            USDFormat.ATTR_CURVE_TYPE);
 
     /**
      * Attributes of a subset whose time samples are not supported.
@@ -317,6 +330,11 @@ public final class USDASceneReader implements USDAParser.Handler {
     private final ChunkStaging staging = new ChunkStaging();
 
     /**
+     * Staging where the frames of the samples of points and normals are written, used by an animated reading.
+     */
+    private final ChunkStaging frames = new ChunkStaging();
+
+    /**
      * Prims that are open.
      */
     private final Deque<Node> stack = new ArrayDeque<>();
@@ -365,6 +383,11 @@ public final class USDASceneReader implements USDAParser.Handler {
      * True when the text of the layer has been parsed.
      */
     private boolean parsed;
+
+    /**
+     * True when the staging of the frames has been started.
+     */
+    private boolean framesStarted;
 
     /**
      * Parser that calls this handler, to tell the line of an error.
@@ -512,6 +535,8 @@ public final class USDASceneReader implements USDAParser.Handler {
             final var geometry = node.geometry;
             if (USDFormat.ATTR_DOUBLE_SIDED.equals(name)) {
                 geometry.doubleSided = value != null ? isTrue(value) : null;
+            } else if (USDFormat.ATTR_NORMALS.equals(name)) {
+                geometry.declareNormalsInterpolation(metadata);
             } else if (USDFormat.ATTR_CURVE_TYPE.equals(name) && geometry.type == PrimitiveType.LINES) {
                 geometry.curveType = value instanceof String text ? text : null;
             } else if (USDFormat.ATTR_ORIENTATION.equals(name) && geometry.type == PrimitiveType.TRIANGLES) {
@@ -568,7 +593,8 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     @Override
-    public USDAParser.TimeSampleSink timeSamples(final String type, final String name, final boolean uniform) {
+    public USDAParser.TimeSampleSink timeSamples(final String type, final String name, final boolean uniform)
+            throws GeometryDataException {
         final var node = stack.peek();
         if (skipped > 0 || node == null) {
             return USDAParser.SKIPPED_SAMPLES;
@@ -663,6 +689,7 @@ public final class USDASceneReader implements USDAParser.Handler {
             parse();
             parsed = true;
             staging.end();
+            frames.end();
             final var model = buildModel();
             done = true;
             return model;
@@ -671,6 +698,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         } finally {
             if (!done) {
                 staging.close();
+                frames.close();
             }
         }
     }
@@ -1009,13 +1037,31 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param name name of the attribute.
      * @param node open geometry prim.
      * @return the sink, or null if the samples are not supported.
+     * @throws GeometryDataException if the type is not supported for the attribute.
      */
-    private USDAParser.TimeSampleSink geometrySamples(final String type, final String name, final Node node) {
+    private USDAParser.TimeSampleSink geometrySamples(final String type, final String name, final Node node)
+            throws GeometryDataException {
         if (name.startsWith(USDFormat.PRIMVAR_SKEL_PREFIX) || name.startsWith(USDFormat.SKEL_PREFIX)) {
             // they only matter to animation
             return animation ? null : USDAParser.SKIPPED_SAMPLES;
         }
-        if (GEOMETRY_ATTRIBUTES.contains(name) || name.startsWith(USDFormat.PRIMVAR_PREFIX)
+        final var geometry = node.geometry;
+        if (USDFormat.ATTR_POINTS.equals(name)) {
+            if (geometry.pointSamples == null) {
+                geometry.pointSamples = frameSamples(type, name, () -> geometry.points != null, metadata -> {
+                    // points have no interpolation
+                });
+            }
+            return geometry.pointSamples;
+        }
+        if (USDFormat.ATTR_NORMALS.equals(name)) {
+            if (geometry.normalSamples == null) {
+                geometry.normalSamples = frameSamples(type, name, () -> geometry.normals != null,
+                        geometry::declareNormalsInterpolation);
+            }
+            return geometry.normalSamples;
+        }
+        if (TOPOLOGY_ATTRIBUTES.contains(name) || name.startsWith(USDFormat.PRIMVAR_PREFIX)
                 && (name.endsWith(INDICES_SUFFIX) || FLOAT_TYPES.containsKey(type))) {
             return null;
         }
@@ -1024,6 +1070,42 @@ public final class USDASceneReader implements USDAParser.Handler {
                     samples -> node.geometry.doubleSidedSamples = samples);
         }
         return primSamples(name, node);
+    }
+
+    /**
+     * Creates the sink of the samples of points or normals, which are staged. A static reading of an attribute that
+     * already has its default value does not use them, so neither their type is checked nor they are staged.
+     *
+     * @param type       type of the attribute.
+     * @param name       name of the attribute.
+     * @param hasDefault tells whether the attribute has a default value.
+     * @param metadata   receives the metadata of the samples.
+     * @return the sink.
+     * @throws GeometryDataException if the type is not supported for the attribute.
+     */
+    private USDAFrames frameSamples(final String type, final String name, final BooleanSupplier hasDefault,
+                                    final Consumer<Map<String, Object>> metadata) throws GeometryDataException {
+        if (animation || !hasDefault.getAsBoolean()) {
+            checkFloats(type, name, XYZ);
+        }
+        return new USDAFrames(name, staging, animation ? startedFrames() : null, hasDefault, this::sampleAt, metadata);
+    }
+
+    /**
+     * Gets the staging of the frames, starting it the first time.
+     *
+     * @return the staging.
+     */
+    private ChunkStaging startedFrames() {
+        if (!framesStarted) {
+            try {
+                frames.begin();
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            framesStarted = true;
+        }
+        return frames;
     }
 
     /**
@@ -1126,12 +1208,26 @@ public final class USDASceneReader implements USDAParser.Handler {
         if (declared == null) {
             return defaultInterpolation;
         }
+        final var result = interpolationNamed(declared);
+        if (result == null) {
+            throw error(ARRAY_PREFIX + name + UNKNOWN_INTERPOLATION + declared);
+        }
+        return result;
+    }
+
+    /**
+     * Gets the interpolation of a name.
+     *
+     * @param declared value of the metadata.
+     * @return the interpolation, or null if it is unknown.
+     */
+    private static USDAModel.Interpolation interpolationNamed(final Object declared) {
         return switch (String.valueOf(declared)) {
             case USDFormat.INTERPOLATION_VERTEX, USDFormat.INTERPOLATION_VARYING -> USDAModel.Interpolation.VERTEX;
             case USDFormat.INTERPOLATION_FACE_VARYING -> USDAModel.Interpolation.FACE_VARYING;
             case USDFormat.INTERPOLATION_UNIFORM -> USDAModel.Interpolation.UNIFORM;
             case USDFormat.INTERPOLATION_CONSTANT -> USDAModel.Interpolation.CONSTANT;
-            default -> throw error(ARRAY_PREFIX + name + "' has the unknown interpolation " + declared);
+            default -> null;
         };
     }
 
@@ -1149,12 +1245,25 @@ public final class USDASceneReader implements USDAParser.Handler {
     private USDAParser.ArraySink floats(final String type, final String name, final int components,
                                         final USDAModel.Interpolation defaultInterpolation,
                                         final Consumer<USDAModel.StagedArray> target) throws GeometryDataException {
+        checkFloats(type, name, components);
+        return new FloatSink(name, components, defaultInterpolation, false, target);
+    }
+
+    /**
+     * Checks that an array is of floats with a number of components.
+     *
+     * @param type       type of the attribute.
+     * @param name       name of the attribute.
+     * @param components components that the attribute must have.
+     * @throws GeometryDataException if the type is not supported for the attribute.
+     */
+    private void checkFloats(final String type, final String name, final int components)
+            throws GeometryDataException {
         final var actual = FLOAT_TYPES.get(type);
         if (actual == null || actual != components) {
             throw error(ARRAY_PREFIX + name + "' has the type " + type + " and must have " + components
                     + " components of floats");
         }
-        return new FloatSink(name, components, defaultInterpolation, false, target);
     }
 
     /**
@@ -1251,6 +1360,7 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @throws GeometryDataException if the prim is not consistent.
      */
     private void endGeometry(final Geometry geometry) throws GeometryDataException {
+        geometry.points = valueOf(geometry, USDFormat.ATTR_POINTS, geometry.points, geometry.pointSamples, null);
         final var points = geometry.points;
         final var type = geometry.type;
         final var hasTopology = type != PrimitiveType.POINTS && (geometry.counted >= 0 || geometry.indices != null);
@@ -1268,9 +1378,11 @@ public final class USDASceneReader implements USDAParser.Handler {
             }
         }
         if (geometry.primvarNormals != null) {
+            // the samples of normals are not used either
+            geometry.normalSamples = null;
             geometry.normals = resolve(geometry, USDFormat.PRIMVAR_NORMALS, geometry.primvarNormals, false);
         } else {
-            geometry.normals = resolve(geometry, USDFormat.ATTR_NORMALS, geometry.normals, false);
+            geometry.normals = resolve(geometry, USDFormat.ATTR_NORMALS, normalsOf(geometry), false);
         }
         geometry.textureCoordinates = resolve(geometry, USDFormat.PRIMVAR_ST, geometry.textureCoordinates, false);
         geometry.secondTextureCoordinates = resolve(geometry, USDFormat.PRIMVAR_ST1,
@@ -1287,7 +1399,84 @@ public final class USDASceneReader implements USDAParser.Handler {
         geometry.attributes.clear();
         geometry.attributes.addAll(attributes);
         checkSubsets(geometry);
+        keepFrames(geometry);
         geometries.add(geometry);
+    }
+
+    /**
+     * Gets the value of points or normals: their default value, or else their earliest sample. An animated reading also
+     * checks that every sample has as many elements as that value.
+     *
+     * @param geometry      prim.
+     * @param name          name of the attribute.
+     * @param value         default value, or null.
+     * @param samples       samples of the attribute, or null.
+     * @param interpolation interpolation of the value that a sample gives, or null for the vertex one.
+     * @return the value, or null if there is none.
+     * @throws GeometryDataException if a sample that is used is not valid.
+     */
+    private USDAModel.StagedArray valueOf(final Geometry geometry, final String name,
+                                          final USDAModel.StagedArray value, final USDAFrames samples,
+                                          final USDAModel.Interpolation interpolation) throws GeometryDataException {
+        if (samples == null) {
+            return value;
+        }
+        if (animation || value == null) {
+            final var problem = samples.problem();
+            if (problem != null) {
+                throw error(geometry, problem);
+            }
+        }
+        final var result = value != null ? value : samples.earliest(
+                interpolation != null ? interpolation : USDAModel.Interpolation.VERTEX);
+        if (result != null) {
+            for (final var frame : samples.frames()) {
+                if (frame.elements() != result.elements()) {
+                    throw error(geometry, ARRAY_PREFIX + name + "' has a sample with " + frame.elements()
+                            + " elements, and all of them must have " + result.elements());
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the normals of a prim that has no {@code primvars:normals}, with the interpolation that they declare.
+     *
+     * @param geometry prim.
+     * @return the normals, or null if there are none.
+     * @throws GeometryDataException if a sample that is used is not valid or the interpolation is unknown.
+     */
+    private USDAModel.StagedArray normalsOf(final Geometry geometry) throws GeometryDataException {
+        final var normals = valueOf(geometry, USDFormat.ATTR_NORMALS, geometry.normals, geometry.normalSamples,
+                USDAModel.Interpolation.VERTEX);
+        final var declared = geometry.normalsInterpolation;
+        if (normals == null || declared == null) {
+            return normals;
+        }
+        final var interpolation = interpolationNamed(declared);
+        if (interpolation == null) {
+            throw error(geometry, ARRAY_PREFIX + USDFormat.ATTR_NORMALS + UNKNOWN_INTERPOLATION + declared);
+        }
+        return new USDAModel.StagedArray(normals.offset(), normals.count(), normals.components(), interpolation, null);
+    }
+
+    /**
+     * Keeps the frames of a prim of an animated reading in its prim.
+     *
+     * @param geometry prim that has been checked.
+     */
+    private static void keepFrames(final Geometry geometry) {
+        final var prim = geometry.node.prim;
+        if (prim == null) {
+            return;
+        }
+        if (geometry.pointSamples != null) {
+            prim.setPointFrames(geometry.pointSamples.frames());
+        }
+        if (geometry.normalSamples != null) {
+            prim.setNormalFrames(geometry.normalSamples.frames());
+        }
     }
 
     /**
@@ -1460,6 +1649,11 @@ public final class USDASceneReader implements USDAParser.Handler {
                 staging);
         if (animation) {
             model.setStructure(buildStructure(byPath, builder, materials.keySet()));
+        }
+        if (prims.stream().anyMatch(USDAPrim::hasFrames)) {
+            model.setFrames(frames);
+        } else {
+            frames.close();
         }
         return model;
     }
@@ -1878,6 +2072,21 @@ public final class USDASceneReader implements USDAParser.Handler {
         private USDAModel.StagedArray primvarNormals;
 
         /**
+         * Samples of the points, or null.
+         */
+        private USDAFrames pointSamples;
+
+        /**
+         * Samples of the normals, or null.
+         */
+        private USDAFrames normalSamples;
+
+        /**
+         * Interpolation that {@code normals} declares without a value or after its samples, or null.
+         */
+        private Object normalsInterpolation;
+
+        /**
          * Indices of the faces.
          */
         private Integers indices;
@@ -1963,6 +2172,18 @@ public final class USDASceneReader implements USDAParser.Handler {
             this.type = type;
             this.node = node;
             this.name = name;
+        }
+
+        /**
+         * Keeps the interpolation that the metadata of {@code normals} declare, if they do.
+         *
+         * @param metadata metadata of a declaration without value or of the samples.
+         */
+        void declareNormalsInterpolation(final Map<String, Object> metadata) {
+            final var declared = metadata.get(USDFormat.META_INTERPOLATION);
+            if (declared != null) {
+                normalsInterpolation = declared;
+            }
         }
 
         /**

@@ -24,6 +24,7 @@ import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
 import com.irurueta.geometry.io.internal.core.StagedDeformation;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
 import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.VertexFrameStore;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
 import com.irurueta.geometry.io.internal.usd.USDAMeshStager;
 import com.irurueta.geometry.io.internal.usd.USDAModel;
@@ -47,8 +48,8 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 /**
  * Reads a USD layer written as text (USDA), plain or as the root layer of a USDZ package, whether it was written by
  * {@link USDZWriter} or by another tool. By default the layer is read as static, and with
- * {@linkplain #setAnimationEnabled(boolean) animated reading} its node hierarchy, animation, cameras, skeletons and
- * blend shapes are read too (see {@link AnimatableReader}).
+ * {@linkplain #setAnimationEnabled(boolean) animated reading} its node hierarchy, animation, cameras, skeletons, blend
+ * shapes and vertex animations are read too (see {@link AnimatableReader}).
  * <p>
  * What is read is:
  * <ul>
@@ -69,9 +70,9 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * Subdivision surfaces are not subdivided: they are read as their control mesh, whatever {@code subdivisionScheme}
  * says.
  * <p>
- * A static reading of a layer with time samples gives, for each attribute, its default value, or that of its earliest
- * sample if it has none, and returns the meshes of a {@code SkelRoot} undeformed, without reading skeletons, blend
- * shapes or cameras. So a problem that only matters to animation never makes it fail.
+ * A static reading of a layer with time samples gives, for each attribute, points and normals included, its default
+ * value, or that of its earliest sample if it has none, and returns the meshes of a {@code SkelRoot} undeformed,
+ * without reading skeletons, blend shapes or cameras. So a problem that only matters to animation never makes it fail.
  * <p>
  * An animated reading keeps the data of each chunk in the space of its mesh: the chunk refers to the node of its prim
  * and has the global matrix of that node in the rest pose as transform. {@link #getScene()} gives the scene:
@@ -91,16 +92,39 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * {@code skel:geomBindTransform} is part of the inverse bind matrices of its skin, so the chunk keeps the coordinates
  * of the mesh, and a vertex without a positive weight follows the node of its mesh.</li>
  * <li>The blend shapes of those meshes, as morph targets with position and normal deltas.</li>
+ * <li>A {@link VertexAnimation} for each geometry prim with time samples of {@code points} or {@code normals}, named as
+ * its node, which the chunks of the prim refer to (see {@link DataChunk#getVertexAnimation()}). Times are in seconds as
+ * those of the animation, which a layer with only vertex animations has too, without channels, to give the duration.
+ * The samples of {@code normals} are not used in a prim with {@code primvars:normals}, and normals are not computed
+ * from animated points.</li>
  * </ul>
  * In-between blend shapes, samples of attributes that are not used and of other inputs of {@code UsdPreviewSurface} and
  * of textures are skipped, and a mesh bound to a skeleton outside a {@code SkelRoot} is rigid.
  * <p>
+ * The chunks of a prim with a vertex animation are in the coordinates of its mesh at the default value of its points and
+ * normals, or at their earliest sample if they have none, and so is their bounding box, which does not bound the other
+ * frames. A {@link ChunkVertexAnimator} gives the positions and normals of a chunk at a time. Each frame has its own
+ * values for every vertex, which are not the result of joint matrices or of weighted targets, so a skinning or morphing
+ * shader cannot play a vertex animation: the application computes the vertices in the CPU and updates its vertex
+ * buffers.
+ * <p>
+ * The frames of all the vertex animations of a scene are held in the heap while they fit in
+ * {@link #getMaxVertexAnimationMemory()} bytes, taking the animations in the order of the layer. The others are played
+ * from a temporary file through a cache of at most {@link #getVertexAnimationCacheSize()} bytes, with the same results.
+ * <p>
+ * The scene owns its vertex animations, so the application has to {@linkplain Scene#close() close} a scene that has
+ * them, which deletes the temporary file of their frames. The reader never closes a scene that it has returned: not when
+ * it is closed, reads again, abandons a reading or disables animated reading, nor when reading a chunk fails. It only
+ * closes the scene that it was building when {@link #read()} fails.
+ * <p>
  * USDC layers (the binary crate encoding), references, payloads, variants and the other composition arcs, time samples
- * of points, normals, topology, primvars, joint influences or {@code xformOpOrder}, curves that are not linear segments,
+ * of topology, primvars, joint influences or {@code xformOpOrder}, curves that are not linear segments,
  * and arrays or transform operations that are not valid are not supported and fail with a
  * {@link GeometryDataException} that says what is not. An animated reading also fails on blocked samples of an animated
  * value, an animated inverted {@code scale} or {@code transform}, {@code dualQuaternion} skinning, a camera with an
- * aperture offset or whose projection changes, a joint that does not exist and wrong counts. A material bound to an
+ * aperture offset or whose projection changes, a joint that does not exist and wrong counts. It fails too, naming the
+ * prim, on samples of {@code points} or {@code normals} with different numbers of elements or that are blocked, and on
+ * a mesh with a vertex animation that also has a skin or blend shapes. A material bound to an
  * ancestor of a prim is not inherited, {@code holeIndices} are ignored, and a texture can only read {@code st} or
  * {@code st1}.
  * <p>
@@ -109,7 +133,8 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * in any order and faces can refer to any vertex. Each call to {@link DataChunkIterator#next()} returns a chunk
  * of a prim, in the order of the layer. In a static reading the transforms of its ancestors are applied to its data, so
  * chunks have no transform. A prim with material subsets gives one or more chunks for each material. Memory does not
- * depend on the size of the file, except for the keyframes and joints of the scene. Colors are linear floating point colors, with 4 components when the prim has
+ * depend on the size of the file, except for the keyframes and joints of the scene and, up to its limit, the frames of
+ * its vertex animations. Colors are linear floating point colors, with 4 components when the prim has
  * {@code primvars:displayOpacity}.
  * <p>
  * A prim whose faces are all triangles, right-handed and without material subsets, and whose arrays are not indexed and
@@ -128,6 +153,12 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 public class USDZReader extends GeometryReader implements AnimatableReader {
 
     /**
+     * Smallest size in bytes of the cache of the frames of vertex animations that are read from disk, which is that of
+     * one of its pages.
+     */
+    public static final long MIN_VERTEX_ANIMATION_CACHE_SIZE = VertexFrameStore.PAGE_SIZE;
+
+    /**
      * Progress that is reached when the file has been read and staged.
      */
     private static final float STAGING_PROGRESS = 0.5f;
@@ -143,9 +174,30 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
     private static final int COPY_BLOCK_SIZE = 64 * 1024;
 
     /**
+     * Number of parts of the maximum heap of which one is the default limit of memory of vertex animations.
+     */
+    private static final int MEMORY_HEAP_DIVISOR = 4;
+
+    /**
+     * Number of parts of the maximum heap of which one is the default size of the cache of vertex animations.
+     */
+    private static final int CACHE_HEAP_DIVISOR = 16;
+
+    /**
      * Settings of animated reading.
      */
     private final AnimationSettings animationSettings = new AnimationSettings();
+
+    /**
+     * Largest number of bytes of the frames of the vertex animations of a scene that are held in the heap.
+     */
+    private long maxVertexAnimationMemory = Runtime.getRuntime().maxMemory() / MEMORY_HEAP_DIVISOR;
+
+    /**
+     * Largest size in bytes of the cache of the frames of vertex animations that are read from disk.
+     */
+    private long vertexAnimationCacheSize = Math.max(MIN_VERTEX_ANIMATION_CACHE_SIZE,
+            Runtime.getRuntime().maxMemory() / CACHE_HEAP_DIVISOR);
 
     /**
      * Last progress notified while reading. Progress never goes back.
@@ -310,7 +362,8 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
     }
 
     /**
-     * Enables or disables animated reading. Disabling it also discards the scene of the last reading.
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading, without closing
+     * it.
      *
      * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
      * @throws LockedException if a reading is in progress.
@@ -328,7 +381,8 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
     }
 
     /**
-     * Gets the scene of the file, which is available when {@link #read()} returns.
+     * Gets the scene of the file, which is available when {@link #read()} returns. The application has to close a scene
+     * with vertex animations, as this reader never does.
      *
      * @return scene of the last file that has been read, or null if animated reading is not enabled or no file has been
      * read successfully.
@@ -399,9 +453,75 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
     // CPD-ON
 
     /**
+     * Gets the largest number of bytes of the frames of all the vertex animations of a scene that are held in the heap.
+     * It is a quarter of {@link Runtime#maxMemory()} by default.
+     *
+     * @return limit of memory in bytes, which is 0 if frames are always read from disk.
+     */
+    public long getMaxVertexAnimationMemory() {
+        return maxVertexAnimationMemory;
+    }
+
+    /**
+     * Sets the largest number of bytes of the frames of all the vertex animations of a scene that are held in the heap,
+     * which is only used in animated reading. Animations are held in the order of the layer while they fit in what is
+     * left of the limit (each point or normal of each frame takes 12 bytes), and the others are read from disk (see
+     * {@link VertexAnimation#isInMemory()}). The cache of those is not part of this limit.
+     *
+     * @param maxVertexAnimationMemory limit of memory in bytes, or 0 to always read frames from disk.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is negative.
+     */
+    public void setMaxVertexAnimationMemory(final long maxVertexAnimationMemory) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (maxVertexAnimationMemory < 0) {
+            throw new IllegalArgumentException("the limit of memory must not be negative");
+        }
+        this.maxVertexAnimationMemory = maxVertexAnimationMemory;
+    }
+
+    /**
+     * Gets the largest size in bytes of the cache of the frames of vertex animations that are read from disk. It is a
+     * sixteenth of {@link Runtime#maxMemory()} by default, and at least {@link #MIN_VERTEX_ANIMATION_CACHE_SIZE}.
+     *
+     * @return size of the cache in bytes.
+     */
+    public long getVertexAnimationCacheSize() {
+        return vertexAnimationCacheSize;
+    }
+
+    /**
+     * Sets the largest size in bytes of the cache of the frames of vertex animations that are read from disk, which all
+     * the vertex animations of a scene share. It is only used in animated reading. The cache has whole pages of the
+     * file, and its memory is taken as it is used, never more than the frames need.
+     * <p>
+     * A cache that holds the two frames in use of every animation on disk (24 bytes for each point with normals, 12
+     * without) keeps the time of a frame proportional to the size of the mesh. With a smaller cache and faces in random
+     * order, every chunk reads every page of both frames again, so that time grows with the square of the size.
+     *
+     * @param vertexAnimationCacheSize size of the cache in bytes, at least
+     *                                 {@link #MIN_VERTEX_ANIMATION_CACHE_SIZE}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the size is smaller than a page.
+     */
+    public void setVertexAnimationCacheSize(final long vertexAnimationCacheSize) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (vertexAnimationCacheSize < MIN_VERTEX_ANIMATION_CACHE_SIZE) {
+            throw new IllegalArgumentException("the cache must have at least " + MIN_VERTEX_ANIMATION_CACHE_SIZE
+                    + " bytes");
+        }
+        this.vertexAnimationCacheSize = vertexAnimationCacheSize;
+    }
+
+    /**
      * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * read a file in small chunks of data.
+     * read a file in small chunks of data. If it fails, the scene that it was building is closed and
+     * {@link #getScene()} is null.
      *
      * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
@@ -418,13 +538,24 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
         final var iterator = readReleasingLockOnFailure(this::startReading);
         if (!iterator.hasNext()) {
             // a file without geometry ends at once
-            iterator.finish();
+            var finished = false;
+            try {
+                iterator.finish();
+                finished = true;
+            } finally {
+                if (!finished) {
+                    // the scene is not returned if the listener makes the end of the reading fail
+                    closeDiscarded(scene);
+                    scene = null;
+                }
+            }
         }
         return iterator;
     }
 
     /**
-     * Closes the file provided to this reader, and deletes the temporary files, if any.
+     * Closes the file provided to this reader, and deletes the temporary files, if any. The scene of the last reading is
+     * not closed, so its vertex animations can still be played.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -454,7 +585,8 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
     }
 
     /**
-     * Indicates whether the temporary files of the reading in progress exist.
+     * Indicates whether the temporary files of the reading in progress exist. The file of the frames of the vertex
+     * animations of a scene belongs to the scene and not to the reading.
      *
      * @return true if there are temporary files, which is false after the reading ends, fails, is abandoned or the
      * reader is closed.
@@ -484,6 +616,8 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
         metersPerUnit = null;
         upAxis = null;
         scene = null;
+        Scene built = null;
+        var completed = false;
         try {
             final InputStream raw;
             final long size;
@@ -502,18 +636,23 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
                 model = sceneReader.read(input);
             }
             if (animationSettings.isEnabled()) {
-                USDASceneBuilder.build(model);
+                USDASceneBuilder.build(model, maxVertexAnimationMemory, vertexAnimationCacheSize);
+                built = model.getScene();
             }
             notifyProgress(STAGING_PROGRESS);
             deliverImages();
             final var iterator = new USDZReaderIterator(createRestartingIteratorListener());
             metersPerUnit = model.getMetersPerUnit();
             upAxis = model.getUpAxis();
-            scene = model.getScene();
+            scene = built;
+            completed = true;
             return iterator;
-        } catch (final IOException | GeometryDataException | RuntimeException e) {
-            releaseResources();
-            throw e;
+        } finally {
+            // also after an error, such as running out of memory
+            if (!completed) {
+                closeDiscarded(built);
+                releaseResources();
+            }
         }
     }
 
@@ -627,6 +766,22 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
         lastProgress = Math.max(lastProgress, progress);
         if (listener != null) {
             listener.onReadProgressChange(this, lastProgress);
+        }
+    }
+
+    /**
+     * Closes a scene that is not going to be returned, which deletes the file of the frames of its vertex animations.
+     *
+     * @param discarded scene, or null.
+     */
+    private static void closeDiscarded(final Scene discarded) {
+        if (discarded == null) {
+            return;
+        }
+        try {
+            discarded.close();
+        } catch (final RuntimeException ignored) {
+            // best effort: the failure that discards the scene is the one to be reported
         }
     }
 

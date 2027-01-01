@@ -21,6 +21,7 @@ import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.MorphTarget;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.VertexAnimationBinding;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveGroup;
 import com.irurueta.geometry.io.internal.core.StagedMesh.StagedArray;
@@ -50,6 +51,9 @@ import java.util.function.Function;
  * split vertices, and they follow them when they are shared, repeated or divided between chunks. The normal deltas of a
  * target are only read when the mesh has normals. With a limit of
  * joints, a chunk also ends when the joints of the next primitive do not fit in its {@link JointPalette}.
+ * <p>
+ * With a vertex animation, each chunk has a {@link VertexAnimationBinding} with the position of each of its vertices
+ * and, if normals are animated, the element of the normals of each one. Like influences, they do not split vertices.
  *
  * @param <K> type of the key of the groups of the mesh.
  */
@@ -237,11 +241,16 @@ public final class IndexedChunkBuilder<K> {
      * @param deformation what deforms the mesh, whose files must stay available, or {@code null}.
      * @param maxJoints   maximum number of joints of a chunk of a skinned mesh, or
      *                    {@link AnimatableReader#UNLIMITED_JOINTS}. With a limit, chunks have a joint palette.
-     * @throws GeometryDataException if the limit of vertices cannot hold a primitive of the mesh.
+     * @throws GeometryDataException    if the limit of vertices cannot hold a primitive of the mesh.
+     * @throws IllegalArgumentException if the vertex animation animates normals and the mesh has none.
      */
     public IndexedChunkBuilder(final StagedMesh<K> mesh, final Function<K, Material> materials, final int maxVertices,
                                final StagedDeformation deformation, final int maxJoints)
             throws GeometryDataException {
+        if (deformation != null && deformation.animation() != null
+                && deformation.animation().getNormalFrameCount() > 0 && mesh.getNormals() == null) {
+            throw new IllegalArgumentException("animated normals need a mesh with normals");
+        }
         this.mesh = mesh;
         this.deformation = deformation;
         if (deformation != null && deformation.skin() != null && maxJoints != AnimatableReader.UNLIMITED_JOINTS) {
@@ -315,8 +324,8 @@ public final class IndexedChunkBuilder<K> {
      *
      * @return chunk, with its type, name, material, positions, indices (but for points), normals, texture
      * coordinates, second texture coordinates, colors (bytes, or floats, which have 4 components if there are
-     * opacities), attributes and bounds, and those of the deformation: skin, joints, weights, joint palette and morph
-     * targets.
+     * opacities), attributes and bounds, and those of the deformation: skin, joints, weights, joint palette, morph
+     * targets and vertex animation.
      * @throws NoSuchElementException if there are no more chunks.
      * @throws IOException            if an I/O error occurs.
      * @throws GeometryDataException  if the staged data cannot be read, or the limit of joints cannot hold a
@@ -810,6 +819,7 @@ public final class IndexedChunkBuilder<K> {
         }
         if (deformation != null) {
             readDeformation(chunk);
+            bindVertexAnimation(chunk);
         }
         return chunk;
     }
@@ -877,6 +887,22 @@ public final class IndexedChunkBuilder<K> {
             result.add(new MorphTarget(target.name(), target.defaultWeight(), deltas, normalDeltas));
         }
         chunk.setMorphTargets(result);
+    }
+
+    /**
+     * Links the vertices of a chunk to the vertex animation, if there is one.
+     *
+     * @param chunk chunk.
+     */
+    private void bindVertexAnimation(final DataChunk chunk) {
+        final var animation = deformation.animation();
+        if (animation == null) {
+            return;
+        }
+        final var positionElements = animation.getPositionFrameCount() > 0
+                ? elementsOf(mesh.getPositions()) : null;
+        final var normalElements = animation.getNormalFrameCount() > 0 ? elementsOf(mesh.getNormals()) : null;
+        chunk.setVertexAnimation(new VertexAnimationBinding(animation, positionElements, normalElements));
     }
 
     /**

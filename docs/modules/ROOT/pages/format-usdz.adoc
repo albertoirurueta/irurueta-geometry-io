@@ -1,6 +1,6 @@
 = USD, USDA, USDC and USDZ Format
 :description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads USDA files of the writer and of other tools, also with their animation and UsdSkel, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
-:keywords: USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender, GeomSubset, xformOpOrder, indexed primvars, faceVarying, leftHanded, AnimatableReader, time samples, UsdSkel, SkelRoot, blend shapes, skinning
+:keywords: USD, USDZ, USDA, USDC, OpenUSD, vertex animation, point cache, time samples of points, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender, GeomSubset, xformOpOrder, indexed primvars, faceVarying, leftHanded, AnimatableReader, time samples, UsdSkel, SkelRoot, blend shapes, skinning
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -311,6 +311,7 @@ The scene has:
 * the joints of each `Skeleton`, as nodes under its node;
 * the cameras and the materials that the chunks share;
 * the skins and morph targets of the skinned meshes;
+* a <<_vertex_animations,vertex animation>> for each geometry with samples of its points or normals;
 * one `Animation`, if anything is animated, whose duration is that of the layer.
 
 ==== Time
@@ -346,6 +347,9 @@ operations, so that angles are interpolated as in USD.
 
 | `translations`, `rotations`, `scales` and `blendShapeWeights` of a `SkelAnimation`
 | Channels of the joints and morph weights. Constant values are channels of one keyframe.
+
+| `points` and `normals` of `Mesh`, `Points` and `BasisCurves`
+| A <<_vertex_animations,vertex animation>>.
 |===
 
 Cameras look along -Z with Y up. A perspective camera has the vertical field of view and the aspect ratio that its focal
@@ -355,6 +359,24 @@ of USD: focal length 50, apertures 20.955 and 15.2908 and clipping range 1 to 10
 A linear channel cannot represent two things, which are *resampled* with extra keyframes until the error is at most 1e-6
 radians: the field of view of a linear `focalLength` or aperture, and an animated `orient` that is not in the plain order.
 Reading fails if that needs more than 1048576 keyframes.
+
+==== Vertex animations
+
+The time samples of `points` and `normals` of a geometry prim are a `VertexAnimation` of the scene, named as its node, and
+each of its chunks has a `VertexAnimationBinding` (xref:animations.adoc#_vertex_animations[vertex animations]):
+
+* one frame for each sample, with its own times for positions and for normals. Samples can be in any order, and the last
+  one wins if a time is repeated;
+* the chunk has the default value, or the earliest sample if there is none, with its bounding box;
+* `Points` and `BasisCurves` are read as a `Mesh` is, provided their number of points does not change;
+* normals of any interpolation can be animated, and normals are never computed. `primvars:normals` wins over `normals` and
+  its samples;
+* a layer whose only animation is of vertices still has one `Animation`, without channels, which gives its duration.
+
+Frames are held in the heap while they fit in `setMaxVertexAnimationMemory` and are otherwise read from a temporary file
+through a cache of `setVertexAnimationCacheSize` bytes
+(xref:animations.adoc#_memory_limit_and_cache[memory limit and cache]). The application closes the scene
+(xref:animations.adoc#_closing_the_scene[closing the scene]).
 
 ==== UsdSkel
 
@@ -391,7 +413,10 @@ in-between blend shapes.
 
 A `GeometryDataException` that names the prim is thrown for:
 
-* time samples of points, normals, topology, primvars, `skel:` influences or `xformOpOrder` (with and without animation);
+* time samples of topology, primvars (`primvars:normals` too), `skel:` influences or `xformOpOrder` (with and without
+  animation);
+* only with animated reading: samples of `points` or `normals` with another number of elements than their value, a
+  blocked sample of them, and a vertex animation in a mesh that also has a skin or blend shapes;
 * a blocked sample (`None`) of an animated value that is read;
 * an animated inverted `scale` or `transform`, because its inverse is not linear;
 * `dualQuaternion` skinning;
@@ -403,7 +428,7 @@ Problems that only matter to animation (skeleton, cameras, blend shapes, time co
 ==== Static reading of animated files
 
 A static reading (the default) of a layer with time samples reads it as static: the default value of each attribute, or its
-earliest sample if it has no default. Meshes of a `SkelRoot` are returned *undeformed*, as `COLLADAReader` returns the bind
+earliest sample if it has no default, also for `points` and `normals`. Meshes of a `SkelRoot` are returned *undeformed*, as `COLLADAReader` returns the bind
 shape. Skeletons, blend shapes and cameras are not read.
 
 IMPORTANT: Previous versions rejected time samples and skipped everything inside a `SkelRoot`, so a static reading of an
@@ -412,7 +437,10 @@ animated or skinned layer now returns chunks where it failed or returned none.
 ==== Memory and speed
 
 Positions, influences and offsets are kept in temporary files, so the heap does not grow with the mesh; the scene (nodes,
-keyframes and joints) is held in the heap. Measured with JDK 21 and `-Xmx200m` on an Apple silicon Mac (10 cores, 32 GB),
+keyframes and joints) is held in the heap, and frames of vertex animations up to their limit (their measures are in
+xref:animations.adoc#_memory_and_speed_of_vertex_animations[memory and speed of vertex animations]). A static reading of
+a 2.24 GB layer (27 million points with normals) with `-Xmx200m` takes the same time, 18 to 21 s, with equal chunks, as
+before vertex animations. Measured with JDK 21 and `-Xmx200m` on an Apple silicon Mac (10 cores, 32 GB),
 on generated skinned layers with 128 joints, 4 influences for each vertex and 3 blend shapes with `pointIndices` over all
 points, with position and normal offsets. `random` has the faces and the `pointIndices` permuted:
 
@@ -446,7 +474,7 @@ is not supported, on:
 
 * USDC layers (a file with the crate magic is detected, `isValidFile()` is false and `read()` says that USDC cannot be read);
 * references, payloads, variants and the other composition arcs;
-* time samples of points, normals, topology, primvars, `skel:` influences or `xformOpOrder`, and what
+* time samples of topology, primvars, `skel:` influences or `xformOpOrder`, and what
   <<_skipped_and_rejected>> lists for an animated reading;
 * curves that are not linear, or whose segments have more than two points;
 * textures that read a primvar other than `st` and `st1`;
@@ -483,7 +511,7 @@ Reading USDC and composition are follow-ups.
 
 * *Writing*: animation, skinning, cameras, lights, subdivision surfaces, `GeomSubset`, variants, composition arcs (references,
   payloads), a real LZ4 compressor (the blocks are literals), ZIP64 packages, and names of materials.
-* *Reading*: USDC, composition, time samples of geometry, in-between blend shapes, `dualQuaternion` skinning and lights; see
+* *Reading*: USDC, composition, time samples of topology and primvars, in-between blend shapes, `dualQuaternion` skinning and lights; see
   <<_limits_of_the_reader>>.
 
 == Checks with external tools
