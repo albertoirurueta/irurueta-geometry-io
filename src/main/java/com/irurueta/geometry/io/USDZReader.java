@@ -30,6 +30,7 @@ import com.irurueta.geometry.io.internal.usd.USDAMeshStager;
 import com.irurueta.geometry.io.internal.usd.USDAModel;
 import com.irurueta.geometry.io.internal.usd.USDASceneBuilder;
 import com.irurueta.geometry.io.internal.usd.USDASceneReader;
+import com.irurueta.geometry.io.internal.usd.USDCStructure;
 import com.irurueta.geometry.io.internal.usd.USDFormat;
 import com.irurueta.geometry.io.internal.usd.USDZPackage;
 import java.io.File;
@@ -46,8 +47,10 @@ import java.util.List;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
 /**
- * Reads a USD layer written as text (USDA), plain or as the root layer of a USDZ package, whether it was written by
- * {@link USDZWriter} or by another tool. By default the layer is read as static, and with
+ * Reads a USD layer written as text (USDA) or in the binary crate encoding (USDC, versions 0.7.0 to 0.12.0), plain or
+ * as the root layer of a USDZ package, whether it was written by {@link USDZWriter} or by another tool. The encoding is
+ * told by the first bytes of the layer, whatever the extension of the file, and both give the same chunks and scene.
+ * By default the layer is read as static, and with
  * {@linkplain #setAnimationEnabled(boolean) animated reading} its node hierarchy, animation, cameras, skeletons, blend
  * shapes and vertex animations are read too (see {@link AnimatableReader}).
  * <p>
@@ -117,7 +120,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * it is closed, reads again, abandons a reading or disables animated reading, nor when reading a chunk fails. It only
  * closes the scene that it was building when {@link #read()} fails.
  * <p>
- * USDC layers (the binary crate encoding), references, payloads, variants and the other composition arcs, time samples
+ * References, payloads, variants and the other composition arcs, time samples
  * of topology, primvars, joint influences or {@code xformOpOrder}, curves that are not linear segments,
  * and arrays or transform operations that are not valid are not supported and fail with a
  * {@link GeometryDataException} that says what is not. An animated reading also fails on blocked samples of an animated
@@ -127,6 +130,17 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * a mesh with a vertex animation that also has a skin or blend shapes. A material bound to an
  * ancestor of a prim is not inherited, {@code holeIndices} are ignored, and a texture can only read {@code st} or
  * {@code st1}.
+ * <p>
+ * In a USDC layer, splines, array edits and animation blocks fail only where the scene would change: they are skipped
+ * with the time samples that are not read. A float number that is kept as a {@code double} is converted through its
+ * shortest decimal form, which is what text has. Compressed and shared data can make a small binary layer stand for much
+ * more data than it has, so at most {@code max(16M, bytes of the layer)} numbers are kept in the heap (the staged
+ * arrays, which go to disk, do not count; the elements of other lists and dictionaries, which many prims can share,
+ * do), and a layer whose prims and properties need over half of the maximum heap is
+ * rejected. Besides what is said below, reading a binary layer takes heap in proportion to its number of prims and
+ * properties, and to its distinct names and values, not to the size of its arrays. A binary layer is read from its file
+ * with positional reads. In a package it is read where it is when its entry is stored, as USD requires; otherwise (e.g.
+ * a deflated entry) it is first copied to a temporary file, which is deleted once it has been parsed.
  * <p>
  * The layer is parsed when {@link #read()} is called and the data that grows with the geometry (positions, normals,
  * texture coordinates, colors, other primvars and indices) is staged in temporary files, because it can be written
@@ -302,26 +316,26 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
     }
 
     /**
-     * Determines if the file is a USD layer in text (USDA) that this reader can read: a file that starts with
-     * {@code #usda}, or a USDZ package whose root layer does. A layer in the binary (USDC) encoding is not valid,
-     * even though it is detected as this format. The layer is not parsed until {@link #read()}.
+     * Determines if the file is a USD layer that this reader can read, or a USDZ package whose root layer is one: a text
+     * (USDA) layer, which starts with {@code #usda}, or a binary (USDC) layer with a complete header of a version from
+     * 0.7.0 to 0.12.0. The layer is told by its first bytes, whatever the extension of the file. Nothing else is checked
+     * until {@link #read()}.
      *
-     * @return true if file looks like a USDA file, false otherwise.
+     * @return true if file looks like a USD layer that can be read, false otherwise.
      * @throws LockedException raised if this instance is already locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Override
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
-        final var magic = USDFormat.USDA_MAGIC.getBytes(StandardCharsets.US_ASCII);
         try {
             if (USDZPackage.isZip(file)) {
                 try (var pkg = new USDZPackage(file); var in = pkg.openRoot()) {
-                    return Arrays.equals(in.readNBytes(magic.length), magic);
+                    return isReadable(in.readNBytes(USDFormat.USDC_HEADER_SIZE));
                 }
             }
             try (var in = new FileInputStream(file)) {
-                return Arrays.equals(in.readNBytes(magic.length), magic);
+                return isReadable(in.readNBytes(USDFormat.USDC_HEADER_SIZE));
             }
         } catch (final GeometryDataException | RuntimeException e) {
             return false;
@@ -531,7 +545,8 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if file is corrupted, is a USDC layer or cannot be interpreted.
+     * @throws GeometryDataException if file is corrupted, is a USDC layer of an unsupported version, is over a limit or
+     *                               cannot be interpreted.
      */
     @Override
     public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
@@ -623,22 +638,10 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
         Scene built = null;
         var completed = false;
         try {
-            final InputStream raw;
-            final long size;
             if (USDZPackage.isZip(file)) {
                 usdzPackage = new USDZPackage(file);
-                raw = usdzPackage.openRoot();
-                size = usdzPackage.getRootSize();
-            } else {
-                raw = Files.newInputStream(file.toPath());
-                size = file.length();
             }
-            try (var input = new CountingInputStream(raw, size)) {
-                final var sceneReader = animationSettings.isEnabled()
-                        ? new USDASceneReader(true, animationSettings.getInfluencesPerVertex())
-                        : new USDASceneReader();
-                model = sceneReader.read(input);
-            }
+            model = stageLayer();
             if (animationSettings.isEnabled()) {
                 USDASceneBuilder.build(model, maxVertexAnimationMemory, vertexAnimationCacheSize);
                 built = model.getScene();
@@ -656,6 +659,59 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
             if (!completed) {
                 closeDiscarded(built);
                 releaseResources();
+            }
+        }
+    }
+
+    /**
+     * Opens the layer that is being read: the root layer of the package, if there is one, or the file.
+     *
+     * @return stream with the bytes of the layer, to be closed by the caller.
+     * @throws IOException if it cannot be opened.
+     */
+    private InputStream openLayer() throws IOException {
+        return usdzPackage != null ? usdzPackage.openRoot() : Files.newInputStream(file.toPath());
+    }
+
+    /**
+     * Parses the layer, as text or as a binary layer according to its first bytes, and stages its data.
+     *
+     * @return model of the layer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the layer is corrupted or cannot be interpreted.
+     */
+    private USDAModel stageLayer() throws IOException, GeometryDataException {
+        final var sceneReader = animationSettings.isEnabled()
+                ? new USDASceneReader(true, animationSettings.getInfluencesPerVertex())
+                : new USDASceneReader();
+        final boolean crate;
+        try (var in = openLayer()) {
+            crate = startsWith(in.readNBytes(USDFormat.USDC_MAGIC.length()), USDFormat.USDC_MAGIC);
+        }
+        if (crate) {
+            try (var layer = usdzPackage != null
+                    ? usdzPackage.rootLayer() : new USDZPackage.Layer(file.toPath(), 0, file.length(), false)) {
+                return sceneReader.read(layer.file(), layer.offset(), layer.length(),
+                        visited -> notifyStagingProgress(visited, layer.length()));
+            }
+        }
+        final var size = usdzPackage != null ? usdzPackage.getRootSize() : file.length();
+        try (var input = new CountingInputStream(openLayer(), size)) {
+            return sceneReader.read(input);
+        }
+    }
+
+    /**
+     * Notifies the progress of the staging of the layer when it has changed enough.
+     *
+     * @param count number of bytes of the layer that have been read.
+     * @param total number of bytes of the layer, or a value that is not positive if it is not known.
+     */
+    private void notifyStagingProgress(final long count, final long total) {
+        if (total > 0) {
+            final var progress = STAGING_PROGRESS * Math.min(1.0f, count / (float) total);
+            if (progress - lastProgress >= PROGRESS_STEP) {
+                notifyProgress(progress);
             }
         }
     }
@@ -790,6 +846,29 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
     }
 
     /**
+     * Indicates whether the first bytes of a layer are those of one that can be read.
+     *
+     * @param head first bytes of the layer, at least those of the header of a binary layer if it has them.
+     * @return true if it is a text layer or a binary layer of an accepted version.
+     */
+    private static boolean isReadable(final byte[] head) {
+        return startsWith(head, USDFormat.USDA_MAGIC) || USDCStructure.isReadableHeader(head);
+    }
+
+    /**
+     * Indicates whether some bytes start with an ASCII text.
+     *
+     * @param head  bytes.
+     * @param magic text.
+     * @return true if they start with it.
+     */
+    private static boolean startsWith(final byte[] head, final String magic) {
+        final var expected = magic.getBytes(StandardCharsets.US_ASCII);
+        return head.length >= expected.length
+                && Arrays.equals(head, 0, expected.length, expected, 0, expected.length);
+    }
+
+    /**
      * Converts the position of a staged array into the description that {@link ChunkSplitter} reads.
      *
      * @param array staged array, or null.
@@ -904,12 +983,7 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
          */
         private void advance(final int bytes) {
             count += bytes;
-            if (total > 0) {
-                final var progress = STAGING_PROGRESS * Math.min(1.0f, count / (float) total);
-                if (progress - lastProgress >= PROGRESS_STEP) {
-                    notifyProgress(progress);
-                }
-            }
+            notifyStagingProgress(count, total);
         }
     }
 

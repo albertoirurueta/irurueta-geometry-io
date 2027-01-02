@@ -1,0 +1,16 @@
+#usda 1.0
+(
+    doc = "Written by hand for the tests: a spline in an attribute that is not read, so usdcat writes a later version."
+)
+
+def Mesh "m"
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    uniform token subdivisionScheme = "none"
+    custom double curve.spline = {
+        1: 5; post linear,
+        2: 7,
+    }
+}

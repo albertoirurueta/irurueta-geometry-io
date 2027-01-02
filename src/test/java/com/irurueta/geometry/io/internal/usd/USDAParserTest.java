@@ -31,7 +31,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,6 +57,11 @@ import static org.mockito.Mockito.withSettings;
  * Tests for {@link USDAParser}.
  */
 class USDAParserTest {
+
+    /**
+     * A number with decimals of a source text.
+     */
+    private static final double DECIMAL = 2.5;
 
     /**
      * Header of a layer.
@@ -150,6 +157,34 @@ class USDAParserTest {
      * Number of integer values of the samples of a matrix.
      */
     private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Float that is not exact as a double.
+     */
+    private static final float TENTH = 0.1f;
+
+    /**
+     * Double of the shortest decimal form of that float.
+     */
+    private static final double DECIMAL_TENTH = 0.1;
+
+    /**
+     * Checks parseSource: gives the value of a source text.
+     *
+     * @throws Exception if the test cannot be run.
+     */
+    @Test
+    void parseSource_whenAValue_givesIt() throws Exception {
+        assertEquals(List.of(1L, List.of(DECIMAL, "s")), USDAParser.parseSource("[1, (2.5, \"s\")]"));
+    }
+
+    /**
+     * Checks parseSource: fails when there is something after the value.
+     */
+    @Test
+    void parseSource_whenTextAfterTheValue_throws() {
+        assertThrows(GeometryDataException.class, () -> USDAParser.parseSource("1 2"));
+    }
 
     /**
      * Checks the text printed by {@code usdcat}.
@@ -900,6 +935,55 @@ class USDAParserTest {
                 () -> parse(HEADER + "def X \"x\" { float a.timeSamples = {0: 1} }", handler));
 
         assertTrue(e.getMessage().contains("Unsupported construct: timeSamples"), e.getMessage());
+    }
+
+    /**
+     * A float is given as the double of its shortest decimal form.
+     *
+     * @throws GeometryDataException never.
+     */
+    @Test
+    void number_whenFloat_givesShortestDecimalForm() throws GeometryDataException {
+        final var sink = mock(USDAParser.ArraySink.class, CALLS_REAL_METHODS);
+
+        sink.number(TENTH);
+
+        verify(sink).number(DECIMAL_TENTH);
+    }
+
+    /**
+     * A float that is not finite is widened.
+     *
+     * @throws GeometryDataException never.
+     */
+    @Test
+    void number_whenFloatNotFinite_widensIt() throws GeometryDataException {
+        final var sink = mock(USDAParser.ArraySink.class, CALLS_REAL_METHODS);
+
+        sink.number(Float.NaN);
+        sink.number(Float.NEGATIVE_INFINITY);
+
+        verify(sink).number(Double.NaN);
+        verify(sink).number(Double.NEGATIVE_INFINITY);
+    }
+
+    /**
+     * By default the values of a sink are not kept in the heap, and neither are the skipped samples.
+     */
+    @Test
+    void isInHeap_whenDefaultSink_returnsFalse() {
+        final var sink = mock(USDAParser.ArraySink.class, CALLS_REAL_METHODS);
+
+        assertFalse(sink.isInHeap());
+        assertFalse(USDAParser.SKIPPED_SAMPLES.isInHeap());
+    }
+
+    /**
+     * Skipped samples ignore floats.
+     */
+    @Test
+    void number_whenFloatOfSkippedSamples_ignoresIt() {
+        assertDoesNotThrow(() -> USDAParser.SKIPPED_SAMPLES.number(TENTH));
     }
 
     /**

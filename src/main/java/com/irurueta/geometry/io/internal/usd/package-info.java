@@ -15,7 +15,8 @@
  */
 
 /**
- * Helpers of the USD formats: reading of USDA layers, writing of USDA and USDC layers and of USDZ packages.
+ * Helpers of the USD formats: reading of USDA and USDC layers, writing of USDA and USDC layers and of USDZ
+ * packages.
  * <p>
  * This package is not part of the public API of the library: its types can change or be removed without notice.
  */

@@ -1,14 +1,15 @@
 = USD, USDA, USDC and USDZ Format
-:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads USDA files of the writer and of other tools, also with their animation and UsdSkel, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
+:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads USDA and USDC layers of the writer and of other tools, also with their animation and UsdSkel, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
 :keywords: USD, USDZ, USDA, USDC, OpenUSD, vertex animation, point cache, time samples of points, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender, GeomSubset, xformOpOrder, indexed primvars, faceVarying, leftHanded, AnimatableReader, time samples, UsdSkel, SkelRoot, blend shapes, skinning
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 USDZ is the format that the Apple AR stack takes directly (AR Quick Look, RealityKit, Reality Composer and Preview). It is an
 uncompressed ZIP package whose first file is a USD layer. `USDZWriter` re-encodes a mesh as a USD layer, in the text encoding
-(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZReader` reads USDA layers,
-those of the writer and those of other tools, as static scenes or with their <<_animated_reading,animation>>. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
-encoding was written from the OpenUSD sources and checked with the tools listed in <<_checks_with_external_tools>>.
+(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZReader` reads layers of both
+encodings, those of the writer and those of other tools, as static scenes or with their <<_animated_reading,animation>>
+(see <<_reading_usdc>>). Only the JDK is used: no library was added. USDC has no written specification, so the crate
+encoding was worked out from the OpenUSD sources and checked with the tools listed in <<_checks_with_external_tools>>.
 
 Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
 <<_sizes_and_limits>>).
@@ -186,8 +187,9 @@ See xref:conversion.adoc[] for the lost features of every conversion, and `setSt
 
 == Reading a USD file
 
-`USDZReader` reads a USDA layer, written by `USDZWriter` or by another tool, as a plain `.usda` file or as the root
-layer of a `.usdz` package. By default it is read as static; see <<_animated_reading>> for its animation.
+`USDZReader` reads a USDA or USDC layer, written by `USDZWriter` or by another tool, as a plain file (`.usda`, `.usdc` or
+`.usd`) or as the root layer of a `.usdz` package. The encoding is told by the first bytes of the layer, whatever the
+extension. By default it is read as static; see <<_animated_reading>> for its animation.
 
 [source,java]
 ----
@@ -276,8 +278,8 @@ Other subsets are ignored.
 
 === Animated reading
 
-`USDZReader` is an `AnimatableReader` (see xref:animations.adoc[]) for text layers, plain or inside a USDZ package. It is
-disabled by default. Enable it before `read()`, and the scene is available as soon as `read()` returns:
+`USDZReader` is an `AnimatableReader` (see xref:animations.adoc[]) for text and binary layers, plain or inside a USDZ
+package. It is disabled by default. Enable it before `read()`, and the scene is available as soon as `read()` returns:
 
 [source,java]
 ----
@@ -469,11 +471,11 @@ triangles) took 9.0 to 9.3 s against 9.1 to 10.5 s before, with equal chunks.
 
 === Limits of the reader
 
-The reader is not a general USD reader. It only reads text layers, and fails with a `GeometryDataException` that names what
-is not supported, on:
+The reader is not a general USD reader. In both encodings it fails with a `GeometryDataException` that names what is not
+supported, on:
 
-* USDC layers (a file with the crate magic is detected, `isValidFile()` is false and `read()` says that USDC cannot be read);
-* references, payloads, variants and the other composition arcs;
+* references, payloads, inherits, specializes, sublayers, variants, relocates that are not empty and the other composition
+  arcs;
 * time samples of topology, primvars, `skel:` influences or `xformOpOrder`, and what
   <<_skipped_and_rejected>> lists for an animated reading;
 * curves that are not linear, or whose segments have more than two points;
@@ -487,41 +489,125 @@ Silently ignored, or read differently from a full USD runtime:
 * subdivision, so subdivision surfaces come out as their control mesh;
 * names of materials, because `Material` has no name.
 
-Composition is a follow-up, and so is reading USDC (see <<_reading_usdc_what_the_study_found>>).
+Composition is a follow-up.
 
-=== Reading USDC: what the study found
+=== Reading USDC
 
-*USDC layers still cannot be read.* https://github.com/albertoirurueta/irurueta-geometry-io/issues/103[Issue #103] studied
-what a reader needs. It added no reader, only a prototype decoder in the test code. Its conclusion is that a reader looks
-feasible without a new dependency.
+A USDC (binary crate) layer gives the same chunks and the same scene as the equivalent text layer, static and animated:
+the binary parser feeds the same internal code that builds the scene from text. Tests compare pairs of layers (a text one
+and its conversion with `usdcat`) with no tolerance.
 
-*Versions.* In 214 crate layers (the OpenUSD test suite, which is most of them, the USD working group assets, Apple's AR
-Quick Look gallery and the files shipped with Xcode and macOS on one machine) the versions went from 0.4.0 to 0.11.0, and
-184 were 0.8.0; one more layer was 0.0.0, malformed on purpose. OpenUSD 26.11.1 reads 0.4.0 to 0.16.0, writes new files
-as 0.8.0 and raises the version when a value needs it (according to its sources). This sample is not representative of all
-tools. The prototype accepts 0.4.0 (structure only for non-empty arrays) and 0.7.0 to 0.12.0; no run of it used a 0.12.0
-file, and it rejects 0.5.0, 0.6.0 and 0.13.0 or later.
+[source,java]
+----
+// plain .usdc or .usd, or a .usdz whose root layer is binary: the same calls as for text
+final var reader = new USDZReader(new File("model.usdc"));
+final var chunks = reader.read();
+----
 
-*What a reader needs:*
+==== Versions
 
-* the header, the table of contents and the sections `TOKENS`, `STRINGS`, `FIELDS`, `FIELDSETS`, `PATHS` and `SPECS`;
-* an LZ4 block decoder with matches and the integer coding of the crate format, also for compressed arrays;
-* the value types of static scenes and of animation (dictionaries, list operations and time samples among them), and a
-  clear error for the types that are not supported, because skipping a spline or an array edit would give wrong values;
-* checks of every index, count and offset against corrupt files, which the prototype does not do.
+Versions 0.7.0 to 0.12.0 are accepted, with any patch number. Another one fails with
+`Unsupported USDC version X.Y.Z, expected 0.7.0 to 0.12.0`, and `isValidFile()` is false. Real files of 0.7.0, 0.8.0,
+0.9.0 and 0.10.0 were read and compared with their text. For 0.11.0 no readable file could be produced: `usdcat` only
+writes it for relocates that are not empty, which are rejected, so it was tested with another layer whose version number
+was changed. 0.12.0 was tested with a layer converted by `usdcat` that has a spline.
 
-*What can be shared.* The text reader receives a layer through an internal callback interface (`USDAParser.Handler`). A
-crate parser that calls it could reuse the building of the scene; it has to give the same Java values, types and order as
-the text parser, reach the layer by position inside a package, and report a prim path where text reports a line. This
-comes from reading the code: it was not tried.
+==== How it works
 
-*Bounded memory.* Only the structure has to be in the heap. For 50,000 small meshes converted with `usdcat`, it took 225
-bytes of heap per prim in compact arrays (keeping each path as a `String` adds 466 more), so it grows with the number of
-prims and properties, not of vertices or faces. An estimate from that figure is about 225 MB for a million such prims.
-Arrays can stay in the file: raw arrays are read by position, and a compressed integer array of 24 million face indices
-was decoded block by block with `-Xmx16m`, in about 0.5 s with shuffled faces. The prototype itself holds the whole file
-in memory. Not verified: arrays larger than one LZ4 chunk (about 2 GB decompressed), files over 2 GB, streaming of
-compressed floating point arrays, of 64-bit integers and of time samples, and large layers written by other tools.
+[mermaid]
+....
+flowchart LR
+    F["File or package entry"] --> S["Structure: tokens, strings,<br/>fields, paths and specs, in the heap"]
+    S --> P["Parser: one value at a time<br/>arrays decoded in blocks"]
+    P --> H["Same scene building as USDA:<br/>staging in temporary files"]
+....
+
+Only the structure of the layer is held in the heap, so it grows with the number of prims and properties and with the
+distinct names and values, not with the size of the arrays. Arrays are decoded in blocks (raw, LZ4 and integer coding,
+and compressed floating point arrays) and the binary layer is read with positional reads of a file channel. In a package
+the layer is read where it is when its entry is stored, as USD requires; otherwise (e.g. a deflated entry) it is first
+copied to a temporary file, which is deleted once it has been parsed.
+
+==== Differences from text
+
+* A `float` or `half` is kept by the binary with its own precision. Where the scene keeps a `double` (transforms,
+  keyframes and other single values), it is converted through its shortest decimal form. A text written by hand with more
+  digits than the type holds (a `float` `0.70710678`, whose shortest form is `0.70710677`, or a `half` `0.1`, which holds
+  `0.0999756`) keeps those digits when read as text, so the two readings differ slightly there.
+* Negative zero: `usdcat` writes it as `-0`, which the text reader reads as positive zero. A binary layer keeps the sign in
+  values that the scene holds as `double`; geometry arrays, which are staged as `float`, give positive zero as text does.
+* A spline, an array edit or an animation block is skipped where the time samples of its attribute are not read (the text
+  reader rejects `.spline` anywhere), and fails otherwise.
+* `reorder` statements are skipped, also on relationships and connections, where the text reader fails.
+* Data of attributes that the reader does not use is not decoded, so corruption inside it is not noticed.
+
+==== Limits for binary layers
+
+Compressed and shared data can make a small binary layer stand for much more data than it has, so, besides the limits
+above:
+
+* at most `max(16M, bytes of the layer)` numbers are kept in the heap for the whole layer. The limit also counts the
+  elements of lists and dictionaries, the targets of relationships and connections, the time samples that are kept in memory, and
+  texts of values that no schema registers (1 number and one more for each 4 characters). Arrays that are staged to disk do
+  not count;
+* a prim or property with over 4096 fields is rejected, as is a dictionary of over 1048576 values;
+* a layer whose structure needs over half of the maximum heap is rejected before it is allocated, with both figures in the
+  message;
+* a numeric array that many prims share is decoded once for each of them, so time and temporary disk space are linear in
+  the equivalent text, not in the size of the layer.
+
+Truncated files and wrong offsets, counts, indexes, LZ4 matches and loops of values fail with a `GeometryDataException`.
+
+==== Files of other tools
+
+Three packages of the https://github.com/usd-wg/assets[USD working group assets] (written by `usdzconvert`, version 0.8.0)
+are read by the tests: `AnimatedTriangle` (CC0), `BoxAnimated` and `RiggedSimple` (CC BY 4.0), with their source and
+authors in `src/test/resources/usd/usd-samples.md`. A fourth one, `RoughnessTest`, is not: its materials read the primvar
+`UVW`, which is rejected in both encodings. Outside the tests, 416 files (downloaded ones and those shipped with Xcode and
+macOS) were read as static and animated, and the 200 with a binary root layer were compared with the text that `usdcat`
+gives for them: they gave equal results (but for the sign of zero above) or both failed for the same cause, except for
+files that are corrupt on purpose, of which two are read because the wrong data is in an attribute that is not decoded.
+
+==== Memory and speed of binary layers
+
+Measured on an Apple M5 (32 GiB, macOS 27.2, JDK 21) with `-Xmx200m` and a warm file cache (cold reads were not measured).
+The times are those of `read()` and the iteration of all chunks, without the start of the JVM. The mesh has 2000 x 2000
+vertices and 7 992 002 triangles, in grid order or with the faces in random order:
+
+[cols="3,1,1,1,1", options="header"]
+|===
+| Layer | Grid (s) | Grid, peak resident (MB) | Random (s) | Random, peak resident (MB)
+
+| USDC of `usdcat` (compressed indices, 96 MB grid, 145 MB random) | 0.8 | 179 to 181 | 6.7 to 8.2 | 197 to 218
+| USDC of `USDZWriter` (143 MB grid, 580 MB random) | 0.85 | 191 to 192 | 1.4 | 257 to 265
+| USDA (477 MB) | 1.8 to 2.2 | 176 to 178 | 7.5 to 7.6 | 209 to 210
+| Binary PLY, for reference (200 MB, mapped) | 0.8 to 0.9 | 388 | 2.6 to 2.8 | 374 to 375
+|===
+
+The files of `USDZWriter` have one mesh for each chunk, so a random order does not make the reader split a mesh.
+
+[cols="3,1,1,1", options="header"]
+|===
+| Large layers (`-Xmx200m`) | Triangles | Time (s) | Peak resident (MB)
+
+| 2.36 GB of `USDZWriter`, plain or packaged | 124 788 402 | 9.8 to 10.4 | 291 to 299
+| 2.25 GB with a compressed `int[]` of 510 million (two LZ4 chunks) | 170 000 000 | 18 to 19 | 185 to 189
+| 2.13 GB with a raw `int[]` of 510 million, scattered indices | 170 000 000 | 74 to 80 | 189 to 215
+|===
+
+The first two were also read with `-Xmx48m`. With many prims (one small mesh each, `-Xmx2g`), 50 000 prims take 15 s and
+500 000 take 162 to 171 s, against 14 to 24 s and 142 to 157 s of USDA, with about 2 KB of heap per prim in both. A
+million tiny transform samples take 0.6 to 0.7 s, about 2.3 times as long as USDA, and 4000 frames of point samples 0.16 s
+against 0.52 s.
+
+==== Not verified
+
+* An array of more than one LZ4 chunk (over about 497 million integers) written by OpenUSD. The 2.25 GB layer above was
+  written by the compressor of this library, and `usdcat` 0.25.11 failed to read it, so it was only checked against the
+  values that the generator expected.
+* Compressed floating point arrays were only timed at the level of the decoder (5 to 6 ns per value for 1 to 16 million
+  values), not in a complete reading.
+* Reading with a cold file cache.
 
 == Sizes and limits
 
@@ -545,7 +631,7 @@ compressed floating point arrays, of 64-bit integers and of time samples, and la
 
 * *Writing*: animation, skinning, cameras, lights, subdivision surfaces, `GeomSubset`, variants, composition arcs (references,
   payloads), a real LZ4 compressor (the blocks are literals), ZIP64 packages, and names of materials.
-* *Reading*: USDC, composition, time samples of topology and primvars, in-between blend shapes, `dualQuaternion` skinning and lights; see
+* *Reading*: composition, time samples of topology and primvars, in-between blend shapes, `dualQuaternion` skinning and lights; see
   <<_limits_of_the_reader>>.
 
 == Checks with external tools
@@ -587,7 +673,7 @@ for (final var feature : writer.getLostFeatures()) {
     System.out.println("Not stored in the USDZ file: " + feature);
 }
 
-// Convert a USDA layer (or a USDA package) to another format, as a static scene
+// Convert a USD layer (or package) to another format, as a static scene
 final var obj = new OBJWriter(new USDZReader(new File("scan.usda")), new File("scan.obj"));
 obj.write();
 

@@ -17,12 +17,20 @@ package com.irurueta.geometry.io.internal.usd;
 
 import com.irurueta.geometry.io.GeometryDataException;
 import java.io.Closeable;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
@@ -32,6 +40,8 @@ import java.util.zip.ZipFile;
  * <p>
  * A package is recognised by the signature of a ZIP file and by a first entry whose name has the extension of a USD
  * layer ({@code .usda}, {@code .usdc} or {@code .usd}).
+ * <p>
+ * A layer that needs random access (USDC) is given by {@link #rootLayer()} as a range of a file.
  */
 public final class USDZPackage implements Closeable {
 
@@ -61,6 +71,72 @@ public final class USDZPackage implements Closeable {
     private static final String CURRENT = ".";
 
     /**
+     * Length of the fixed part of a local header.
+     */
+    private static final int LOCAL_HEADER_LENGTH = 30;
+
+    /**
+     * Position of the flags in a local header.
+     */
+    private static final int FLAGS_OFFSET = 6;
+
+    /**
+     * Position of the compression method in a local header.
+     */
+    private static final int METHOD_OFFSET = 8;
+
+    /**
+     * Position of the compressed size in a local header.
+     */
+    private static final int COMPRESSED_SIZE_OFFSET = 18;
+
+    /**
+     * Position of the uncompressed size in a local header.
+     */
+    private static final int SIZE_OFFSET = 22;
+
+    /**
+     * Position of the length of the name in a local header.
+     */
+    private static final int NAME_LENGTH_OFFSET = 26;
+
+    /**
+     * Position of the length of the extra field in a local header.
+     */
+    private static final int EXTRA_LENGTH_OFFSET = 28;
+
+    /**
+     * Flags with which the data of an entry is not its bytes, or its size is not in the local header: encryption and
+     * data descriptor.
+     */
+    private static final int UNUSABLE_FLAGS = 0x0009;
+
+    /**
+     * Mask of an unsigned 16-bit integer.
+     */
+    private static final int SHORT_MASK = 0xFFFF;
+
+    /**
+     * Mask of an unsigned 32-bit integer.
+     */
+    private static final long INT_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Prefix of the temporary copy of the root layer, which is that of the other temporary files of a reading.
+     */
+    private static final String TEMPORARY_PREFIX = "irurueta-json-usd-root-";
+
+    /**
+     * Number of bytes that are copied at once.
+     */
+    private static final int COPY_BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * File of the package.
+     */
+    private final File file;
+
+    /**
      * Underlying ZIP file.
      */
     private final ZipFile zip;
@@ -78,6 +154,7 @@ public final class USDZPackage implements Closeable {
      * @throws GeometryDataException if the file is not a ZIP file or its first entry is not a layer.
      */
     public USDZPackage(final File file) throws IOException, GeometryDataException {
+        this.file = file;
         try {
             zip = new ZipFile(file);
         } catch (final ZipException e) {
@@ -133,6 +210,22 @@ public final class USDZPackage implements Closeable {
      */
     public InputStream openRoot() throws IOException {
         return zip.getInputStream(zip.getEntry(rootName));
+    }
+
+    /**
+     * Gives the root layer as a range of a file, to read it with random access. When the entry is stored and its local
+     * header agrees with the directory of the package, the range is part of the package. Otherwise (e.g. the entry is
+     * deflated) the layer is copied to a temporary file, which is deleted when the returned object is closed, and at
+     * once if this method fails.
+     *
+     * @return range with the layer, to be closed by the caller.
+     * @throws IOException           if the package cannot be read or the temporary file cannot be written.
+     * @throws GeometryDataException if the data of the entry is corrupt.
+     */
+    public Layer rootLayer() throws IOException, GeometryDataException {
+        final var entry = zip.getEntry(rootName);
+        final var offset = storedOffset(entry);
+        return offset >= 0 ? new Layer(file.toPath(), offset, entry.getSize(), false) : copyRoot(entry);
     }
 
     /**
@@ -216,6 +309,81 @@ public final class USDZPackage implements Closeable {
     }
 
     /**
+     * Finds where the bytes of a stored entry start in the package, which the JDK does not tell. The root layer is the
+     * first entry, so its local header is expected at the start of the file.
+     *
+     * @param entry entry of the root layer.
+     * @return position of its first byte, or -1 if the entry is not stored or its local header does not agree with the
+     * directory of the package.
+     * @throws IOException if the package cannot be read.
+     */
+    private long storedOffset(final ZipEntry entry) throws IOException {
+        final var name = rootName.getBytes(StandardCharsets.UTF_8);
+        final var size = entry.getSize();
+        if (entry.getMethod() != ZipEntry.STORED || size < 0) {
+            return -1;
+        }
+        try (var in = new RandomAccessFile(file, "r")) {
+            final var bytes = new byte[LOCAL_HEADER_LENGTH + name.length];
+            if (in.length() < bytes.length) {
+                return -1;
+            }
+            in.readFully(bytes);
+            final var header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            if (!Arrays.equals(bytes, 0, SIGNATURE_LENGTH, SIGNATURE_LOCAL, 0, SIGNATURE_LENGTH)
+                    || (header.getShort(FLAGS_OFFSET) & UNUSABLE_FLAGS) != 0
+                    || header.getShort(METHOD_OFFSET) != ZipEntry.STORED
+                    || (header.getInt(COMPRESSED_SIZE_OFFSET) & INT_MASK) != size
+                    || (header.getInt(SIZE_OFFSET) & INT_MASK) != size
+                    || (header.getShort(NAME_LENGTH_OFFSET) & SHORT_MASK) != name.length
+                    || !Arrays.equals(bytes, LOCAL_HEADER_LENGTH, bytes.length, name, 0, name.length)) {
+                return -1;
+            }
+            final long start = (long) bytes.length + (header.getShort(EXTRA_LENGTH_OFFSET) & SHORT_MASK);
+            return size <= in.length() - start ? start : -1;
+        }
+    }
+
+    /**
+     * Copies the root layer to a temporary file. At most the declared size is written, so that the disk used is the one
+     * that the package declares.
+     *
+     * @param entry entry of the root layer.
+     * @return range with the whole temporary file.
+     * @throws IOException           if the package cannot be read or the temporary file cannot be written.
+     * @throws GeometryDataException if the data of the entry is corrupt or does not have its declared size.
+     */
+    private Layer copyRoot(final ZipEntry entry) throws IOException, GeometryDataException {
+        final var copy = Files.createTempFile(TEMPORARY_PREFIX, USDFormat.EXTENSION_USDC);
+        var completed = false;
+        try {
+            var length = 0L;
+            try (var in = zip.getInputStream(entry); var out = Files.newOutputStream(copy)) {
+                final var block = new byte[COPY_BLOCK_SIZE];
+                int read;
+                while (length <= entry.getSize() && (read = in.read(block)) >= 0) {
+                    length += read;
+                    if (length <= entry.getSize()) {
+                        out.write(block, 0, read);
+                    }
+                }
+            } catch (final ZipException | EOFException e) {
+                throw new GeometryDataException("The USDZ package is corrupt: " + e.getMessage(), e);
+            }
+            if (length != entry.getSize()) {
+                throw new GeometryDataException("The size of the layer of the USDZ package is not the declared one: "
+                        + entry.getSize());
+            }
+            completed = true;
+            return new Layer(copy, 0, length, true);
+        } finally {
+            if (!completed) {
+                Files.deleteIfExists(copy);
+            }
+        }
+    }
+
+    /**
      * Indicates whether a name has the extension of a layer.
      *
      * @param name name of an entry.
@@ -224,5 +392,28 @@ public final class USDZPackage implements Closeable {
     private static boolean isLayerName(final String name) {
         final var lower = name.toLowerCase(Locale.ROOT);
         return Arrays.stream(LAYER_EXTENSIONS).anyMatch(lower::endsWith);
+    }
+
+    /**
+     * Range of a file that holds a layer.
+     *
+     * @param file      file that contains the layer.
+     * @param offset    position of the first byte of the layer in the file.
+     * @param length    number of bytes of the layer.
+     * @param temporary true if the file is a temporary copy, which is deleted when closing.
+     */
+    public record Layer(Path file, long offset, long length, boolean temporary) implements Closeable {
+
+        /**
+         * Deletes the file if it is a temporary copy.
+         *
+         * @throws IOException if it cannot be deleted.
+         */
+        @Override
+        public void close() throws IOException {
+            if (temporary) {
+                Files.deleteIfExists(file);
+            }
+        }
     }
 }

@@ -172,6 +172,13 @@ final class USDAFrames implements USDAParser.TimeSampleSink {
     }
 
     @Override
+    public void number(final float value) {
+        // it is staged as a float, so it needs no conversion through its decimal form. Negative zero loses its sign,
+        // as when it is read from the text that usdcat and this library write for it ("-0")
+        put(value == 0.0f ? 0.0f : value);
+    }
+
+    @Override
     public void value(final Object value) {
         // the only value of a numeric sample that is not a number is None
         blocked = true;

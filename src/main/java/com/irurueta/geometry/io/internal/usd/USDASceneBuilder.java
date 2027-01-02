@@ -799,6 +799,10 @@ public final class USDASceneBuilder {
             System.arraycopy(IDENTITY_MATRIX, 0, inverseBind, joints * Transform4x4.MATRIX_LENGTH,
                     Transform4x4.MATRIX_LENGTH);
         }
+        // bind transforms with very small or very large values give inverses or products that overflow
+        if (!Arrays.stream(inverseBind).allMatch(Double::isFinite)) {
+            throw prim.error("The inverse bind matrices of the skin are not finite");
+        }
         final var skeletonPrim = prims.get(prim.skeleton());
         final var result = new SceneSkin(skeletonPrim.name(), skinNodes, inverseBind, nodes.get(skeletonPrim));
         scene.addSkin(result);

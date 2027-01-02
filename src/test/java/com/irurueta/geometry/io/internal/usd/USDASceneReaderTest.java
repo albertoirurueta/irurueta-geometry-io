@@ -22,6 +22,7 @@ import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.TestFiles;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.USDTestChunkWriter;
@@ -41,6 +42,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -458,6 +460,16 @@ class USDASceneReaderTest {
      * Translation in X of the geometry bind transform.
      */
     private static final double DEFAULT_GEOM_BIND_X = 5.0;
+
+    /**
+     * Float that is not a number of a joint or a point.
+     */
+    private static final float NOT_A_NUMBER = Float.NaN;
+
+    /**
+     * Name of the attribute of the points.
+     */
+    private static final String POINTS = "points";
 
     /**
      * Model that the test reads, closed after it.
@@ -1205,16 +1217,57 @@ class USDASceneReaderTest {
     }
 
     /**
-     * A USDC layer is rejected with a clear message, and the text of a layer is not mistaken for one.
+     * A USDC layer is not text: it fails as a layer that is not USDA.
      */
     @Test
     void read_whenCrateLayer_throwsGeometryDataException() {
         final var bytes = ("PXR-USDC" + "\0".repeat(MATRIX * XYZ)).getBytes(StandardCharsets.ISO_8859_1);
 
-        final var e = assertThrows(GeometryDataException.class,
+        assertThrows(GeometryDataException.class,
                 () -> new USDASceneReader().read(new ByteArrayInputStream(bytes)));
+    }
 
-        assertTrue(e.getMessage().contains("USDC"));
+    /**
+     * A binary layer that is a part of a file gives the model of its text, with its float arrays staged as they are.
+     *
+     * @param folder temporary folder.
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenBinaryLayerInsideAFile_readsItsArrays(@TempDir final Path folder) throws Exception {
+        final var layer = Files.readAllBytes(TestFiles.get("usd/usdz-triangle.usdc").toPath());
+        final var file = folder.resolve("embedded.bin");
+        final var bytes = new byte[layer.length + MATRIX];
+        System.arraycopy(layer, 0, bytes, MATRIX, layer.length);
+        Files.write(file, bytes);
+        final var visited = new ArrayList<Long>();
+
+        try (var model = new USDASceneReader().read(file, MATRIX, layer.length, visited::add)) {
+            assertFalse(model.getPrimitives().isEmpty());
+        }
+
+        assertEquals(layer.length, visited.getLast());
+        Files.delete(file);
+    }
+
+    /**
+     * An error of a binary layer tells its version.
+     *
+     * @param folder temporary folder.
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenBinaryLayerOfAnotherVersion_throwsGeometryDataException(@TempDir final Path folder)
+            throws Exception {
+        final var bytes = Files.readAllBytes(TestFiles.get("usd/usdz-triangle.usdc").toPath());
+        bytes["PXR-USDC".length() + 1] = MATRIX;
+        final var file = folder.resolve("newer.usdc");
+        Files.write(file, bytes);
+
+        final var e = assertThrows(GeometryDataException.class,
+                () -> new USDASceneReader().read(file, 0, bytes.length, visited -> { }));
+
+        assertTrue(e.getMessage().contains("0." + MATRIX + "."));
     }
 
     /**
@@ -2926,6 +2979,103 @@ class USDASceneReaderTest {
     }
 
     /**
+     * The message of a missing material of a text layer tells the line of the binding and the prim.
+     */
+    @Test
+    void read_whenMaterialDoesNotExist_tellsLineAndPrim() {
+        assertEquals("Line 15, prim /Root/m: the material /Root/Material is not a Material prim of the layer",
+                failure(START + MESH_WITH_MATERIAL + END));
+    }
+
+    /**
+     * Without a text there are no lines, so an error out of every prim only tells what is wrong.
+     */
+    @Test
+    void layerMetadata_whenInvalidAndNoText_throwsWithoutLocation() {
+        final var reader = new USDASceneReader();
+
+        final var e = assertThrows(GeometryDataException.class,
+                () -> reader.layerMetadata("metersPerUnit", "x"));
+
+        assertTrue(e.getMessage().startsWith("Invalid "));
+    }
+
+    /**
+     * Without a text there are no lines, so the location of an error in a prim is its path.
+     *
+     * @throws GeometryDataException if the prim cannot be started.
+     */
+    @Test
+    void arrayAttribute_whenWrongTypeAndNoText_tellsOnlyPrim() throws GeometryDataException {
+        final var reader = readerInPrim(new USDASceneReader(), "Mesh");
+
+        final var e = assertThrows(GeometryDataException.class,
+                () -> reader.arrayAttribute("float[]", POINTS, false));
+
+        assertTrue(e.getMessage().startsWith("Prim /p: Array 'points'"));
+    }
+
+    /**
+     * A float of a staged array is taken as it is, and rejected when it is not finite.
+     *
+     * @throws GeometryDataException if the prim cannot be started.
+     */
+    @Test
+    void number_whenFloatOfStagedArrayNotFinite_throwsGeometryDataException() throws GeometryDataException {
+        final var reader = readerInPrim(new USDASceneReader(), "Mesh");
+        final var sink = reader.arrayAttribute("point3f[]", POINTS, false);
+
+        final var e = assertThrows(GeometryDataException.class, () -> sink.number(NOT_A_NUMBER));
+
+        assertEquals("Prim /p: Array 'points' has a value that is not finite: NaN", e.getMessage());
+    }
+
+    /**
+     * The sink of a primvar gives floats to the sink of its values.
+     *
+     * @throws GeometryDataException if the prim cannot be started.
+     */
+    @Test
+    void number_whenFloatOfJointWeights_givesItToSinkOfValues() throws GeometryDataException {
+        final var reader = readerInPrim(new USDASceneReader(true, INFLUENCES), "Mesh");
+        final var sink = reader.arrayAttribute("float[]", "primvars:skel:jointWeights", false);
+
+        final var e = assertThrows(GeometryDataException.class, () -> sink.number(NOT_A_NUMBER));
+
+        assertTrue(e.getMessage().endsWith("has a value that is not finite: NaN"));
+        assertFalse(sink.isInHeap());
+    }
+
+    /**
+     * The sinks that stage or only check their values do not keep them in the heap.
+     *
+     * @throws GeometryDataException if the prims cannot be started.
+     */
+    @Test
+    void isInHeap_whenStagedOrCheckedArrays_returnsFalse() throws GeometryDataException {
+        final var mesh = readerInPrim(new USDASceneReader(true, INFLUENCES), "Mesh");
+        final var curves = readerInPrim(new USDASceneReader(), "BasisCurves");
+
+        assertFalse(mesh.arrayAttribute("point3f[]", POINTS, false).isInHeap());
+        assertFalse(mesh.arrayAttribute("int[]", "faceVertexIndices", false).isInHeap());
+        assertFalse(mesh.arrayAttribute("int[]", "faceVertexCounts", false).isInHeap());
+        assertFalse(mesh.arrayAttribute("int[]", "primvars:skel:jointIndices", false).isInHeap());
+        assertFalse(curves.arrayAttribute("int[]", "curveVertexCounts", false).isInHeap());
+    }
+
+    /**
+     * The arrays of a skeleton are kept in the heap.
+     *
+     * @throws GeometryDataException if the prim cannot be started.
+     */
+    @Test
+    void isInHeap_whenArrayOfSkeleton_returnsTrue() throws GeometryDataException {
+        final var reader = readerInPrim(new USDASceneReader(true, INFLUENCES), "Skeleton");
+
+        assertTrue(reader.arrayAttribute("matrix4d[]", "bindTransforms", true).isInHeap());
+    }
+
+    /**
      * Creates a triangle with translucent colours.
      *
      * @return chunk.
@@ -3213,6 +3363,20 @@ class USDASceneReaderTest {
     private static USDAPrim primAt(final USDAModel read, final String path) {
         return read.getStructure().prims().stream().filter(prim -> prim.path().equals(path)).findFirst()
                 .orElseThrow();
+    }
+
+    /**
+     * Starts a prim named {@code p} in a reader, without reading any text.
+     *
+     * @param reader reader.
+     * @param type   type of the prim.
+     * @return the reader.
+     * @throws GeometryDataException if the prim cannot be started.
+     */
+    private static USDASceneReader readerInPrim(final USDASceneReader reader, final String type)
+            throws GeometryDataException {
+        reader.beginPrim(USDFormat.SPECIFIER_DEF, type, "p", Map.of());
+        return reader;
     }
 
     /**

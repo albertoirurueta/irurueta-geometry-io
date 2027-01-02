@@ -282,6 +282,11 @@ public final class USDFormat {
     public static final double DEFAULT_METERS_PER_UNIT = 1.0;
 
     /**
+     * Size in bytes of the header of a crate file (magic, version, table of contents offset and reserved bytes).
+     */
+    public static final int USDC_HEADER_SIZE = 88;
+
+    /**
      * Version of the USDA text format written and read.
      */
     static final String USDA_VERSION = "1.0";
@@ -305,11 +310,6 @@ public final class USDFormat {
      * Patch version of the crate file written.
      */
     static final int USDC_VERSION_PATCH = 0;
-
-    /**
-     * Size in bytes of the header of a crate file (magic, version, table of contents offset and reserved bytes).
-     */
-    static final int USDC_HEADER_SIZE = 88;
 
     /**
      * Alignment in bytes of the data of every file of a USDZ package.
