@@ -122,6 +122,26 @@ class USDCCorruptFileTest {
     private static final int ATTRIBUTE_SPEC = 1;
 
     /**
+     * Code of the spec of a relationship in a binary layer.
+     */
+    private static final int RELATIONSHIP_SPEC = 8;
+
+    /**
+     * Header of an explicit list of paths.
+     */
+    private static final int EXPLICIT_LIST = 3;
+
+    /**
+     * Number of characters of a name that many targets share.
+     */
+    private static final int LONG_NAME = 1_000_000;
+
+    /**
+     * Number of characters of a name that many nested prims share.
+     */
+    private static final int NESTED_NAME = 4000;
+
+    /**
      * Code of the spec of the pseudo-root in a binary layer.
      */
     private static final int ROOT_SPEC = 7;
@@ -278,6 +298,63 @@ class USDCCorruptFileTest {
             final var e = assertThrows(GeometryDataException.class, reader::read);
 
             assertTrue(e.getMessage().contains("over the limit of"), e.getMessage());
+        }
+    }
+
+    /**
+     * Checks that a relationship with many targets that share a long path is rejected by the limit before the texts of
+     * the paths fill the heap.
+     *
+     * @throws IOException if the files cannot be written.
+     */
+    @Test
+    void read_whenManyTargetsShareALongPath_failsByTheLimit() throws IOException {
+        final var name = "n".repeat(LONG_NAME);
+        final var layer = new USDCTestLayer();
+        final var targets = new String[SHARED_ELEMENTS];
+        Arrays.fill(targets, "/" + name);
+        layer.spec("/", ROOT_SPEC, "primChildren", layer.tokenVector("a"));
+        layer.prim("/a", "properties", layer.tokenVector("r"));
+        layer.path("/" + name);
+        layer.spec("/a.r", RELATIONSHIP_SPEC, "targetPaths", layer.pathList(EXPLICIT_LIST, targets));
+
+        assertFailsByTheLimit(layer);
+    }
+
+    /**
+     * Checks that nested prims that share a long name are rejected by the limit before the texts of their paths fill
+     * the heap.
+     *
+     * @throws IOException if the files cannot be written.
+     */
+    @Test
+    void read_whenNestedPrimsShareALongName_failsByTheLimit() throws IOException {
+        final var name = "n".repeat(NESTED_NAME);
+        final var layer = new USDCTestLayer();
+        layer.spec("/", ROOT_SPEC, "primChildren", layer.tokenVector(name));
+        var path = "";
+        for (var i = 0; i < SHARING_PRIMS; i++) {
+            path += "/" + name;
+            layer.prim(path, "primChildren",
+                    i < SHARING_PRIMS - 1 ? layer.tokenVector(name) : layer.tokenVector());
+        }
+
+        assertFailsByTheLimit(layer);
+    }
+
+    /**
+     * Checks that the reading of a layer fails by the limit of what is kept in the heap.
+     *
+     * @param layer layer.
+     * @throws IOException if the file cannot be written.
+     */
+    private void assertFailsByTheLimit(final USDCTestLayer layer) throws IOException {
+        final var file = Files.write(tempDir.resolve("limit.usdc"), layer.build());
+        try (var reader = new USDZReader(file.toFile())) {
+            final var e = assertThrows(GeometryDataException.class, reader::read);
+
+            assertTrue(e.getMessage().contains("over the limit of"), e.getMessage().substring(0,
+                    Math.min(e.getMessage().length(), SHARING_PRIMS)));
         }
     }
 

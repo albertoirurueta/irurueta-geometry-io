@@ -1166,7 +1166,8 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
         }
 
         /**
-         * Deletes the temporary files of what deforms a prim whose chunks have all been read.
+         * Deletes the temporary files of what deforms a prim whose chunks have all been read, unless a later prim
+         * shares them.
          *
          * @param deformation what deforms the prim, or null.
          */
@@ -1176,13 +1177,13 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
             }
             final var influences = deformation.influences();
             if (influences != null) {
-                influences.joints().close();
-                influences.weights().close();
+                model.release(influences.joints());
+                model.release(influences.weights());
             }
             for (final var target : deformation.targets()) {
-                target.positions().staging().close();
+                model.release(target.positions().staging());
                 if (target.normals() != null) {
-                    target.normals().staging().close();
+                    model.release(target.normals().staging());
                 }
             }
         }

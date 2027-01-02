@@ -148,6 +148,16 @@ public final class USDASceneBuilder {
     private final Map<USDAPrim, Rig> rigs = new IdentityHashMap<>();
 
     /**
+     * Influences that have been staged.
+     */
+    private final Map<InfluencesKey, USDAInfluences.Result> stagedInfluences = new HashMap<>();
+
+    /**
+     * Deltas of blend shapes that have been staged.
+     */
+    private final Map<ShapeKey, USDABlendShape.Result> stagedShapes = new HashMap<>();
+
+    /**
      * Skeletal animations that have been read, by their prim.
      */
     private final Map<USDAPrim, USDASkelAnimation> animations = new IdentityHashMap<>();
@@ -712,10 +722,10 @@ public final class USDASceneBuilder {
         SceneSkin skin = null;
         StagedDeformation.Influences influences = null;
         if (rig != null && prim.influences() != null) {
-            final var staged = USDAInfluences.stage(prim.path(), model.getStaging(), prim.influences(), points,
-                    rig.skeleton.size(), jointMap(prim, rig.skeleton), structure.influencesPerVertex());
-            model.addResource(staged::close);
+            final var staged = influencesOf(prim, rig.skeleton, points);
             influences = staged.influences();
+            model.retain(influences.joints());
+            model.retain(influences.weights());
             skin = skinOf(prim, rig, staged.usesAdditionalJoint());
         }
         final var targets = targetsOf(prim, rig, points);
@@ -726,6 +736,51 @@ public final class USDASceneBuilder {
         final var deformation = !deformed && animation == null ? null
                 : new StagedDeformation(skin, influences, targets, animation);
         return new USDAModel.Binding(node, deformation);
+    }
+
+    /**
+     * Gets the influences of a mesh, which are staged once for all the meshes with the same arrays and joints.
+     *
+     * @param prim     geometry prim.
+     * @param skeleton skeleton that it is bound to.
+     * @param points   number of points of the mesh.
+     * @return the influences.
+     * @throws IOException           if the temporary files cannot be read or written.
+     * @throws GeometryDataException if the influences are wrong.
+     */
+    private USDAInfluences.Result influencesOf(final USDAPrim prim, final USDASkeleton skeleton, final long points)
+            throws IOException, GeometryDataException {
+        final var joints = jointMap(prim, skeleton);
+        final var key = new InfluencesKey(prim.influences(), points, skeleton.size(),
+                joints != null ? Arrays.stream(joints).boxed().toList() : null);
+        var result = stagedInfluences.get(key);
+        if (result == null) {
+            result = USDAInfluences.stage(prim.path(), model.getStaging(), prim.influences(), points,
+                    skeleton.size(), joints, structure.influencesPerVertex());
+            model.addResource(result::close);
+            stagedInfluences.put(key, result);
+        }
+        return result;
+    }
+
+    /**
+     * Gets the deltas of a blend shape, which are staged once for all the meshes that use the same arrays.
+     *
+     * @param path path of the prim of the shape.
+     * @param key  arrays of the shape and number of points of the mesh.
+     * @return the deltas.
+     * @throws IOException           if the temporary files cannot be read or written.
+     * @throws GeometryDataException if the arrays are wrong.
+     */
+    private USDABlendShape.Result deltasOf(final String path, final ShapeKey key)
+            throws IOException, GeometryDataException {
+        var result = stagedShapes.get(key);
+        if (result == null) {
+            result = USDABlendShape.stage(path, model.getStaging(), key.shape(), key.points());
+            model.addResource(result::close);
+            stagedShapes.put(key, result);
+        }
+        return result;
     }
 
     /**
@@ -840,10 +895,13 @@ public final class USDASceneBuilder {
             if (offsets == null) {
                 throw shape.error("Missing " + USDFormat.ATTR_OFFSETS);
             }
-            final var staged = USDABlendShape.stage(shape.path(), model.getStaging(), new USDABlendShape.Shape(
-                    offsets, shape.stagedArray(USDFormat.ATTR_NORMAL_OFFSETS),
-                    shape.stagedArray(USDFormat.ATTR_POINT_INDICES)), points);
-            model.addResource(staged::close);
+            final var staged = deltasOf(shape.path(), new ShapeKey(new USDABlendShape.Shape(offsets,
+                    shape.stagedArray(USDFormat.ATTR_NORMAL_OFFSETS),
+                    shape.stagedArray(USDFormat.ATTR_POINT_INDICES)), points));
+            model.retain(staged.positions().staging());
+            if (staged.normals() != null) {
+                model.retain(staged.normals().staging());
+            }
             result.add(new StagedDeformation.Target(names.get(i), 0.0, staged.positions(), true, staged.normals()));
         }
         if (!result.isEmpty()) {
@@ -1042,5 +1100,25 @@ public final class USDASceneBuilder {
             this.jointNodes = jointNodes;
             this.animation = animation;
         }
+    }
+
+    /**
+     * What the staged influences of a mesh depend on.
+     *
+     * @param primvars primvars of the influences.
+     * @param points   number of points of the mesh.
+     * @param joints   number of joints of the skeleton.
+     * @param jointMap joint of the skeleton of each joint of the mesh, or null if they are the same.
+     */
+    private record InfluencesKey(USDAInfluences.Primvars primvars, long points, int joints, List<Integer> jointMap) {
+    }
+
+    /**
+     * What the staged deltas of a blend shape depend on.
+     *
+     * @param shape  arrays of the shape.
+     * @param points number of points of the mesh.
+     */
+    private record ShapeKey(USDABlendShape.Shape shape, long points) {
     }
 }

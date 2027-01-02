@@ -24,6 +24,7 @@ import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.StagedDeformation;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -95,6 +96,11 @@ public final class USDAModel implements AutoCloseable {
     private final List<Runnable> resources = new ArrayList<>();
 
     /**
+     * Number of primitives that still have to be read and use each temporary file of the deformations.
+     */
+    private final Map<ChunkStaging, Integer> users = new IdentityHashMap<>();
+
+    /**
      * Scene of an animated reading, or null if it has not been built.
      */
     private Scene scene;
@@ -140,6 +146,21 @@ public final class USDAModel implements AutoCloseable {
         if (frames != null) {
             frames.close();
             frames = null;
+        }
+    }
+
+    /**
+     * Releases a temporary file of a deformation when a primitive that uses it has been read. It is deleted when no
+     * other primitive needs it.
+     *
+     * @param file temporary file.
+     */
+    public void release(final ChunkStaging file) {
+        if (users.merge(file, -1, Integer::sum) > 0) {
+            file.closeFileAccess();
+        } else {
+            users.remove(file);
+            file.close();
         }
     }
 
@@ -294,6 +315,15 @@ public final class USDAModel implements AutoCloseable {
      */
     void addResource(final Runnable closer) {
         resources.add(closer);
+    }
+
+    /**
+     * Counts a primitive that uses a temporary file of a deformation, which several can share.
+     *
+     * @param file temporary file.
+     */
+    void retain(final ChunkStaging file) {
+        users.merge(file, 1, Integer::sum);
     }
 
     /**

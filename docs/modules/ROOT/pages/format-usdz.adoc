@@ -553,8 +553,12 @@ above:
 * a prim or property with over 4096 fields is rejected, as is a dictionary of over 1048576 values;
 * a layer whose structure needs over half of the maximum heap is rejected before it is allocated, with both figures in the
   message;
-* a numeric array that many prims share is decoded once for each of them, so time and temporary disk space are linear in
-  the equivalent text, not in the size of the layer.
+* paths are counted before their text is built, in the same way as those texts: the targets of relationships and
+  connections, any other path that is a value, and the path of a prim if it has over 1024 characters. A path of over
+  1048576 characters is rejected;
+* a numeric array of 256 values or more that several prims or time samples share is staged to disk once, as are the skin
+  influences and the blend shape deltas that are derived from the same arrays. Delivering the chunks still takes time for
+  each prim, and smaller arrays are staged for each of them.
 
 Truncated files and wrong offsets, counts, indexes, LZ4 matches and loops of values fail with a `GeometryDataException`.
 

@@ -29,6 +29,8 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.irurueta.geometry.io.internal.usd.USDASceneReader;
+import com.irurueta.geometry.io.internal.usd.USDCTestLayer;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -43,6 +45,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.zip.ZipFile;
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
@@ -124,6 +127,46 @@ class USDCReadingTest {
      * Start of the line of the spline of the fixture.
      */
     private static final String SPLINE = "    custom double curve.spline";
+
+    /**
+     * Code of the type of a token in a binary layer.
+     */
+    private static final int TOKEN_TYPE = 11;
+
+    /**
+     * Code of the spec of an attribute in a binary layer.
+     */
+    private static final int ATTRIBUTE_SPEC = 1;
+
+    /**
+     * Code of the spec of the pseudo-root in a binary layer.
+     */
+    private static final int ROOT_SPEC = 7;
+
+    /**
+     * Code of the spec of a relationship in a binary layer.
+     */
+    private static final int RELATIONSHIP_SPEC = 8;
+
+    /**
+     * Header of an explicit list of paths.
+     */
+    private static final int EXPLICIT_LIST = 3;
+
+    /**
+     * Number of prims of each type of a layer with shared arrays.
+     */
+    private static final int SHARING_PRIMS = 3;
+
+    /**
+     * Number of triangles and of segments of those prims, enough for their arrays to be shared.
+     */
+    private static final int TRIANGLES = 300;
+
+    /**
+     * Number of coordinates of a point and of corners of a triangle.
+     */
+    private static final int XYZ = 3;
 
     /**
      * Temporary folder.
@@ -379,6 +422,23 @@ class USDCReadingTest {
     }
 
     /**
+     * Checks that prims and samples that share the arrays of a binary layer give the same as with a copy of each array,
+     * and that the shared arrays are staged once.
+     *
+     * @param animated true to read with animation.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenArraysAreShared_givesTheSameAndStagesThemOnce(final boolean animated) throws Exception {
+        final var copied = Files.write(tempDir.resolve("copied.usdc"), sharingLayer(false)).toFile();
+        final var shared = Files.write(tempDir.resolve("shared.usdc"), sharingLayer(true)).toFile();
+
+        assertSameReading(copied, shared, animated);
+        assertEquals(stagedBytes(copied, animated), SHARING_PRIMS * stagedBytes(shared, animated));
+    }
+
+    /**
      * Reads a layer with a textured material and returns the image that is delivered.
      *
      * @param file     layer.
@@ -402,6 +462,164 @@ class USDCReadingTest {
             }
         }
         return Files.readAllBytes(target);
+    }
+
+    /**
+     * Builds a layer with skinned meshes with a blend shape, curves and animated points, several of each.
+     *
+     * @param shared true if the prims of each type share their arrays, false if each one has its own copies.
+     * @return bytes of the layer.
+     */
+    private static byte[] sharingLayer(final boolean shared) {
+        final var layer = new USDCTestLayer();
+        layer.spec("/", ROOT_SPEC, "primChildren", layer.tokenVector("root"), "startTimeCode",
+                layer.doubleValue(0.0), "endTimeCode", layer.doubleValue(2.0), "timeCodesPerSecond",
+                layer.doubleValue(1.0));
+        final var identity = layer.floats(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+        prim(layer, "/root/skeleton", "Skeleton", Map.of("joints", new Value("token[]",
+                layer.indexes(TOKEN_TYPE, "j")), "bindTransforms", new Value("matrix4d[]", identity),
+                "restTransforms", new Value("matrix4d[]", identity)));
+        final var children = new ArrayList<>(List.of("skeleton"));
+        Map<String, Value> arrays = null;
+        for (var i = 0; i < SHARING_PRIMS; i++) {
+            if (arrays == null || !shared) {
+                arrays = arrays(layer);
+            }
+            children.addAll(List.of("m" + i, "c" + i, "p" + i));
+            final var mesh = "/root/m" + i;
+            prim(layer, mesh + "/s", "BlendShape", Map.of("offsets", arrays.get("offsets")));
+            final var properties = new TreeMap<String, Value>();
+            for (final var name : List.of("faceVertexCounts", "faceVertexIndices", "points", "normals", "primvars:st",
+                    "primvars:st:indices", "primvars:skel:jointIndices", "primvars:skel:jointWeights")) {
+                properties.put(name, arrays.get(name));
+            }
+            properties.put("skel:blendShapes", new Value("token[]", layer.indexes(TOKEN_TYPE, "s")));
+            prim(layer, mesh, "Mesh", properties, "primChildren", layer.tokenVector("s"));
+            relationship(layer, mesh + ".skel:blendShapeTargets", mesh + "/s");
+            relationship(layer, mesh + ".skel:skeleton", "/root/skeleton");
+            prim(layer, "/root/c" + i, "BasisCurves", Map.of("type", new Value("token", layer.tokenValue("linear")),
+                    "curveVertexCounts", arrays.get("curveVertexCounts"), "points", arrays.get("curvePoints")));
+            layer.prim("/root/p" + i, "typeName", layer.tokenValue("Points"), "properties",
+                    layer.tokenVector("points"));
+            final var first = arrays.get("firstSample").rep();
+            layer.spec("/root/p" + i + ".points", ATTRIBUTE_SPEC, "typeName", layer.tokenValue("point3f[]"),
+                    "timeSamples", layer.timeSamples(new double[]{0.0, 1.0, 2.0}, first,
+                            arrays.get("secondSample").rep(), first));
+        }
+        layer.prim("/root", "typeName", layer.tokenValue("SkelRoot"), "primChildren",
+                layer.tokenVector(children.toArray(String[]::new)));
+        return layer.build();
+    }
+
+    /**
+     * Writes the arrays of a prim of each type of a layer.
+     *
+     * @param layer layer.
+     * @return arrays by the name of their attribute.
+     */
+    private static Map<String, Value> arrays(final USDCTestLayer layer) {
+        final var corners = TRIANGLES * XYZ;
+        final var counts = new int[TRIANGLES];
+        Arrays.fill(counts, XYZ);
+        final var segments = new int[TRIANGLES];
+        Arrays.fill(segments, 2);
+        final var indices = new int[corners];
+        final var textureIndices = new int[corners];
+        final var weights = new float[corners];
+        Arrays.fill(weights, 1.0f);
+        for (var i = 0; i < corners; i++) {
+            indices[i] = corners - 1 - i;
+            textureIndices[i] = i % TRIANGLES;
+        }
+        final var vertex = layer.tokenValue("vertex");
+        final var result = new TreeMap<String, Value>();
+        result.put("faceVertexCounts", new Value("int[]", layer.ints(counts)));
+        result.put("faceVertexIndices", new Value("int[]", layer.ints(indices)));
+        result.put("points", new Value("point3f[]", layer.floats(ramp(corners * XYZ, 1.0f))));
+        result.put("normals", new Value("normal3f[]", layer.floats(ramp(corners * XYZ, 2.0f))));
+        result.put("offsets", new Value("vector3f[]", layer.floats(ramp(corners * XYZ, 0.5f))));
+        result.put("primvars:st", new Value("texCoord2f[]", layer.floats(ramp(TRIANGLES * 2, 0.5f)),
+                "interpolation", vertex));
+        result.put("primvars:st:indices", new Value("int[]", layer.ints(textureIndices)));
+        result.put("primvars:skel:jointIndices", new Value("int[]", layer.ints(new int[corners]),
+                "elementSize", layer.intValue(1), "interpolation", vertex));
+        result.put("primvars:skel:jointWeights", new Value("float[]", layer.floats(weights),
+                "elementSize", layer.intValue(1), "interpolation", vertex));
+        result.put("curveVertexCounts", new Value("int[]", layer.ints(segments)));
+        result.put("curvePoints", new Value("point3f[]", layer.floats(ramp(TRIANGLES * 2 * XYZ, 0.25f))));
+        result.put("firstSample", new Value("point3f[]", layer.floats(ramp(corners * XYZ, 1.5f))));
+        result.put("secondSample", new Value("point3f[]", layer.floats(ramp(corners * XYZ, -1.0f))));
+        return result;
+    }
+
+    /**
+     * Creates values that grow.
+     *
+     * @param count number of values.
+     * @param step  difference between two values.
+     * @return the values.
+     */
+    private static float[] ramp(final int count, final float step) {
+        final var result = new float[count];
+        for (var i = 0; i < count; i++) {
+            // the remainder avoids triangles whose vertices are in a line
+            result[i] = step * (i + i * i % XYZ);
+        }
+        return result;
+    }
+
+    /**
+     * Adds a prim with attributes to a layer.
+     *
+     * @param layer      layer.
+     * @param path       path of the prim.
+     * @param type       type of the prim.
+     * @param attributes attributes by their name. The relationships of a mesh are added to its properties.
+     * @param fields     other fields of the prim.
+     */
+    private static void prim(final USDCTestLayer layer, final String path, final String type,
+                             final Map<String, Value> attributes, final Object... fields) {
+        final var names = new ArrayList<>(attributes.keySet());
+        if ("Mesh".equals(type)) {
+            names.addAll(List.of("skel:blendShapeTargets", "skel:skeleton"));
+        }
+        final var all = new ArrayList<>(List.<Object>of("typeName", layer.tokenValue(type), "properties",
+                layer.tokenVector(names.toArray(String[]::new))));
+        all.addAll(Arrays.asList(fields));
+        layer.prim(path, all.toArray());
+        attributes.forEach((name, value) -> {
+            final var content = new ArrayList<>(List.<Object>of("typeName", layer.tokenValue(value.type()), "default",
+                    value.rep()));
+            content.addAll(Arrays.asList(value.metadata()));
+            layer.spec(path + "." + name, ATTRIBUTE_SPEC, content.toArray());
+        });
+    }
+
+    /**
+     * Adds a relationship to a layer.
+     *
+     * @param layer  layer.
+     * @param path   path of the relationship.
+     * @param target path of its target.
+     */
+    private static void relationship(final USDCTestLayer layer, final String path, final String target) {
+        layer.spec(path, RELATIONSHIP_SPEC, "targetPaths", layer.pathList(EXPLICIT_LIST, target));
+    }
+
+    /**
+     * Gets the size of the temporary file of the arrays of a layer.
+     *
+     * @param file     layer.
+     * @param animated true to read with animation.
+     * @return number of bytes.
+     * @throws Exception if reading fails.
+     */
+    private static long stagedBytes(final File file, final boolean animated) throws Exception {
+        final var reader = animated ? new USDASceneReader(true, XYZ) : new USDASceneReader();
+        try (var model = reader.read(file.toPath(), 0, file.length(), position -> {
+        })) {
+            return model.getStaging().position();
+        }
     }
 
     /**
@@ -632,5 +850,15 @@ class USDCReadingTest {
                 }
             }
         }
+    }
+
+    /**
+     * Value of an attribute of a layer.
+     *
+     * @param type     type of the attribute.
+     * @param rep      representation of the value.
+     * @param metadata names and representations of the metadata, alternated.
+     */
+    private record Value(String type, long rep, Object... metadata) {
     }
 }

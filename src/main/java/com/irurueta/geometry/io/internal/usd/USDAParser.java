@@ -1003,6 +1003,31 @@ final class USDAParser {
         default boolean isInHeap() {
             return false;
         }
+
+        /**
+         * Tells where the values of the array that has been received were staged, so that other receivers can
+         * {@link #reuse} them. Binary layers store equal arrays once, and staging one again for each prim or sample
+         * that refers to it would take much more disk than the layer. It is called after the last value and before
+         * {@link #end} or the end of the sample.
+         *
+         * @return what identifies the staged values, whose class tells how they were staged, or null if they are not
+         * staged or are too few to be shared. By default it is null.
+         */
+        default Object staged() {
+            return null;
+        }
+
+        /**
+         * Takes the values of an array that was already staged, instead of receiving them. It is called before any
+         * value.
+         *
+         * @param staged what {@link #staged()} gave, maybe in a receiver of another class, for the same array.
+         * @return true if the values have been taken, so none must be given, or false if they must be given. By
+         * default it is false.
+         */
+        default boolean reuse(final Object staged) {
+            return false;
+        }
     }
 
     /**

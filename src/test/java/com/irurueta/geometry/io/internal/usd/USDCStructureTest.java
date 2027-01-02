@@ -244,6 +244,29 @@ class USDCStructureTest {
      * @throws GeometryDataException if reading fails.
      */
     @Test
+    void path_whenItIsTooLong_throwsWithoutBuildingIt() throws IOException, GeometryDataException {
+        // two nested prims share a name that is over half of the limit
+        final var layer = new Layer();
+        layer.tokens = List.of(";-)", "A".repeat(USDCStructure.MAX_PATH_LENGTH / 2), "p", "B", "{v=x}", "C");
+        layer.pathIndexes = new int[]{0, 1, 2};
+        layer.pathCount = layer.pathIndexes.length;
+        layer.elements = new int[]{0, 1, 1};
+        layer.jumps = new int[]{-1, -1, -2};
+
+        final var structure = read(layer.build());
+
+        assertEquals(1 + USDCStructure.MAX_PATH_LENGTH / 2, structure.path(1).length());
+        assertEquals(2L + USDCStructure.MAX_PATH_LENGTH, structure.pathLength(2));
+        assertThrows(GeometryDataException.class, () -> structure.path(2));
+    }
+
+    /**
+     * Checks path: builds the text of each path of a tree.
+     *
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if the layer is not valid.
+     */
+    @Test
     void path_whenTreeHasSiblingsAndVariants_buildsEachPath() throws IOException, GeometryDataException {
         final var layer = new Layer();
         layer.tokens = List.of(";-)", "A", "p", "B", "{v=x}", "C");

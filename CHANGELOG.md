@@ -13,8 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   of a USDZ package, static and animated, with the same chunks and scene as the equivalent USDA layer, bounded memory and
   files over 2 GB. A `float` or `half` written by hand in text with more digits than its type holds, and the sign of zero,
   can differ from text. Splines, array edits and animation blocks fail only where time samples are read. Binary layers have
-  extra limits: `max(16M, bytes of the layer)` numbers kept in the heap, 4096 fields for each prim or property, and a
-  structure that needs over half of the maximum heap is rejected. Not verified: an array of several LZ4 chunks written by
+  extra limits: `max(16M, bytes of the layer)` numbers kept in the heap, 4096 fields for each prim or property,
+  1048576 characters for each path, and a structure that needs over half of the maximum heap is rejected. An array that
+  several prims or time samples share is staged to disk once. Not verified: an array of several LZ4 chunks written by
   OpenUSD. The public API and `pom.xml` do not change. See `format-usdz.adoc`.
 - Vertex animations: `USDZReader` reads, with animated reading, the time samples of `points` and `normals` as
   `VertexAnimation` (new types `VertexAnimation`, `VertexAnimationBinding`, `VertexFrames` and `ChunkVertexAnimator`),

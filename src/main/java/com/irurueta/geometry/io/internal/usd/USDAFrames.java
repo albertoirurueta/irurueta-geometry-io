@@ -38,9 +38,15 @@ import java.util.function.DoubleConsumer;
  * <p>
  * Nothing fails while the samples are read, as only the prim knows which ones are used: {@link #problem()} tells what is
  * wrong with them when the prim ends. Every frame starts at a multiple of the size of an element, whatever is wrong with
- * the previous ones.
+ * the previous ones. Samples that share an array of a binary layer share its frame.
  */
 final class USDAFrames implements USDAParser.TimeSampleSink {
+
+    /**
+     * Smallest number of values of an array that is staged once for all the prims and samples that share it. Smaller
+     * ones are staged again, as remembering them would take more heap than the disk that it saves.
+     */
+    static final int MIN_SHARED_VALUES = 256;
 
     /**
      * Number of floats of an element.
@@ -51,6 +57,11 @@ final class USDAFrames implements USDAParser.TimeSampleSink {
      * Start of the messages about what is wrong with the samples.
      */
     private static final String ARRAY_PREFIX = "Array '";
+
+    /**
+     * Position of a sample that is not in a staging.
+     */
+    private static final long NOT_STAGED = -1L;
 
     /**
      * Name of the attribute.
@@ -123,9 +134,14 @@ final class USDAFrames implements USDAParser.TimeSampleSink {
     private boolean blocked;
 
     /**
-     * What is wrong with the values of the sample that is being read, or null.
+     * First value of the sample that is being read that is not finite, or null.
      */
-    private String invalid;
+    private Double invalid;
+
+    /**
+     * True if the values of the sample that is being read had already been staged.
+     */
+    private boolean reused;
 
     /**
      * Constructor.
@@ -155,6 +171,7 @@ final class USDAFrames implements USDAParser.TimeSampleSink {
         count = 0;
         blocked = false;
         invalid = null;
+        reused = false;
         inLayer = !hasDefault.getAsBoolean() && (earliest == null || time <= earliest.frame().time());
         frameOffset = frames != null ? frames.position() : 0;
         layerOffset = layer.position();
@@ -186,7 +203,8 @@ final class USDAFrames implements USDAParser.TimeSampleSink {
 
     @Override
     public void endSample() {
-        var problem = invalid;
+        var problem = invalid != null
+                ? ARRAY_PREFIX + name + "' has a value that is not finite: " + invalid : null;
         if (problem == null && count % COMPONENTS != 0) {
             problem = ARRAY_PREFIX + name + "' has " + count + " values, which are not whole elements of " + COMPONENTS;
         }
@@ -195,10 +213,33 @@ final class USDAFrames implements USDAParser.TimeSampleSink {
             earliest = new Sample(new USDAModel.Frame(time, layerOffset, frame.elements()), problem, blocked);
         }
         if (frames != null) {
-            align();
+            if (!reused) {
+                align();
+            }
             final var blockedProblem = blocked ? ARRAY_PREFIX + name + "' has a blocked sample (None)" : problem;
             samples.put(time, new Sample(frame, blockedProblem, blocked));
         }
+    }
+
+    @Override
+    public Object staged() {
+        return count < MIN_SHARED_VALUES ? null
+                : new StagedSample(inLayer ? layerOffset : NOT_STAGED, frames != null ? frameOffset : NOT_STAGED,
+                count, invalid);
+    }
+
+    @Override
+    public boolean reuse(final Object staged) {
+        if (!(staged instanceof StagedSample sample) || inLayer && sample.layerOffset() == NOT_STAGED
+                || frames != null && sample.frameOffset() == NOT_STAGED) {
+            return false;
+        }
+        layerOffset = sample.layerOffset();
+        frameOffset = sample.frameOffset();
+        count = sample.count();
+        invalid = sample.invalid();
+        reused = true;
+        return true;
     }
 
     @Override
@@ -254,7 +295,7 @@ final class USDAFrames implements USDAParser.TimeSampleSink {
         }
         final var converted = (float) value;
         if (!Float.isFinite(converted) && invalid == null) {
-            invalid = ARRAY_PREFIX + name + "' has a value that is not finite: " + value;
+            invalid = value;
         }
         if (frames != null) {
             write(frames, converted);
@@ -296,5 +337,16 @@ final class USDAFrames implements USDAParser.TimeSampleSink {
      * @param blocked true if it is blocked.
      */
     private record Sample(USDAModel.Frame frame, String problem, boolean blocked) {
+    }
+
+    /**
+     * Values of a sample that have been staged, which other samples of any attribute can take.
+     *
+     * @param layerOffset position in the staging of the layer, or {@link #NOT_STAGED}.
+     * @param frameOffset position in the staging of the frames, or {@link #NOT_STAGED}.
+     * @param count       number of values.
+     * @param invalid     first value that is not finite, or null.
+     */
+    private record StagedSample(long layerOffset, long frameOffset, long count, Double invalid) {
     }
 }

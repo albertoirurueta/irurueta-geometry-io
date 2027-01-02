@@ -283,6 +283,20 @@ public final class USDCTestLayer {
     }
 
     /**
+     * Builds an array of integers.
+     *
+     * @param values values.
+     * @return representation.
+     */
+    public long ints(final int... values) {
+        final var buffer = bytes(Long.BYTES + values.length * Integer.BYTES).putLong(values.length);
+        for (final var value : values) {
+            buffer.putInt(value);
+        }
+        return outOfLine(USDCValueRep.TYPE_INT, USDCValueRep.ARRAY_BIT, buffer);
+    }
+
+    /**
      * Builds an array of token, string or path expression indexes.
      *
      * @param type   type of the elements.

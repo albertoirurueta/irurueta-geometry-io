@@ -2264,6 +2264,35 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
+     * Staged array of floats, whose values are all finite.
+     *
+     * @param offset position in bytes of the first value.
+     * @param count  number of values.
+     */
+    private record Floats(long offset, long count) {
+    }
+
+    /**
+     * Staged counts of the vertices of faces.
+     *
+     * @param offset    position in bytes of the first count.
+     * @param count     number of counts.
+     * @param corners   number of corners of the faces.
+     * @param triangles number of triangles of the faces.
+     * @param polygons  true if a face is not a triangle.
+     */
+    private record FaceCounts(long offset, long count, long corners, long triangles, boolean polygons) {
+    }
+
+    /**
+     * Counts of the points of curves, which are right and are not staged.
+     *
+     * @param count number of counts.
+     */
+    private record CurveCounts(long count) {
+    }
+
+    /**
      * Staged array of indices, with its largest value.
      *
      * @param offset    position in bytes of the first value.
@@ -2402,6 +2431,16 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
+        public Object staged() {
+            return values.staged();
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            return values.reuse(staged);
+        }
+
+        @Override
         public void end(final Map<String, Object> metadata) throws GeometryDataException {
             values.end(metadata);
             final var declared = metadata.get(USDFormat.META_ELEMENT_SIZE);
@@ -2450,7 +2489,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Position of the first value.
          */
-        private final long offset = staging.position();
+        private long offset = staging.position();
 
         /**
          * Number of values received.
@@ -2490,6 +2529,21 @@ public final class USDASceneReader implements USDAParser.Handler {
             // it is staged as a float, so it needs no conversion through its decimal form. Negative zero loses its
             // sign, as when it is read from the text that usdcat and this library write for it ("-0")
             put(value == 0.0f ? 0.0f : value);
+        }
+
+        @Override
+        public Object staged() {
+            return count < USDAFrames.MIN_SHARED_VALUES ? null : new Floats(offset, count);
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            if (!(staged instanceof Floats floats)) {
+                return false;
+            }
+            offset = floats.offset();
+            count = floats.count();
+            return true;
         }
 
         @Override
@@ -2546,7 +2600,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Position of the first value.
          */
-        private final long offset = staging.position();
+        private long offset = staging.position();
 
         /**
          * Number of values received.
@@ -2597,6 +2651,23 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
+        public Object staged() {
+            return count < USDAFrames.MIN_SHARED_VALUES ? null : new Integers(offset, count, max, ascending);
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            if (!(staged instanceof Integers integers)) {
+                return false;
+            }
+            offset = integers.offset();
+            count = integers.count();
+            max = integers.max();
+            ascending = integers.ascending();
+            return true;
+        }
+
+        @Override
         public void end(final Map<String, Object> metadata) {
             target.accept(new Integers(offset, count, max, ascending));
         }
@@ -2615,7 +2686,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Position of the first value.
          */
-        private final long offset = staging.position();
+        private long offset = staging.position();
 
         /**
          * Number of counts received.
@@ -2665,6 +2736,25 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
+        public Object staged() {
+            return count < USDAFrames.MIN_SHARED_VALUES ? null
+                    : new FaceCounts(offset, count, corners, triangles, polygons);
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            if (!(staged instanceof FaceCounts counts)) {
+                return false;
+            }
+            offset = counts.offset();
+            count = counts.count();
+            corners = counts.corners();
+            triangles = counts.triangles();
+            polygons = counts.polygons();
+            return true;
+        }
+
+        @Override
         public void end(final Map<String, Object> metadata) {
             geometry.countsOffset = offset;
             geometry.counted = count;
@@ -2711,6 +2801,20 @@ public final class USDASceneReader implements USDAParser.Handler {
         @Override
         public void number(final double value) throws GeometryDataException {
             throw error(ARRAY_PREFIX + USDFormat.ATTR_CURVE_VERTEX_COUNTS + NOT_INTEGER + value);
+        }
+
+        @Override
+        public Object staged() {
+            return count < USDAFrames.MIN_SHARED_VALUES ? null : new CurveCounts(count);
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            if (!(staged instanceof CurveCounts counts)) {
+                return false;
+            }
+            count = counts.count();
+            return true;
         }
 
         @Override

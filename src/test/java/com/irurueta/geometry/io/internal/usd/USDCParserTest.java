@@ -28,6 +28,8 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 import com.irurueta.geometry.io.GeometryDataException;
@@ -127,6 +129,11 @@ class USDCParserTest {
      * Position of the value among the arguments of a call for an attribute.
      */
     private static final int VALUE_ARGUMENT = 3;
+
+    /**
+     * Number of characters of a name that is longer than the paths that are not counted.
+     */
+    private static final int LONG_NAME = 4096;
 
     /**
      * Temporary folder.
@@ -781,6 +788,57 @@ class USDCParserTest {
     }
 
     /**
+     * Checks parse: counts the text of a long path of a prim, as nested prims can share a long name.
+     *
+     * @throws Exception if the test cannot be run.
+     */
+    @Test
+    void parse_whenPathsOfPrimsAreLong_countsThem() throws Exception {
+        final var name = "n".repeat(LONG_NAME);
+        final var layer = new USDCTestLayer();
+        layer.spec("/", USDCStructure.SPEC_PSEUDO_ROOT, "primChildren", layer.tokenVector(name));
+        layer.prim("/" + name);
+        final var bytes = layer.build();
+        final var handler = mock(USDAParser.Handler.class);
+
+        final var e = assertThrows(GeometryDataException.class, () -> parse(bytes, handler, LONG_NAME / 4));
+        parse(bytes, handler, LONG_NAME);
+
+        assertTrue(e.getMessage().contains("over the limit of"), e.getMessage());
+    }
+
+    /**
+     * Checks parse: gives an array that two attributes share only to the first receiver, if the second one takes what
+     * was staged.
+     *
+     * @param reused true if the second receiver takes it.
+     * @throws Exception if the test cannot be run.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void parse_whenAnArrayIsShared_givesItAgainOnlyIfItIsNotReused(final boolean reused) throws Exception {
+        final var layer = prim("x", "y");
+        final var array = layer.floats(1.0f, 2.0f, LAST_ELEMENT);
+        for (final var name : List.of("x", "y")) {
+            layer.spec("/a." + name, USDCStructure.SPEC_ATTRIBUTE, "typeName", layer.tokenValue("float[]"), "default",
+                    array);
+        }
+        final var staged = new Object();
+        final var first = mock(USDAParser.ArraySink.class);
+        when(first.staged()).thenReturn(staged);
+        final var second = mock(USDAParser.ArraySink.class);
+        when(second.reuse(staged)).thenReturn(reused);
+        final var handler = mock(USDAParser.Handler.class);
+        when(handler.arrayAttribute(anyString(), anyString(), anyBoolean())).thenReturn(first, second);
+
+        parse(layer.build(), handler);
+
+        verify(first, times(ELEMENTS)).number(anyFloat());
+        verify(second, times(reused ? 0 : ELEMENTS)).number(anyFloat());
+        verify(second).end(any());
+    }
+
+    /**
      * Checks parse: does not add the path to an error of the handler that already tells it.
      *
      * @throws Exception if the test cannot be run.
@@ -1017,6 +1075,10 @@ class USDCParserTest {
                 final var method = invocation.getMethod().getName();
                 if ("isInHeap".equals(method) || "isArraySkipped".equals(method)) {
                     return false;
+                }
+                if ("staged".equals(method) || "reuse".equals(method)) {
+                    // text has no shared arrays, so its parser does not ask for them
+                    return "reuse".equals(method) ? false : null;
                 }
                 final var line = new StringBuilder("integer".equals(method) ? "number" : method);
                 for (final var argument : invocation.getArguments()) {

@@ -810,7 +810,8 @@ class USDCValueReaderTest {
             final var channel = FileChannel.open(file.toPath(), StandardOpenOption.READ);
             input = new USDCInput(channel, 0, channel.size());
             structure = USDCStructure.read(input);
-            reader = new USDCValueReader(input, structure);
+            reader = new USDCValueReader(input, structure, characters -> {
+            });
         }
 
         @Override

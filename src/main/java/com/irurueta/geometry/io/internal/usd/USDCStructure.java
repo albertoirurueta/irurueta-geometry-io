@@ -104,6 +104,11 @@ public final class USDCStructure {
     static final int SPEC_RELATIONSHIP = 8;
 
     /**
+     * Largest number of characters of the text of a path.
+     */
+    static final int MAX_PATH_LENGTH = 1048576;
+
+    /**
      * Largest number of fields of a spec.
      */
     static final int MAX_FIELDS_PER_SPEC = 4096;
@@ -563,12 +568,16 @@ public final class USDCStructure {
      *
      * @param path index of the path.
      * @return the path, e.g. {@code /Root/Mesh.points}.
-     * @throws GeometryDataException if the path is not defined.
+     * @throws GeometryDataException if the path is not defined or it has over {@value #MAX_PATH_LENGTH} characters.
      */
     String path(final long path) throws GeometryDataException {
         var current = checkPath(path);
         if (current == root) {
             return "/";
+        }
+        // names are shared by paths, so a small layer can have paths of any length
+        if (pathLength(path) > MAX_PATH_LENGTH) {
+            throw new GeometryDataException(INVALID + "a path has over " + MAX_PATH_LENGTH + " characters");
         }
         // the depth was limited while reading
         final var chain = new int[USDAParser.MAX_PRIM_DEPTH + 1];
@@ -589,6 +598,21 @@ public final class USDCStructure {
             builder.append(name);
         }
         return builder.toString();
+    }
+
+    /**
+     * Gets the number of characters of the text of a path, without building it.
+     *
+     * @param path index of the path.
+     * @return number of characters, which can include a few separators that the text does not have.
+     * @throws GeometryDataException if the path is not defined.
+     */
+    long pathLength(final long path) throws GeometryDataException {
+        var result = 0L;
+        for (var current = checkPath(path); current != root; current = parents[current]) {
+            result += 1L + tokens[elements[current]].length();
+        }
+        return result;
     }
 
     /**

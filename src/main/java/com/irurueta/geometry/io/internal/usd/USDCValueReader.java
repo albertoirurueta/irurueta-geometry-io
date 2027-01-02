@@ -116,6 +116,11 @@ final class USDCValueReader {
     private final USDCStructure structure;
 
     /**
+     * Called before the text of each path is built.
+     */
+    private final PathCounter paths;
+
+    /**
      * Reader of numeric arrays and elements.
      */
     private final USDCArrayReader arrays;
@@ -130,10 +135,12 @@ final class USDCValueReader {
      *
      * @param input     layer.
      * @param structure structure of the layer.
+     * @param paths     called before the text of each path is built.
      */
-    USDCValueReader(final USDCInput input, final USDCStructure structure) {
+    USDCValueReader(final USDCInput input, final USDCStructure structure, final PathCounter paths) {
         this.input = Objects.requireNonNull(input);
         this.structure = Objects.requireNonNull(structure);
+        this.paths = Objects.requireNonNull(paths);
         arrays = new USDCArrayReader(input);
     }
 
@@ -485,10 +492,13 @@ final class USDCValueReader {
      * @param cursor cursor at the index.
      * @return the path.
      * @throws IOException           if the file cannot be read.
-     * @throws GeometryDataException if there is no such path.
+     * @throws GeometryDataException if there is no such path or the counter of paths rejects it.
      */
     private USDAParser.PrimPath primPath(final USDCInput.Cursor cursor) throws IOException, GeometryDataException {
-        return new USDAParser.PrimPath(structure.path(Integer.toUnsignedLong(cursor.readInt())));
+        final var path = Integer.toUnsignedLong(cursor.readInt());
+        // the text is built again for each reference to the path, so it is counted before it takes memory
+        paths.count(structure.pathLength(path));
+        return new USDAParser.PrimPath(structure.path(path));
     }
 
     /**
@@ -717,6 +727,21 @@ final class USDCValueReader {
      */
     private static GeometryDataException wrongRepresentation(final long rep) {
         return new GeometryDataException(INVALID + "wrong value representation 0x" + Long.toHexString(rep));
+    }
+
+    /**
+     * Receives the length of each path that is going to be kept in memory.
+     */
+    @FunctionalInterface
+    interface PathCounter {
+
+        /**
+         * Called before the text of a path is built.
+         *
+         * @param characters number of characters of the text.
+         * @throws GeometryDataException if there is no room for it.
+         */
+        void count(long characters) throws GeometryDataException;
     }
 
     /**

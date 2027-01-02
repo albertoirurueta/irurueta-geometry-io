@@ -57,9 +57,13 @@ import java.util.function.LongConsumer;
  * <p>
  * The values of the sinks that {@linkplain USDAParser.ArraySink#isInHeap() keep them in the heap} are limited for the
  * whole layer, as data of a binary layer can be compressed or shared. The same limit counts the elements of the lists
- * and dictionaries, the length of the targets of relationships and connections and of the texts of values that no
- * schema registers, and the samples of other types: a few bytes of a
- * layer can make each of many specs refer to the same large value, which the handler may keep.
+ * and dictionaries, the length of the paths that are values (such as the targets of relationships and connections), of
+ * the long paths of prims and of the texts of values that no schema registers, and the samples of other types: a few
+ * bytes of a layer can make each of many specs refer to the same large value, which the handler may keep. Texts of
+ * paths are counted before they are built.
+ * <p>
+ * An array that several prims or samples share is given to the first receiver, and the others
+ * {@linkplain USDAParser.ArraySink#reuse take} what that one staged.
  * <p>
  * Every error of the input is a {@link GeometryDataException}, which tells the path of the prim or property where it
  * was found, if it was found in one.
@@ -78,6 +82,12 @@ final class USDCParser {
      * Number of characters of a text that count as one number for the limit of the heap.
      */
     private static final int CHARACTERS_PER_NUMBER = 4;
+
+    /**
+     * Largest number of characters of the path of a prim that does not count for the limit of the heap. The prim takes
+     * more memory than a shorter path.
+     */
+    private static final int FREE_PATH_LENGTH = 1024;
 
     /**
      * Largest magnitude of a whole number that text writes without an exponent.
@@ -285,6 +295,11 @@ final class USDCParser {
     private long visited;
 
     /**
+     * What the receivers staged of each array, by its representation. Arrays with few values are not here.
+     */
+    private final Map<Long, List<Object>> stagedArrays = new HashMap<>();
+
+    /**
      * Structure of the layer.
      */
     private USDCStructure structure;
@@ -345,7 +360,7 @@ final class USDCParser {
      */
     void parse() throws IOException, GeometryDataException {
         structure = USDCStructure.read(input);
-        values = new USDCValueReader(input, structure);
+        values = new USDCValueReader(input, structure, this::chargeText);
         arrays = new USDCArrayReader(input);
         indexChildren();
 
@@ -461,6 +476,11 @@ final class USDCParser {
      * @throws GeometryDataException if the prim is not valid.
      */
     private Frame beginPrim(final int path) throws IOException, GeometryDataException {
+        final var length = structure.pathLength(path);
+        if (length > FREE_PATH_LENGTH) {
+            // the handler keeps the path of each prim, and nested prims can share a long name
+            chargeText(length);
+        }
         final var text = structure.path(path);
         try {
             if (structure.specType(path) != USDCStructure.SPEC_PRIM) {
@@ -716,7 +736,8 @@ final class USDCParser {
     }
 
     /**
-     * Streams an array of numbers, after checking the limit of the numbers that are kept in the heap.
+     * Streams an array of numbers, after checking the limit of the numbers that are kept in the heap. An array that was
+     * already staged is not read again if the receiver can take the staged values.
      *
      * @param rep  representation of the array.
      * @param sink receiver, or null to only check the array.
@@ -733,7 +754,22 @@ final class USDCParser {
             }
             heapNumbers += count * components;
         }
+        final var known = stagedArrays.get(rep);
+        if (sink != null && known != null) {
+            for (final var staged : known) {
+                if (sink.reuse(staged)) {
+                    return;
+                }
+            }
+        }
         arrays.read(rep, sink);
+        final var staged = sink != null ? sink.staged() : null;
+        if (staged != null) {
+            // there is one for each way to stage the array, and the last one has all that its receiver needed
+            final var all = stagedArrays.computeIfAbsent(rep, key -> new ArrayList<>(1));
+            all.removeIf(other -> other.getClass() == staged.getClass());
+            all.add(staged);
+        }
     }
 
     /**
@@ -839,15 +875,9 @@ final class USDCParser {
         if (USDCValueRep.type(rep) != USDCValueRep.TYPE_PATH_LIST_OP) {
             throw new GeometryDataException(INVALID + "the targets of " + name + " are not paths");
         }
-        final var operations = values.listOperations(visit(rep)).stream()
+        return values.listOperations(visit(rep)).stream()
                 .filter(operation -> operation.kind() != USDCValueReader.ListOperationKind.ORDERED)
                 .toList();
-        for (final var operation : operations) {
-            for (final var path : operation.items()) {
-                chargeText(((USDAParser.PrimPath) path).path());
-            }
-        }
-        return operations;
     }
 
     /**
@@ -966,11 +996,11 @@ final class USDCParser {
      * Counts a text that is built or parsed again for each spec that refers to it: one number and one more for each
      * four characters.
      *
-     * @param text text.
+     * @param characters number of characters of the text.
      * @throws GeometryDataException if it is over the limit.
      */
-    private void chargeText(final String text) throws GeometryDataException {
-        charge(1 + text.length() / CHARACTERS_PER_NUMBER);
+    private void chargeText(final long characters) throws GeometryDataException {
+        charge(1 + characters / CHARACTERS_PER_NUMBER);
     }
 
     /**
@@ -1038,7 +1068,7 @@ final class USDCParser {
         }
         // a string flagged as an array edit is not decoded
         if (values.read(nested) instanceof String source) {
-            chargeText(source);
+            chargeText(source.length());
             return USDAParser.parseSource(source);
         }
         throw new GeometryDataException(WRONG_UNREGISTERED);
