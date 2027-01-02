@@ -1,0 +1,87 @@
+#usda 1.0
+(
+    doc = "Written by hand for the tests of the crate decoder: one or more values of each value type."
+    defaultPrim = "Root"
+    upAxis = "Y"
+    metersPerUnit = 0.01
+    customLayerData = {
+        string note = "n"
+        int n = 3
+        dictionary inner = { asset a = @tex.png@ }
+        dictionary empty = {}
+    }
+    subLayers = [ @a.usda@ (offset = 10; scale = 2) ]
+)
+
+def Xform "Root" (
+    prepend apiSchemas = ["SkelBindingAPI"]
+    variants = { string v = "x" }
+    prepend variantSets = "v"
+    prepend references = @r.usda@</P>
+    payload = @p.usda@</Q>
+)
+{
+    custom bool b = 1
+    custom uchar uc = 200
+    custom uint ui = 4000000000
+    custom int64 i64 = -5
+    custom int64 i64big = 100000000000
+    custom uint64 u64 = 4000000000
+    custom uint64 u64big = 100000000000
+    custom half h = 1.5
+    custom double d = 1.5
+    custom double dbig = 0.1
+    custom timecode tc = 2.5
+    custom asset as = @file.png@
+    custom asset[] ass = [@x.png@, @y.png@]
+    custom string[] ss = ["a", "b"]
+    custom bool[] bools = [1, 0, 1]
+    custom quatd qd = (1, 2, 3, 4)
+    custom quatf qf = (1, 2, 3, 4)
+    custom quath qh = (1, 2, 3, 4)
+    custom quatd[] qds = [(1, 2, 3, 4), (0.5, 0, 0, 0)]
+    custom quath[] qhs = [(1, 2, 3, 4)]
+    custom half2 v2h = (1.5, -2)
+    custom half3 v3h = (1, 2, 3)
+    custom half3 v3hx = (1.5, 2, 3)
+    custom half4 v4h = (1.5, 2, 3, 4)
+    custom half3[] v3hs = [(1, 2, 3), (1.5, -1, 0)]
+    custom int64[] manyInt64 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 1000, 100000, 10000000000, -5, -4, -3]
+    custom uint64[] manyUInt64 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    custom int[] manyInts = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 1000, 100000, -5, -4, -3, -2]
+    custom uchar[] manyUChar = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 255]
+    custom timecode[] tcs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+    custom half[] hInt = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    custom float[] fInt = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, -19]
+    custom double[] dInt = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    custom half[] hLut = [0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5]
+    custom float[] fLut = [0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5]
+    custom double[] dLut = [0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 1.5]
+    custom float[] fRaw = [0.25, 1.25, 2.25, 3.25, 4.25, 5.25, 6.25, 7.25, 8.25, 9.25, 10.25, 11.25, 12.25, 13.25, 14.25, 15.25]
+    custom float blocked = None
+    custom float anim.timeSamples = {
+        1: 1.5,
+        2: None,
+        3: 2,
+    }
+    custom int withData = 1 (
+        customData = { int a = 1; string[] l = ["z"] }
+    )
+    add rel added = [</Root/Child>]
+    delete rel deleted = [</Root/Child>]
+    reorder rel ordered = [</Root/Child>]
+    reorder nameChildren = ["Child"]
+    variantSet "v" = {
+        "x" {
+            def "InVariant"
+            {
+                custom int y = 2
+            }
+        }
+    }
+
+    def "Child"
+    {
+        custom float x
+    }
+}

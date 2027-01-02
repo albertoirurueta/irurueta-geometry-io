@@ -487,7 +487,41 @@ Silently ignored, or read differently from a full USD runtime:
 * subdivision, so subdivision surfaces come out as their control mesh;
 * names of materials, because `Material` has no name.
 
-Reading USDC and composition are follow-ups.
+Composition is a follow-up, and so is reading USDC (see <<_reading_usdc_what_the_study_found>>).
+
+=== Reading USDC: what the study found
+
+*USDC layers still cannot be read.* https://github.com/albertoirurueta/irurueta-geometry-io/issues/103[Issue #103] studied
+what a reader needs. It added no reader, only a prototype decoder in the test code. Its conclusion is that a reader looks
+feasible without a new dependency.
+
+*Versions.* In 214 crate layers (the OpenUSD test suite, which is most of them, the USD working group assets, Apple's AR
+Quick Look gallery and the files shipped with Xcode and macOS on one machine) the versions went from 0.4.0 to 0.11.0, and
+184 were 0.8.0; one more layer was 0.0.0, malformed on purpose. OpenUSD 26.11.1 reads 0.4.0 to 0.16.0, writes new files
+as 0.8.0 and raises the version when a value needs it (according to its sources). This sample is not representative of all
+tools. The prototype accepts 0.4.0 (structure only for non-empty arrays) and 0.7.0 to 0.12.0; no run of it used a 0.12.0
+file, and it rejects 0.5.0, 0.6.0 and 0.13.0 or later.
+
+*What a reader needs:*
+
+* the header, the table of contents and the sections `TOKENS`, `STRINGS`, `FIELDS`, `FIELDSETS`, `PATHS` and `SPECS`;
+* an LZ4 block decoder with matches and the integer coding of the crate format, also for compressed arrays;
+* the value types of static scenes and of animation (dictionaries, list operations and time samples among them), and a
+  clear error for the types that are not supported, because skipping a spline or an array edit would give wrong values;
+* checks of every index, count and offset against corrupt files, which the prototype does not do.
+
+*What can be shared.* The text reader receives a layer through an internal callback interface (`USDAParser.Handler`). A
+crate parser that calls it could reuse the building of the scene; it has to give the same Java values, types and order as
+the text parser, reach the layer by position inside a package, and report a prim path where text reports a line. This
+comes from reading the code: it was not tried.
+
+*Bounded memory.* Only the structure has to be in the heap. For 50,000 small meshes converted with `usdcat`, it took 225
+bytes of heap per prim in compact arrays (keeping each path as a `String` adds 466 more), so it grows with the number of
+prims and properties, not of vertices or faces. An estimate from that figure is about 225 MB for a million such prims.
+Arrays can stay in the file: raw arrays are read by position, and a compressed integer array of 24 million face indices
+was decoded block by block with `-Xmx16m`, in about 0.5 s with shuffled faces. The prototype itself holds the whole file
+in memory. Not verified: arrays larger than one LZ4 chunk (about 2 GB decompressed), files over 2 GB, streaming of
+compressed floating point arrays, of 64-bit integers and of time samples, and large layers written by other tools.
 
 == Sizes and limits
 

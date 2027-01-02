@@ -15,7 +15,6 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -29,14 +28,28 @@ import java.util.function.IntFunction;
 /**
  * Test helper that decodes a crate (USDC) file as OpenUSD's {@code crateFile.cpp} reads it: the header, the table of
  * contents and the six structural sections ({@code TOKENS}, {@code STRINGS}, {@code FIELDS}, {@code FIELDSETS},
- * {@code PATHS} and {@code SPECS}). It gives the specs with their fields and the values they hold: scalars, tuples
- * and arrays (raw or compressed), whatever the writer that produced the file (this library or {@code usdcat}).
+ * {@code PATHS} and {@code SPECS}). It gives the specs with their fields and the values they hold, whatever the
+ * writer that produced the file. It is a prototype: the whole file and all its values are kept in memory.
  * <p>
- * Decoded values are: {@link Boolean}, {@link Integer}, {@link Long}, {@link Float}, {@link Double}, {@link String}
- * (tokens, strings, asset paths, specifiers and variabilities, the last two by name), {@code float[]},
- * {@code double[]} and {@code int[]} for tuples, matrices and arrays (components of tuples are consecutive),
- * {@code String[]} for arrays of tokens, strings and assets, {@link List} of {@link String} for vectors of tokens,
- * and {@link ListOp} for lists of tokens and paths.
+ * Versions 0.4.0 and 0.7.0 to 0.12.0 are accepted. Versions 0.5.0 and 0.6.0 and later ones are rejected, because no
+ * file was available to check them. Non-empty arrays of a 0.4.0 file are not decoded for the same reason.
+ * <p>
+ * Decoded values are:
+ * <ul>
+ * <li>{@link Boolean}, {@link Integer} ({@code int} and {@code uchar}), {@link Long} ({@code uint}, {@code int64}
+ * and {@code uint64}), {@link Float} ({@code half} and {@code float}), {@link Double} ({@code double} and
+ * {@code timecode}) and {@link String} (tokens, strings, asset paths, specifiers and variabilities, the last two
+ * by name).</li>
+ * <li>{@code float[]}, {@code double[]} and {@code int[]} for vectors, quaternions (stored as i, j, k, real),
+ * matrices and their arrays (components are consecutive; half components are widened to {@code float}).</li>
+ * <li>{@code boolean[]}, {@code int[]}, {@code long[]}, {@code float[]}, {@code double[]} and {@code String[]} for
+ * arrays.</li>
+ * <li>{@link List} for vectors of tokens, strings, paths ({@code String}) and {@code double[]} for vectors of
+ * doubles, {@link ListOp} for lists of tokens, strings, paths and integers, and {@link Map} for dictionaries.</li>
+ * <li>{@link TimeSamples} and {@link ValueBlock}.</li>
+ * </ul>
+ * Any other type, such as references, payloads, variant selections, layer offsets, relocates, path expressions or
+ * splines, is given as {@link Unsupported}, so that the structure of the file is still read.
  */
 public final class USDCTestReader {
 
@@ -144,6 +157,101 @@ public final class USDCTestReader {
      * Type of a value: variability.
      */
     static final int TYPE_VARIABILITY = 44;
+
+    /**
+     * Type of a value: {@code half}.
+     */
+    static final int TYPE_HALF = 7;
+
+    /**
+     * Type of a value: {@code quatd}.
+     */
+    static final int TYPE_QUATD = 16;
+
+    /**
+     * Type of a value: {@code quatf}.
+     */
+    static final int TYPE_QUATF = 17;
+
+    /**
+     * Type of a value: {@code quath}.
+     */
+    static final int TYPE_QUATH = 18;
+
+    /**
+     * Type of a value: {@code half2}.
+     */
+    static final int TYPE_VEC2H = 21;
+
+    /**
+     * Type of a value: {@code half3}.
+     */
+    static final int TYPE_VEC3H = 25;
+
+    /**
+     * Type of a value: {@code half4}.
+     */
+    static final int TYPE_VEC4H = 29;
+
+    /**
+     * Type of a value: {@code dictionary}.
+     */
+    static final int TYPE_DICTIONARY = 31;
+
+    /**
+     * Type of a value: {@code string list op}.
+     */
+    static final int TYPE_STRING_LIST_OP = 33;
+
+    /**
+     * Type of a value: {@code int list op}.
+     */
+    static final int TYPE_INT_LIST_OP = 36;
+
+    /**
+     * Type of a value: {@code int64 list op}.
+     */
+    static final int TYPE_INT64_LIST_OP = 37;
+
+    /**
+     * Type of a value: {@code uint list op}.
+     */
+    static final int TYPE_UINT_LIST_OP = 38;
+
+    /**
+     * Type of a value: {@code uint64 list op}.
+     */
+    static final int TYPE_UINT64_LIST_OP = 39;
+
+    /**
+     * Type of a value: {@code vector of paths}.
+     */
+    static final int TYPE_PATH_VECTOR = 40;
+
+    /**
+     * Type of a value: {@code time samples}.
+     */
+    static final int TYPE_TIME_SAMPLES = 46;
+
+    /**
+     * Type of a value: {@code vector of doubles}.
+     */
+    static final int TYPE_DOUBLE_VECTOR = 48;
+
+    /**
+     * Type of a value: {@code vector of strings}.
+     */
+    static final int TYPE_STRING_VECTOR = 50;
+
+    /**
+     * Type of a value: {@code blocked value}.
+     */
+    static final int TYPE_VALUE_BLOCK = 51;
+
+    /**
+     * Type of a value: {@code timecode}.
+     */
+    static final int TYPE_TIMECODE = 56;
 
     /**
      * Type of a spec: attribute.
@@ -321,6 +429,56 @@ public final class USDCTestReader {
     private static final int TYPE_VEC4I = 30;
 
     /**
+     * Kind of the components of a tuple: double.
+     */
+    private static final int KIND_DOUBLE = 0;
+
+    /**
+     * Kind of the components of a tuple: float.
+     */
+    private static final int KIND_FLOAT = 1;
+
+    /**
+     * Kind of the components of a tuple: int.
+     */
+    private static final int KIND_INT = 2;
+
+    /**
+     * Kind of the components of a tuple: half.
+     */
+    private static final int KIND_HALF = 3;
+
+    /**
+     * Number of bits of a half.
+     */
+    private static final int HALF_BITS = 16;
+
+    /**
+     * Number of elements from which an array is compressed.
+     */
+    private static final int MIN_COMPRESSED_COUNT = 16;
+
+    /**
+     * Largest number of values nested in each other, which stops a loop of a corrupt file.
+     */
+    private static final int MAX_DEPTH = 64;
+
+    /**
+     * Minor number of the only accepted version before arrays had 64-bit counts.
+     */
+    private static final int OLD_VERSION_MINOR = 4;
+
+    /**
+     * First minor number of the accepted range of versions.
+     */
+    private static final int FIRST_VERSION_MINOR = 7;
+
+    /**
+     * Last minor number of the accepted range of versions.
+     */
+    private static final int LAST_VERSION_MINOR = 12;
+
+    /**
      * Flags of the lists of a list operation, in the order in which the lists are stored: explicit, added,
      * prepended, appended, deleted and ordered.
      */
@@ -390,6 +548,7 @@ public final class USDCTestReader {
         this.data = data;
         view = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         readHeaderAndTableOfContents();
+        checkVersion();
         readTokens();
         readStrings();
         readFields();
@@ -568,28 +727,98 @@ public final class USDCTestReader {
      * @return the value (see the class description).
      */
     Object value(final long rep) {
-        final var type = typeOf(rep);
-        final var payload = payloadOf(rep);
-        if (isArray(rep)) {
-            return arrayValue(rep, type, payload);
+        return decodeValue(rep, 0);
+    }
+
+    /**
+     * Decompresses data framed as {@code TfFastCompression} does: a byte with the number of chunks, and then either
+     * one LZ4 block, when it is zero, or each chunk with its compressed size.
+     *
+     * @param source bytes that hold the framed data.
+     * @param pos    position of the framed data.
+     * @param size   number of framed bytes.
+     * @param bound  largest number of decompressed bytes.
+     * @return the decompressed bytes.
+     */
+    static byte[] decompress(final byte[] source, final int pos, final int size, final int bound) {
+        final var out = new byte[bound];
+        var length = 0;
+        final var chunks = source[pos];
+        if (chunks == 0) {
+            length = lz4Block(source, pos + 1, pos + size, out, length);
+        } else {
+            final var buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
+            var cursor = pos + 1;
+            for (var i = 0; i < chunks; i++) {
+                final var chunkSize = buffer.getInt(cursor);
+                cursor += INT_BYTES;
+                length = lz4Block(source, cursor, cursor + chunkSize, out, length);
+                cursor += chunkSize;
+            }
+            if (cursor != pos + size) {
+                throw new IllegalArgumentException("Wrong size of compressed data");
+            }
         }
-        final var inline = (int) payload;
-        return switch (type) {
-            case TYPE_BOOL -> inline != 0;
-            case TYPE_UCHAR, TYPE_INT -> inline;
-            case TYPE_UINT -> Integer.toUnsignedLong(inline);
-            case TYPE_INT64, TYPE_UINT64 -> isInlined(rep) ? (Object) (long) inline : view.getLong((int) payload);
-            case TYPE_FLOAT -> Float.intBitsToFloat(inline);
-            case TYPE_DOUBLE -> isInlined(rep) ? (Object) (double) Float.intBitsToFloat(inline)
-                    : view.getDouble((int) payload);
-            case TYPE_STRING -> tokens[strings[inline]];
-            case TYPE_TOKEN, TYPE_ASSET -> tokens[inline];
-            case TYPE_SPECIFIER -> new String[]{"def", "over", "class"}[inline];
-            case TYPE_VARIABILITY -> new String[]{"varying", "uniform"}[inline];
-            case TYPE_TOKEN_VECTOR -> tokenVector((int) payload);
-            case TYPE_TOKEN_LIST_OP, TYPE_PATH_LIST_OP -> listOp(type, (int) payload);
-            default -> tupleValue(rep, type, payload);
-        };
+        return length == bound ? out : Arrays.copyOf(out, length);
+    }
+
+    /**
+     * Decodes an LZ4 block, with matches too. A match refers to bytes of the same block only, and it may overlap the
+     * bytes that it produces.
+     *
+     * @param source bytes that hold the block.
+     * @param start  position of the block.
+     * @param end    position after the block.
+     * @param out    destination of the decoded bytes.
+     * @param offset position of the first decoded byte in the destination.
+     * @return position after the last decoded byte in the destination.
+     * @throws IllegalArgumentException if a match has an offset that is not valid or the block does not fit.
+     */
+    static int lz4Block(final byte[] source, final int start, final int end, final byte[] out, final int offset) {
+        var pos = start;
+        var length = offset;
+        while (pos < end) {
+            final var token = source[pos++] & BYTE_MASK;
+            var literals = token >> TOKEN_SHIFT;
+            if (literals == NIBBLE_MAX) {
+                int extra;
+                do {
+                    extra = source[pos++] & BYTE_MASK;
+                    literals += extra;
+                } while (extra == LENGTH_CONTINUES);
+            }
+            if (literals > out.length - length || literals > end - pos) {
+                throw new IllegalArgumentException("Wrong length of literals");
+            }
+            System.arraycopy(source, pos, out, length, literals);
+            pos += literals;
+            length += literals;
+            if (pos >= end) {
+                break;
+            }
+            final var distance = (source[pos] & BYTE_MASK) | ((source[pos + 1] & BYTE_MASK) << BYTE_BITS);
+            pos += 2;
+            if (distance == 0 || distance > length - offset) {
+                throw new IllegalArgumentException("Wrong offset of match: " + distance);
+            }
+            var matchLength = token & NIBBLE_MAX;
+            if (matchLength == NIBBLE_MAX) {
+                int extra;
+                do {
+                    extra = source[pos++] & BYTE_MASK;
+                    matchLength += extra;
+                } while (extra == LENGTH_CONTINUES);
+            }
+            matchLength += MIN_MATCH;
+            if (matchLength > out.length - length) {
+                throw new IllegalArgumentException("Wrong length of match");
+            }
+            for (var i = 0; i < matchLength; i++) {
+                out[length] = out[length - distance];
+                length++;
+            }
+        }
+        return length;
     }
 
     /**
@@ -621,6 +850,19 @@ public final class USDCTestReader {
     }
 
     /**
+     * Fails if the version of the file is not one of those that can be decoded.
+     */
+    private void checkVersion() {
+        final var minor = version[1];
+        final var accepted = version[0] == 0
+                && (minor == OLD_VERSION_MINOR || minor >= FIRST_VERSION_MINOR && minor <= LAST_VERSION_MINOR);
+        if (!accepted) {
+            throw new IllegalArgumentException(
+                    "Unsupported crate version " + version[0] + "." + minor + "." + version[2]);
+        }
+    }
+
+    /**
      * Reads the tokens.
      */
     private void readTokens() {
@@ -629,7 +871,7 @@ public final class USDCTestReader {
         final var size = (int) view.getLong(pos + LONG_BYTES);
         final var compressedSize = (int) view.getLong(pos + 2 * LONG_BYTES);
         pos += 3 * LONG_BYTES;
-        final var text = decompress(pos, compressedSize);
+        final var text = decompress(data, pos, compressedSize, size);
         if (text.length != size) {
             throw new IllegalArgumentException("Wrong size of tokens");
         }
@@ -668,13 +910,12 @@ public final class USDCTestReader {
         var pos = (int) getSectionStart("FIELDS");
         final var count = (int) view.getLong(pos);
         pos += LONG_BYTES;
-        final var tokensSize = (int) view.getLong(pos);
-        pos += LONG_BYTES;
-        fieldTokens = decodeIntegers(decompress(pos, tokensSize), count);
-        pos += tokensSize;
+        fieldTokens = integerBlock(pos, count);
+        pos = afterBlock(pos);
         final var repsSize = (int) view.getLong(pos);
         pos += LONG_BYTES;
-        final var reps = ByteBuffer.wrap(decompress(pos, repsSize)).order(ByteOrder.LITTLE_ENDIAN);
+        final var reps = ByteBuffer.wrap(decompress(data, pos, repsSize, count * LONG_BYTES))
+                .order(ByteOrder.LITTLE_ENDIAN);
         fieldReps = new long[count];
         for (var i = 0; i < count; i++) {
             fieldReps[i] = reps.getLong();
@@ -685,11 +926,9 @@ public final class USDCTestReader {
      * Reads the sets of fields.
      */
     private void readFieldSets() {
-        var pos = (int) getSectionStart("FIELDSETS");
+        final var pos = (int) getSectionStart("FIELDSETS");
         final var count = (int) view.getLong(pos);
-        final var size = (int) view.getLong(pos + LONG_BYTES);
-        pos += 2 * LONG_BYTES;
-        fieldSets = decodeIntegers(decompress(pos, size), count);
+        fieldSets = integerBlock(pos + LONG_BYTES, count);
     }
 
     /**
@@ -702,10 +941,8 @@ public final class USDCTestReader {
         pos += 2 * LONG_BYTES;
         final var arrays = new int[COMPRESSED_ARRAYS][];
         for (var i = 0; i < arrays.length; i++) {
-            final var size = (int) view.getLong(pos);
-            pos += LONG_BYTES;
-            arrays[i] = decodeIntegers(decompress(pos, size), count);
-            pos += size;
+            arrays[i] = integerBlock(pos, count);
+            pos = afterBlock(pos);
         }
         paths = new String[total];
         buildPaths(arrays[0], arrays[1], arrays[2], 0, null);
@@ -737,6 +974,9 @@ public final class USDCTestReader {
                 final var name = tokens[Math.abs(element)];
                 if (element < 0) {
                     path = parentPath + "." + name;
+                } else if (name.startsWith("{") || parentPath.endsWith("}")) {
+                    // a variant selection, or a child of one: no separator
+                    path = parentPath + name;
                 } else {
                     path = "/".equals(parentPath) ? "/" + name : parentPath + "/" + name;
                 }
@@ -765,10 +1005,8 @@ public final class USDCTestReader {
         pos += LONG_BYTES;
         final var arrays = new int[COMPRESSED_ARRAYS][];
         for (var i = 0; i < arrays.length; i++) {
-            final var size = (int) view.getLong(pos);
-            pos += LONG_BYTES;
-            arrays[i] = decodeIntegers(decompress(pos, size), count);
-            pos += size;
+            arrays[i] = integerBlock(pos, count);
+            pos = afterBlock(pos);
         }
         for (var i = 0; i < count; i++) {
             final var fields = new LinkedHashMap<String, Object>();
@@ -785,17 +1023,180 @@ public final class USDCTestReader {
     }
 
     /**
+     * Decodes the value of a value representation that may be nested in others.
+     *
+     * @param rep   value representation.
+     * @param depth number of values in which this one is nested.
+     * @return the value (see the class description).
+     */
+    private Object decodeValue(final long rep, final int depth) {
+        if (depth > MAX_DEPTH) {
+            throw new IllegalArgumentException("Too many nested values");
+        }
+        final var type = typeOf(rep);
+        final var payload = payloadOf(rep);
+        if (isArray(rep)) {
+            return arrayValue(rep, type, payload);
+        }
+        final var inline = (int) payload;
+        final var pos = (int) payload;
+        return switch (type) {
+            case TYPE_BOOL -> inline != 0;
+            case TYPE_UCHAR, TYPE_INT -> inline;
+            case TYPE_UINT -> Integer.toUnsignedLong(inline);
+            case TYPE_INT64 -> isInlined(rep) ? (Object) (long) inline : view.getLong(pos);
+            case TYPE_UINT64 -> isInlined(rep) ? (Object) Integer.toUnsignedLong(inline) : view.getLong(pos);
+            case TYPE_HALF -> Float.float16ToFloat((short) inline);
+            case TYPE_FLOAT -> Float.intBitsToFloat(inline);
+            case TYPE_DOUBLE -> isInlined(rep) ? (Object) (double) Float.intBitsToFloat(inline)
+                    : view.getDouble(pos);
+            case TYPE_TIMECODE -> view.getDouble(pos);
+            case TYPE_STRING -> tokens[strings[inline]];
+            case TYPE_TOKEN, TYPE_ASSET -> tokens[inline];
+            case TYPE_SPECIFIER -> new String[]{"def", "over", "class"}[inline];
+            case TYPE_VARIABILITY -> new String[]{"varying", "uniform"}[inline];
+            case TYPE_TOKEN_VECTOR, TYPE_STRING_VECTOR, TYPE_PATH_VECTOR -> names(type, pos);
+            case TYPE_DOUBLE_VECTOR -> components(KIND_DOUBLE, (int) view.getLong(pos),
+                    i -> view.getDouble(pos + LONG_BYTES + i * Double.BYTES));
+            case TYPE_TOKEN_LIST_OP, TYPE_STRING_LIST_OP, TYPE_PATH_LIST_OP, TYPE_INT_LIST_OP,
+                 TYPE_INT64_LIST_OP, TYPE_UINT_LIST_OP, TYPE_UINT64_LIST_OP -> listOp(type, pos);
+            case TYPE_DICTIONARY -> dictionary(rep, pos, depth);
+            case TYPE_TIME_SAMPLES -> timeSamples(pos, depth);
+            case TYPE_VALUE_BLOCK -> new ValueBlock();
+            default -> tupleValue(rep, type, payload);
+        };
+    }
+
+    /**
+     * Decodes a dictionary: a count and, for each entry, the string index of its key and a relative offset to the
+     * representation of its value.
+     *
+     * @param rep   value representation.
+     * @param start position of the count.
+     * @param depth number of values in which the dictionary is nested.
+     * @return the entries, in the order of the file.
+     */
+    private Map<String, Object> dictionary(final long rep, final int start, final int depth) {
+        final var result = new LinkedHashMap<String, Object>();
+        if (isInlined(rep)) {
+            return result;
+        }
+        final var count = (int) view.getLong(start);
+        var pos = start + LONG_BYTES;
+        for (var i = 0; i < count; i++) {
+            final var key = tokens[strings[view.getInt(pos)]];
+            pos += INT_BYTES;
+            final var repPos = pos + (int) view.getLong(pos);
+            result.put(key, decodeValue(view.getLong(repPos), depth + 1));
+            pos = repPos + LONG_BYTES;
+        }
+        return result;
+    }
+
+    /**
+     * Decodes time samples: a relative offset to the representation of the times, and another one to the
+     * representations of the values.
+     *
+     * @param start position of the first offset.
+     * @param depth number of values in which the time samples are nested.
+     * @return the times and the values.
+     */
+    private TimeSamples timeSamples(final int start, final int depth) {
+        final var timesPos = start + (int) view.getLong(start);
+        final var times = (double[]) decodeValue(view.getLong(timesPos), depth + 1);
+        final var offsetPos = timesPos + LONG_BYTES;
+        var pos = offsetPos + (int) view.getLong(offsetPos);
+        final var count = (int) view.getLong(pos);
+        if (count != times.length) {
+            throw new IllegalArgumentException("Wrong number of time samples");
+        }
+        pos += LONG_BYTES;
+        final var values = new ArrayList<>();
+        for (var i = 0; i < count; i++) {
+            values.add(decodeValue(view.getLong(pos + i * LONG_BYTES), depth + 1));
+        }
+        return new TimeSamples(times, values);
+    }
+
+    /**
+     * Reads a vector of tokens, strings or paths.
+     *
+     * @param type type of the vector.
+     * @param pos  position of the count.
+     * @return the names.
+     */
+    private List<String> names(final int type, final int pos) {
+        final var count = (int) view.getLong(pos);
+        final var result = new ArrayList<String>();
+        for (var i = 0; i < count; i++) {
+            final var index = view.getInt(pos + LONG_BYTES + i * INT_BYTES);
+            result.add(switch (type) {
+                case TYPE_TOKEN_VECTOR -> tokens[index];
+                case TYPE_STRING_VECTOR -> tokens[strings[index]];
+                default -> paths[index];
+            });
+        }
+        return result;
+    }
+
+    /**
+     * Reads a list operation.
+     *
+     * @param type type of the list operation.
+     * @param pos  position of its header.
+     * @return the list operation.
+     */
+    private ListOp listOp(final int type, final int pos) {
+        final var bits = data[pos] & BYTE_MASK;
+        final var itemSize = type == TYPE_INT64_LIST_OP || type == TYPE_UINT64_LIST_OP ? LONG_BYTES : INT_BYTES;
+        var cursor = pos + 1;
+        final var lists = new ArrayList<List<Object>>();
+        for (final var bit : LIST_OP_ORDER) {
+            if ((bits & bit) == 0) {
+                continue;
+            }
+            final var count = (int) view.getLong(cursor);
+            cursor += LONG_BYTES;
+            final var items = new ArrayList<>();
+            for (var i = 0; i < count; i++) {
+                items.add(listItem(type, cursor));
+                cursor += itemSize;
+            }
+            lists.add(items);
+        }
+        return new ListOp(bits, lists);
+    }
+
+    /**
+     * Reads an item of a list operation.
+     *
+     * @param type type of the list operation.
+     * @param pos  position of the item.
+     * @return the item.
+     */
+    private Object listItem(final int type, final int pos) {
+        return switch (type) {
+            case TYPE_TOKEN_LIST_OP -> tokens[view.getInt(pos)];
+            case TYPE_STRING_LIST_OP -> tokens[strings[view.getInt(pos)]];
+            case TYPE_PATH_LIST_OP -> paths[view.getInt(pos)];
+            case TYPE_INT_LIST_OP -> view.getInt(pos);
+            case TYPE_UINT_LIST_OP -> Integer.toUnsignedLong(view.getInt(pos));
+            default -> view.getLong(pos);
+        };
+    }
+
+    /**
      * Decodes a tuple or a matrix.
      *
      * @param rep     value representation.
      * @param type    type of the value.
      * @param payload payload of the representation.
-     * @return the components.
+     * @return the components, or {@link Unsupported} when the type is not a tuple.
      */
     private Object tupleValue(final long rep, final int type, final long payload) {
         final var info = tupleInfo(type);
         if (info == null) {
-            throw new IllegalArgumentException("Unsupported type " + type);
+            return new Unsupported(type);
         }
         final var count = info[0];
         final var kind = info[1];
@@ -809,18 +1210,62 @@ public final class USDCTestReader {
                 }
                 return matrix;
             }
+            if (type == TYPE_VEC2H) {
+                // two halves fit in the payload as they are
+                return components(kind, count, i -> Float.float16ToFloat((short) (inline >> (i * HALF_BITS))));
+            }
             return components(kind, count, i -> (byte) (inline >> (i * BYTE_BITS)));
         }
-        final var start = (int) payload;
-        final var size = kind == 0 ? Double.BYTES : kind == 1 ? Float.BYTES : INT_BYTES;
-        return components(kind, count, i -> kind == 0 ? view.getDouble(start + i * size)
-                : kind == 1 ? view.getFloat(start + i * size) : view.getInt(start + i * size));
+        return numbers(kind, (int) payload, count);
+    }
+
+    /**
+     * Reads consecutive numbers.
+     *
+     * @param kind  kind of the numbers.
+     * @param start position of the first one.
+     * @param count how many there are.
+     * @return the array.
+     */
+    private Object numbers(final int kind, final int start, final int count) {
+        final var size = sizeOf(kind);
+        return components(kind, count, i -> number(kind, start + i * size));
+    }
+
+    /**
+     * Reads one number.
+     *
+     * @param kind kind of the number.
+     * @param pos  position of the number.
+     * @return the number.
+     */
+    private Number number(final int kind, final int pos) {
+        return switch (kind) {
+            case KIND_DOUBLE -> view.getDouble(pos);
+            case KIND_FLOAT -> view.getFloat(pos);
+            case KIND_HALF -> Float.float16ToFloat(view.getShort(pos));
+            default -> view.getInt(pos);
+        };
+    }
+
+    /**
+     * Gets the number of bytes of a number.
+     *
+     * @param kind kind of the number.
+     * @return number of bytes.
+     */
+    private static int sizeOf(final int kind) {
+        return switch (kind) {
+            case KIND_DOUBLE -> Double.BYTES;
+            case KIND_HALF -> Short.BYTES;
+            default -> INT_BYTES;
+        };
     }
 
     /**
      * Makes the array of components of a tuple.
      *
-     * @param kind   0 for double, 1 for float and 2 for int.
+     * @param kind   kind of the components; halves are widened to float.
      * @param count  number of components.
      * @param source gives the component at an index.
      * @return the array.
@@ -828,14 +1273,14 @@ public final class USDCTestReader {
     private static Object components(final int kind, final int count,
                                      final IntFunction<Number> source) {
         return switch (kind) {
-            case 0 -> {
+            case KIND_DOUBLE -> {
                 final var result = new double[count];
                 for (var i = 0; i < count; i++) {
                     result[i] = source.apply(i).doubleValue();
                 }
                 yield result;
             }
-            case 1 -> {
+            case KIND_FLOAT, KIND_HALF -> {
                 final var result = new float[count];
                 for (var i = 0; i < count; i++) {
                     result[i] = source.apply(i).floatValue();
@@ -856,247 +1301,183 @@ public final class USDCTestReader {
      * Gets the number of components of a type, and their kind.
      *
      * @param type type of the crate format.
-     * @return number of components and kind (0 double, 1 float, 2 int), or {@code null} if it is not a tuple.
+     * @return number of components and kind, or {@code null} if it is not a tuple.
      */
     private static int[] tupleInfo(final int type) {
         return switch (type) {
-            case TYPE_MATRIX2D -> new int[]{4, 0};
-            case TYPE_MATRIX3D -> new int[]{9, 0};
-            case TYPE_MATRIX4D -> new int[]{MATRIX_SIZE, 0};
-            case TYPE_VEC2D -> new int[]{2, 0};
-            case TYPE_VEC2F -> new int[]{2, 1};
-            case TYPE_VEC2I -> new int[]{2, 2};
-            case TYPE_VEC3D -> new int[]{3, 0};
-            case TYPE_VEC3F -> new int[]{3, 1};
-            case TYPE_VEC3I -> new int[]{3, 2};
-            case TYPE_VEC4D -> new int[]{4, 0};
-            case TYPE_VEC4F -> new int[]{4, 1};
-            case TYPE_VEC4I -> new int[]{4, 2};
+            case TYPE_MATRIX2D -> new int[]{4, KIND_DOUBLE};
+            case TYPE_MATRIX3D -> new int[]{9, KIND_DOUBLE};
+            case TYPE_MATRIX4D -> new int[]{MATRIX_SIZE, KIND_DOUBLE};
+            case TYPE_QUATD, TYPE_VEC4D -> new int[]{4, KIND_DOUBLE};
+            case TYPE_QUATF, TYPE_VEC4F -> new int[]{4, KIND_FLOAT};
+            case TYPE_QUATH, TYPE_VEC4H -> new int[]{4, KIND_HALF};
+            case TYPE_VEC2D -> new int[]{2, KIND_DOUBLE};
+            case TYPE_VEC2F -> new int[]{2, KIND_FLOAT};
+            case TYPE_VEC2H -> new int[]{2, KIND_HALF};
+            case TYPE_VEC2I -> new int[]{2, KIND_INT};
+            case TYPE_VEC3D -> new int[]{3, KIND_DOUBLE};
+            case TYPE_VEC3F -> new int[]{3, KIND_FLOAT};
+            case TYPE_VEC3H -> new int[]{3, KIND_HALF};
+            case TYPE_VEC3I -> new int[]{3, KIND_INT};
+            case TYPE_VEC4I -> new int[]{4, KIND_INT};
             default -> null;
         };
     }
 
     /**
-     * Decodes an array.
+     * Decodes an array. Arrays of integers and of floating point numbers with at least
+     * {@value #MIN_COMPRESSED_COUNT} elements may be compressed; shorter ones are raw even if they are marked as
+     * compressed.
      *
      * @param rep     value representation.
      * @param type    type of the elements.
      * @param payload position of the data, or 0 for an empty array.
-     * @return the array.
+     * @return the array, or {@link Unsupported} when it cannot be decoded.
      */
     private Object arrayValue(final long rep, final int type, final long payload) {
-        final var elementsPerComponent = tupleInfo(type);
-        final var tupleSize = elementsPerComponent == null ? 1 : elementsPerComponent[0];
         if (payload == 0) {
-            return switch (type) {
-                case TYPE_TOKEN, TYPE_STRING, TYPE_ASSET -> new String[0];
-                case TYPE_INT, TYPE_UINT -> new int[0];
-                case TYPE_DOUBLE -> new double[0];
-                default -> elementsPerComponent == null || elementsPerComponent[1] == 1 ? new float[0]
-                        : elementsPerComponent[1] == 0 ? new double[0] : new int[0];
-            };
+            return elements(type, 0, 0);
+        }
+        if (version[1] < FIRST_VERSION_MINOR) {
+            return new Unsupported(type);
         }
         var pos = (int) payload;
         final var count = (int) view.getLong(pos);
         pos += LONG_BYTES;
-        if (isCompressed(rep)) {
-            if (type != TYPE_INT && type != TYPE_UINT) {
-                throw new IllegalArgumentException("Unsupported compressed array of type " + type);
-            }
-            final var size = (int) view.getLong(pos);
-            return decodeIntegers(decompress(pos + LONG_BYTES, size), count);
+        if (isCompressed(rep) && count >= MIN_COMPRESSED_COUNT) {
+            return compressedElements(type, pos, count);
         }
-        final var start = pos;
-        final var total = count * tupleSize;
+        return elements(type, pos, count);
+    }
+
+    /**
+     * Decodes the elements of a raw array.
+     *
+     * @param type  type of the elements.
+     * @param start position of the first element.
+     * @param count number of elements.
+     * @return the array, or {@link Unsupported} when the type is not known.
+     */
+    private Object elements(final int type, final int start, final int count) {
         return switch (type) {
-            case TYPE_INT, TYPE_UINT -> ints(start, total);
-            case TYPE_FLOAT -> floats(start, total);
-            case TYPE_DOUBLE -> doubles(start, total);
-            case TYPE_TOKEN -> {
-                final var result = new String[count];
+            case TYPE_BOOL -> {
+                final var result = new boolean[count];
                 for (var i = 0; i < count; i++) {
-                    result[i] = tokens[view.getInt(start + i * INT_BYTES)];
+                    result[i] = data[start + i] != 0;
                 }
                 yield result;
             }
-            case TYPE_STRING, TYPE_ASSET -> {
+            case TYPE_UCHAR -> components(KIND_INT, count, i -> data[start + i] & BYTE_MASK);
+            case TYPE_INT, TYPE_UINT -> numbers(KIND_INT, start, count);
+            case TYPE_INT64, TYPE_UINT64 -> {
+                final var result = new long[count];
+                for (var i = 0; i < count; i++) {
+                    result[i] = view.getLong(start + i * LONG_BYTES);
+                }
+                yield result;
+            }
+            case TYPE_HALF -> numbers(KIND_HALF, start, count);
+            case TYPE_FLOAT -> numbers(KIND_FLOAT, start, count);
+            case TYPE_DOUBLE, TYPE_TIMECODE -> numbers(KIND_DOUBLE, start, count);
+            case TYPE_TOKEN, TYPE_STRING, TYPE_ASSET -> {
                 final var result = new String[count];
                 for (var i = 0; i < count; i++) {
-                    result[i] = tokens[strings[view.getInt(start + i * INT_BYTES)]];
+                    final var index = view.getInt(start + i * INT_BYTES);
+                    // elements of asset arrays are string indices, unlike a single asset
+                    result[i] = tokens[type == TYPE_TOKEN ? index : strings[index]];
                 }
                 yield result;
             }
             default -> {
-                if (elementsPerComponent == null) {
-                    throw new IllegalArgumentException("Unsupported array of type " + type);
-                }
-                yield switch (elementsPerComponent[1]) {
-                    case 0 -> doubles(start, total);
-                    case 1 -> floats(start, total);
-                    default -> ints(start, total);
-                };
+                final var info = tupleInfo(type);
+                yield info == null ? new Unsupported(type) : numbers(info[1], start, count * info[0]);
             }
         };
     }
 
     /**
-     * Reads raw integers.
+     * Decodes the elements of a compressed array.
      *
-     * @param start position of the first integer.
+     * @param type  type of the elements.
+     * @param start position after the number of elements.
+     * @param count number of elements.
+     * @return the array, or {@link Unsupported} when arrays of the type are never compressed.
+     */
+    private Object compressedElements(final int type, final int start, final int count) {
+        return switch (type) {
+            case TYPE_INT, TYPE_UINT -> integerBlock(start, count);
+            case TYPE_INT64, TYPE_UINT64 -> {
+                final var size = (int) view.getLong(start);
+                yield decodeLongs(
+                        decompress(data, start + LONG_BYTES, size, codingBound(count, LONG_BYTES)), count);
+            }
+            case TYPE_HALF -> compressedNumbers(KIND_HALF, start, count);
+            case TYPE_FLOAT -> compressedNumbers(KIND_FLOAT, start, count);
+            case TYPE_DOUBLE -> compressedNumbers(KIND_DOUBLE, start, count);
+            default -> new Unsupported(type);
+        };
+    }
+
+    /**
+     * Decodes a compressed array of floating point numbers, stored as integers or with a lookup table.
+     *
+     * @param kind  kind of the numbers.
+     * @param start position of the byte that gives the coding.
+     * @param count number of elements.
+     * @return the array.
+     */
+    private Object compressedNumbers(final int kind, final int start, final int count) {
+        final var code = data[start];
+        if (code == 'i') {
+            final var values = integerBlock(start + 1, count);
+            return components(kind, count, i -> values[i]);
+        }
+        if (code != 't') {
+            throw new IllegalArgumentException("Unknown coding of compressed numbers: " + code);
+        }
+        final var tableSize = view.getInt(start + 1);
+        final var table = start + 1 + INT_BYTES;
+        final var size = sizeOf(kind);
+        final var indices = integerBlock(table + tableSize * size, count);
+        return components(kind, count, i -> {
+            if (indices[i] < 0 || indices[i] >= tableSize) {
+                throw new IllegalArgumentException("Wrong index of lookup table");
+            }
+            return number(kind, table + indices[i] * size);
+        });
+    }
+
+    /**
+     * Reads a block of compressed integers: its compressed size and the data.
+     *
+     * @param pos   position of the size.
      * @param count number of integers.
      * @return the integers.
      */
-    private int[] ints(final int start, final int count) {
-        final var result = new int[count];
-        for (var i = 0; i < count; i++) {
-            result[i] = view.getInt(start + i * INT_BYTES);
-        }
-        return result;
+    private int[] integerBlock(final int pos, final int count) {
+        final var size = (int) view.getLong(pos);
+        return decodeIntegers(decompress(data, pos + LONG_BYTES, size, codingBound(count, INT_BYTES)), count);
     }
 
     /**
-     * Reads raw floats.
+     * Gets the position after a block of compressed integers.
      *
-     * @param start position of the first float.
-     * @param count number of floats.
-     * @return the floats.
+     * @param pos position of the block.
+     * @return position of the next byte after it.
      */
-    private float[] floats(final int start, final int count) {
-        final var result = new float[count];
-        for (var i = 0; i < count; i++) {
-            result[i] = view.getFloat(start + i * Float.BYTES);
-        }
-        return result;
+    private int afterBlock(final int pos) {
+        return pos + LONG_BYTES + (int) view.getLong(pos);
     }
 
     /**
-     * Reads raw doubles.
+     * Gets the largest size of the coding of integers.
      *
-     * @param start position of the first double.
-     * @param count number of doubles.
-     * @return the doubles.
+     * @param count number of integers.
+     * @param bytes number of bytes of each integer.
+     * @return number of bytes: the common value, the codes and all the differences.
      */
-    private double[] doubles(final int start, final int count) {
-        final var result = new double[count];
-        for (var i = 0; i < count; i++) {
-            result[i] = view.getDouble(start + i * Double.BYTES);
-        }
-        return result;
-    }
-
-    /**
-     * Reads a vector of tokens.
-     *
-     * @param pos position of the count.
-     * @return the tokens.
-     */
-    private List<String> tokenVector(final int pos) {
-        final var count = (int) view.getLong(pos);
-        final var result = new ArrayList<String>();
-        for (var i = 0; i < count; i++) {
-            result.add(tokens[view.getInt(pos + LONG_BYTES + i * INT_BYTES)]);
-        }
-        return result;
-    }
-
-    /**
-     * Reads a list operation of tokens or paths.
-     *
-     * @param type type of the list operation.
-     * @param pos  position of its header.
-     * @return the list operation.
-     */
-    private ListOp listOp(final int type, final int pos) {
-        final var bits = data[pos] & BYTE_MASK;
-        var cursor = pos + 1;
-        final var lists = new ArrayList<List<String>>();
-        for (final var bit : LIST_OP_ORDER) {
-            if ((bits & bit) == 0) {
-                continue;
-            }
-            final var count = (int) view.getLong(cursor);
-            cursor += LONG_BYTES;
-            final var items = new ArrayList<String>();
-            for (var i = 0; i < count; i++) {
-                final var index = view.getInt(cursor);
-                cursor += INT_BYTES;
-                items.add(type == TYPE_TOKEN_LIST_OP ? tokens[index] : paths[index]);
-            }
-            lists.add(items);
-        }
-        return new ListOp(bits, lists);
-    }
-
-    /**
-     * Decompresses data framed as {@code TfFastCompression} does.
-     *
-     * @param pos  position of the framed data.
-     * @param size number of framed bytes.
-     * @return the decompressed bytes.
-     */
-    private byte[] decompress(final int pos, final int size) {
-        final var out = new ByteArrayOutputStream();
-        final var chunks = data[pos];
-        if (chunks == 0) {
-            lz4Block(pos + 1, pos + size, out);
-        } else {
-            var cursor = pos + 1;
-            for (var i = 0; i < chunks; i++) {
-                final var chunkSize = view.getInt(cursor);
-                cursor += INT_BYTES;
-                lz4Block(cursor, cursor + chunkSize, out);
-                cursor += chunkSize;
-            }
-            if (cursor != pos + size) {
-                throw new IllegalArgumentException("Wrong size of compressed data");
-            }
-        }
-        return out.toByteArray();
-    }
-
-    /**
-     * Decodes an LZ4 block, with matches too.
-     *
-     * @param start position of the block.
-     * @param end   position after the block.
-     * @param out   destination of the decoded bytes.
-     */
-    private void lz4Block(final int start, final int end, final ByteArrayOutputStream out) {
-        final var block = new ByteArrayOutputStream();
-        var pos = start;
-        while (pos < end) {
-            final var token = data[pos++] & BYTE_MASK;
-            var literals = token >> TOKEN_SHIFT;
-            if (literals == NIBBLE_MAX) {
-                int extra;
-                do {
-                    extra = data[pos++] & BYTE_MASK;
-                    literals += extra;
-                } while (extra == LENGTH_CONTINUES);
-            }
-            block.write(data, pos, literals);
-            pos += literals;
-            if (pos >= end) {
-                break;
-            }
-            final var offset = (data[pos] & BYTE_MASK) | ((data[pos + 1] & BYTE_MASK) << BYTE_BITS);
-            pos += 2;
-            var matchLength = token & NIBBLE_MAX;
-            if (matchLength == NIBBLE_MAX) {
-                int extra;
-                do {
-                    extra = data[pos++] & BYTE_MASK;
-                    matchLength += extra;
-                } while (extra == LENGTH_CONTINUES);
-            }
-            matchLength += MIN_MATCH;
-            for (var i = 0; i < matchLength; i++) {
-                final var bytes = block.toByteArray();
-                block.write(bytes[bytes.length - offset]);
-            }
-        }
-        final var bytes = block.toByteArray();
-        out.write(bytes, 0, bytes.length);
+    private static int codingBound(final int count, final int bytes) {
+        return bytes + (count * CODE_BITS + BYTE_BITS - 1) / BYTE_BITS + count * bytes;
     }
 
     /**
@@ -1140,6 +1521,46 @@ public final class USDCTestReader {
     }
 
     /**
+     * Decodes 64-bit integers: as {@link #decodeIntegers(byte[], int)}, with a 64-bit common value and differences of
+     * 16, 32 or 64 bits.
+     *
+     * @param encoded encoded bytes.
+     * @param count   number of integers.
+     * @return the integers.
+     */
+    private static long[] decodeLongs(final byte[] encoded, final int count) {
+        final var result = new long[count];
+        if (count == 0) {
+            return result;
+        }
+        final var buffer = ByteBuffer.wrap(encoded).order(ByteOrder.LITTLE_ENDIAN);
+        final var common = buffer.getLong(0);
+        var values = LONG_BYTES + (count * CODE_BITS + BYTE_BITS - 1) / BYTE_BITS;
+        var prev = 0L;
+        for (var i = 0; i < count; i++) {
+            final var shift = CODE_BITS * (i % (BYTE_BITS / CODE_BITS));
+            final var code = (encoded[LONG_BYTES + i / (BYTE_BITS / CODE_BITS)] >> shift) & CODE_MASK;
+            switch (code) {
+                case 0 -> prev += common;
+                case 1 -> {
+                    prev += buffer.getShort(values);
+                    values += Short.BYTES;
+                }
+                case 2 -> {
+                    prev += buffer.getInt(values);
+                    values += INT_BYTES;
+                }
+                default -> {
+                    prev += buffer.getLong(values);
+                    values += LONG_BYTES;
+                }
+            }
+            result[i] = prev;
+        }
+        return result;
+    }
+
+    /**
      * A spec with its fields.
      *
      * @param path   path of the spec.
@@ -1167,15 +1588,38 @@ public final class USDCTestReader {
      * @param bits  flag bits of the header.
      * @param lists items of each list that is present.
      */
-    record ListOp(int bits, List<List<String>> lists) {
+    record ListOp(int bits, List<List<Object>> lists) {
 
         /**
          * Gets the items of the first list.
          *
          * @return the items.
          */
-        List<String> items() {
+        List<Object> items() {
             return lists.get(0);
         }
+    }
+
+    /**
+     * The values of an attribute over time.
+     *
+     * @param times  time codes, in the order of the file.
+     * @param values value at each time, decoded as any other value.
+     */
+    record TimeSamples(double[] times, List<Object> values) {
+    }
+
+    /**
+     * A blocked value ({@code None} in a text layer).
+     */
+    record ValueBlock() {
+    }
+
+    /**
+     * A value that is not decoded.
+     *
+     * @param type type of the crate format.
+     */
+    record Unsupported(int type) {
     }
 }
