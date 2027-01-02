@@ -19,6 +19,8 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.Transform4x4;
 import com.irurueta.geometry.io.internal.core.GeometryFormatDetector;
+import com.irurueta.geometry.io.internal.core.StagedVertexFrames;
+import com.irurueta.geometry.io.internal.core.VertexFrameStore;
 import com.irurueta.geometry.io.internal.usd.USDASceneReader;
 import com.irurueta.statistics.UniformRandomizer;
 import java.io.File;
@@ -978,6 +980,27 @@ class USDZReaderTest {
      * Number of times at which animations are played forwards, in a loop and at random.
      */
     private static final int PLAYED_TIMES = 40;
+
+    /**
+     * Number of points of each side of a grid whose frames have several pages of the cache.
+     */
+    private static final int SPARSE_SIDE = 150;
+
+    /**
+     * Number of frames of that grid.
+     */
+    private static final int SPARSE_FRAMES = 4;
+
+    /**
+     * Maximum number of vertices of the chunks of that grid, so few that each chunk uses much less than one eighth of
+     * each page of a frame.
+     */
+    private static final int SPARSE_CHUNK_VERTICES = 300;
+
+    /**
+     * Number of pages of the cache that each frame of that grid exceeds.
+     */
+    private static final int SPARSE_FRAME_PAGES = 4;
 
     /**
      * Number of points of each side of a grid with more vertices than a chunk of 16-bit indices holds.
@@ -3369,6 +3392,52 @@ class USDZReaderTest {
     }
 
     /**
+     * Checks that a mesh with faces in random order, read in small chunks and played from disk with the smallest cache,
+     * so that the pages of its frames are sparse, gives exactly the positions and normals of the reading in memory,
+     * playing forwards, in a loop and at random times, before and after closing the reader. No page is loaded into the
+     * cache, and closing the scene deletes the temporary file.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void next_whenPagesOfAnimationOnDiskAreSparse_givesSameResultsAsFromMemory() throws Exception {
+        final var file = layer("sparse.usda", shuffledWaveLayer(SPARSE_SIDE, SPARSE_FRAMES));
+        final var before = temporaryFiles();
+
+        try (var memoryReader = new USDZReader(file); var diskReader = new USDZReader(file)) {
+            memoryReader.setAnimationEnabled(true);
+            memoryReader.setMaxVerticesInChunk(SPARSE_CHUNK_VERTICES);
+            diskReader.setAnimationEnabled(true);
+            diskReader.setMaxVerticesInChunk(SPARSE_CHUNK_VERTICES);
+            diskReader.setMaxVertexAnimationMemory(0L);
+            diskReader.setVertexAnimationCacheSize(USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE);
+            final var expected = readAll(memoryReader);
+            final var chunks = readAll(diskReader);
+
+            try (var memory = memoryReader.getScene(); var disk = diskReader.getScene()) {
+                assertTrue(memory.getVertexAnimations().getFirst().isInMemory());
+                final var animation = disk.getVertexAnimations().getFirst();
+                assertFalse(animation.isInMemory());
+                assertTrue((long) ELEMENT_BYTES * animation.getPositionElementCount()
+                        > SPARSE_FRAME_PAGES * USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE);
+                assertTrue(expected.size() > 1);
+                assertEquals(expected.size(), chunks.size());
+                assertEquals(before.size() + 1, temporaryFiles().size());
+                final var duration = memory.getAnimations().getFirst().getDuration();
+
+                assertSamePlayback(expected, chunks, duration);
+                diskReader.close();
+                assertSamePlayback(expected, chunks, duration);
+
+                assertEquals(0L, pagesReadBy(animation.getPositionFrames()));
+                assertEquals(0L, pagesReadBy(animation.getNormalFrames()));
+                disk.close();
+                assertEquals(before, temporaryFiles());
+            }
+        }
+    }
+
+    /**
      * Checks that the temporary file of a reading that is abandoned exists until its scene is closed.
      *
      * @throws Exception if something fails.
@@ -3673,6 +3742,39 @@ class USDZReaderTest {
     }
 
     /**
+     * Writes a layer like that of {@link #waveLayer()}, with a grid of any size, any number of frames and faces in random
+     * order.
+     *
+     * @param side   number of points of each side.
+     * @param frames number of frames.
+     * @return text of the layer.
+     */
+    private static String shuffledWaveLayer(final int side, final int frames) {
+        final var text = new StringBuilder("#usda 1.0\n(\n    timeCodesPerSecond = 1\n)\ndef Mesh \"wave\"\n{\n");
+        appendGridFaces(text, side, true);
+        text.append("point3f[] points.timeSamples = {\n");
+        for (var frame = 0; frame < frames; frame++) {
+            text.append(frame).append(": [");
+            for (var point = 0; point < side * side; point++) {
+                text.append('(').append(point % side).append(", ").append(point / side).append(", ")
+                        .append((point + frame) % WAVE_PERIOD / (float) WAVE_PERIOD).append("), ");
+            }
+            text.append("],\n");
+        }
+        text.append("}\nnormal3f[] normals.timeSamples = {\n");
+        for (var frame = 0; frame < frames; frame++) {
+            text.append(frame).append(": [");
+            for (var point = 0; point < side * side; point++) {
+                final var angle = (point + frame) % WAVE_PERIOD / (double) WAVE_PERIOD;
+                text.append('(').append((float) Math.sin(angle)).append(", 0, ").append((float) Math.cos(angle))
+                        .append("), ");
+            }
+            text.append("],\n");
+        }
+        return text.append("}\n}\n").toString();
+    }
+
+    /**
      * Writes a layer with a large grid of quads whose points rise at a speed that depends on their column, with one
      * frame per second.
      *
@@ -3806,6 +3908,22 @@ class USDZReaderTest {
     private static double translationOf(final DataChunk chunk, final int row) {
         final var matrix = chunk.getTransform().asMatrix();
         return matrix.getElementAt(row, MATRIX_LAST) / matrix.getElementAt(MATRIX_LAST, MATRIX_LAST);
+    }
+
+    /**
+     * Gets the number of pages that the store of some frames on disk has loaded into its cache. It is not part of any
+     * API that this package can call, so it is obtained by reflection.
+     *
+     * @param frames frames on disk.
+     * @return number of pages read.
+     * @throws ReflectiveOperationException if the store or its count cannot be accessed.
+     */
+    private static long pagesReadBy(final VertexFrames frames) throws ReflectiveOperationException {
+        final var field = StagedVertexFrames.class.getDeclaredField("store");
+        field.setAccessible(true);
+        final var method = VertexFrameStore.class.getDeclaredMethod("getReadCount");
+        method.setAccessible(true);
+        return (long) method.invoke(field.get(frames));
     }
 
     /**

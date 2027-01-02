@@ -38,8 +38,9 @@ import com.irurueta.geometry.Transform4x4;
  * <p>
  * The only memory that {@link #animate} allocates, except to report an error, is a buffer kept by the instance that
  * only grows, when a chunk has more vertices than any chunk before. The frames that {@link USDZReader} gives allocate
- * nothing when they are read, in the heap or from disk, apart from the pages of the cache of those on disk, which are
- * created once. Other implementations of {@link VertexFrames} can allocate memory of their own.
+ * nothing when they are read, in the heap or from disk, apart from the pages of the cache of those on disk and the
+ * memory map of their file, which are created once. Other implementations of {@link VertexFrames} can allocate memory
+ * of their own.
  * <p>
  * Instances are not safe for several threads: use one instance for each thread. The chunk and the scene can be shared
  * by all of them.

@@ -12,7 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Vertex animations: `USDZReader` reads, with animated reading, the time samples of `points` and `normals` as
   `VertexAnimation` (new types `VertexAnimation`, `VertexAnimationBinding`, `VertexFrames` and `ChunkVertexAnimator`),
   held in the heap up to a limit and otherwise played from a temporary file through a cache of bounded size. `Scene` is
-  now `AutoCloseable`, writers report `VERTEX_ANIMATIONS`, and the public API only grows. No new dependency.
+  now `AutoCloseable`, writers report `VERTEX_ANIMATIONS`, and the public API only grows. No new dependency. Playing
+  from disk with faces in random order reads the pages of which a chunk uses little from a memory map, outside the
+  heap, so the time of a frame does not grow with the square of the mesh.
 - USD animation and UsdSkel: `USDZReader` is an `AnimatableReader` for text layers (also inside USDZ). With animated
   reading enabled it gives the node hierarchy, the time samples of transforms, cameras, visibility and material colours,
   and the skeletons and blend shapes of UsdSkel as skins and morph targets, with the limits of influences, joints and

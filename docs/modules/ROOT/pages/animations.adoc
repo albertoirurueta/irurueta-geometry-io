@@ -981,7 +981,7 @@ Here `playing`, `elapsedSeconds`, `upload` and `draw` are of the application.
 * Normals are not computed: if only the points are animated, the normals of the chunk are copied as they are.
 * A chunk without a vertex animation gives a copy of its data.
 * `animate` checks its arguments before writing anything, and its only allocation is a buffer that grows. Reading the
-  frames allocates nothing, in memory or from disk, once the pages of the cache exist. An interrupted thread can still
+  frames allocates nothing, in memory or from disk, once the pages of the cache and the memory map exist. An interrupted thread can still
   play from disk, and stays interrupted.
 
 *A skinning shader cannot do this.* A skinned or morphed mesh is a small set of base data and a few numbers that change in
@@ -1009,11 +1009,22 @@ reader.setVertexAnimationCacheSize(128L * 1024 * 1024);   // at least USDZReader
   more frames than the two being interpolated, a miss also loads the same page of the next ones (after the last one, the
   first one, for loops).
 
-*Choose the cache* so that it holds at least the two frames in use of all the animations on disk: `2 * 12 * (points +
-normals)` bytes, 48 MB for 1 million points with normals. A smaller cache works, and in a mesh whose neighbouring faces
-are together costs little. With *faces in random order* it costs a lot: the points of each chunk are spread over the
-whole frame, so every chunk reads every page of the two frames again, and the time of a frame grows with the *square* of
-the size of the mesh.
+*Faces in random order.* The points of each chunk are then spread over the whole frame, so a chunk uses very little of each
+page. Loading whole pages for that would make the time of a frame grow with the square of the size of the mesh. So, when the
+cache does not hold two frames, the elements of a page that is not in it are read from a *memory map* of the temporary file
+if the chunk uses less than 1/8 of what the frame has in that page:
+
+* The map is not in the heap and is not part of the size of the cache, which is still the largest heap that pages take. The
+  operating system keeps the parts in use in its file cache, and releases them when it needs the memory. If the file does
+  not fit in the free memory of the system, those reads go to the disk and are much slower.
+* It is created when it is first needed. A cache that holds two frames, or frames of at most one page, never map the file,
+  and with neighbouring faces together pages are normally loaded into the cache.
+* If the file cannot be mapped, pages are loaded instead: the results are the same, but with faces in random order slower.
+
+*Choose the cache* by speed and heap. With any size the time of a frame grows about linearly with the mesh, apart from the
+effects of the CPU caches (see the <<_memory_and_speed_of_vertex_animations,measures>>). Holding the two frames in use of all
+the animations on disk takes `2 * 12 * (points + normals)` bytes, 48 MB for 1 million points with normals. It is a little
+faster with faces in order, and was not faster with faces in random order, so a small cache is a good choice for them.
 
 An I/O error while reading frames from disk is an `UncheckedIOException`, so a renderer that plays from memory needs no
 `catch`.
@@ -1029,6 +1040,9 @@ A scene with vertex animations must be closed: `Scene` is `AutoCloseable`.
   `setAnimationEnabled(false)`. Closing the reader does not stop playing. A `read()` that fails closes what it was
   building.
 * The temporary file is also marked to be deleted when the JVM exits, for a scene that is never closed.
+* A file that has been mapped (see above) is emptied before it is deleted, which frees its disk space at once on Linux and
+  macOS. *Windows* can neither empty nor delete a file while it is mapped, and Java 21 cannot unmap it explicitly, so there it
+  may remain until the JVM ends, or later. A cache that holds two frames avoids the map.
 * A writer with a scene (`GeometryWriter.setScene`) reads the source again, which makes the reader build another scene.
   The writer closes that one when it ends, so `reader.getScene()` cannot play vertex animations afterwards. The scene
   that was given to the writer is never closed by it, and without `setScene` the writer closes nothing.
@@ -1057,23 +1071,45 @@ in the chunks. Reading and keeping no chunks, with `-Xmx200m`, completed for all
 
 Keeping the chunks is what a renderer that uploads them and evaluates them in each frame does, and it is their memory, not
 that of the frames, that does not fit in 200 MB for the random meshes. Median time in milliseconds to evaluate all the
-chunks at one time, halfway between two frames, playing forwards and jumping to random times (the two were alike), with a
-heap of 2 GB (8 GB in memory) and the temporary file in the file cache of the system:
+chunks at one time, halfway between two frames, playing forwards, with a heap of 2 GB (8 GB in memory) and the temporary file
+in the file cache of the system:
 
 [cols="3,1,1,1,1", options="header"]
 |===
 | Frames | 1 M in order | 1 M random | 2 M in order | 2 M random
 
-| In memory | 8 | 80 | 18 | 184
-| Disk, cache of one page (64 KB) | 14 | 250 | 34 | 810 to 900
-| Disk, cache of 12.5 MB | 17 | 280 | 34 | 955
-| Disk, cache of 100 MB | 13 to 19 | 105 | 32 | 262
-| Disk, cache of 512 MB | 14 | 108 | 28 to 45 | 270
+| In memory | 7 | 70 | 15 | 167
+| Disk, cache of one page (64 KB) | 15 | 59 | 28 | 227
+| Disk, cache of 12.5 MB | 15 | 59 | 28 | 227
+| Disk, cache of 100 MB, which holds two frames | 13 | 93 | 25 | 234
 |===
 
-With faces in order, and with a cache that holds two frames, doubling the points about doubles the time. With faces in
-random order and a smaller cache it multiplies it by more than 3, as explained above. With `-Xmx200m` and the 2 million
-point mesh in order, whose chunks leave little free heap, a frame took 63 to 84 ms instead of 34 ms.
+Loading whole pages, as before the memory map, took 209 to 216 ms for 1 million random points and 765 to 767 ms for 2
+million with the two smaller caches. The other times from disk did not change.
+
+To see how the time grows, the same measure with 4 frames, faces in random order, `-Xmx200m` and a cache of one page. The
+chunks of these meshes do not fit in that heap, so *16 of their chunks are evaluated as many times as needed to make the
+number of chunks of the mesh*. In memory the heap was 2 GB:
+
+[cols="2,1,1,1", options="header"]
+|===
+| Points | Disk | Disk, loading whole pages | In memory
+
+| 1 million | 57 | 211 | 71
+| 2 million | 226 | 768 | 167
+| 4 million | 476 | 2824 | 362
+| From 1 to 2 million | *3.95 times* | 3.65 times | 2.36 times
+| From 2 to 4 million | 2.11 times | 3.68 times | 2.17 times
+|===
+
+*Doubling the points does not always double the time.* The goal was at most 2.5 times, and it is met from 2 to 4 million
+points but *not from 1 to 2 million*. The likely cause, not profiled, is that the frames stop fitting in the caches of the
+CPU: reading a plain array of the heap in the same order takes 4.25 times as long from 1 to 2 million points, and 2.36 times
+from 2 to 4 million.
+
+The peak heap while playing was 62 MB from 1 to 4 million random points, and the same with 4 and with 30 frames (1 and 2
+million), so it does not depend on the data on disk. A heap that the chunks almost fill makes playing slower: in an earlier
+measurement, with `-Xmx200m` and the 2 million point mesh in order, a frame took 63 to 84 ms instead of 34 ms.
 
 == Animations and channels
 

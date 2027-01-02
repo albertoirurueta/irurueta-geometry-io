@@ -97,6 +97,22 @@ class StagedVertexFramesTest {
     private static final int[] CACHE_PAGES = {1, 2, 10, 100};
 
     /**
+     * Number of elements of each of the large frames, of which the vertices that are read use about 2.5%, so that
+     * their pages are sparse.
+     */
+    private static final int LARGE_ELEMENTS = 120_000;
+
+    /**
+     * Number of large frames.
+     */
+    private static final int LARGE_FRAMES = 3;
+
+    /**
+     * Sizes of the cache in pages that do not hold two large frames: one and a few.
+     */
+    private static final int[] LARGE_CACHE_PAGES = {1, 4};
+
+    /**
      * The getters describe the frames, which are not in memory.
      *
      * @throws IOException if the staging cannot be written.
@@ -287,6 +303,116 @@ class StagedVertexFramesTest {
     }
 
     /**
+     * Sparse pages read in random order of frames give the same values as the heap, with and without order, with caches
+     * of one page and of a few pages. No page is loaded, so all values come from the map of the file.
+     *
+     * @throws IOException if the staging cannot be written.
+     */
+    @Test
+    void read_whenPagesAreSparse_givesSameValuesAsHeapWithoutLoadingPages() throws IOException {
+        final var values = largeValues();
+        final var heap = new HeapVertexFrames(values);
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var elements = largeElements(randomizer);
+        final var order = order(elements);
+        final var expected = new float[VERTICES * COMPONENTS];
+        final var result = new float[VERTICES * COMPONENTS];
+        for (final var pages : LARGE_CACHE_PAGES) {
+            try (final var store = store(values, pages)) {
+                final var frames = new StagedVertexFrames(store, LARGE_ELEMENTS, largeOffsets());
+                for (var i = 0; i < READS; i++) {
+                    final var frame = randomizer.nextInt(0, LARGE_FRAMES);
+                    heap.read(frame, elements, null, expected);
+
+                    frames.read(frame, elements, i % 2 == 0 ? order : null, result);
+
+                    assertArrayEquals(expected, result);
+                }
+
+                assertEquals(0L, store.getReadCount());
+                assertEquals(0L, store.getAllocatedBytes());
+            }
+        }
+    }
+
+    /**
+     * Several threads reading sparse pages get the right values, with and without order, without loading pages.
+     *
+     * @throws IOException          if the staging cannot be written.
+     * @throws InterruptedException if the test is interrupted.
+     * @throws ExecutionException   if a thread fails.
+     */
+    @Test
+    void read_whenSeveralThreadsReadSparsePages_givesRightValues()
+            throws IOException, InterruptedException, ExecutionException {
+        final var values = largeValues();
+        final var heap = new HeapVertexFrames(values);
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var elements = largeElements(randomizer);
+        final var order = order(elements);
+        for (final var pages : LARGE_CACHE_PAGES) {
+            try (final var store = store(values, pages);
+                 final var executor = Executors.newFixedThreadPool(THREADS)) {
+                final var frames = new StagedVertexFrames(store, LARGE_ELEMENTS, largeOffsets());
+                final var futures = new ArrayList<Future<?>>();
+                for (var t = 0; t < THREADS; t++) {
+                    final var first = t;
+                    futures.add(executor.submit(() -> {
+                        final var expected = new float[VERTICES * COMPONENTS];
+                        final var result = new float[VERTICES * COMPONENTS];
+                        for (var i = 0; i < READS; i++) {
+                            final var frame = (first + i) % LARGE_FRAMES;
+                            heap.read(frame, elements, null, expected);
+                            frames.read(frame, elements, (first + i) % 2 == 0 ? order : null, result);
+                            assertArrayEquals(expected, result);
+                        }
+                    }));
+                }
+
+                for (final var future : futures) {
+                    future.get();
+                }
+                assertEquals(0L, store.getReadCount());
+            }
+        }
+    }
+
+    /**
+     * Once the file is mapped, reading sparse pages does not allocate memory, with and without order.
+     *
+     * @throws IOException if the staging cannot be written.
+     */
+    @Test
+    void read_whenSparsePagesAreReadAgain_doesNotAllocate() throws IOException {
+        final var bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        final var values = largeValues();
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var elements = largeElements(randomizer);
+        final var order = order(elements);
+        final var result = new float[VERTICES * COMPONENTS];
+        for (final var pages : LARGE_CACHE_PAGES) {
+            try (final var store = store(values, pages)) {
+                final var frames = new StagedVertexFrames(store, LARGE_ELEMENTS, largeOffsets());
+                var excess = Long.MAX_VALUE;
+                for (var round = 0; round < ROUNDS; round++) {
+                    final var before = bean.getCurrentThreadAllocatedBytes();
+                    for (var i = 0; i < READS; i++) {
+                        frames.read(i % LARGE_FRAMES, elements, i % 2 == 0 ? order : null, result);
+                    }
+                    final var allocated = bean.getCurrentThreadAllocatedBytes() - before;
+                    // the first round maps the file
+                    if (round > 0) {
+                        excess = Math.min(excess, allocated);
+                    }
+                }
+
+                assertEquals(0L, store.getReadCount());
+                assertTrue(excess < ALLOCATION_TOLERANCE, "allocated " + excess);
+            }
+        }
+    }
+
+    /**
      * Wrong arguments are rejected.
      *
      * @throws IOException if the staging cannot be written.
@@ -344,6 +470,22 @@ class StagedVertexFramesTest {
     }
 
     /**
+     * Creates random values of all the large frames.
+     *
+     * @return values of each frame.
+     */
+    private static float[][] largeValues() {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var values = new float[LARGE_FRAMES][LARGE_ELEMENTS * COMPONENTS];
+        for (final var frame : values) {
+            for (var i = 0; i < frame.length; i++) {
+                frame[i] = randomizer.nextFloat(-RANGE, RANGE);
+            }
+        }
+        return values;
+    }
+
+    /**
      * Writes frames one after another and creates a store for them.
      *
      * @param values values of each frame.
@@ -373,6 +515,29 @@ class StagedVertexFramesTest {
             offsets[i] = (long) i * ELEMENTS * VertexFrameStore.ELEMENT_BYTES;
         }
         return offsets;
+    }
+
+    /**
+     * Gets the offsets of the large frames written by {@link #store(float[][], int)}.
+     *
+     * @return offsets in bytes.
+     */
+    private static long[] largeOffsets() {
+        final var offsets = new long[LARGE_FRAMES];
+        for (var i = 0; i < LARGE_FRAMES; i++) {
+            offsets[i] = (long) i * LARGE_ELEMENTS * VertexFrameStore.ELEMENT_BYTES;
+        }
+        return offsets;
+    }
+
+    /**
+     * Creates random elements of the vertices in the large frames.
+     *
+     * @param randomizer source of random values.
+     * @return the elements.
+     */
+    private static int[] largeElements(final UniformRandomizer randomizer) {
+        return IntStream.range(0, VERTICES).map(i -> randomizer.nextInt(0, LARGE_ELEMENTS)).toArray();
     }
 
     /**
