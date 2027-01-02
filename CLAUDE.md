@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Java 21 library (Maven, single module) to read and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, USD: USDZ package, USDA and USDC layers written, USDA read, also with its animation, UsdSkel and vertex animations, and 3DS, COLLADA, DXF and VRML/X3D, read only, and OFF and VTK, with reader and writer) and Gaussian splats (3DGS PLY, `.splat` and SPZ, with reader and writer) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with reader and writer) and structure-from-motion reconstructions (COLMAP text and binary with reader and writer, VisualSfM NVM, Bundler and Meshroom with reader, and the `images2D` of E57). Package:
+Java 21 library (Maven, single module) to read and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, USD: USDZ package, USDA and USDC layers written and read, also with their animation, UsdSkel and vertex animations, and 3DS, COLLADA, DXF and VRML/X3D, read only, and OFF and VTK, with reader and writer) and Gaussian splats (3DGS PLY, `.splat` and SPZ, with reader and writer) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with reader and writer) and structure-from-motion reconstructions (COLMAP text and binary with reader and writer, VisualSfM NVM, Bundler and Meshroom with reader, and the `images2D` of E57). Package:
 `com.irurueta.geometry.io`.
 
 ## Packages
@@ -66,7 +66,7 @@ with `private`, because test classes are package-private).
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 13906, line coverage 98.94%, branch coverage 95.72%.
+Keep them at 0. Tests: 14390, line coverage 98.97%, branch coverage 95.87%.
 
 ## Relaxed rules
 
@@ -173,7 +173,9 @@ Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandator
 - **Test files** are in `src/test/resources/<format>/` and are read with `TestFiles.get(...)` (e.g.
   `TestFiles.get("ply/pilarAscii.ply")`), the only place that knows the folder. `gltf/` has Khronos sample models, unchanged
   (never edit them; authors and licences in `gltf-samples.md`, which a test compares with the folder), and `authored-*`
-  files written for the tests.
+  files written for the tests. `usd/` has `authored-*` files written for the tests, their `usdcat-*` conversions and
+  packages of another tool, unchanged (never edit them; authors and licences in `usd-samples.md`, which a test compares
+  with the folder).
 - **Temporary files** use JUnit `@TempDir`; a test run must not write anything under `src/test`.
 - **One `*Test` per public type** (interfaces excepted), in the package of the type. Exception: test classes that use
   fixture files under `src/test/resources` keep the `*Test` suffix instead of `*IT`.

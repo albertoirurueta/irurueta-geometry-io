@@ -7,8 +7,8 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
 so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
 A reader that implements `AnimatableReader` can give it, together with the cameras, the node visibility, the materials,
-the skins, the morph targets, the vertex animations and the animations of the file. `GLTFReader`, `COLLADAReader` and `USDZReader` (text
-layers only) do, see
+the skins, the morph targets, the vertex animations and the animations of the file. `GLTFReader`, `COLLADAReader` and `USDZReader` (USDA and
+USDC layers) do, see
 xref:format-gltf.adoc[], xref:format-collada.adoc[] and xref:format-usdz.adoc#_animated_reading[USD], and so do `BinaryReader` and `JsonReader` with the files of the
 library that were written with a scene, see <<_storing_a_scene>>.
 
@@ -1793,8 +1793,8 @@ with a gap between them, see the limit of different transformations in the Javad
 
 == Not read yet
 
-Lights of a file are not read. Animations, cameras, skins and morph targets are read from glTF, COLLADA and USD (text
-layers), and visibility from glTF and USD. The xref:format-gltf.adoc#_supported_animation_features[table of animation
+Lights of a file are not read. Animations, cameras, skins and morph targets are read from glTF, COLLADA and USD (USDA
+and USDC layers), and visibility from glTF and USD. The xref:format-gltf.adoc#_supported_animation_features[table of animation
 features of glTF], the xref:format-collada.adoc#_animation_targets[targets of COLLADA] and
 xref:format-usdz.adoc#_skipped_and_rejected[what USD skips and rejects] say what is read, skipped and rejected. Binary v3,
 JSON v2 and glTF write animations, cameras, visibility, skins and morph targets (<<_storing_a_scene>>); the other writers

@@ -91,11 +91,6 @@ public class USDCLayerWriter extends USDLayerWriter {
     private static final int LONG_BYTES = 8;
 
     /**
-     * Number of bytes of the name of a section in the table of contents.
-     */
-    private static final int SECTION_NAME_BYTES = 16;
-
-    /**
      * Number of reserved bytes at the end of the header.
      */
     private static final int RESERVED_BYTES = 64;
@@ -107,26 +102,6 @@ public class USDCLayerWriter extends USDLayerWriter {
     private static final int DEDUP_LIMIT = 1024;
 
     /**
-     * Shift of the type in a value representation.
-     */
-    private static final int TYPE_SHIFT = 48;
-
-    /**
-     * Position of the bit of a value representation that marks an array.
-     */
-    private static final int ARRAY_BIT_POSITION = 63;
-
-    /**
-     * Position of the bit of a value representation that marks an inlined value.
-     */
-    private static final int INLINED_BIT_POSITION = 62;
-
-    /**
-     * Position of the bit of a value representation that marks a compressed array.
-     */
-    private static final int COMPRESSED_BIT_POSITION = 61;
-
-    /**
      * Jump value of a prim that has a child but no sibling.
      */
     private static final int JUMP_ONLY_CHILD = -1;
@@ -135,21 +110,6 @@ public class USDCLayerWriter extends USDLayerWriter {
      * Jump value of a prim that has neither child nor sibling.
      */
     private static final int JUMP_LEAF = -2;
-
-    /**
-     * Bit of a value representation that marks an array.
-     */
-    private static final long ARRAY_BIT = 1L << ARRAY_BIT_POSITION;
-
-    /**
-     * Bit of a value representation that marks an inlined value.
-     */
-    private static final long INLINED_BIT = 1L << INLINED_BIT_POSITION;
-
-    /**
-     * Bit of a value representation that marks a compressed array.
-     */
-    private static final long COMPRESSED_BIT = 1L << COMPRESSED_BIT_POSITION;
 
     /**
      * Mask of 32 bits.
@@ -185,166 +145,6 @@ public class USDCLayerWriter extends USDLayerWriter {
      * Largest integer that an unsigned byte holds.
      */
     private static final int MAX_UNSIGNED_BYTE = 255;
-
-    /**
-     * Code of the type of a value: {@code bool}.
-     */
-    private static final int T_BOOL = 1;
-
-    /**
-     * Code of the type of a value: {@code uchar}.
-     */
-    private static final int T_UCHAR = 2;
-
-    /**
-     * Code of the type of a value: {@code int}.
-     */
-    private static final int T_INT = 3;
-
-    /**
-     * Code of the type of a value: {@code uint}.
-     */
-    private static final int T_UINT = 4;
-
-    /**
-     * Code of the type of a value: {@code int64}.
-     */
-    private static final int T_INT64 = 5;
-
-    /**
-     * Code of the type of a value: {@code uint64}.
-     */
-    private static final int T_UINT64 = 6;
-
-    /**
-     * Code of the type of a value: {@code float}.
-     */
-    private static final int T_FLOAT = 8;
-
-    /**
-     * Code of the type of a value: {@code double}.
-     */
-    private static final int T_DOUBLE = 9;
-
-    /**
-     * Code of the type of a value: {@code string}.
-     */
-    private static final int T_STRING = 10;
-
-    /**
-     * Code of the type of a value: {@code token}.
-     */
-    private static final int T_TOKEN = 11;
-
-    /**
-     * Code of the type of a value: {@code asset}.
-     */
-    private static final int T_ASSET = 12;
-
-    /**
-     * Code of the type of a value: {@code matrix2d}.
-     */
-    private static final int T_MATRIX2D = 13;
-
-    /**
-     * Code of the type of a value: {@code matrix3d}.
-     */
-    private static final int T_MATRIX3D = 14;
-
-    /**
-     * Code of the type of a value: {@code matrix4d}.
-     */
-    private static final int T_MATRIX4D = 15;
-
-    /**
-     * Code of the type of a value: {@code double2}.
-     */
-    private static final int T_VEC2D = 19;
-
-    /**
-     * Code of the type of a value: {@code float2}.
-     */
-    private static final int T_VEC2F = 20;
-
-    /**
-     * Code of the type of a value: {@code int2}.
-     */
-    private static final int T_VEC2I = 22;
-
-    /**
-     * Code of the type of a value: {@code double3}.
-     */
-    private static final int T_VEC3D = 23;
-
-    /**
-     * Code of the type of a value: {@code float3}.
-     */
-    private static final int T_VEC3F = 24;
-
-    /**
-     * Code of the type of a value: {@code int3}.
-     */
-    private static final int T_VEC3I = 26;
-
-    /**
-     * Code of the type of a value: {@code double4}.
-     */
-    private static final int T_VEC4D = 27;
-
-    /**
-     * Code of the type of a value: {@code float4}.
-     */
-    private static final int T_VEC4F = 28;
-
-    /**
-     * Code of the type of a value: {@code int4}.
-     */
-    private static final int T_VEC4I = 30;
-
-    /**
-     * Code of the type of a value: list of tokens with operations.
-     */
-    private static final int T_TOKEN_LIST_OP = 32;
-
-    /**
-     * Code of the type of a value: list of paths with operations.
-     */
-    private static final int T_PATH_LIST_OP = 34;
-
-    /**
-     * Code of the type of a value: vector of tokens.
-     */
-    private static final int T_TOKEN_VECTOR = 41;
-
-    /**
-     * Code of the type of a value: specifier of a prim.
-     */
-    private static final int T_SPECIFIER = 42;
-
-    /**
-     * Code of the type of a value: variability of a property.
-     */
-    private static final int T_VARIABILITY = 44;
-
-    /**
-     * Code of a spec: attribute.
-     */
-    private static final int SPEC_ATTRIBUTE = 1;
-
-    /**
-     * Code of a spec: prim.
-     */
-    private static final int SPEC_PRIM = 6;
-
-    /**
-     * Code of a spec: pseudo root.
-     */
-    private static final int SPEC_PSEUDO_ROOT = 7;
-
-    /**
-     * Code of a spec: relationship.
-     */
-    private static final int SPEC_RELATIONSHIP = 8;
 
     /**
      * Header of a list operation with explicit items.
@@ -400,36 +200,6 @@ public class USDCLayerWriter extends USDLayerWriter {
      * Name of the field of the targets of a relationship.
      */
     private static final String F_TARGET_PATHS = "targetPaths";
-
-    /**
-     * Name of the section of tokens.
-     */
-    private static final String S_TOKENS = "TOKENS";
-
-    /**
-     * Name of the section of strings.
-     */
-    private static final String S_STRINGS = "STRINGS";
-
-    /**
-     * Name of the section of fields.
-     */
-    private static final String S_FIELDS = "FIELDS";
-
-    /**
-     * Name of the section of sets of fields.
-     */
-    private static final String S_FIELDSETS = "FIELDSETS";
-
-    /**
-     * Name of the section of paths.
-     */
-    private static final String S_PATHS = "PATHS";
-
-    /**
-     * Name of the section of specs.
-     */
-    private static final String S_SPECS = "SPECS";
 
     /**
      * Name of the token that is always the first one: it cannot be the element of a property, and negative indices
@@ -530,12 +300,12 @@ public class USDCLayerWriter extends USDLayerWriter {
     /**
      * Value representation of {@code false}.
      */
-    private static final long FALSE_REP = rep(T_BOOL, INLINED_BIT, 0L);
+    private static final long FALSE_REP = USDCValueRep.of(USDCValueRep.TYPE_BOOL, USDCValueRep.INLINED_BIT, 0L);
 
     /**
      * Value representation of the specifier {@code def}.
      */
-    private static final long DEF_REP = rep(T_SPECIFIER, INLINED_BIT, 0L);
+    private static final long DEF_REP = USDCValueRep.of(USDCValueRep.TYPE_SPECIFIER, USDCValueRep.INLINED_BIT, 0L);
 
     /**
      * Types by name.
@@ -827,17 +597,20 @@ public class USDCLayerWriter extends USDLayerWriter {
             set.add(field(USDFormat.META_KIND, tokenRep(options.kind())));
         }
         if (options.displayName() != null) {
-            set.add(field(USDFormat.META_DISPLAY_NAME, rep(T_STRING, INLINED_BIT, string(options.displayName()))));
+            set.add(field(USDFormat.META_DISPLAY_NAME,
+                    USDCValueRep.of(USDCValueRep.TYPE_STRING, USDCValueRep.INLINED_BIT,
+                            string(options.displayName()))));
         }
         if (!options.apiSchemas().isEmpty()) {
             final var schemas = new int[options.apiSchemas().size()];
             for (var i = 0; i < schemas.length; i++) {
                 schemas[i] = token(options.apiSchemas().get(i));
             }
-            set.add(field(USDFormat.META_API_SCHEMAS, listOp(T_TOKEN_LIST_OP, LIST_PREPENDED, schemas)));
+            set.add(field(USDFormat.META_API_SCHEMAS,
+                    listOp(USDCValueRep.TYPE_TOKEN_LIST_OP, LIST_PREPENDED, schemas)));
         }
         addChildrenFields(prim.node(), set);
-        addSpec(prim.node(), SPEC_PRIM, set);
+        addSpec(prim.node(), USDCStructure.SPEC_PRIM, set);
     }
 
     @Override
@@ -906,9 +679,9 @@ public class USDCLayerWriter extends USDLayerWriter {
             for (var i = 0; i < count; i++) {
                 scratch.putInt(values[i]);
             }
-            rep = outOfLine(T_INT, true);
+            rep = outOfLine(USDCValueRep.TYPE_INT, true);
         } else {
-            rep = rawArray(T_INT, count, (long) count * INT_BYTES, () -> putInts(values, count));
+            rep = rawArray(USDCValueRep.TYPE_INT, count, (long) count * INT_BYTES, () -> putInts(values, count));
         }
         addAttribute(USDFormat.TYPE_INT_ARRAY, name, false, rep, null, null);
     }
@@ -926,14 +699,14 @@ public class USDCLayerWriter extends USDLayerWriter {
             array = compressedIntArray(count, size, () -> USDCCompression.compressConstantIntegers(value, count, sink));
         } else {
             if (count == 0) {
-                array = rep(T_INT, ARRAY_BIT, 0L);
+                array = USDCValueRep.of(USDCValueRep.TYPE_INT, USDCValueRep.ARRAY_BIT, 0L);
             } else {
                 scratch.clear();
                 scratch.putLong(count);
                 for (var i = 0; i < count; i++) {
                     scratch.putInt(value);
                 }
-                array = outOfLine(T_INT, true);
+                array = outOfLine(USDCValueRep.TYPE_INT, true);
             }
         }
         addAttribute(USDFormat.TYPE_INT_ARRAY, name, false, array, null, null);
@@ -946,9 +719,9 @@ public class USDCLayerWriter extends USDLayerWriter {
         final var target = new int[]{pathNode(targetPath)};
         final var node = propertyNode(name);
         final var set = new IntList();
-        set.add(field(F_VARIABILITY, rep(T_VARIABILITY, INLINED_BIT, 1L)));
-        set.add(field(F_TARGET_PATHS, listOp(T_PATH_LIST_OP, LIST_EXPLICIT, target)));
-        addSpec(node, SPEC_RELATIONSHIP, set);
+        set.add(field(F_VARIABILITY, USDCValueRep.of(USDCValueRep.TYPE_VARIABILITY, USDCValueRep.INLINED_BIT, 1L)));
+        set.add(field(F_TARGET_PATHS, listOp(USDCValueRep.TYPE_PATH_LIST_OP, LIST_EXPLICIT, target)));
+        addSpec(node, USDCStructure.SPEC_RELATIONSHIP, set);
     }
 
     @Override
@@ -963,7 +736,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         set.add(field(USDFormat.META_METERS_PER_UNIT, doubleRep(unit)));
         set.add(field(USDFormat.META_UP_AXIS, tokenRep(axis.getToken())));
         addChildrenFields(ROOT_NODE, set);
-        addSpec(ROOT_NODE, SPEC_PSEUDO_ROOT, set);
+        addSpec(ROOT_NODE, USDCStructure.SPEC_PSEUDO_ROOT, set);
 
         writeTokens();
         writeStrings();
@@ -983,7 +756,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         requireIdentifier(type, true);
         requireIdentifier(name, true);
         final var target = new int[]{pathNode(targetPath)};
-        addAttribute(type, name, false, -1L, null, listOp(T_PATH_LIST_OP, LIST_EXPLICIT, target));
+        addAttribute(type, name, false, -1L, null, listOp(USDCValueRep.TYPE_PATH_LIST_OP, LIST_EXPLICIT, target));
     }
 
     @Override
@@ -1028,18 +801,6 @@ public class USDCLayerWriter extends USDLayerWriter {
         if (!Double.isFinite(value)) {
             throw new GeometryDataException(NOT_FINITE);
         }
-    }
-
-    /**
-     * Makes a value representation.
-     *
-     * @param type    code of the type.
-     * @param flags   flags (array, inlined, compressed).
-     * @param payload value or position of the value.
-     * @return representation.
-     */
-    private static long rep(final int type, final long flags, final long payload) {
-        return ((long) type << TYPE_SHIFT) | flags | payload;
     }
 
     /**
@@ -1238,7 +999,7 @@ public class USDCLayerWriter extends USDLayerWriter {
      * @return representation.
      */
     private long tokenRep(final String text) {
-        return rep(T_TOKEN, INLINED_BIT, token(text));
+        return USDCValueRep.of(USDCValueRep.TYPE_TOKEN, USDCValueRep.INLINED_BIT, token(text));
     }
 
     /**
@@ -1251,11 +1012,12 @@ public class USDCLayerWriter extends USDLayerWriter {
     private long doubleRep(final double value) throws IOException {
         final var asFloat = (float) value;
         if ((double) asFloat == value) {
-            return rep(T_DOUBLE, INLINED_BIT, Float.floatToRawIntBits(asFloat) & INT_MASK);
+            return USDCValueRep.of(USDCValueRep.TYPE_DOUBLE, USDCValueRep.INLINED_BIT,
+                    Float.floatToRawIntBits(asFloat) & INT_MASK);
         }
         scratch.clear();
         scratch.putDouble(value);
-        return outOfLine(T_DOUBLE, false);
+        return outOfLine(USDCValueRep.TYPE_DOUBLE, false);
     }
 
     /**
@@ -1275,7 +1037,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         }
         final var start = array ? align() : position();
         putBytes(scratch.array(), 0, length);
-        final var result = rep(type, array ? ARRAY_BIT : 0L, start);
+        final var result = USDCValueRep.of(type, array ? USDCValueRep.ARRAY_BIT : 0L, start);
         outOfLineValues.put(key, result);
         return result;
     }
@@ -1345,7 +1107,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         for (var i = 0; i < indices.size(); i++) {
             scratch.putInt(indices.get(i));
         }
-        return outOfLine(T_TOKEN_VECTOR, false);
+        return outOfLine(USDCValueRep.TYPE_TOKEN_VECTOR, false);
     }
 
     /**
@@ -1361,7 +1123,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         for (var i = 0; i < indices.size(); i++) {
             putInt(indices.get(i));
         }
-        return rep(T_TOKEN_VECTOR, 0L, start);
+        return USDCValueRep.of(USDCValueRep.TYPE_TOKEN_VECTOR, 0L, start);
     }
 
     /**
@@ -1571,7 +1333,8 @@ public class USDCLayerWriter extends USDLayerWriter {
         final var set = new IntList();
         set.add(field(F_CUSTOM, FALSE_REP));
         set.add(field(F_TYPE_NAME, tokenRep(type)));
-        set.add(field(F_VARIABILITY, rep(T_VARIABILITY, INLINED_BIT, uniform ? 1L : 0L)));
+        set.add(field(F_VARIABILITY,
+                USDCValueRep.of(USDCValueRep.TYPE_VARIABILITY, USDCValueRep.INLINED_BIT, uniform ? 1L : 0L)));
         if (value != -1L) {
             set.add(field(F_DEFAULT, value));
         }
@@ -1581,7 +1344,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         if (connections != null) {
             set.add(field(F_CONNECTION_PATHS, connections));
         }
-        addSpec(node, SPEC_ATTRIBUTE, set);
+        addSpec(node, USDCStructure.SPEC_ATTRIBUTE, set);
     }
 
     /**
@@ -1598,7 +1361,7 @@ public class USDCLayerWriter extends USDLayerWriter {
     private long rawArray(final int type, final long count, final long bytes, final DataWriter data)
             throws IOException {
         if (count == 0) {
-            return rep(type, ARRAY_BIT, 0L);
+            return USDCValueRep.of(type, USDCValueRep.ARRAY_BIT, 0L);
         }
         final var start = align();
         putLong(count);
@@ -1607,7 +1370,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         if (position() - before != bytes) {
             throw new IllegalStateException(WRONG_SIZE);
         }
-        return rep(type, ARRAY_BIT, start);
+        return USDCValueRep.of(type, USDCValueRep.ARRAY_BIT, start);
     }
 
     /**
@@ -1627,7 +1390,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         if (position() - start != 2L * LONG_BYTES + size) {
             throw new IllegalStateException(WRONG_SIZE);
         }
-        return rep(T_INT, ARRAY_BIT | COMPRESSED_BIT, start);
+        return USDCValueRep.of(USDCValueRep.TYPE_INT, USDCValueRep.ARRAY_BIT | USDCValueRep.COMPRESSED_BIT, start);
     }
 
     /**
@@ -1662,51 +1425,55 @@ public class USDCLayerWriter extends USDLayerWriter {
                 if (!(value instanceof Boolean flag)) {
                     throw new IllegalArgumentException(BAD_VALUE + type);
                 }
-                yield rep(T_BOOL, INLINED_BIT, flag ? 1L : 0L);
+                yield USDCValueRep.of(USDCValueRep.TYPE_BOOL, USDCValueRep.INLINED_BIT, flag ? 1L : 0L);
             }
             case UCHAR -> {
                 final var number = integerOf(value, type);
                 if (number < 0 || number > MAX_UNSIGNED_BYTE) {
                     throw new IllegalArgumentException(BAD_VALUE + type);
                 }
-                yield rep(T_UCHAR, INLINED_BIT, number);
+                yield USDCValueRep.of(USDCValueRep.TYPE_UCHAR, USDCValueRep.INLINED_BIT, number);
             }
             case INT -> {
                 final var number = integerOf(value, type);
                 if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) {
                     throw new IllegalArgumentException(BAD_VALUE + type);
                 }
-                yield rep(T_INT, INLINED_BIT, number & INT_MASK);
+                yield USDCValueRep.of(USDCValueRep.TYPE_INT, USDCValueRep.INLINED_BIT, number & INT_MASK);
             }
             case UINT -> {
                 final var number = integerOf(value, type);
                 if (number < 0 || number > INT_MASK) {
                     throw new IllegalArgumentException(BAD_VALUE + type);
                 }
-                yield rep(T_UINT, INLINED_BIT, number);
+                yield USDCValueRep.of(USDCValueRep.TYPE_UINT, USDCValueRep.INLINED_BIT, number);
             }
-            case INT64 -> wideInteger(T_INT64, integerOf(value, type), Integer.MIN_VALUE, Integer.MAX_VALUE);
+            case INT64 -> wideInteger(USDCValueRep.TYPE_INT64, integerOf(value, type), Integer.MIN_VALUE,
+                    Integer.MAX_VALUE);
             case UINT64 -> {
                 final var number = integerOf(value, type);
                 if (number < 0) {
                     throw new IllegalArgumentException(BAD_VALUE + type);
                 }
-                yield wideInteger(T_UINT64, number, 0L, INT_MASK);
+                yield wideInteger(USDCValueRep.TYPE_UINT64, number, 0L, INT_MASK);
             }
             case FLOAT_SCALAR -> {
                 final var number = numberOf(value, type);
                 final var asFloat = (float) number;
                 checkFinite(asFloat);
-                yield rep(T_FLOAT, INLINED_BIT, Float.floatToRawIntBits(asFloat) & INT_MASK);
+                yield USDCValueRep.of(USDCValueRep.TYPE_FLOAT, USDCValueRep.INLINED_BIT,
+                        Float.floatToRawIntBits(asFloat) & INT_MASK);
             }
             case DOUBLE_SCALAR -> {
                 final var number = numberOf(value, type);
                 checkFinite(number);
                 yield doubleRep(number);
             }
-            case STRING -> rep(T_STRING, INLINED_BIT, string(textOf(value, type)));
+            case STRING -> USDCValueRep.of(USDCValueRep.TYPE_STRING, USDCValueRep.INLINED_BIT,
+                    string(textOf(value, type)));
             case TOKEN -> tokenRep(textOf(value, type));
-            case ASSET -> rep(T_ASSET, INLINED_BIT, token(textOf(value, type)));
+            case ASSET -> USDCValueRep.of(USDCValueRep.TYPE_ASSET, USDCValueRep.INLINED_BIT,
+                    token(textOf(value, type)));
             case FLOAT, DOUBLE -> packTuple(info, value, type);
             case INT_TUPLE -> throw new IllegalArgumentException(UNSUPPORTED_TYPE + type);
         };
@@ -1724,7 +1491,7 @@ public class USDCLayerWriter extends USDLayerWriter {
      */
     private long wideInteger(final int type, final long value, final long min, final long max) throws IOException {
         if (value >= min && value <= max) {
-            return rep(type, INLINED_BIT, value & INT_MASK);
+            return USDCValueRep.of(type, USDCValueRep.INLINED_BIT, value & INT_MASK);
         }
         scratch.clear();
         scratch.putLong(value);
@@ -1751,7 +1518,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         }
         final var inline = inlineTuple(info, components);
         if (inline >= 0) {
-            return rep(info.type(), INLINED_BIT, inline);
+            return USDCValueRep.of(info.type(), USDCValueRep.INLINED_BIT, inline);
         }
         scratch.clear();
         for (final var component : components) {
@@ -1768,7 +1535,7 @@ public class USDCLayerWriter extends USDLayerWriter {
      * @return the payload, or -1 when the value cannot be inlined.
      */
     private static long inlineTuple(final TypeInfo info, final double[] components) {
-        final var matrix = info.type() >= T_MATRIX2D && info.type() <= T_MATRIX4D;
+        final var matrix = info.type() >= USDCValueRep.TYPE_MATRIX2D && info.type() <= USDCValueRep.TYPE_MATRIX4D;
         final var dimension = matrix ? (int) Math.round(Math.sqrt(components.length)) : components.length;
         var payload = 0L;
         for (var i = 0; i < dimension; i++) {
@@ -1895,7 +1662,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         final var bytes = arrayBytes(info, value, type);
         final var count = bytes.length / elementBytes(info);
         if (count == 0) {
-            return rep(info.type(), ARRAY_BIT, 0L);
+            return USDCValueRep.of(info.type(), USDCValueRep.ARRAY_BIT, 0L);
         }
         if (bytes.length > DEDUP_LIMIT) {
             return rawArray(info.type(), count, bytes.length, () -> putBytes(bytes, 0, bytes.length));
@@ -2153,12 +1920,14 @@ public class USDCLayerWriter extends USDLayerWriter {
      * @throws IOException if the file cannot be written.
      */
     private void writeTableOfContents() throws IOException {
-        final var names = new String[]{S_TOKENS, S_STRINGS, S_FIELDS, S_FIELDSETS, S_PATHS, S_SPECS};
+        final var names = new String[]{USDCStructure.SECTION_TOKENS, USDCStructure.SECTION_STRINGS,
+            USDCStructure.SECTION_FIELDS, USDCStructure.SECTION_FIELDSETS, USDCStructure.SECTION_PATHS,
+            USDCStructure.SECTION_SPECS};
         putLong(names.length);
         for (var i = 0; i < names.length; i++) {
             final var name = names[i].getBytes(StandardCharsets.US_ASCII);
             putBytes(name, 0, name.length);
-            putZeros(SECTION_NAME_BYTES - name.length);
+            putZeros(USDCStructure.SECTION_NAME_BYTES - name.length);
             putLong(sections.get(i)[0]);
             putLong(sections.get(i)[1]);
         }
@@ -2190,41 +1959,41 @@ public class USDCLayerWriter extends USDLayerWriter {
      */
     private static Map<String, TypeInfo> types() {
         final var map = new HashMap<String, TypeInfo>();
-        map.put("bool", new TypeInfo(T_BOOL, 1, Kind.BOOL));
-        map.put("uchar", new TypeInfo(T_UCHAR, 1, Kind.UCHAR));
-        map.put("int", new TypeInfo(T_INT, 1, Kind.INT));
-        map.put("uint", new TypeInfo(T_UINT, 1, Kind.UINT));
-        map.put("int64", new TypeInfo(T_INT64, 1, Kind.INT64));
-        map.put("uint64", new TypeInfo(T_UINT64, 1, Kind.UINT64));
-        map.put("float", new TypeInfo(T_FLOAT, 1, Kind.FLOAT_SCALAR));
-        map.put("double", new TypeInfo(T_DOUBLE, 1, Kind.DOUBLE_SCALAR));
-        map.put("string", new TypeInfo(T_STRING, 1, Kind.STRING));
-        map.put("token", new TypeInfo(T_TOKEN, 1, Kind.TOKEN));
-        map.put("asset", new TypeInfo(T_ASSET, 1, Kind.ASSET));
-        map.put("matrix2d", new TypeInfo(T_MATRIX2D, TUPLE_4, Kind.DOUBLE));
-        map.put("matrix3d", new TypeInfo(T_MATRIX3D, MATRIX_3_SIZE, Kind.DOUBLE));
-        map.put("matrix4d", new TypeInfo(T_MATRIX4D, MATRIX_4_SIZE, Kind.DOUBLE));
+        map.put("bool", new TypeInfo(USDCValueRep.TYPE_BOOL, 1, Kind.BOOL));
+        map.put("uchar", new TypeInfo(USDCValueRep.TYPE_UCHAR, 1, Kind.UCHAR));
+        map.put("int", new TypeInfo(USDCValueRep.TYPE_INT, 1, Kind.INT));
+        map.put("uint", new TypeInfo(USDCValueRep.TYPE_UINT, 1, Kind.UINT));
+        map.put("int64", new TypeInfo(USDCValueRep.TYPE_INT64, 1, Kind.INT64));
+        map.put("uint64", new TypeInfo(USDCValueRep.TYPE_UINT64, 1, Kind.UINT64));
+        map.put("float", new TypeInfo(USDCValueRep.TYPE_FLOAT, 1, Kind.FLOAT_SCALAR));
+        map.put("double", new TypeInfo(USDCValueRep.TYPE_DOUBLE, 1, Kind.DOUBLE_SCALAR));
+        map.put("string", new TypeInfo(USDCValueRep.TYPE_STRING, 1, Kind.STRING));
+        map.put("token", new TypeInfo(USDCValueRep.TYPE_TOKEN, 1, Kind.TOKEN));
+        map.put("asset", new TypeInfo(USDCValueRep.TYPE_ASSET, 1, Kind.ASSET));
+        map.put("matrix2d", new TypeInfo(USDCValueRep.TYPE_MATRIX2D, TUPLE_4, Kind.DOUBLE));
+        map.put("matrix3d", new TypeInfo(USDCValueRep.TYPE_MATRIX3D, MATRIX_3_SIZE, Kind.DOUBLE));
+        map.put("matrix4d", new TypeInfo(USDCValueRep.TYPE_MATRIX4D, MATRIX_4_SIZE, Kind.DOUBLE));
         for (final var name : new String[]{"float2", "texCoord2f"}) {
-            map.put(name, new TypeInfo(T_VEC2F, 2, Kind.FLOAT));
+            map.put(name, new TypeInfo(USDCValueRep.TYPE_VEC2F, 2, Kind.FLOAT));
         }
         for (final var name : new String[]{"float3", "color3f", "point3f", "normal3f", "vector3f", "texCoord3f"}) {
-            map.put(name, new TypeInfo(T_VEC3F, TUPLE_3, Kind.FLOAT));
+            map.put(name, new TypeInfo(USDCValueRep.TYPE_VEC3F, TUPLE_3, Kind.FLOAT));
         }
         for (final var name : new String[]{"float4", "color4f"}) {
-            map.put(name, new TypeInfo(T_VEC4F, TUPLE_4, Kind.FLOAT));
+            map.put(name, new TypeInfo(USDCValueRep.TYPE_VEC4F, TUPLE_4, Kind.FLOAT));
         }
         for (final var name : new String[]{"double2", "texCoord2d"}) {
-            map.put(name, new TypeInfo(T_VEC2D, 2, Kind.DOUBLE));
+            map.put(name, new TypeInfo(USDCValueRep.TYPE_VEC2D, 2, Kind.DOUBLE));
         }
         for (final var name : new String[]{"double3", "color3d", "point3d", "normal3d", "vector3d", "texCoord3d"}) {
-            map.put(name, new TypeInfo(T_VEC3D, TUPLE_3, Kind.DOUBLE));
+            map.put(name, new TypeInfo(USDCValueRep.TYPE_VEC3D, TUPLE_3, Kind.DOUBLE));
         }
         for (final var name : new String[]{"double4", "color4d"}) {
-            map.put(name, new TypeInfo(T_VEC4D, TUPLE_4, Kind.DOUBLE));
+            map.put(name, new TypeInfo(USDCValueRep.TYPE_VEC4D, TUPLE_4, Kind.DOUBLE));
         }
-        map.put("int2", new TypeInfo(T_VEC2I, 2, Kind.INT_TUPLE));
-        map.put("int3", new TypeInfo(T_VEC3I, TUPLE_3, Kind.INT_TUPLE));
-        map.put("int4", new TypeInfo(T_VEC4I, TUPLE_4, Kind.INT_TUPLE));
+        map.put("int2", new TypeInfo(USDCValueRep.TYPE_VEC2I, 2, Kind.INT_TUPLE));
+        map.put("int3", new TypeInfo(USDCValueRep.TYPE_VEC3I, TUPLE_3, Kind.INT_TUPLE));
+        map.put("int4", new TypeInfo(USDCValueRep.TYPE_VEC4I, TUPLE_4, Kind.INT_TUPLE));
         return map;
     }
 

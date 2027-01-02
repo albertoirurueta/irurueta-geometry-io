@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `USDZReader` reads binary (USDC, crate) layers, versions 0.7.0 to 0.12.0, plain (`.usdc`, `.usd`) or as the root layer
+  of a USDZ package, static and animated, with the same chunks and scene as the equivalent USDA layer, bounded memory and
+  files over 2 GB. A `float` or `half` written by hand in text with more digits than its type holds, and the sign of zero,
+  can differ from text. Splines, array edits and animation blocks fail only where time samples are read. Binary layers have
+  extra limits: `max(16M, bytes of the layer)` numbers kept in the heap, 4096 fields for each prim or property,
+  1048576 characters for each path, and a structure that needs over half of the maximum heap is rejected. An array that
+  several prims or time samples share is staged to disk once. Not verified: an array of several LZ4 chunks written by
+  OpenUSD. The public API and `pom.xml` do not change. See `format-usdz.adoc`.
 - Vertex animations: `USDZReader` reads, with animated reading, the time samples of `points` and `normals` as
   `VertexAnimation` (new types `VertexAnimation`, `VertexAnimationBinding`, `VertexFrames` and `ChunkVertexAnimator`),
   held in the heap up to a limit and otherwise played from a temporary file through a cache of bounded size. `Scene` is
@@ -16,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   from disk with faces in random order reads the pages of which a chunk uses little from a memory map, outside the
   heap, so the time of a frame does not grow with the square of the mesh (except on Windows, where the file is not
   mapped).
-- USD animation and UsdSkel: `USDZReader` is an `AnimatableReader` for text layers (also inside USDZ). With animated
+- USD animation and UsdSkel: `USDZReader` is an `AnimatableReader` (plain layers and USDZ). With animated
   reading enabled it gives the node hierarchy, the time samples of transforms, cameras, visibility and material colours,
   and the skeletons and blend shapes of UsdSkel as skins and morph targets, with the limits of influences, joints and
   vertices. Time samples of topology and primvars, `dualQuaternion` skinning and a few other constructs are rejected, and in-between
@@ -25,7 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (triangulated), every primvar interpolation, indexed primvars, `leftHanded` meshes, the translate, scale, rotate, orient
   and transform operations of `xformOpOrder` (with `!invert!` and `!resetXformStack!`) and material `GeomSubset` children.
   Memory stays bounded and files of `USDZWriter` give the same chunks as before. Subdivision surfaces are read as their
-  control mesh, material bindings are not inherited from ancestors and `holeIndices` are ignored. USDC and composition
+  control mesh, material bindings are not inherited from ancestors and `holeIndices` are ignored. Composition
   arcs are still rejected. No public API change and no new dependency.
 - COLLADA animation: `COLLADAReader` is an `AnimatableReader`. With animated reading enabled it gives the node hierarchy
   with each local transform as its list of operations, node animations and animation clips, cameras and animated material
@@ -120,7 +128,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `metersPerUnit` and the up axis are only declared (`setMetersPerUnit`, `setUpAxis`; coordinates are never scaled or
   rotated), and `setWidth` sets the width of points and lines. `faceVertexIndices` is written compressed in USDC layers (up
   to 4M elements). A package over 4 GiB or 65535 files fails with a clear error (USD has no ZIP64); a plain layer has no
-  limit. `USDZReader` rejects USDC layers, references, variants, time samples and non-triangular faces with a clear error.
+  limit. `USDZReader` rejects references and variants with a clear error.
   `GeometryReader.create(File)` recognises USD by content and by the `.usdz`, `.usda`, `.usdc` and
   `.usd` extensions. The files pass `usdchecker --arkit --strict` and import in `usd-core` and Blender; AR Quick Look was not
   checked (manual check pending). No new dependency.
@@ -358,6 +366,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A skin whose bind transforms give inverse bind matrices that are not finite now fails to read a USD layer (USDA or
+  USDC) with a `GeometryDataException`.
 - `COLLADAReader` places a node with a `<lookat>` with the matrix from camera to parent. It used the inverse matrix, so
   static and animated results of files with a `lookat` change.
 - `GLTFReader` did not recognise the fallback buffer nor the required extension of `KHR_meshopt_compression` as

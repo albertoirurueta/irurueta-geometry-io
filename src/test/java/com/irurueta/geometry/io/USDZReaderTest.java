@@ -64,6 +64,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -299,6 +300,36 @@ class USDZReaderTest {
      * Prefix of the names of the temporary files of the staged data.
      */
     private static final String TEMPORARY_PREFIX = "irurueta-json-";
+
+    /**
+     * Number of bytes of the header of a binary layer.
+     */
+    private static final int CRATE_HEADER = 88;
+
+    /**
+     * Position of the minor number of the version in a binary layer.
+     */
+    private static final int CRATE_MINOR_POSITION = 9;
+
+    /**
+     * Minor number of a version that is not accepted.
+     */
+    private static final byte UNSUPPORTED_MINOR = 13;
+
+    /**
+     * Progress when the layer has been staged.
+     */
+    private static final float HALF = 0.5f;
+
+    /**
+     * Number of components of a color without alpha.
+     */
+    private static final int RGB = 3;
+
+    /**
+     * Number of chunks of the source with several primitives.
+     */
+    private static final int PRIMITIVE_CHUNKS = 3;
 
     /**
      * Start of a layer written by hand.
@@ -1060,7 +1091,7 @@ class USDZReaderTest {
     }
 
     /**
-     * Checks that text layers and packages with a text layer are valid and that other files are not, without locking
+     * Checks that text and binary layers, plain or in a package, are valid and that other files are not, without locking
      * the reader.
      *
      * @throws Exception never happens.
@@ -1074,13 +1105,13 @@ class USDZReaderTest {
         final var text = layer("a.txt", "hello world");
         final var notLayer = zip("c.usdz", "readme.txt", "hello");
 
-        for (final var expected : List.of(plain, packaged)) {
+        for (final var expected : List.of(plain, packaged, crate, packagedCrate)) {
             try (var reader = new USDZReader(expected)) {
                 assertTrue(reader.isValidFile());
                 assertFalse(reader.isLocked());
             }
         }
-        for (final var rejected : List.of(crate, packagedCrate, text, notLayer)) {
+        for (final var rejected : List.of(text, notLayer)) {
             try (var reader = new USDZReader(rejected)) {
                 assertFalse(reader.isValidFile());
             }
@@ -1149,12 +1180,12 @@ class USDZReaderTest {
     }
 
     /**
-     * Checks that a USDC layer, plain or in a package, is detected but fails clearly.
+     * Checks that a USDC layer, plain or in a package, is detected and read.
      *
      * @throws Exception never happens.
      */
     @Test
-    void read_whenUsdcLayer_failsSayingItCannotBeRead() throws Exception {
+    void read_whenUsdcLayer_returnsItsChunks() throws Exception {
         final var before = temporaryFiles();
 
         for (final var file : List.of(write(triangleSource(), "a.usdc", USDLayerEncoding.USDC, false),
@@ -1162,15 +1193,235 @@ class USDZReaderTest {
             assertEquals(GeometryFormat.USDZ, GeometryFormatDetector.detect(file));
             try (var reader = GeometryReader.create(file, null)) {
                 assertTrue(reader instanceof USDZReader);
-                assertFalse(reader.isValidFile());
 
-                final var e = assertThrows(GeometryDataException.class, reader::read);
+                final var chunks = readAll(reader);
 
-                assertTrue(e.getMessage().contains("USDC"));
+                assertEquals(1, chunks.size());
+                assertArrayEquals(triangle(0.0f).getVerticesCoordinatesData(),
+                        chunks.getFirst().getVerticesCoordinatesData());
                 assertFalse(reader.isLocked());
             }
         }
         assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that a binary layer with a mesh with every attribute, points and lines gives the chunks of its text, both
+     * plain and packaged.
+     *
+     * @param packaged true to write packages.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenUsdcLayerOfTheWriter_givesTheChunksOfItsUsda(final boolean packaged) throws Exception {
+        final var extension = packaged ? ".usdz" : "";
+        final var text = write(severalPrimitivesSource(), "text" + (packaged ? extension : ".usda"),
+                USDLayerEncoding.USDA, packaged);
+        final var crate = write(severalPrimitivesSource(), "crate" + (packaged ? extension : ".usdc"),
+                USDLayerEncoding.USDC, packaged);
+
+        final List<DataChunk> expected;
+        final List<DataChunk> actual;
+        try (var textReader = new USDZReader(text); var crateReader = new USDZReader(crate)) {
+            expected = readAll(textReader);
+            actual = readAll(crateReader);
+        }
+
+        assertEquals(PRIMITIVE_CHUNKS, expected.size());
+        assertSameChunks(expected, actual);
+    }
+
+    /**
+     * Checks that the materials and images of a binary layer are those of its text.
+     *
+     * @param packaged true to write a package.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenUsdcLayerWithTextures_deliversMaterialsAndImages(final boolean packaged) throws Exception {
+        final var text = texturedFile(packaged);
+        final var crate = texturedCrateFile(packaged);
+        final var image = Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath());
+        final var delivered = tempDir.resolve("delivered" + packaged + ".jpg").toFile();
+        final var listener = mock(USDZReaderListener.class);
+        doReturn(delivered).when(listener).onTextureReceived(any(), anyInt(), anyInt(), anyInt());
+        doReturn(true).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
+
+        final List<DataChunk> expected;
+        final List<DataChunk> actual;
+        try (var textReader = new USDZReader(text); var crateReader = new USDZReader(crate, listener)) {
+            expected = readAll(textReader);
+            actual = readAll(crateReader);
+        }
+
+        assertSameChunks(expected, actual);
+        assertArrayEquals(image, Files.readAllBytes(delivered.toPath()));
+    }
+
+    /**
+     * Checks that an animated reading of a binary layer with a skin or a vertex animation, whose joint weights and
+     * frames are float arrays, gives the chunks of its text.
+     *
+     * @param name name of the fixtures, without prefix and extension.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"skinned-morphed", "vertex-animation"})
+    void read_whenAnimatedUsdcLayer_givesTheChunksOfItsUsda(final String name) throws Exception {
+        try (var textReader = new USDZReader(TestFiles.get("usd/authored-" + name + ".usda"));
+             var crateReader = new USDZReader(TestFiles.get("usd/usdcat-" + name + ".usdc"))) {
+            textReader.setAnimationEnabled(true);
+            crateReader.setAnimationEnabled(true);
+
+            final var expected = readAll(textReader);
+            final var actual = readAll(crateReader);
+
+            assertSameChunks(expected, actual);
+            for (var i = 0; i < expected.size(); i++) {
+                assertArrayEquals(expected.get(i).getJointWeightsData(), actual.get(i).getJointWeightsData());
+                assertArrayEquals(expected.get(i).getJointIndicesData(), actual.get(i).getJointIndicesData());
+            }
+            try (var expectedScene = textReader.getScene(); var actualScene = crateReader.getScene()) {
+                if (!expectedScene.getVertexAnimations().isEmpty()) {
+                    final var duration = expectedScene.getAnimations().getFirst().getDuration();
+                    assertSamePlayback(expected, actual, duration);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that a package whose binary root layer is deflated is read, leaving no temporary files.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenDeflatedUsdcRoot_readsItAndDeletesTheCopy() throws Exception {
+        final var plain = write(triangleSource(), "a.usdc", USDLayerEncoding.USDC, false);
+        final var deflated = deflated("deflated.usdz", "a.usdc", Files.readAllBytes(plain.toPath()));
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(deflated)) {
+            assertTrue(reader.isValidFile());
+            final var chunks = readAll(reader);
+
+            assertArrayEquals(triangle(0.0f).getVerticesCoordinatesData(),
+                    chunks.getFirst().getVerticesCoordinatesData());
+        }
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that the encoding is told by the first bytes, whatever the extension.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenExtensionDoesNotMatchTheEncoding_readsByItsContent() throws Exception {
+        final var crate = write(triangleSource(), "a.usdc", USDLayerEncoding.USDC, false);
+        final var text = write(triangleSource(), "b.usda", USDLayerEncoding.USDA, false);
+        final var bytes = Files.readAllBytes(crate.toPath());
+        final var files = List.of(
+                Files.copy(crate.toPath(), tempDir.resolve("crate.usda")).toFile(),
+                Files.copy(text.toPath(), tempDir.resolve("text.usdc")).toFile(),
+                deflated("crate.usdz", "root.usda", bytes),
+                deflated("text.usdz", "root.usdc", Files.readAllBytes(text.toPath())));
+
+        for (final var file : files) {
+            try (var reader = new USDZReader(file)) {
+                assertTrue(reader.isValidFile());
+                assertEquals(1, readAll(reader).size());
+            }
+        }
+    }
+
+    /**
+     * Checks that a binary layer of a version that is not accepted, or shorter than its header, is not valid, that
+     * reading it says why, and that nothing is left behind.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenUsdcHeaderNotAccepted_isNotValidAndFails() throws Exception {
+        final var bytes = Files.readAllBytes(
+                write(triangleSource(), "a.usdc", USDLayerEncoding.USDC, false).toPath());
+        final var truncated = tempDir.resolve("truncated.usdc");
+        Files.write(truncated, Arrays.copyOf(bytes, CRATE_HEADER - 1));
+        bytes[CRATE_MINOR_POSITION] = UNSUPPORTED_MINOR;
+        final var newer = tempDir.resolve("newer.usdc");
+        Files.write(newer, bytes);
+        final var before = temporaryFiles();
+
+        for (final var file : List.of(truncated.toFile(), newer.toFile(),
+                deflated("newer.usdz", "newer.usdc", bytes))) {
+            try (var reader = new USDZReader(file)) {
+                assertFalse(reader.isValidFile());
+
+                assertThrows(GeometryDataException.class, reader::read);
+
+                assertFalse(reader.isLocked());
+                assertFalse(reader.hasTemporaryFiles());
+            }
+        }
+        try (var reader = new USDZReader(newer.toFile())) {
+            final var e = assertThrows(GeometryDataException.class, reader::read);
+            assertTrue(e.getMessage().contains("0.13.0"));
+        }
+        assertEquals(before, temporaryFiles());
+    }
+
+    /**
+     * Checks that the progress of a binary layer grows from 0 to the end without going back.
+     *
+     * @param animation true to read with animation.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenUsdcLayer_notifiesGrowingProgress(final boolean animation) throws Exception {
+        final var crate = write(severalPrimitivesSource(), "a.usdz", USDLayerEncoding.USDC, true);
+        final var listener = mock(GeometryReaderListener.class);
+        final var progress = new ArrayList<Float>();
+        doAnswer(invocation -> progress.add(invocation.getArgument(1)))
+                .when(listener).onReadProgressChange(any(), anyFloat());
+
+        try (var reader = new USDZReader(crate, listener)) {
+            reader.setAnimationEnabled(animation);
+            readAll(reader);
+        }
+
+        assertEquals(progress.stream().sorted().toList(), progress);
+        assertTrue(progress.getFirst() > 0.0f && progress.getFirst() <= HALF);
+        assertTrue(progress.contains(HALF));
+        assertEquals(1.0f, progress.getLast());
+    }
+
+    /**
+     * Checks that a binary layer can be read twice, that closing an unfinished reading deletes the temporary files and
+     * that the file can be deleted afterwards.
+     *
+     * @param packaged true to write a package.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void read_whenUsdcLayerReadAgainAndClosed_releasesEverything(final boolean packaged) throws Exception {
+        final var crate = write(severalPrimitivesSource(), packaged ? "a.usdz" : "a.usdc", USDLayerEncoding.USDC,
+                packaged);
+        final var before = temporaryFiles();
+
+        try (var reader = new USDZReader(crate)) {
+            assertEquals(PRIMITIVE_CHUNKS, readAll(reader).size());
+            final var iterator = reader.read();
+            iterator.next();
+            assertTrue(reader.hasTemporaryFiles());
+        }
+
+        assertEquals(before, temporaryFiles());
+        Files.delete(crate.toPath());
+        assertFalse(crate.exists());
     }
 
     /**
@@ -4014,6 +4265,66 @@ class USDZReaderTest {
     }
 
     /**
+     * Creates a source with a mesh with normals, texture coordinates, colors and another float attribute, a cloud of
+     * points and some lines.
+     *
+     * @return source.
+     * @throws Exception never happens.
+     */
+    private static GeometryReader severalPrimitivesSource() throws Exception {
+        final var mesh = triangle(0.0f);
+        mesh.setNormalsData(new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1});
+        mesh.setTextureCoordinatesData(new float[]{0, 0, 0.1f, 0, 0, 0.7f});
+        mesh.setColorData(new short[]{10, 20, 30, 40, 50, 60, 70, 80, 90});
+        mesh.setColorComponents(RGB);
+        mesh.addVertexAttribute(new VertexAttribute("weight", 1, new float[]{0.1f, 0.2f, 0.3f}));
+
+        final var points = new DataChunk();
+        points.setVerticesCoordinatesData(new float[]{0.1f, 0.2f, 0.3f, 1, 2, 3});
+        points.setPrimitiveType(PrimitiveType.POINTS);
+
+        final var lines = new DataChunk();
+        lines.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0});
+        lines.setIndicesData(new int[]{0, 1, 1, 2});
+        lines.setPrimitiveType(PrimitiveType.LINES);
+        return sourceOf(mesh, points, lines);
+    }
+
+    /**
+     * Checks that two readings gave the same chunks.
+     *
+     * @param expected chunks of one reading.
+     * @param actual   chunks of the other one.
+     */
+    private static void assertSameChunks(final List<DataChunk> expected, final List<DataChunk> actual) {
+        assertEquals(expected.size(), actual.size());
+        for (var i = 0; i < expected.size(); i++) {
+            final var first = expected.get(i);
+            final var second = actual.get(i);
+            assertEquals(first.getPrimitiveType(), second.getPrimitiveType());
+            assertArrayEquals(first.getVerticesCoordinatesData(), second.getVerticesCoordinatesData());
+            assertArrayEquals(first.getNormalsData(), second.getNormalsData());
+            assertArrayEquals(first.getTextureCoordinatesData(), second.getTextureCoordinatesData());
+            assertArrayEquals(first.getColorData(), second.getColorData());
+            assertArrayEquals(first.getIndicesData(), second.getIndicesData());
+            assertEquals(first.getMaterial() == null, second.getMaterial() == null);
+            if (first.getMaterial() != null) {
+                assertEquals(first.getMaterial().getId(), second.getMaterial().getId());
+                assertEquals(first.getMaterial().getDiffuseRedColor(), second.getMaterial().getDiffuseRedColor());
+            }
+            assertEquals(first.getVertexAttributes().size(), second.getVertexAttributes().size());
+            for (var j = 0; j < first.getVertexAttributes().size(); j++) {
+                final var attribute = first.getVertexAttributes().get(j);
+                final var other = second.getVertexAttributes().get(j);
+                assertEquals(attribute.getName(), other.getName());
+                assertArrayEquals(attribute.getValues(), other.getValues());
+            }
+            assertEquals(first.getMinX(), second.getMinX());
+            assertEquals(first.getMaxZ(), second.getMaxZ());
+        }
+    }
+
+    /**
      * Writes a layer with several triangles.
      *
      * @return file.
@@ -4263,6 +4574,45 @@ class USDZReaderTest {
             writer.write();
         }
         return target;
+    }
+
+    /**
+     * Writes the OBJ file with materials and textures with {@link USDZWriter} as a binary layer.
+     *
+     * @param packaged true to write a package, false to write a plain layer with the image next to it.
+     * @return file.
+     * @throws Exception if writing fails.
+     */
+    private File texturedCrateFile(final boolean packaged) throws Exception {
+        final var folder = tempDir.resolve("textured" + packaged);
+        final var out = Files.createDirectories(tempDir.resolve("crate" + packaged));
+        final var target = out.resolve(packaged ? "textured.usdz" : "textured.usdc").toFile();
+        try (var reader = new OBJReader(folder.resolve(TEXTURED_OBJ).toFile())) {
+            final var writer = new USDZWriter(reader, target);
+            writer.setLayerEncoding(USDLayerEncoding.USDC);
+            writer.setPackaged(packaged);
+            writer.write();
+        }
+        return target;
+    }
+
+    /**
+     * Writes a ZIP file with one deflated entry.
+     *
+     * @param name  name of the file.
+     * @param entry name of the entry.
+     * @param bytes content of the entry.
+     * @return file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File deflated(final String name, final String entry, final byte[] bytes) throws IOException {
+        final var file = tempDir.resolve(name).toFile();
+        try (var out = new ZipOutputStream(Files.newOutputStream(file.toPath()))) {
+            out.putNextEntry(new ZipEntry(entry));
+            out.write(bytes);
+            out.closeEntry();
+        }
+        return file;
     }
 
     /**

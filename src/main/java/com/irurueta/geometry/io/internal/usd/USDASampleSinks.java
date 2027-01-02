@@ -118,6 +118,11 @@ final class USDASampleSinks {
         public void end(final Map<String, Object> metadata) {
             target.accept(samples);
         }
+
+        @Override
+        public boolean isInHeap() {
+            return true;
+        }
     }
 
     /**
@@ -201,7 +206,7 @@ final class USDASampleSinks {
 
         @Override
         public void integer(final long value) {
-            number(value);
+            number((double) value);
         }
 
         @Override
@@ -266,6 +271,11 @@ final class USDASampleSinks {
         public void end(final Map<String, Object> metadata) throws GeometryDataException {
             samples.end();
             target.accept(samples.valuesAt(0));
+        }
+
+        @Override
+        public boolean isInHeap() {
+            return true;
         }
     }
 }

@@ -450,6 +450,23 @@ class USDASceneBuilderTest {
     }
 
     /**
+     * A bind transform with a very small value has an inverse whose product with the geometry bind transform
+     * overflows.
+     */
+    @Test
+    void build_whenInverseBindMatrixIsNotFinite_throwsDataException() {
+        final var text = skinned("", SKINNED_MESH.replace("uniform token[] skel:joints",
+                "matrix4d primvars:skel:geomBindTransform = "
+                        + "((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (10, 0, 0, 1))\n"
+                        + "uniform token[] skel:joints")).replace(IDENTITY + ", " + ABOVE,
+                "((3e-308, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)), " + ABOVE);
+
+        final var e = assertThrows(GeometryDataException.class, () -> build(text));
+
+        assertTrue(e.getMessage().contains("inverse bind matrices of the skin are not finite"), e.getMessage());
+    }
+
+    /**
      * The geometry bind transform is part of the skin, so meshes of the same skeleton share the skin only when they
      * have the same one.
      *

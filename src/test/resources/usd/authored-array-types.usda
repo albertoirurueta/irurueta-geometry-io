@@ -1,0 +1,131 @@
+#usda 1.0
+(
+    doc = "Written by hand for the tests of the crate value readers: arrays of each numeric type, and values inside and outside their representation."
+)
+
+def "Root"
+{
+    custom uint[] uints = [4000000000, 3999999999, 3999999998, 3999999997, 3999999996, 3999999995, 3999999994, 3999999993, 3999999992, 3999999991, 3999999990, 3999999989, 3999999988, 3999999987, 3999999986, 3999999985, 3999999984, 3999999983, 3999999982, 3999999981]
+    custom uint[] uintsShort = [1, 2, 4294967295]
+    custom uint64[] uint64Short = [1, 100000000000]
+    custom int64[] int64Short = [-1, 100000000000]
+    custom int[] intsShort = [-1, 7]
+    custom int[] empty = []
+    custom float[] floatsTenth = [0.1, 1.1, 0.1, 1.1, 0.1, 1.1, 0.1, 1.1, 0.1, 1.1, 0.1, 1.1, 0.1, 1.1, 0.1, 1.1, 0.1, 1.1, 0.1, 1.1]
+    custom half[] halvesRaw = [0.25, 1.25, 2.25, 3.25, 4.25, 5.25, 6.25, 7.25, 8.25, 9.25, 10.25, 11.25, 12.25, 13.25, 14.25, 15.25, 16.25, 17.25, 18.25, 19.25]
+    custom double[] doublesRaw = [0.1, 1.1, 2.1, 3.1, 4.1, 5.1, 6.1, 7.1, 8.1, 9.1, 10.1, 11.1, 12.1, 13.1, 14.1, 15.1, 16.1, 17.1, 18.1, 19.1]
+    custom int2 int2 = (1, -2)
+    custom int2 int2Small = (2, -2)
+    custom int2[] int2s = [(1, -2), (2, -2)]
+    custom int3 int3 = (1, -2, 3)
+    custom int3 int3Small = (3, -3, 1)
+    custom int3[] int3s = [(1, -2, 3), (3, -3, 1)]
+    custom int4 int4 = (1, -2, 3, 100000)
+    custom int4 int4Small = (4, -4, 1, 0)
+    custom int4[] int4s = [(1, -2, 3, 100000), (4, -4, 1, 0)]
+    custom float2 float2 = (0.1, -2.5)
+    custom float2 float2Small = (2, -2)
+    custom float2[] float2s = [(0.1, -2.5), (2, -2)]
+    custom float3 float3 = (0.1, -2.5, 3)
+    custom float3 float3Small = (3, -3, 1)
+    custom float3[] float3s = [(0.1, -2.5, 3), (3, -3, 1)]
+    custom float4 float4 = (0.1, -2.5, 3, 4)
+    custom float4 float4Small = (4, -4, 1, 0)
+    custom float4[] float4s = [(0.1, -2.5, 3, 4), (4, -4, 1, 0)]
+    custom double2 double2 = (0.1, -2.5)
+    custom double2 double2Small = (2, -2)
+    custom double2[] double2s = [(0.1, -2.5), (2, -2)]
+    custom double3 double3 = (0.1, -2.5, 3)
+    custom double3 double3Small = (3, -3, 1)
+    custom double3[] double3s = [(0.1, -2.5, 3), (3, -3, 1)]
+    custom double4 double4 = (0.1, -2.5, 3, 4)
+    custom double4 double4Small = (4, -4, 1, 0)
+    custom double4[] double4s = [(0.1, -2.5, 3, 4), (4, -4, 1, 0)]
+    custom half2 half2 = (1.5, -2)
+    custom half2 half2Small = (2, -2)
+    custom half2[] half2s = [(1.5, -2), (2, -2)]
+    custom half3 half3 = (1.5, -2, 3)
+    custom half3 half3Small = (3, -3, 1)
+    custom half3[] half3s = [(1.5, -2, 3), (3, -3, 1)]
+    custom half4 half4 = (1.5, -2, 3, 4)
+    custom half4 half4Small = (4, -4, 1, 0)
+    custom half4[] half4s = [(1.5, -2, 3, 4), (4, -4, 1, 0)]
+    custom matrix2d m2 = ((0.5, 1.5), (2.5, 3.5))
+    custom matrix2d m2Diagonal = ((1, 0), (0, 2))
+    custom matrix2d[] m2s = [((0.5, 1.5), (2.5, 3.5)), ((1, 0), (0, 2))]
+    custom matrix3d m3 = ((0.5, 1.5, 2.5), (3.5, 4.5, 5.5), (6.5, 7.5, 8.5))
+    custom matrix3d m3Diagonal = ((1, 0, 0), (0, 2, 0), (0, 0, 3))
+    custom matrix3d[] m3s = [((0.5, 1.5, 2.5), (3.5, 4.5, 5.5), (6.5, 7.5, 8.5)), ((1, 0, 0), (0, 2, 0), (0, 0, 3))]
+    custom matrix4d m4 = ((0.5, 1.5, 2.5, 3.5), (4.5, 5.5, 6.5, 7.5), (8.5, 9.5, 10.5, 11.5), (12.5, 13.5, 14.5, 15.5))
+    custom matrix4d m4Diagonal = ((1, 0, 0, 0), (0, 2, 0, 0), (0, 0, 3, 0), (0, 0, 0, 4))
+    custom matrix4d[] m4s = [((0.5, 1.5, 2.5, 3.5), (4.5, 5.5, 6.5, 7.5), (8.5, 9.5, 10.5, 11.5), (12.5, 13.5, 14.5, 15.5)), ((1, 0, 0, 0), (0, 2, 0, 0), (0, 0, 3, 0), (0, 0, 0, 4))]
+    custom quatf[] quatfs = [(1, 2, 3, 4), (0.1, 0, 0, 0)]
+    custom quatf quatfTenth = (0.1, 0.2, 0.3, 0.4)
+    custom float tenth = 0.1
+    custom half halfTenth = 0.0999756
+    custom double big = 100000000000.25
+    custom token tk = "word"
+    custom string text = "some text"
+    custom asset missingAsset = @@
+    custom token[] tokens = ["a", "b"]
+    custom token[] noTokens = []
+    custom bool[] noBools = []
+    custom string[] noStrings = []
+    custom asset[] noAssets = []
+    custom float[] sampled.timeSamples = {
+        0: [1, 2],
+        1: None,
+        2.5: [0.1],
+    }
+    custom int noSamples.timeSamples = {
+    }
+    custom int meta = 1 (
+        permission = private
+        myNumber = 3
+        customData = {
+            bool flag = 1
+            uchar uc = 200
+            uint ui = 4000000000
+            int64 big = 100000000000
+            uint64 ubig = 100000000000
+            half h = 0.5
+            float f = 0.1
+            double d = 0.1
+            double exact = 2.5
+            timecode tc = 2.5
+            string s = "x"
+            token t = "y"
+            float3 v = (1, 2, 3)
+            double3 w = (0.5, 2, 3)
+            quatf q = (1, 2, 3, 4)
+            matrix2d m = ((1, 2), (3, 4))
+            matrix4d identity = ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))
+            int[] ints = [1, 2, 3]
+            float3[] points = [(1, 2, 3)]
+            string[] words = ["a", "b"]
+            token[] tokens = ["c"]
+            asset[] assets = [@d.png@]
+            bool[] bools = [0, 1]
+            dictionary nested = {
+                dictionary deeper = {
+                    int n = 1
+                }
+            }
+        }
+    )
+    rel none = None
+    rel several = [</Root>, </Root.tk>]
+    prepend rel listed = </Root/Child>
+    append rel listed = </Root>
+    delete rel listed = </Root.tk>
+    add rel listed = </Root>
+    float linked.connect = </Root.tk>
+
+    def "Child" (
+        delete apiSchemas = ["D"]
+        prepend apiSchemas = ["P"]
+        append apiSchemas = ["A"]
+    )
+    {
+    }
+}

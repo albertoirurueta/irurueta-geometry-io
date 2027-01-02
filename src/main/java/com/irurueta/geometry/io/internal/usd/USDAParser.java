@@ -16,8 +16,10 @@
 package com.irurueta.geometry.io.internal.usd;
 
 import com.irurueta.geometry.io.GeometryDataException;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,6 +73,12 @@ final class USDAParser {
      * their arrays have no limit of elements, but their text must be well formed.
      */
     static final TimeSampleSink SKIPPED_SAMPLES = new SkippedTimeSampleSink();
+
+    /**
+     * Names of metadata that are not supported.
+     */
+    static final Set<String> UNSUPPORTED_METADATA = Set.of("references", "payload", "inherits", "specializes",
+            "subLayers", "variantSets", "variants", USDAParser.VARIANT_SET);
 
     /**
      * Suffix of the property that holds the connections of an attribute.
@@ -179,12 +187,6 @@ final class USDAParser {
             DELETE);
 
     /**
-     * Names of metadata that are not supported.
-     */
-    private static final Set<String> UNSUPPORTED_METADATA = Set.of("references", "payload", "inherits", "specializes",
-            "subLayers", "variantSets", "variants", VARIANT_SET);
-
-    /**
      * Types whose values are numbers or tuples of numbers.
      */
     private static final Pattern NUMERIC_TYPE = Pattern.compile("(?:u?char|u?int(?:64)?|half|float|double|timecode"
@@ -221,6 +223,25 @@ final class USDAParser {
     USDAParser(final InputStream input, final Handler handler, final int bufferSize) {
         this.tokenizer = new USDATokenizer(input, bufferSize);
         this.handler = handler;
+    }
+
+    /**
+     * Parses a text that only has a value, such as the source text that a binary layer keeps for a value that no
+     * schema registers.
+     *
+     * @param source text of the value.
+     * @return the value, as {@link #parse()} gives it to the handler.
+     * @throws IOException           never, as the text is in memory.
+     * @throws GeometryDataException if the text is not a single value or it is over a limit.
+     */
+    static Object parseSource(final String source) throws IOException, GeometryDataException {
+        final var bytes = source.getBytes(StandardCharsets.UTF_8);
+        final var parser = new USDAParser(new ByteArrayInputStream(bytes), null);
+        final var value = parser.parseValue(0);
+        if (parser.tokenizer.peek() != USDATokenizer.Token.END) {
+            throw parser.unexpected("the end of the value");
+        }
+        return value;
     }
 
     /**
@@ -264,6 +285,17 @@ final class USDAParser {
      */
     long getLine() {
         return tokenizer.getLine();
+    }
+
+    /**
+     * Checks whether the values of a type are numbers.
+     *
+     * @param type type, with {@code []} for arrays.
+     * @return true if they are.
+     */
+    static boolean isNumeric(final String type) {
+        final var length = type.endsWith(ARRAY_SUFFIX) ? type.length() - ARRAY_SUFFIX.length() : type.length();
+        return NUMERIC_TYPE.matcher(type.substring(0, length)).matches();
     }
 
     /**
@@ -901,17 +933,6 @@ final class USDAParser {
     }
 
     /**
-     * Checks whether the values of a type are numbers.
-     *
-     * @param type type, with {@code []} for arrays.
-     * @return true if they are.
-     */
-    private static boolean isNumeric(final String type) {
-        final var length = type.endsWith(ARRAY_SUFFIX) ? type.length() - ARRAY_SUFFIX.length() : type.length();
-        return NUMERIC_TYPE.matcher(type.substring(0, length)).matches();
-    }
-
-    /**
      * Path to a prim or an asset, to tell it from a string.
      *
      * @param path text of the asset path.
@@ -949,12 +970,64 @@ final class USDAParser {
         void number(double value) throws GeometryDataException;
 
         /**
+         * Receives a value that is not an integer and was stored as a {@code float}, which binary layers do. Text has
+         * no such values.
+         * <p>
+         * By default it is converted to {@code double} through its shortest decimal form, as {@code usdcat} writes it,
+         * and given to {@link #number(double)}: the {@code float} nearest to 0.1 is 0.1 in the text of a layer, but
+         * 0.10000000149 if it is just widened, so where the scene keeps a {@code double} both layers give the same
+         * value. Values that are not finite are widened. Receivers that keep a {@code float} override it to take the
+         * value directly, without the cost of the conversion.
+         *
+         * @param value value.
+         * @throws GeometryDataException if the value is not acceptable.
+         */
+        default void number(final float value) throws GeometryDataException {
+            number(Float.isFinite(value) ? Double.parseDouble(Float.toString(value)) : (double) value);
+        }
+
+        /**
          * Called when the array and its metadata have been read. The values of tuples arrive flattened.
          *
          * @param metadata metadata of the attribute, which comes after its value in USDA.
          * @throws GeometryDataException if the array is not acceptable.
          */
         void end(Map<String, Object> metadata) throws GeometryDataException;
+
+        /**
+         * Tells whether the values are kept in the heap, so that their number must be limited. Receivers that give
+         * the values to another one answer what that one answers.
+         *
+         * @return true if they are. By default it is false.
+         */
+        default boolean isInHeap() {
+            return false;
+        }
+
+        /**
+         * Tells where the values of the array that has been received were staged, so that other receivers can
+         * {@link #reuse} them. Binary layers store equal arrays once, and staging one again for each prim or sample
+         * that refers to it would take much more disk than the layer. It is called after the last value and before
+         * {@link #end} or the end of the sample.
+         *
+         * @return what identifies the staged values, whose class tells how they were staged, or null if they are not
+         * staged or are too few to be shared. By default it is null.
+         */
+        default Object staged() {
+            return null;
+        }
+
+        /**
+         * Takes the values of an array that was already staged, instead of receiving them. It is called before any
+         * value.
+         *
+         * @param staged what {@link #staged()} gave, maybe in a receiver of another class, for the same array.
+         * @return true if the values have been taken, so none must be given, or false if they must be given. By
+         * default it is false.
+         */
+        default boolean reuse(final Object staged) {
+            return false;
+        }
     }
 
     /**
@@ -1125,6 +1198,15 @@ final class USDAParser {
         @Override
         public void number(final double value) {
             // ignored
+        }
+
+        /**
+         * {@inheritDoc}
+         * The data is ignored.
+         */
+        @Override
+        public void number(final float value) {
+            // ignored, without the cost of the conversion
         }
 
         /**

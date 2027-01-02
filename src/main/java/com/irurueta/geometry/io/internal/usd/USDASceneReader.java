@@ -23,9 +23,10 @@ import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.PushbackInputStream;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,12 +41,14 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
+import java.util.function.Supplier;
 import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
 
 /**
- * Reads the structure of a USDA layer written by {@link USDALayerWriter} (and the usual layers around that subset) into
- * a {@link USDAModel}, without building chunks: that is done later from the model.
+ * Reads the structure of a USD layer, in text (USDA) or binary (USDC), written by this library (and the usual layers
+ * around that subset) into a {@link USDAModel}, without building chunks: that is done later from the model.
  * <p>
  * It is a handler of {@link USDAParser}. The numeric arrays of {@code Mesh}, {@code Points} and linear
  * {@code BasisCurves} prims ({@code points}, {@code normals}, {@code primvars:normals}, {@code primvars:st},
@@ -92,13 +95,15 @@ import java.util.stream.Stream;
  * whoever receives it.
  * <p>
  * The reader fails with a {@link GeometryDataException} that tells the path of the prim and the line, and that names
- * what is wrong or not supported, on: USDC layers, arrays whose length does not match their interpolation, unknown
+ * what is wrong or not supported, on: arrays whose length does not match their interpolation, unknown
  * interpolations, indices out of range, curves that are not linear or whose segments have more than two points,
  * transform operations that are missing, not supported or have no inverse, and (through {@link USDAParser}) references,
  * payloads, variants, time samples that are not supported and the other composition arcs. The units and the up axis
  * that the layer does not declare are the fallbacks of USD ({@value #FALLBACK_METERS_PER_UNIT} and {@code Y}).
  * <p>
- * Instances read one layer: {@link #read(InputStream)} is called once.
+ * Instances read one layer: {@link #read(InputStream)}, for text, or {@link #read(Path, long, long, LongConsumer)},
+ * for a binary layer, is called once. A binary layer is parsed by {@code USDCParser}, which calls this reader as
+ * {@link USDAParser} does; its errors tell the path of the prim or property and no line.
  */
 public final class USDASceneReader implements USDAParser.Handler {
 
@@ -166,6 +171,11 @@ public final class USDASceneReader implements USDAParser.Handler {
      * Prefix of the location of an error.
      */
     private static final String LINE_PREFIX = "Line ";
+
+    /**
+     * Start of the location of an error that has no line.
+     */
+    private static final String PRIM_PREFIX = "Prim ";
 
     /**
      * Text between the line and the path of the prim in the location of an error.
@@ -390,9 +400,10 @@ public final class USDASceneReader implements USDAParser.Handler {
     private boolean framesStarted;
 
     /**
-     * Parser that calls this handler, to tell the line of an error.
+     * Gives the location in the layer of what is being read, to start error messages: the line of a text layer, or an
+     * empty text for a layer without lines, where the path of the prim is enough.
      */
-    private USDAParser parser;
+    private Supplier<String> location = () -> "";
 
     /**
      * Unit of the coordinates.
@@ -632,10 +643,10 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
         if (node.kind == Kind.GEOMETRY) {
             node.geometry.materialPath = targets.getFirst();
-            node.geometry.materialLine = parser.getLine();
+            node.geometry.materialLocation = location.get();
         } else if (node.kind == Kind.SUBSET) {
             node.subset.materialPath = targets.getFirst();
-            node.subset.materialLine = parser.getLine();
+            node.subset.materialLocation = location.get();
         }
     }
 
@@ -671,22 +682,62 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
-     * Reads a layer. The reader cannot be used again afterwards.
+     * Reads a text layer. The reader cannot be used again afterwards.
      *
      * @param input text of the layer, which is not closed.
      * @return model of the layer, which owns the temporary file with the arrays and must be closed.
      * @throws IOException           if reading or staging fails.
-     * @throws GeometryDataException if the layer is a USDC layer, is malformed or uses something that is not supported.
-     *                               The message tells the path of the prim and the line.
+     * @throws GeometryDataException if the layer is not USDA (e.g. it is a USDC layer), is malformed or uses something
+     *                               that is not supported. The message tells the path of the prim and the line.
      */
     public USDAModel read(final InputStream input) throws IOException, GeometryDataException {
+        return parseAndBuild(() -> {
+            final var parser = new USDAParser(input, this);
+            location = () -> LINE_PREFIX + parser.getLine();
+            staging.begin();
+            parse(parser);
+        });
+    }
+
+    /**
+     * Reads a layer in the binary (USDC) encoding, which is a whole file or a part of a larger one (e.g. a stored
+     * entry of a package). The file is closed when this method returns. The reader cannot be used again afterwards.
+     *
+     * @param file     file that contains the layer.
+     * @param offset   position of the first byte of the layer in the file.
+     * @param length   number of bytes of the layer.
+     * @param progress receives the number of bytes of the layer that have been visited, which never decreases and ends
+     *                 at the length of the layer.
+     * @return model of the layer, which owns the temporary file with the arrays and must be closed.
+     * @throws IOException           if reading or staging fails.
+     * @throws GeometryDataException if the layer is not a USDC layer, is of an unsupported version, is malformed, is
+     *                               over a limit or uses something that is not supported. The message tells the path of
+     *                               the prim or property.
+     */
+    public USDAModel read(final Path file, final long offset, final long length, final LongConsumer progress)
+            throws IOException, GeometryDataException {
+        try (var channel = FileChannel.open(file, StandardOpenOption.READ);
+             var input = new USDCInput(channel, offset, length)) {
+            // a layer without lines: the location of the errors stays empty
+            return parseAndBuild(() -> {
+                staging.begin();
+                new USDCParser(input, this, progress).parse();
+            });
+        }
+    }
+
+    /**
+     * Parses a layer that this reader receives and builds its model, releasing the temporary files on failure.
+     *
+     * @param parsing parsing of the layer, which starts the staging.
+     * @return model of the layer.
+     * @throws IOException           if reading or staging fails.
+     * @throws GeometryDataException if the layer is not valid.
+     */
+    private USDAModel parseAndBuild(final Parsing parsing) throws IOException, GeometryDataException {
         var done = false;
         try {
-            final var pushback = new PushbackInputStream(input, USDFormat.USDC_MAGIC.length());
-            checkNotCrate(pushback);
-            parser = new USDAParser(pushback, this);
-            staging.begin();
-            parse();
+            parsing.run();
             parsed = true;
             staging.end();
             frames.end();
@@ -706,10 +757,11 @@ public final class USDASceneReader implements USDAParser.Handler {
     /**
      * Parses the layer, adding the path of the open prim to the errors of the parser.
      *
+     * @param parser parser of the layer.
      * @throws IOException           if reading fails.
      * @throws GeometryDataException if the layer is not valid.
      */
-    private void parse() throws IOException, GeometryDataException {
+    private void parse(final USDAParser parser) throws IOException, GeometryDataException {
         try {
             parser.parse();
         } catch (final GeometryDataException e) {
@@ -722,15 +774,14 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
-     * Creates the exception of something that is not acceptable, with the path of the open prim and the line.
+     * Creates the exception of something that is not acceptable, with the path of the open prim and the location.
      *
      * @param message what is wrong.
      * @return the exception to throw.
      */
     private GeometryDataException error(final String message) {
         final var open = stack.peek();
-        final var where = open != null ? PRIM_INFIX + open.path : "";
-        own = new GeometryDataException(LINE_PREFIX + parser.getLine() + where + MESSAGE_SEPARATOR + message);
+        own = new GeometryDataException(located(location.get(), open != null ? open.path : null, message));
         return own;
     }
 
@@ -742,15 +793,13 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @return the exception to throw.
      */
     private GeometryDataException error(final Geometry geometry, final String message) {
-        own = new GeometryDataException(LINE_PREFIX + parser.getLine() + PRIM_INFIX + geometry.node.path
-                + MESSAGE_SEPARATOR
-                + message);
+        own = new GeometryDataException(located(location.get(), geometry.node.path, message));
         return own;
     }
 
     /**
-     * Creates the exception of something that is not acceptable in a given prim, which tells the line while the layer
-     * is being parsed.
+     * Creates the exception of something that is not acceptable in a given prim, which tells the location while
+     * the layer is being parsed.
      *
      * @param path    path of the prim.
      * @param message what is wrong.
@@ -758,10 +807,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      */
     private GeometryDataException errorOf(final String path, final String message) {
         if (parsed) {
-            return new GeometryDataException("Prim " + path + MESSAGE_SEPARATOR + message);
+            return new GeometryDataException(located("", path, message));
         }
-        own = new GeometryDataException(LINE_PREFIX + parser.getLine() + PRIM_INFIX + path + MESSAGE_SEPARATOR
-                + message);
+        own = new GeometryDataException(located(location.get(), path, message));
         return own;
     }
 
@@ -774,23 +822,6 @@ public final class USDASceneReader implements USDAParser.Handler {
      */
     private GeometryDataException invalid(final String name, final Object value) {
         return error(INVALID + name + MESSAGE_SEPARATOR + value);
-    }
-
-    /**
-     * Rejects layers in the binary (crate) encoding.
-     *
-     * @param input stream where the first bytes can be pushed back.
-     * @throws IOException           if reading fails.
-     * @throws GeometryDataException if the layer is a USDC layer.
-     */
-    private static void checkNotCrate(final PushbackInputStream input) throws IOException, GeometryDataException {
-        final var magic = USDFormat.USDC_MAGIC.getBytes(StandardCharsets.US_ASCII);
-        final var buffer = new byte[magic.length];
-        final var read = input.readNBytes(buffer, 0, buffer.length);
-        input.unread(buffer, 0, read);
-        if (read == magic.length && Arrays.equals(buffer, magic)) {
-            throw new GeometryDataException("USDC layers cannot be read: only USDA text layers are supported");
-        }
     }
 
     /**
@@ -1627,10 +1658,10 @@ public final class USDASceneReader implements USDAParser.Handler {
         for (final var geometry : geometries) {
             final var bindings = new ArrayList<Binding>(geometry.subsets.size() + 1);
             if (geometry.materialPath != null) {
-                bindings.add(new Binding(geometry.materialPath, geometry.node.path, geometry.materialLine));
+                bindings.add(new Binding(geometry.materialPath, geometry.node.path, geometry.materialLocation));
             }
             for (final var subset : geometry.subsets) {
-                bindings.add(new Binding(subset.materialPath, subset.path, subset.materialLine));
+                bindings.add(new Binding(subset.materialPath, subset.path, subset.materialLocation));
             }
             buildMaterials(bindings, byPath, builder, materials, vertexColorsOnly);
             if (geometry.isDoubleSided()) {
@@ -1726,6 +1757,21 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
+     * Builds the message of an error that starts with where it is.
+     *
+     * @param location location in the layer, or empty if the layer has no lines.
+     * @param path     path of the prim, or null if the error is outside every prim.
+     * @param message  what is wrong.
+     * @return the message.
+     */
+    private static String located(final String location, final String path, final String message) {
+        if (location.isEmpty()) {
+            return path != null ? PRIM_PREFIX + path + MESSAGE_SEPARATOR + message : message;
+        }
+        return location + (path != null ? PRIM_INFIX + path : "") + MESSAGE_SEPARATOR + message;
+    }
+
+    /**
      * Builds the materials of some bindings that have not been built yet.
      *
      * @param bindings         bindings of a prim and its subsets.
@@ -1745,8 +1791,8 @@ public final class USDASceneReader implements USDAParser.Handler {
             }
             final var network = networks.get(bound);
             if (network == null) {
-                throw new GeometryDataException(LINE_PREFIX + binding.line() + PRIM_INFIX + binding.prim()
-                        + MESSAGE_SEPARATOR + "the material " + bound + " is not a Material prim of the layer");
+                throw new GeometryDataException(located(binding.location(), binding.prim(),
+                        "the material " + bound + " is not a Material prim of the layer"));
             }
             final var material = builder.build(network);
             if (material == null) {
@@ -1896,6 +1942,21 @@ public final class USDASceneReader implements USDAParser.Handler {
          * {@code BlendShape}, in an animated reading.
          */
         BLEND_SHAPE
+    }
+
+    /**
+     * Parses a layer, calling this reader.
+     */
+    @FunctionalInterface
+    private interface Parsing {
+
+        /**
+         * Parses the layer.
+         *
+         * @throws IOException           if reading fails.
+         * @throws GeometryDataException if the layer is not valid.
+         */
+        void run() throws IOException, GeometryDataException;
     }
 
     /**
@@ -2112,9 +2173,9 @@ public final class USDASceneReader implements USDAParser.Handler {
         private String materialPath;
 
         /**
-         * Line where the material binding was read.
+         * Location where the material binding was read.
          */
-        private long materialLine;
+        private String materialLocation;
 
         /**
          * True if the prim is double sided, or null if it has no default value.
@@ -2203,6 +2264,35 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     /**
+     * Staged array of floats, whose values are all finite.
+     *
+     * @param offset position in bytes of the first value.
+     * @param count  number of values.
+     */
+    private record Floats(long offset, long count) {
+    }
+
+    /**
+     * Staged counts of the vertices of faces.
+     *
+     * @param offset    position in bytes of the first count.
+     * @param count     number of counts.
+     * @param corners   number of corners of the faces.
+     * @param triangles number of triangles of the faces.
+     * @param polygons  true if a face is not a triangle.
+     */
+    private record FaceCounts(long offset, long count, long corners, long triangles, boolean polygons) {
+    }
+
+    /**
+     * Counts of the points of curves, which are right and are not staged.
+     *
+     * @param count number of counts.
+     */
+    private record CurveCounts(long count) {
+    }
+
+    /**
      * Staged array of indices, with its largest value.
      *
      * @param offset    position in bytes of the first value.
@@ -2227,9 +2317,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      *
      * @param material path of the material.
      * @param prim     path of the prim or subset.
-     * @param line     line of the binding.
+     * @param location location of the binding, empty if the layer has no lines.
      */
-    private record Binding(String material, String prim, long line) {
+    private record Binding(String material, String prim, String location) {
     }
 
     /**
@@ -2263,9 +2353,9 @@ public final class USDASceneReader implements USDAParser.Handler {
         private String materialPath;
 
         /**
-         * Line where the material binding was read.
+         * Location where the material binding was read.
          */
-        private long materialLine;
+        private String materialLocation;
 
         /**
          * Constructor.
@@ -2331,6 +2421,26 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
+        public void number(final float value) throws GeometryDataException {
+            values.number(value);
+        }
+
+        @Override
+        public boolean isInHeap() {
+            return values.isInHeap();
+        }
+
+        @Override
+        public Object staged() {
+            return values.staged();
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            return values.reuse(staged);
+        }
+
+        @Override
         public void end(final Map<String, Object> metadata) throws GeometryDataException {
             values.end(metadata);
             final var declared = metadata.get(USDFormat.META_ELEMENT_SIZE);
@@ -2379,7 +2489,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Position of the first value.
          */
-        private final long offset = staging.position();
+        private long offset = staging.position();
 
         /**
          * Number of values received.
@@ -2412,6 +2522,28 @@ public final class USDASceneReader implements USDAParser.Handler {
         @Override
         public void number(final double value) throws GeometryDataException {
             put(value);
+        }
+
+        @Override
+        public void number(final float value) throws GeometryDataException {
+            // it is staged as a float, so it needs no conversion through its decimal form. Negative zero loses its
+            // sign, as when it is read from the text that usdcat and this library write for it ("-0")
+            put(value == 0.0f ? 0.0f : value);
+        }
+
+        @Override
+        public Object staged() {
+            return count < USDAFrames.MIN_SHARED_VALUES ? null : new Floats(offset, count);
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            if (!(staged instanceof Floats floats)) {
+                return false;
+            }
+            offset = floats.offset();
+            count = floats.count();
+            return true;
         }
 
         @Override
@@ -2468,7 +2600,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Position of the first value.
          */
-        private final long offset = staging.position();
+        private long offset = staging.position();
 
         /**
          * Number of values received.
@@ -2519,6 +2651,23 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
+        public Object staged() {
+            return count < USDAFrames.MIN_SHARED_VALUES ? null : new Integers(offset, count, max, ascending);
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            if (!(staged instanceof Integers integers)) {
+                return false;
+            }
+            offset = integers.offset();
+            count = integers.count();
+            max = integers.max();
+            ascending = integers.ascending();
+            return true;
+        }
+
+        @Override
         public void end(final Map<String, Object> metadata) {
             target.accept(new Integers(offset, count, max, ascending));
         }
@@ -2537,7 +2686,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         /**
          * Position of the first value.
          */
-        private final long offset = staging.position();
+        private long offset = staging.position();
 
         /**
          * Number of counts received.
@@ -2587,6 +2736,25 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
+        public Object staged() {
+            return count < USDAFrames.MIN_SHARED_VALUES ? null
+                    : new FaceCounts(offset, count, corners, triangles, polygons);
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            if (!(staged instanceof FaceCounts counts)) {
+                return false;
+            }
+            offset = counts.offset();
+            count = counts.count();
+            corners = counts.corners();
+            triangles = counts.triangles();
+            polygons = counts.polygons();
+            return true;
+        }
+
+        @Override
         public void end(final Map<String, Object> metadata) {
             geometry.countsOffset = offset;
             geometry.counted = count;
@@ -2633,6 +2801,20 @@ public final class USDASceneReader implements USDAParser.Handler {
         @Override
         public void number(final double value) throws GeometryDataException {
             throw error(ARRAY_PREFIX + USDFormat.ATTR_CURVE_VERTEX_COUNTS + NOT_INTEGER + value);
+        }
+
+        @Override
+        public Object staged() {
+            return count < USDAFrames.MIN_SHARED_VALUES ? null : new CurveCounts(count);
+        }
+
+        @Override
+        public boolean reuse(final Object staged) {
+            if (!(staged instanceof CurveCounts counts)) {
+                return false;
+            }
+            count = counts.count();
+            return true;
         }
 
         @Override
